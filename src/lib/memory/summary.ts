@@ -15,12 +15,12 @@ export interface SummaryConfig {
   tools: ToolDefinition[];
   prepareRun?: () => { taskPrompt: string; model?: ResolvedProvider };
   getSessions: () => ChatSession[];
-  getLatestMessage: (sessionId: string) => { createdAt: string } | undefined;
+  getLatestMessage: (sessionId: string) => { createdAt: string } | undefined | Promise<{ createdAt: string } | undefined>;
   getRecentMessages: (sessionId: string, afterTime: string) => Promise<Array<{ role: string; content: string }>>;
   callAgent: (
     systemPrompt: string,
     userPrompt: string,
-    context: { tools: ToolDefinition[]; allowedTools: string[]; workspace: string; model?: ResolvedProvider },
+    context: { tools: ToolDefinition[]; allowedTools: string[]; workspace: string; sessionId: string; model?: ResolvedProvider },
     options?: { abortSignal?: AbortSignal },
   ) => Promise<QueryResult | null>;
 }
@@ -135,7 +135,7 @@ export class MemorySummary {
     for (const session of sessions) {
       if (!session.is_user_bound || !session.working_directory) continue;
 
-      const latest = this.config.getLatestMessage(session.id);
+      const latest = await this.config.getLatestMessage(session.id);
       if (!latest) continue;
 
       const lastActiveAt = new Date(latest.createdAt).getTime();
@@ -200,7 +200,7 @@ export class MemorySummary {
         const systemPrompt = buildSummarySystemPrompt(workspaceSnapshot, settings?.taskPrompt);
         const userPrompt = buildSummaryUserPrompt(workDir, transcript);
 
-        const result = await this.callAgentWithRetry(systemPrompt, userPrompt, workDir, abortSignal, settings?.model);
+        const result = await this.callAgentWithRetry(systemPrompt, userPrompt, workDir, abortSignal, session.id, settings?.model);
         if (!result) {
           await this.auditLogger.save({
             timestamp: new Date().toISOString(),
@@ -273,7 +273,7 @@ export class MemorySummary {
       .run(sessionId, summarizedThrough);
   }
 
-  private async callAgentWithRetry(systemPrompt: string, userPrompt: string, workspace: string, abortSignal: AbortSignal, model?: ResolvedProvider): Promise<QueryResult | null> {
+  private async callAgentWithRetry(systemPrompt: string, userPrompt: string, workspace: string, abortSignal: AbortSignal, sessionId: string, model?: ResolvedProvider): Promise<QueryResult | null> {
     const toolNames = ['Memory', 'MemorySearch', ...this.config.tools.map((t) => t.name)];
     if (!toolNames.includes('Memory') || !toolNames.includes('MemorySearch') || !toolNames.includes('SessionSearch')) {
       console.error(TAG, 'Missing required tools: Memory, MemorySearch, and SessionSearch. Refusing to summarize.');
@@ -287,6 +287,7 @@ export class MemorySummary {
           tools: this.config.tools,
           allowedTools: toolNames,
           workspace,
+          sessionId,
           model,
         }, { abortSignal });
         if (result) {

@@ -312,6 +312,8 @@ export interface TokenUsage {
 }
 
 export interface Message {
+  /** Exact SDK versions represented by this display unit; absent for runtime events. */
+  sources?: import('../lib/session-store/types').MessageIdentity[];
   id: string;
   session_id: string;
   role: 'user' | 'assistant' | 'error';
@@ -603,6 +605,7 @@ export interface SessionResponse {
 export interface MessagesResponse {
   messages: Message[];
   hasMore?: boolean;
+  nextCursor?: string;
 }
 
 export interface SuccessResponse {
@@ -1158,6 +1161,8 @@ export type StreamEventListener = (event: StreamEvent) => void;
 export interface AgentStreamOptions {
   prompt: string;
   sessionId: string;
+  /** Durable generation identity allocated by the server before the Agent starts. */
+  generationId?: string;
   sdkSessionId?: string; // SDK session ID for resuming conversations
   model?: string;
   /** Stable provider-catalog entry identity; model remains the LLM wire value. */
@@ -1205,8 +1210,6 @@ export interface AgentStreamOptions {
   autoTrigger?: boolean;
   /** Enable generative UI widget guidelines MCP server (default: true) */
   generativeUI?: boolean;
-  /** DB message ID of the current user message — used to persist SDK checkpoint UUID for rollback */
-  currentUserMessageId?: string;
 }
 
 // ==========================================

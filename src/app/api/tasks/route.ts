@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getTasksBySession, createTask, syncSdkTasks } from '@/lib/db';
+import { createTask } from '@/lib/db';
+import { readAppTasks } from '@/lib/session-store/app-todos';
 import type { TasksResponse, TaskResponse, ErrorResponse, CreateTaskRequest } from '@/types';
 
 export async function GET(request: NextRequest) {
@@ -14,7 +15,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const tasks = getTasksBySession(sessionId);
+    const tasks = await readAppTasks(sessionId);
     return NextResponse.json<TasksResponse>({ tasks });
   } catch (error) {
     return NextResponse.json<ErrorResponse>(
@@ -45,25 +46,7 @@ export async function POST(request: NextRequest) {
   }
 }
 
-/** Bulk sync SDK tasks (replace-all for source='sdk') */
-export async function PUT(request: NextRequest) {
-  try {
-    const body: { session_id: string; todos: Array<{ id: string; content: string; status: string }> } = await request.json();
-
-    if (!body.session_id || !body.todos) {
-      return NextResponse.json<ErrorResponse>(
-        { error: 'Missing session_id or todos' },
-        { status: 400 }
-      );
-    }
-
-    syncSdkTasks(body.session_id, body.todos);
-    const tasks = getTasksBySession(body.session_id);
-    return NextResponse.json<TasksResponse>({ tasks });
-  } catch (error) {
-    return NextResponse.json<ErrorResponse>(
-      { error: error instanceof Error ? error.message : 'Failed to sync tasks' },
-      { status: 500 }
-    );
-  }
+/** Legacy mirror writes are forbidden; SDK TodoWrite owns this state. */
+export async function PUT() {
+  return NextResponse.json<ErrorResponse>({error:'SDK todo mirror synchronization has been removed'}, {status:410});
 }

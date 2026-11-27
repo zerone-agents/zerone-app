@@ -1,7 +1,8 @@
-import type { CompactSessionResult, SDKCompactMessage } from '@zerone-agent/agent-sdk';
+import type { SDKCompactMessage } from '@zerone-agent/agent-sdk';
+import type { AppCompactResult } from '@/lib/session-store/compact';
 import type { AgentRuntimeEvent } from '@/types';
 
-type CompactGenerator = AsyncGenerator<SDKCompactMessage, CompactSessionResult>;
+type CompactGenerator = AsyncGenerator<SDKCompactMessage, AppCompactResult>;
 
 function compactEvent(payload: Record<string, unknown>): AgentRuntimeEvent {
   return { type: 'compact', data: JSON.stringify(payload) };
@@ -11,7 +12,7 @@ function compactEvent(payload: Record<string, unknown>): AgentRuntimeEvent {
  * Translate an SDK compaction generator into runtime stream events (issue #195).
  *
  * The SDK's terminal `end` event is HELD BACK — the authoritative
- * `CompactSessionResult` alone decides the terminal state, so a success `end`
+ * App result (returned after SDK commit and runtime close) decides the terminal state, so a success `end`
  * can only ever be emitted when the SDK reports `compacted: true`:
  *
  * - `compacted: true`             → `{phase: 'end', summary}` (success)
@@ -21,12 +22,12 @@ function compactEvent(payload: Record<string, unknown>): AgentRuntimeEvent {
  * - Generator throw               → `failed` compact event + a hard `error`
  *   event, then close
  *
- * The sanitized provider error comes from SDK 3.5.0 (zerone-agents/agent-sdk#109).
+ * Provider errors remain visible; yielded preview events are not commit proofs.
  */
 export function createCompactRuntimeStream(generator: CompactGenerator): ReadableStream<AgentRuntimeEvent> {
   return new ReadableStream<AgentRuntimeEvent>({
     async start(controller) {
-      const emitTerminal = (result?: CompactSessionResult) => {
+      const emitTerminal = (result?: AppCompactResult) => {
         if (result?.compacted) {
           controller.enqueue(compactEvent({ phase: 'end', summary: result.summary ?? '' }));
         } else if (result?.error) {

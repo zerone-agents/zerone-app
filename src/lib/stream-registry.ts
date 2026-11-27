@@ -71,7 +71,7 @@ export class StreamRegistry {
    */
   register(
     sessionId: string,
-    createStream: (abortController: AbortController) => ReadableStream<AgentRuntimeEvent>,
+    createStream: (abortController: AbortController, generationId: string) => ReadableStream<AgentRuntimeEvent>,
     opts: { sdkSessionId: string; lifecycle?: StreamGenerationStore },
   ): { collectorStream: ReadableStream<AgentRuntimeEvent>; generation: StreamGenerationHandle } {
     if (this.states.get(sessionId)?.snapshot.phase === 'active') {
@@ -137,7 +137,7 @@ export class StreamRegistry {
       });
     } else {
       try {
-        sourceStream = createStream(abortController);
+        sourceStream = createStream(abortController, generationId);
       } catch (error) {
         this.complete(state, { phase: 'error', error: error instanceof Error ? error.message : String(error), errorCode: 'streamError.general' });
         throw error;

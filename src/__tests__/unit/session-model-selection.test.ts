@@ -5,9 +5,9 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import type { NextRequest } from 'next/server';
+import { appendAppMessage } from '../../lib/session-store/app-operations';
 
 import {
-  addMessage,
   closeDb,
   createSession,
   getDb,
@@ -44,6 +44,7 @@ afterEach(() => {
 });
 
 test('creates, patches, and forks a session model selection ID', async () => {
+  getDb().exec("UPDATE sdk_store_control SET cutover_state='active'");
   const sessionsRoute = await import('../../app/api/chat/sessions/route');
   const sessionRoute = await import('../../app/api/chat/sessions/[id]/route');
   const forkRoute = await import('../../app/api/chat/fork/route');
@@ -81,12 +82,12 @@ test('creates, patches, and forks a session model selection ID', async () => {
   assert.equal(patchedBody.session.model, 'kimi-k2.5');
   assert.equal(patchedBody.session.model_selection_id, 'anthropic-sonnet-4');
 
-  const message = addMessage(createdBody.session.id, 'user', 'fork from here');
-  const row = getDb().prepare('SELECT rowid FROM messages WHERE id = ?').get(message.id) as { rowid: number };
+  getDb().exec("UPDATE sdk_store_control SET cutover_state='active'");
+  const message = await appendAppMessage(createdBody.session.id, 'user', 'fork from here');
   const forkResponse = await forkRoute.POST(
     makeRequest('http://localhost/api/chat/fork', {
       method: 'POST',
-      body: JSON.stringify({ sessionId: createdBody.session.id, rowid: row.rowid }),
+      body: JSON.stringify({ sessionId: createdBody.session.id, source: message.sources[0] }),
     }),
   );
   const forkBody = await forkResponse.json() as { success: boolean; newSessionId: string };

@@ -1,9 +1,6 @@
 import type { AgentRuntimeEvent, MessageContentBlock } from '@/types';
 import {
-  addMessage,
-  updateSdkSessionId,
   updateSessionModel,
-  syncSdkTasks,
 } from '../../db';
 import { getSdkResultErrorMessage, isSdkResultError } from '../../error-classifier';
 import type { ConversationResult, ConsumeStreamOptions, PermissionRequestInfo } from './types';
@@ -106,22 +103,12 @@ function handleStatusEvent(event: AgentRuntimeEvent, sessionId: string): string 
     const statusData = JSON.parse(event.data);
     if (statusData.session_id) {
       capturedSdkSessionId = statusData.session_id;
-      updateSdkSessionId(sessionId, statusData.session_id);
     }
     if (statusData.model) {
       updateSessionModel(sessionId, statusData.model);
     }
   } catch { /* skip */ }
   return capturedSdkSessionId;
-}
-
-function handleTaskUpdateEvent(event: AgentRuntimeEvent): void {
-  try {
-    const taskData = JSON.parse(event.data);
-    if (taskData.session_id && taskData.todos) {
-      syncSdkTasks(taskData.session_id, taskData.todos);
-    }
-  } catch { /* skip */ }
 }
 
 function handleErrorEvent(event: AgentRuntimeEvent): { hasError: boolean; errorMessage: string } {
@@ -137,7 +124,6 @@ function handleErrorEvent(event: AgentRuntimeEvent): { hasError: boolean; errorM
 
 function handleResultEvent(
   event: AgentRuntimeEvent,
-  sessionId: string,
 ): { hasError: boolean; errorMessage: string; sdkSessionId: string | null } {
   let hasError = false;
   let errorMessage = '';
@@ -150,29 +136,9 @@ function handleResultEvent(
     }
     if (resultData.session_id) {
       capturedSdkSessionId = resultData.session_id;
-      updateSdkSessionId(sessionId, resultData.session_id);
     }
   } catch { /* skip */ }
   return { hasError, errorMessage, sdkSessionId: capturedSdkSessionId };
-}
-
-function flushContentBlocks(contentBlocks: MessageContentBlock[], sessionId: string): void {
-  if (contentBlocks.length === 0) return;
-
-  const hasStructuredBlocks = contentBlocks.some(
-    (b) => b.type === 'tool_use' || b.type === 'tool_result' || b.type === 'reasoning'
-  );
-  const content = hasStructuredBlocks
-    ? JSON.stringify(contentBlocks)
-    : contentBlocks
-      .filter((b): b is Extract<MessageContentBlock, { type: 'text' }> => b.type === 'text')
-      .map((b) => b.text)
-      .join('\n\n')
-      .trim();
-
-  if (content) {
-    addMessage(sessionId, 'assistant', content);
-  }
 }
 
 export async function consumeStream(options: ConsumeStreamOptions): Promise<ConversationResult> {
@@ -230,7 +196,7 @@ export async function consumeStream(options: ConsumeStreamOptions): Promise<Conv
           }
 
           case 'task_update': {
-            handleTaskUpdateEvent(event);
+            // SDK TodoWrite already committed to SessionStore.
             break;
           }
 
@@ -242,7 +208,7 @@ export async function consumeStream(options: ConsumeStreamOptions): Promise<Conv
           }
 
           case 'result': {
-            const resResult = handleResultEvent(event, sessionId);
+            const resResult = handleResultEvent(event);
             if (resResult.hasError) {
               hasError = true;
               errorMessage = resResult.errorMessage;
@@ -257,7 +223,6 @@ export async function consumeStream(options: ConsumeStreamOptions): Promise<Conv
       contentBlocks.push({ type: 'text', text: currentText });
     }
 
-    flushContentBlocks(contentBlocks, sessionId);
 
     const responseText = contentBlocks
       .filter((b): b is Extract<MessageContentBlock, { type: 'text' }> => b.type === 'text')
@@ -276,7 +241,6 @@ export async function consumeStream(options: ConsumeStreamOptions): Promise<Conv
     if (currentText.trim()) {
       contentBlocks.push({ type: 'text', text: currentText });
     }
-    flushContentBlocks(contentBlocks, sessionId);
 
     const isAbort = e instanceof DOMException && e.name === 'AbortError'
       || e instanceof Error && e.name === 'AbortError';

@@ -2,11 +2,22 @@ import crypto from 'crypto';
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
+import { withSyncChanges } from '../sync/v2/changes';
+import { withSessionMetadata } from '../sync/v2/metadata';
 import { getDb } from './connection';
 import { parseSession } from './utils';
 import type { ChatSession, PermissionProfile } from '@/types';
 import { getSetting, setSetting } from './settings';
 import { writeLastConversationConfig } from './last-conversation-config';
+import type Database from 'better-sqlite3';
+
+function assertSDKScopePurged(db: Database.Database, id: string): void {
+  if (db.prepare(`SELECT 1 FROM sdk_sessions WHERE deleted_at IS NULL AND
+    (app_scope_id=? OR session_id IN (SELECT sdk_session_id FROM chat_sessions WHERE id=?)) LIMIT 1`).get(id,id)
+    || db.prepare('SELECT 1 FROM sdk_generation_producers WHERE app_session_id=? AND ended=0 LIMIT 1').get(id)) {
+    throw new Error('SDK scope requires purge before deleting App records');
+  }
+}
 
 export function getAllSessions(): ChatSession[] {
   const db = getDb();
@@ -87,7 +98,8 @@ export function createSession(
   const insertSession = db.prepare(
     'INSERT INTO chat_sessions (id, title, created_at, updated_at, model, model_selection_id, effort, system_prompt, working_directory, sdk_session_id, project_name, status, mode, sdk_cwd, provider_id, permission_profile, agent_id, hidden, workspace_directory, is_user_bound) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
   );
-  const persistSession = db.transaction(() => {
+  withSyncChanges(db, changes => {
+    changes.create(id, db.prepare('SELECT cutover_state FROM sdk_store_control').pluck().get() === 'active' ? 'native' : 'pending');
     insertSession.run(id, title || 'New Chat', now, now, model || '', modelSelectionId || '', effort || '', appendSystemPrompt || '', wd, '', projectName, 'active', mode || 'code', sdkCwd, providerId || '', permissionProfile || 'default', agentId || '', hidden ? 1 : 0, workspaceDir, isUserBound);
 
     if (recordLastConversationConfig && !hidden && agentId) {
@@ -105,7 +117,6 @@ export function createSession(
       });
     }
   });
-  persistSession();
 
   return getSession(id)!;
 }
@@ -120,8 +131,12 @@ export function getLatestSessionByWorkingDirectory(workingDirectory: string): Ch
 
 export function deleteSession(id: string): boolean {
   const db = getDb();
-  const result = db.prepare('DELETE FROM chat_sessions WHERE id = ?').run(id);
-  return result.changes > 0;
+  return withSyncChanges(db, changes => {
+    assertSDKScopePurged(db,id);
+    const result = db.prepare('DELETE FROM chat_sessions WHERE id = ?').run(id);
+    if (result.changes) changes.remove(id);
+    return result.changes > 0;
+  });
 }
 
 /**
@@ -133,59 +148,86 @@ export function deleteSession(id: string): boolean {
  */
 export function purgeSessionDatabase(id: string): boolean {
   const db = getDb();
-  const purge = db.transaction((sessionId: string) => {
+  return withSyncChanges(db, changes => {
+    const sessionId = id;
+    assertSDKScopePurged(db,id);
     db.prepare('DELETE FROM message_texts WHERE session_id = ?').run(sessionId);
     db.prepare('DELETE FROM channel_outbound_refs WHERE zerone_session_id = ?').run(sessionId);
     db.prepare('DELETE FROM cron_executions WHERE session_id = ?').run(sessionId);
     const result = db.prepare('DELETE FROM chat_sessions WHERE id = ?').run(sessionId);
+    if (result.changes) changes.remove(sessionId);
     return result.changes > 0;
   });
-  return purge(id);
 }
 
 export function deleteAllSessions(): number {
   const db = getDb();
-  const result = db.prepare('DELETE FROM chat_sessions').run();
-  return result.changes;
+  return withSyncChanges(db, changes => {
+    const ids = db.prepare('SELECT id FROM chat_sessions').pluck().all() as string[];
+    for (const id of ids) assertSDKScopePurged(db,id);
+    const result = db.prepare('DELETE FROM chat_sessions').run();
+    for (const id of ids) changes.remove(id);
+    return result.changes;
+  });
 }
 
 export function updateSessionTimestamp(id: string): void {
   const db = getDb();
-  const now = new Date().toISOString().replace('T', ' ').split('.')[0];
-  db.prepare('UPDATE chat_sessions SET updated_at = ? WHERE id = ?').run(now, id);
+  withSessionMetadata(db, id, () => {
+    const now = new Date().toISOString().replace('T', ' ').split('.')[0];
+    db.prepare('UPDATE chat_sessions SET updated_at = ? WHERE id = ?').run(now, id);
+  });
 }
 
 export function updateSessionTitle(id: string, title: string): void {
   const db = getDb();
-  db.prepare('UPDATE chat_sessions SET title = ? WHERE id = ?').run(title, id);
+  withSessionMetadata(db, id, () => {
+    db.prepare('UPDATE chat_sessions SET title = ? WHERE id = ?').run(title, id);
+  });
 }
 
 export function updateSdkSessionId(id: string, sdkSessionId: string): void {
   const db = getDb();
-  db.prepare('UPDATE chat_sessions SET sdk_session_id = ? WHERE id = ?').run(sdkSessionId, id);
+  withSessionMetadata(db, id, () => {
+    db.prepare('UPDATE chat_sessions SET sdk_session_id = ? WHERE id = ?').run(sdkSessionId, id);
+  });
 }
 
 export function updateSessionModel(id: string, model: string): void {
-  getDb().prepare('UPDATE chat_sessions SET model = ? WHERE id = ?').run(model, id);
+  const db = getDb();
+  withSessionMetadata(db, id, () => {
+    db.prepare('UPDATE chat_sessions SET model = ? WHERE id = ?').run(model, id);
+  });
 }
 
 export function updateSessionModelSelectionId(id: string, selectionId: string): void {
-  getDb().prepare('UPDATE chat_sessions SET model_selection_id = ? WHERE id = ?').run(selectionId, id);
+  const db = getDb();
+  withSessionMetadata(db, id, () => {
+    db.prepare('UPDATE chat_sessions SET model_selection_id = ? WHERE id = ?').run(selectionId, id);
+  });
 }
 
 export function updateSessionEffort(id: string, effort?: string): void {
-  getDb().prepare(
-    'UPDATE chat_sessions SET effort = ? WHERE id = ? AND effort <> ?'
-  ).run(effort || '', id, effort || '');
+  const db = getDb();
+  withSessionMetadata(db, id, () => {
+    db.prepare(
+      'UPDATE chat_sessions SET effort = ? WHERE id = ? AND effort <> ?'
+    ).run(effort || '', id, effort || '');
+  });
 }
 
 export function updateSessionProvider(id: string, providerName: string): void {
   const db = getDb();
-  db.prepare('UPDATE chat_sessions SET provider_name = ? WHERE id = ?').run(providerName, id);
+  withSessionMetadata(db, id, () => {
+    db.prepare('UPDATE chat_sessions SET provider_name = ? WHERE id = ?').run(providerName, id);
+  });
 }
 
 export function updateSessionProviderId(id: string, providerId: string): void {
-  getDb().prepare('UPDATE chat_sessions SET provider_id = ? WHERE id = ?').run(providerId, id);
+  const db = getDb();
+  withSessionMetadata(db, id, () => {
+    db.prepare('UPDATE chat_sessions SET provider_id = ? WHERE id = ?').run(providerId, id);
+  });
 }
 
 export function getDefaultProviderId(): string | undefined {
@@ -203,41 +245,60 @@ export function setDefaultProviderId(id: string): void {
 
 export function updateSessionWorkingDirectory(id: string, workingDirectory: string): void {
   const db = getDb();
-  const projectName = path.basename(workingDirectory);
-  db.prepare('UPDATE chat_sessions SET working_directory = ?, sdk_cwd = ?, project_name = ?, sdk_session_id = ?, is_user_bound = 1 WHERE id = ?').run(workingDirectory, workingDirectory, projectName, '', id);
+  withSessionMetadata(db, id, () => {
+    const projectName = path.basename(workingDirectory);
+    db.prepare('UPDATE chat_sessions SET working_directory = ?, sdk_cwd = ?, project_name = ?, sdk_session_id = ?, is_user_bound = 1 WHERE id = ?').run(workingDirectory, workingDirectory, projectName, '', id);
+  });
 }
 
 /** Restore a legacy headless cron session to its auto-created temporary workspace. */
 export function restoreSessionWorkspace(id: string): void {
-  getDb().prepare(
-    "UPDATE chat_sessions SET working_directory = '', sdk_cwd = workspace_directory, project_name = '', is_user_bound = 0 WHERE id = ?"
-  ).run(id);
+  const db = getDb();
+  withSessionMetadata(db, id, () => {
+    db.prepare(
+      "UPDATE chat_sessions SET working_directory = '', sdk_cwd = workspace_directory, project_name = '', is_user_bound = 0 WHERE id = ?"
+    ).run(id);
+  });
 }
 
 export function updateSessionMode(id: string, mode: string): void {
   const db = getDb();
-  db.prepare('UPDATE chat_sessions SET mode = ? WHERE id = ?').run(mode, id);
+  withSessionMetadata(db, id, () => {
+    db.prepare('UPDATE chat_sessions SET mode = ? WHERE id = ?').run(mode, id);
+  });
 }
 
 export function updateSessionPermissionProfile(id: string, profile: string): void {
   const db = getDb();
-  db.prepare('UPDATE chat_sessions SET permission_profile = ? WHERE id = ?').run(profile, id);
+  withSessionMetadata(db, id, () => {
+    db.prepare('UPDATE chat_sessions SET permission_profile = ? WHERE id = ?').run(profile, id);
+  });
 }
 
 export function updateSessionPinned(id: string, pinned: boolean): void {
   const db = getDb();
-  db.prepare('UPDATE chat_sessions SET pinned = ? WHERE id = ?').run(pinned ? 1 : 0, id);
+  withSessionMetadata(db, id, () => {
+    db.prepare('UPDATE chat_sessions SET pinned = ? WHERE id = ?').run(pinned ? 1 : 0, id);
+  });
 }
 
 export function updateSessionAgentId(id: string, agentId: string): void {
-  getDb().prepare('UPDATE chat_sessions SET agent_id = ? WHERE id = ?').run(agentId, id);
+  const db = getDb();
+  withSessionMetadata(db, id, () => {
+    db.prepare('UPDATE chat_sessions SET agent_id = ? WHERE id = ?').run(agentId, id);
+  });
 }
 
 export function updateSessionStatus(id: string, status: 'active' | 'archived'): void {
   const db = getDb();
-  db.prepare("UPDATE chat_sessions SET status = ?, pinned = CASE WHEN ? = 'archived' THEN 0 ELSE pinned END WHERE id = ?").run(status, status, id);
+  withSessionMetadata(db, id, () => {
+    db.prepare("UPDATE chat_sessions SET status = ?, pinned = CASE WHEN ? = 'archived' THEN 0 ELSE pinned END WHERE id = ?").run(status, status, id);
+  });
 }
 
 export function updateSessionHidden(id: string, hidden: boolean): void {
-  getDb().prepare("UPDATE chat_sessions SET hidden = ?, updated_at = datetime('now') WHERE id = ?").run(hidden ? 1 : 0, id);
+  const db = getDb();
+  withSessionMetadata(db, id, () => {
+    db.prepare("UPDATE chat_sessions SET hidden = ?, updated_at = datetime('now') WHERE id = ?").run(hidden ? 1 : 0, id);
+  });
 }

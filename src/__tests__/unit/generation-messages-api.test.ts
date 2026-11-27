@@ -2,19 +2,28 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { NextRequest } from 'next/server';
 import { GET } from '../../app/api/chat/sessions/[id]/messages/route';
-import { addMessage, createSession, getDb, StreamGenerationStore } from '../../lib/db';
+import { createSession, getDb, StreamGenerationStore } from '../../lib/db';
+import { createAppSessionRuntime } from '../../lib/session-store/runtime';
+import { appendSessionMessage } from '../../lib/session-store/operations';
+import { appendAppMessage } from '../../lib/session-store/app-operations';
+import { finalizeGeneration } from '../../lib/session-store/generation';
 
 it('generation reconciliation reads exactly its committed messages and validates the token', async () => {
+  getDb().exec("UPDATE sdk_store_control SET cutover_state='active'");
   const session = createSession('generation read');
   const store = new StreamGenerationStore(getDb());
   store.registerStreamGeneration(session.id, 'a', 1);
   store.markGenerationTerminal(session.id, 'a', 5);
-  store.commitGenerationMessages({ sessionId: session.id, generationId: 'a', committedThroughSeq: 5, commitToken: 'token' },
-    () => [addMessage(session.id, 'assistant', 'first generation').id]);
-  addMessage(session.id, 'assistant', 'later generation');
+  const runtime = await createAppSessionRuntime(session.id,'a');
+  const sdkId=runtime.agentOptions.sessionId!;
+  await runtime.run(()=>appendSessionMessage(runtime.store,runtime.coordinator,{appSessionId:session.id,sessionId:sdkId,rootSessionId:sdkId},{role:'assistant',content:'first generation'},true));
+  await runtime.close();
+  finalizeGeneration(getDb(),{appSessionId:session.id,generationId:'a'});
+  const token=store.readPersistedGeneration(session.id,'a')!.proof.commitToken;
+  await appendAppMessage(session.id,'assistant','later generation');
   const read = (query: string) => GET(new NextRequest(`http://localhost/api/chat/sessions/${session.id}/messages?${query}`),
     { params: Promise.resolve({ id: session.id }) });
-  const response = await read('generationId=a&commitToken=token');
+  const response = await read(`generationId=a&commitToken=${token}`);
   assert.equal(response.status, 200);
   const body = await response.json();
   assert.deepEqual(body.messages.map((message: { content: string }) => message.content), ['first generation']);

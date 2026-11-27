@@ -79,7 +79,7 @@ interface MessageListProps {
   loadingMore?: boolean;
   onLoadMore?: () => void;
   sessionId?: string;
-  onRollback: (keepUpToRowid: number) => void;
+  onRollback: (promptToRestore?: string | null) => void;
   streamSnapshot?: SessionStreamSnapshot | null;
   searchMatchIds?: Set<string>;
   activeSearchMessageId?: string | null;
@@ -211,6 +211,7 @@ export function MessageList({
               startedAt={turnUserMessage?.created_at}
               completedAt={message.created_at}
               messageId={message.id}
+              sources={message.sources}
               rowid={message._rowid}
               sessionId={sessionId}
               feedback={feedbackMap[message.id] ?? message.feedback ?? null}

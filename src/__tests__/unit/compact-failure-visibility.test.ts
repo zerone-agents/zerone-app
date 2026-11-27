@@ -1,6 +1,8 @@
+import { registerNativeFixtureSessions } from './native-session-fixture';
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import type { CompactSessionResult, SDKCompactMessage } from '@zerone-agent/agent-sdk';
+import type { SDKCompactMessage } from '@zerone-agent/agent-sdk';
+import type { AppCompactResult as CompactSessionResult } from '@/lib/session-store/compact';
 import { createCompactRuntimeStream } from '@/app/api/chat/compact/_compact-event-stream';
 import { collectCompactStream } from '@/app/api/chat/compact/_collect-compact-stream';
 import { getStreamRegistry } from '@/lib/stream-registry';
@@ -21,6 +23,11 @@ import {
   parsedToStreamingBlocks,
 } from '@/components/chat/message-parsers';
 import type { AgentRuntimeEvent } from '@/types';
+import { createAppSessionRuntime } from '@/lib/session-store/runtime';
+import { readAppHistory } from '@/lib/session-store/app-history';
+import { appendAppMessage } from '@/lib/session-store/app-operations';
+import { compactAppSession } from '@/lib/session-store/compact';
+import os from 'node:os';
 
 /** Issue #195: a failed manual /compact must surface a visible error state and
  * must never render the success label. SDK 3.5.0 carries the failure reason on
@@ -32,14 +39,6 @@ function baseResult(over: Partial<CompactSessionResult>): CompactSessionResult {
   return {
     summary: '',
     compacted: false,
-    messages: [],
-    state: {
-      compacted: false,
-      turnCounter: 0,
-      consecutiveFailures: 1,
-      lastInputTokens: 0,
-      lastOutputTokens: 0,
-    },
     ...over,
   };
 }
@@ -193,6 +192,7 @@ it('persists a failed compact block with its error and returns the session to id
   const sessionId = crypto.randomUUID();
   const registry = getStreamRegistry();
   db.prepare('INSERT INTO chat_sessions(id) VALUES (?)').run(sessionId);
+  registerNativeFixtureSessions(db);
   const store = new StreamGenerationStore(db);
   assert.equal(acquireSessionLock(sessionId, 'compact-fail', 'test', 600), true);
   setSessionRuntimeStatus(sessionId, 'compacting');
@@ -201,15 +201,22 @@ it('persists a failed compact block with its error and returns the session to id
     { type: 'compact', phase: 'start' },
     { type: 'compact', phase: 'end', summary: '', error: RATE_LIMIT_ERROR },
   ], baseResult({ error: RATE_LIMIT_ERROR }));
+  db.exec("UPDATE sdk_store_control SET cutover_state='active'");
+  async function* withRuntime(generationId:string):AsyncGenerator<SDKCompactMessage,CompactSessionResult>{
+    const runtime=await createAppSessionRuntime(sessionId,generationId);
+    try {return yield* gen;} finally {await runtime.close();}
+  }
   const { collectorStream, generation } = registry.register(
     sessionId,
-    () => createCompactRuntimeStream(gen),
+    (_abort,generationId) => createCompactRuntimeStream(withRuntime(generationId)),
     { sdkSessionId: '', lifecycle: store },
   );
 
   await collectCompactStream(collectorStream, sessionId, 'compact-fail', generation);
 
-  const { messages } = getMessages(sessionId);
+  const history=await readAppHistory(db,sessionId);
+  assert.ok(history);
+  const { messages } = history;
   const assistant = messages.find((m) => m.role === 'assistant');
   assert.ok(assistant, 'a failed compact attempt is still persisted for history');
   const blocks = JSON.parse(assistant.content) as Array<Record<string, unknown>>;
@@ -221,40 +228,50 @@ it('persists a failed compact block with its error and returns the session to id
     'a graceful provider failure must not be recorded as a stream error message',
   );
   assert.equal(getSession(sessionId)?.runtime_status, 'idle');
+  assert.deepEqual(getMessages(sessionId).messages,[]);
   registry.dispose();
 });
 
-it('persists a successful compact block with its summary through the same pipeline', async () => {
+it('persists a successful compact block with its summary through the same pipeline', async t => {
   const db = getDb();
   const sessionId = crypto.randomUUID();
   const registry = getStreamRegistry();
   db.prepare('INSERT INTO chat_sessions(id) VALUES (?)').run(sessionId);
+  registerNativeFixtureSessions(db);
   const store = new StreamGenerationStore(db);
   assert.equal(acquireSessionLock(sessionId, 'compact-ok', 'test', 600), true);
   setSessionRuntimeStatus(sessionId, 'compacting');
 
-  const gen = fakeCompactStream([
-    { type: 'compact', phase: 'start' },
-    { type: 'compact', phase: 'progress', text: 'summ ' },
-    { type: 'compact', phase: 'end', summary: 'success summary' },
-  ], baseResult({ summary: 'success summary', compacted: true }));
+  db.exec("UPDATE sdk_store_control SET cutover_state='active'");
+  for(let i=0;i<4;i++){
+    await appendAppMessage(sessionId,'user',`question ${i}`);
+    await appendAppMessage(sessionId,'assistant',`answer ${i}`);
+  }
+  t.mock.method(globalThis,'fetch',async()=>new Response('data: '+JSON.stringify({choices:[{index:0,delta:{content:'success summary'},finish_reason:null}]})+'\n\ndata: '+JSON.stringify({choices:[{index:0,delta:{},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}}));
   const { collectorStream, generation } = registry.register(
     sessionId,
-    () => createCompactRuntimeStream(gen),
+    (_abort,generationId) => createCompactRuntimeStream(compactAppSession(sessionId,generationId,{
+      cwd:os.homedir(),apiType:'openai-completions',apiKey:'test',baseURL:'https://test.invalid/v1',model:'test',settingSources:[],
+    },{protectedQueries:0,toolProtectedQueries:0})),
     { sdkSessionId: '', lifecycle: store },
   );
 
   await collectCompactStream(collectorStream, sessionId, 'compact-ok', generation);
 
-  const { messages } = getMessages(sessionId);
-  const assistant = messages.find((m) => m.role === 'assistant');
+  const history=await readAppHistory(db,sessionId);
+  assert.ok(history);
+  const { messages } = history;
+  const compactCards=messages.filter(m=>m.content.includes('"type":"compact"'));
+  assert.equal(compactCards.length,1,'SDK acknowledgement is not a second summary');
+  const assistant = compactCards[0];
   assert.ok(assistant);
   const blocks = JSON.parse(assistant.content) as Array<Record<string, unknown>>;
   assert.equal(blocks[0]?.type, 'compact');
   assert.equal(blocks[0]?.phase, 'end');
-  assert.equal(blocks[0]?.summary, 'success summary');
+  assert.match(String(blocks[0]?.summary), /success summary/);
   assert.equal(blocks[0]?.error, undefined);
   assert.equal(getSession(sessionId)?.runtime_status, 'idle');
+  assert.deepEqual(getMessages(sessionId).messages,[]);
   registry.dispose();
 });
 

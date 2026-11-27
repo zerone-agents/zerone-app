@@ -1,9 +1,18 @@
 import Database from 'better-sqlite3';
+import { backupBeforeSessionSchema } from '../session-store/pre-schema-backup';
+import { registerSessionStoreWriter } from '../session-store/write-barrier';
 import { createDiagnosticLogger } from '../diagnostic-log';
 import { extractCleanText } from './utils';
-import { setSchemaVersion, CANONICAL_SCHEMA_VERSION } from './schema-version';
+import { getSchemaVersion, setSchemaVersion, CANONICAL_SCHEMA_VERSION } from './schema-version';
+import { installSessionStoreSchema } from '../session-store/schema';
+import { installCloudSyncSchema } from '../sync/v2/schema';
 
 function initDb(db: Database.Database): void {
+  registerSessionStoreWriter(db);
+  if (getSchemaVersion(db) > CANONICAL_SCHEMA_VERSION) {
+    throw new Error('Database uses a newer schema; refusing to downgrade');
+  }
+  backupBeforeSessionSchema(db, CANONICAL_SCHEMA_VERSION);
   db.exec(`
     CREATE TABLE IF NOT EXISTS _migration_lock (
       id INTEGER PRIMARY KEY CHECK(id = 1),
@@ -20,6 +29,21 @@ function initDb(db: Database.Database): void {
   try {
     runMigrations(db);
     ensureFtsIntegrity(db);
+    installSessionStoreSchema(db);
+    installCloudSyncSchema(db);
+    db.exec(`INSERT OR IGNORE INTO cloud_sync_sessions(app_session_id,source_id,current_version,origin)
+      SELECT c.id,i.source_id,1,'pending' FROM chat_sessions c CROSS JOIN cloud_sync_identity i WHERE i.id=1`);
+    db.exec(`
+      CREATE TRIGGER IF NOT EXISTS legacy_import_frozen_insert BEFORE INSERT ON messages
+      WHEN EXISTS(SELECT 1 FROM sdk_imports WHERE app_session_id=new.session_id AND state!='deleted')
+      BEGIN SELECT RAISE(ABORT,'legacy import archive is frozen'); END;
+      CREATE TRIGGER IF NOT EXISTS legacy_import_frozen_update BEFORE UPDATE ON messages
+      WHEN EXISTS(SELECT 1 FROM sdk_imports WHERE app_session_id IN (old.session_id,new.session_id) AND state!='deleted')
+      BEGIN SELECT RAISE(ABORT,'legacy import archive is frozen'); END;
+      CREATE TRIGGER IF NOT EXISTS legacy_import_frozen_delete BEFORE DELETE ON messages
+      WHEN EXISTS(SELECT 1 FROM sdk_imports WHERE app_session_id=old.session_id AND state!='deleted')
+      BEGIN SELECT RAISE(ABORT,'legacy import archive is frozen'); END;
+    `);
     setSchemaVersion(db, CANONICAL_SCHEMA_VERSION);
   } finally {
     db.prepare("UPDATE _migration_lock SET locked = 0 WHERE id = 1").run();

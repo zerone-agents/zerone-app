@@ -18,7 +18,7 @@ import { parseDBDate } from '@/lib/utils';
 interface MessageItemProps {
   message: Message;
   sessionId?: string;
-  onRollback?: (keepUpToRowid: number, promptToRestore?: string | null) => void;
+  onRollback?: (promptToRestore?: string | null) => void;
   canRollback?: boolean;
 }
 
@@ -154,10 +154,10 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
         {isUser && timestamp && (
           <span className="p-1.5 text-xs text-muted-foreground">{timestamp}</span>
         )}
-        {isUser && canRollback && sessionId && onRollback && message._rowid && (
+        {isUser && canRollback && sessionId && onRollback && message.sources?.[0] && (
           <RollbackButton
             sessionId={sessionId}
-            rowid={message._rowid}
+            source={message.sources[0]}
             onRollback={onRollback}
           />
         )}

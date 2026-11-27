@@ -1,46 +1,75 @@
+import { registerNativeFixtureSessions } from './native-session-fixture';
 import assert from 'node:assert/strict';
 import { afterEach, it } from 'node:test';
 import { NextRequest } from 'next/server';
 import { POST as stop } from '../../app/api/chat/interrupt/route';
-import { acquireSessionLock, addMessage, getDb, getMessages, getSession, releaseSessionLock, setSessionRuntimeStatus, StreamGenerationStore } from '../../lib/db';
+import { acquireSessionLock, getDb, getMessages, getSession, releaseSessionLock, setSessionRuntimeStatus, StreamGenerationStore } from '../../lib/db';
 import { createRuntimeCallbacks } from '../../app/api/chat/_runtime-callbacks';
 import { getStreamRegistry } from '../../lib/stream-registry';
 import { collectStreamResponse } from '../../app/api/chat/_stream-collector';
 import type { AgentRuntimeEvent } from '../../types';
+import { createAppSessionRuntime } from '../../lib/session-store/runtime';
+import { appendSessionMessage } from '../../lib/session-store/operations';
+import { readGenerationMessages } from '../../lib/session-store/app-history';
+import { readAppHistory } from '../../lib/session-store/app-history';
+import { appendAppMessage } from '../../lib/session-store/app-operations';
+
+function sdkGeneration(sessionId:string,store:StreamGenerationStore,content?:string,error?:string){
+  getDb().exec("UPDATE sdk_store_control SET cutover_state='active'");
+  return getStreamRegistry().register(sessionId,(_abort,generationId)=>new ReadableStream<AgentRuntimeEvent>({
+    async start(controller){
+      try {
+        const runtime=await createAppSessionRuntime(sessionId,generationId);
+        const sid=runtime.agentOptions.sessionId!;
+        try {
+          if(content) await runtime.run(()=>appendSessionMessage(runtime.store,runtime.coordinator,{appSessionId:sessionId,sessionId:sid,rootSessionId:sid},{role:'assistant',content},true));
+        } finally {await runtime.close();}
+        if(content) controller.enqueue({type:'text',data:content});
+        if(error) controller.enqueue({type:'error',data:error});
+        controller.close();
+      } catch(cause){controller.error(cause);}
+    },
+  }),{sdkSessionId:'',lifecycle:store});
+}
+
+function provedMessages(sessionId:string,generationId:string,store:StreamGenerationStore){
+  const persisted=store.readPersistedGeneration(sessionId,generationId);
+  assert.ok(persisted);
+  const result=readGenerationMessages(getDb(),sessionId,generationId,persisted.proof.commitToken);
+  assert.equal(result.status,200);
+  assert.ok(result.body.messages);
+  return result.body.messages;
+}
 
 afterEach(() => getStreamRegistry().dispose());
+
+async function historyMessages(sessionId:string){
+  const history=await readAppHistory(getDb(),sessionId);
+  assert.ok(history);
+  return history.messages;
+}
 
 it('persists an error-only generation in its proved message history', async () => {
   const sessionId = crypto.randomUUID();
   getDb().prepare('INSERT INTO chat_sessions(id) VALUES (?)').run(sessionId);
+  registerNativeFixtureSessions(getDb());
   const store = new StreamGenerationStore(getDb());
-  const { collectorStream, generation } = getStreamRegistry().register(sessionId, () => new ReadableStream<AgentRuntimeEvent>({
-    start(controller) {
-      controller.enqueue({ type: 'error', data: 'provider unavailable' });
-      controller.close();
-    },
-  }), { sdkSessionId: '', lifecycle: store });
+  const { collectorStream, generation } = sdkGeneration(sessionId,store,undefined,'provider unavailable');
   await collectStreamResponse(collectorStream, sessionId, {}, undefined, generation);
-  const messages = getMessages(sessionId).messages;
+  const messages = provedMessages(sessionId,generation.generationId,store);
   assert.deepEqual(messages.map(({ role, content }) => ({ role, content })), [
     { role: 'error', content: 'provider unavailable' },
   ]);
-  assert.deepEqual(store.readPersistedGeneration(sessionId, generation.generationId)?.messageIds, messages.map(({ id }) => id));
+  assert.deepEqual(getMessages(sessionId).messages,[]);
 });
 
 it('collector commits generation messages and proof before its completion callback', async () => {
   const db = getDb();
   const sessionId = crypto.randomUUID();
   db.prepare('INSERT INTO chat_sessions(id) VALUES (?)').run(sessionId);
+  registerNativeFixtureSessions(db);
   const store = new StreamGenerationStore(db);
-  const registry = getStreamRegistry();
-  const { collectorStream, generation } = registry.register(sessionId, () => new ReadableStream<AgentRuntimeEvent>({
-    start(controller) {
-      controller.enqueue({ type: 'text', data: 'generation answer' });
-      controller.enqueue({ type: 'done', data: '' });
-      controller.close();
-    },
-  }), { sdkSessionId: '', lifecycle: store });
+  const { collectorStream, generation } = sdkGeneration(sessionId,store,'generation answer');
   let callbackProof = false;
   await collectStreamResponse(collectorStream, sessionId, {}, () => {
     callbackProof = store.readPersistedGeneration(sessionId, generation.generationId) !== null;
@@ -48,8 +77,8 @@ it('collector commits generation messages and proof before its completion callba
   const persisted = store.readPersistedGeneration(sessionId, generation.generationId);
   assert.equal(callbackProof, true);
   assert.equal(persisted?.proof.committedThroughSeq, await generation.terminalObserved);
-  assert.equal(persisted?.messageIds.length, 1);
-  assert.equal((db.prepare('SELECT content FROM messages WHERE id = ?').get(persisted!.messageIds[0]) as { content: string }).content, 'generation answer');
+  assert.deepEqual(provedMessages(sessionId,generation.generationId,store).map(message=>message.content),['generation answer']);
+  assert.deepEqual(getMessages(sessionId).messages,[]);
   assert.equal(store.listGenerationInventory(sessionId).inventoryRevision, 3);
 });
 
@@ -59,17 +88,19 @@ it(`collector retains ownership and history order across retries (${boundary ?? 
   const db = getDb();
   const sessionId = crypto.randomUUID();
   db.prepare('INSERT INTO chat_sessions(id) VALUES (?)').run(sessionId);
+  registerNativeFixtureSessions(db);
   assert.equal(acquireSessionLock(sessionId, 'a', 'test'), true);
   setSessionRuntimeStatus(sessionId, 'running');
-  addMessage(sessionId, 'user', 'question A');
+  db.exec("UPDATE sdk_store_control SET cutover_state='active'");
+  await appendAppMessage(sessionId, 'user', 'question A');
   const store = new StreamGenerationStore(db);
-  const { collectorStream, generation } = getStreamRegistry().register(sessionId, () => new ReadableStream<AgentRuntimeEvent>({
-    start(controller) {
-      controller.enqueue({ type: 'text', data: 'must roll back' });
-      controller.close();
-    },
-  }), { sdkSessionId: '', lifecycle: store });
-  db.exec("CREATE TEMP TRIGGER reject_generation_link BEFORE INSERT ON stream_generation_messages BEGIN SELECT RAISE(ABORT, 'simulated proof write failure'); END");
+  const { collectorStream, generation } = sdkGeneration(sessionId,store,'must roll back');
+  let unavailable=true;
+  const prepare=db.prepare;
+  t.mock.method(db,'prepare',function(sql:string){
+    if(unavailable&&sql.startsWith('INSERT INTO sdk_generation_records')) throw Object.assign(new Error('simulated SQLite busy'),{code:'SQLITE_BUSY'});
+    return prepare.call(db,sql);
+  });
   let completions = 0;
   if (boundary && boundary !== 'stop') {
     const callbacks = createRuntimeCallbacks(sessionId);
@@ -95,34 +126,28 @@ it(`collector retains ownership and history order across retries (${boundary ?? 
     assert.equal(acquireSessionLock(sessionId, 'b', 'test'), false, 'B cannot append before A is saved');
     if (boundary) assert.equal(getSession(sessionId)?.runtime_status, boundary === 'stop' ? 'running' : 'steering');
     assert.equal(store.readPersistedGeneration(sessionId, generation.generationId), null);
-    assert.deepEqual(getMessages(sessionId).messages.map(message => message.content), ['question A']);
+    assert.deepEqual(getMessages(sessionId).messages, []);
+    assert.deepEqual((await historyMessages(sessionId)).map(message=>message.content),['question A','must roll back']);
     assert.equal(store.listGenerationInventory(sessionId).activeGeneration?.state, 'terminal-awaiting-persist');
     t.mock.timers.tick(1000);
     await new Promise<void>(resolve => setImmediate(resolve));
     assert.equal(completions, 0);
     assert.equal(store.readPersistedGeneration(sessionId, generation.generationId), null);
   } finally {
-    db.exec('DROP TRIGGER reject_generation_link');
+    unavailable=false;
   }
   t.mock.timers.tick(2000);
   await collecting;
-  const persisted = store.readPersistedGeneration(sessionId, generation.generationId);
-  assert.equal(persisted?.messageIds.length, 1);
-  assert.equal(getMessages(sessionId).messages[1]?.content, 'must roll back');
+  assert.deepEqual(provedMessages(sessionId,generation.generationId,store).map(message=>message.content),['must roll back']);
   t.mock.timers.tick(60000);
-  assert.equal(getMessages(sessionId).messages.length, 2);
+  assert.equal((await historyMessages(sessionId)).length, 2);
   assert.equal(completions, 1);
   assert.equal(getSession(sessionId)?.runtime_status, 'idle');
   assert.equal(acquireSessionLock(sessionId, 'b', 'test'), true);
-  addMessage(sessionId, 'user', 'question B');
-  const next = getStreamRegistry().register(sessionId, () => new ReadableStream<AgentRuntimeEvent>({
-    start(controller) {
-      controller.enqueue({ type: 'text', data: 'answer B' });
-      controller.close();
-    },
-  }), { sdkSessionId: '', lifecycle: store });
+  await appendAppMessage(sessionId, 'user', 'question B');
+  const next = sdkGeneration(sessionId,store,'answer B');
   await collectStreamResponse(next.collectorStream, sessionId, {}, () => { releaseSessionLock(sessionId, 'b'); }, next.generation);
-  assert.deepEqual(getMessages(sessionId).messages.map(message => message.content),
+  assert.deepEqual((await historyMessages(sessionId)).map(message => message.content),
     ['question A', 'must roll back', 'question B', 'answer B']);
 });
 }
@@ -132,14 +157,14 @@ it('ends persistence waiting without resurrecting a deleted session', async t =>
   const db = getDb();
   const sessionId = crypto.randomUUID();
   db.prepare('INSERT INTO chat_sessions(id) VALUES (?)').run(sessionId);
+  registerNativeFixtureSessions(db);
   const store = new StreamGenerationStore(db);
-  const { collectorStream, generation } = getStreamRegistry().register(sessionId, () => new ReadableStream<AgentRuntimeEvent>({
-    start(controller) {
-      controller.enqueue({ type: 'text', data: 'unsaved' });
-      controller.close();
-    },
-  }), { sdkSessionId: '', lifecycle: store });
-  db.exec("CREATE TEMP TRIGGER reject_deleted_generation BEFORE INSERT ON stream_generation_messages BEGIN SELECT RAISE(ABORT, 'save unavailable'); END");
+  const { collectorStream, generation } = sdkGeneration(sessionId,store,'unsaved');
+  const prepare=db.prepare;
+  const injected=t.mock.method(db,'prepare',function(sql:string){
+    if(sql.startsWith('INSERT INTO sdk_generation_records')) throw Object.assign(new Error('simulated SQLite busy'),{code:'SQLITE_BUSY'});
+    return prepare.call(db,sql);
+  });
   let completed = false;
   const collecting = collectStreamResponse(collectorStream, sessionId, {}, () => { completed = true; }, generation);
   try {
@@ -151,26 +176,21 @@ it('ends persistence waiting without resurrecting a deleted session', async t =>
     assert.equal(completed, true);
     assert.deepEqual(getMessages(sessionId).messages, []);
   } finally {
-    db.exec('DROP TRIGGER reject_deleted_generation');
+    injected.mock.restore();
   }
 });
 
 it('persists partial assistant content followed by the original structured runtime error', async () => {
   const sessionId = crypto.randomUUID();
   getDb().prepare('INSERT INTO chat_sessions(id) VALUES (?)').run(sessionId);
+  registerNativeFixtureSessions(getDb());
   const store = new StreamGenerationStore(getDb());
   const error = JSON.stringify({ errorCode: 'chat.error.streamInterrupted' });
-  const { collectorStream, generation } = getStreamRegistry().register(sessionId, () => new ReadableStream<AgentRuntimeEvent>({
-    start(controller) {
-      controller.enqueue({ type: 'text', data: 'partial answer' });
-      controller.enqueue({ type: 'error', data: error });
-      controller.close();
-    },
-  }), { sdkSessionId: '', lifecycle: store });
+  const { collectorStream, generation } = sdkGeneration(sessionId,store,'partial answer',error);
   await collectStreamResponse(collectorStream, sessionId, {}, undefined, generation);
-  const messages = getMessages(sessionId).messages;
+  const messages = provedMessages(sessionId,generation.generationId,store);
   assert.deepEqual(messages.map(({ role, content }) => ({ role, content })), [
     { role: 'assistant', content: 'partial answer' }, { role: 'error', content: error },
   ]);
-  assert.deepEqual(store.readPersistedGeneration(sessionId, generation.generationId)?.messageIds, messages.map(({ id }) => id));
+  assert.deepEqual(getMessages(sessionId).messages,[]);
 });

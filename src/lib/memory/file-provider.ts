@@ -1,5 +1,9 @@
 import { EventEmitter } from 'node:events';
 import { getDb } from '../db';
+import { readAppHistory } from '../session-store/app-history';
+import { searchableText } from '../session-store/app-search';
+import { assertSessionStoreReady } from '../session-store/cutover';
+import { searchMemoryHistory } from '../session-store/memory-search';
 import type {
   MemoryEntry,
   MemorySearchResult,
@@ -16,10 +20,6 @@ import { defaultMemoryWorkspaceResolver } from '@zerone-agent/agent-sdk';
 import { getMemoryService } from './service';
 
 type MemoryFootprintSource = 'session' | 'summary' | 'dreaming';
-
-function isFtsQuerySyntaxError(error: unknown): boolean {
-  return error instanceof Error && /fts5.*(?:syntax|parser)|syntax error near/i.test(error.message);
-}
 
 export interface MemoryChangedEvent {
   agentName: string;
@@ -289,70 +289,12 @@ export class FileMemoryProvider {
   }
 
   async search(query: string, opts?: { limit?: number; offset?: number; dateFrom?: string; dateTo?: string }): Promise<MemorySearchResult[]> {
-    const trimmed = query.trim();
-    if (!trimmed) {
-      throw new Error('Search query cannot be empty.');
-    }
-    try {
-      const db = getDb();
-      const conditions: string[] = [];
-      const params: (string | number)[] = [];
-
-      if (opts?.dateFrom) {
-        conditions.push('created_at >= ?');
-        params.push(opts.dateFrom);
-      }
-      if (opts?.dateTo) {
-        conditions.push('created_at <= ?');
-        params.push(opts.dateTo);
-      }
-
-      const limit = opts?.limit ?? 10;
-      const offset = opts?.offset ?? 0;
-      const search = (where: string, searchParams: (string | number)[], orderBy: string) => db.prepare(`
-        SELECT message_id, clean_text AS content, session_id, role, created_at
-        FROM message_texts
-        WHERE ${where}${conditions.length ? ` AND ${conditions.join(' AND ')}` : ''}
-        ORDER BY ${orderBy}
-        LIMIT ? OFFSET ?
-      `).all(...searchParams, ...params, limit, offset) as Array<{
-        message_id: string;
-        content: string | null;
-        session_id: string;
-        role: string | null;
-        created_at: string | null;
-      }>;
-
-      let rows: ReturnType<typeof search> = [];
-      try {
-        rows = search('message_texts MATCH ?', [trimmed], 'rank');
-      } catch (error) {
-        if (!isFtsQuerySyntaxError(error)) throw error;
-      }
-      if (!rows.length) {
-        // Fall back for CJK fragments and natural-language punctuation such as
-        // "1/3", which SQLite FTS5 otherwise treats as query syntax.
-        rows = search('instr(clean_text, ?) > 0', [trimmed], 'created_at DESC, message_id ASC');
-      }
-      return rows.map((r) => ({
-        messageId: r.message_id,
-        content: r.content ?? '',
-        sessionId: r.session_id,
-        role: r.role ?? '',
-        createdAt: r.created_at ?? '',
-      }));
-    } catch (err: unknown) {
-      if (err instanceof Error && /fts5|syntax error|no such column|unable to find|parser/i.test(err.message)) {
-        throw new Error(`Search syntax error: "${trimmed}" is not a valid search query. Use natural-language keywords such as "React" or "performance optimization".`);
-      }
-      throw err;
-    }
+    return searchMemoryHistory(getDb(), query, opts);
   }
 
   async listSessions(opts?: { dateFrom?: string; dateTo?: string; limit?: number; offset?: number }): Promise<SessionInfo[]> {
     const db = getDb();
-    let sql = `SELECT cs.id, cs.title, cs.model, cs.created_at AS created_at,
-      (SELECT COUNT(*) FROM messages m WHERE m.session_id = cs.id) AS message_count
+    let sql = `SELECT cs.id, cs.title, cs.model, cs.created_at AS created_at
       FROM chat_sessions cs
       WHERE cs.hidden = 0`;
     const params: (string | number)[] = [];
@@ -374,45 +316,62 @@ export class FileMemoryProvider {
       title: string;
       model: string;
       created_at: string;
-      message_count: number;
     }>;
-    return rows.map((r) => ({
+    return Promise.all(rows.map(async (r) => ({
       id: r.id,
       title: r.title,
       model: r.model || undefined,
       createdAt: r.created_at,
-      messageCount: r.message_count,
-    }));
+      messageCount: (await this.getMessages(r.id, { limit: Number.MAX_SAFE_INTEGER })).length,
+    })));
+  }
+
+  async getLatestMessage(sessionId: string): Promise<MessageInfo | undefined> {
+    const messages = await this.getMessages(sessionId, { limit: Number.MAX_SAFE_INTEGER });
+    return messages.reduce<MessageInfo | undefined>((latest, message) =>
+      !latest || Date.parse(message.createdAt) >= Date.parse(latest.createdAt) ? message : latest, undefined);
+  }
+
+  async getMessagesAfterTime(sessionId: string, afterTime: string): Promise<Array<{ role: string; content: string }>> {
+    const after = Date.parse(afterTime);
+    if (!Number.isFinite(after)) throw new RangeError('Invalid summary checkpoint');
+    const messages = await this.getMessages(sessionId, { limit: Number.MAX_SAFE_INTEGER });
+    return messages.filter(message => Date.parse(message.createdAt) > after)
+      .map(message => ({ role: message.role, content: searchableText(message.content) }))
+      .filter(message => message.content.trim().length > 0);
+  }
+
+  async getRecentMessages(limit: number): Promise<Array<{ role: string; content: string; created_at: string }>> {
+    const db = getDb();
+    assertSessionStoreReady(db);
+    if (!Number.isSafeInteger(limit) || limit < 0) throw new RangeError('Invalid recent-message limit');
+    if (limit === 0) return [];
+    const sessions = db.prepare("SELECT id FROM chat_sessions WHERE hidden=0 AND status='active' ORDER BY id").all() as Array<{ id: string }>;
+    const messages: MessageInfo[] = [];
+    for (const session of sessions) {
+      messages.push(...await this.getMessages(session.id, { limit: Number.MAX_SAFE_INTEGER }));
+    }
+    return messages
+      .map(message => ({ ...message, content: searchableText(message.content) }))
+      .filter(message => message.content.trim().length > 0)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id))
+      .slice(0, limit)
+      .map(message => ({ role: message.role, content: message.content, created_at: message.createdAt }));
   }
 
   async getMessages(sessionId: string, opts?: { dateFrom?: string; dateTo?: string; limit?: number }): Promise<MessageInfo[]> {
-    const db = getDb();
-    let sql = 'SELECT id, role, content, created_at AS created_at FROM messages WHERE session_id = ?';
-    const params: (string | number)[] = [sessionId];
-
-    if (opts?.dateFrom) {
-      sql += ' AND created_at >= ?';
-      params.push(opts.dateFrom);
-    }
-    if (opts?.dateTo) {
-      sql += ' AND created_at <= ?';
-      params.push(opts.dateTo);
-    }
-
-    sql += ' ORDER BY created_at ASC LIMIT ?';
-    params.push(opts?.limit ?? 50);
-
-    const rows = db.prepare(sql).all(...params) as Array<{
-      id: string;
-      role: string;
-      content: string;
-      created_at: string;
-    }>;
-    return rows.map((r) => ({
-      id: r.id,
-      role: r.role,
-      content: r.content,
-      createdAt: r.created_at,
-    }));
+    const history = await readAppHistory(getDb(), sessionId, { limit: Number.MAX_SAFE_INTEGER });
+    return (history?.messages ?? [])
+      .filter(message => (message.role === 'user' || message.role === 'assistant')
+        && ('sources' in message)
+        && (!opts?.dateFrom || message.created_at >= opts.dateFrom)
+        && (!opts?.dateTo || message.created_at <= opts.dateTo))
+      .slice(0, opts?.limit ?? 50)
+      .map(message => ({
+        id: message.id,
+        role: message.role,
+        content: message.content,
+        createdAt: message.created_at,
+      }));
   }
 }

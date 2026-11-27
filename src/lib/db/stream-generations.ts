@@ -179,15 +179,37 @@ export class StreamGenerationStore {
   }
 
   /** Mark every generation whose live producer vanished before durable commit. */
-  interruptUncommittedGenerations(interruptedAt: number): number {
+  commitGenerationReferences(proof: PersistedProof, finalize: (db: Database.Database) => void): void {
+    identifier(proof.commitToken); sequence(proof.committedThroughSeq);
+    this.mutate(proof.sessionId, () => {
+      const row = this.row(proof.sessionId, proof.generationId);
+      if (!row || row.terminal_seq !== proof.committedThroughSeq) throw new Error('Proof does not match terminal sequence');
+      if (row.interrupted_at !== null) throw new Error('Interrupted generation cannot be committed');
+      if (row.commit_token !== null) {
+        if (row.commit_token !== proof.commitToken) throw new Error('Conflicting commit token');
+        return;
+      }
+      finalize(this.db);
+      this.db.prepare("UPDATE stream_generations SET state='persisted-awaiting-reconciliation',commit_token=?,committed_through_seq=? WHERE session_id=? AND generation_id=?")
+        .run(proof.commitToken,proof.committedThroughSeq,proof.sessionId,proof.generationId);
+      this.advance(proof.sessionId);
+    });
+  }
+
+  /** Mark every generation whose live producer vanished before durable commit. */
+  interruptUncommittedGenerations(interruptedAt: number, staleLegacyOnly = false): number {
     sequence(interruptedAt);
-    const sessions = this.db.prepare("SELECT DISTINCT session_id FROM stream_generations WHERE interrupted_at IS NULL AND commit_token IS NULL AND state IN ('running', 'terminal-awaiting-persist')")
-      .all() as { session_id: string }[];
+    const filter = staleLegacyOnly ? ` AND NOT EXISTS (SELECT 1 FROM sdk_generation_control g WHERE g.app_session_id=stream_generations.session_id AND g.generation_id=stream_generations.generation_id)
+      AND NOT EXISTS (SELECT 1 FROM session_runtime_locks l WHERE l.session_id=stream_generations.session_id AND l.expires_at>?)
+      AND NOT EXISTS (SELECT 1 FROM sdk_session_bindings b JOIN sdk_root_leases l ON l.root_session_id=b.root_session_id WHERE b.app_session_id=stream_generations.session_id AND l.expires_at_ms>?)` : '';
+    const params = staleLegacyOnly ? [new Date(interruptedAt).toISOString().replace('T',' ').split('.')[0], interruptedAt] : [];
+    const sessions = this.db.prepare("SELECT DISTINCT session_id FROM stream_generations WHERE interrupted_at IS NULL AND commit_token IS NULL AND state IN ('running', 'terminal-awaiting-persist')" + filter)
+      .all(...params) as { session_id: string }[];
     let changed = 0;
     for (const { session_id: sessionId } of sessions) {
       changed += this.mutate(sessionId, () => {
-        const result = this.db.prepare("UPDATE stream_generations SET interrupted_at = ? WHERE session_id = ? AND interrupted_at IS NULL AND commit_token IS NULL AND state IN ('running', 'terminal-awaiting-persist')")
-          .run(interruptedAt, sessionId);
+        const result = this.db.prepare("UPDATE stream_generations SET interrupted_at = ? WHERE session_id = ? AND interrupted_at IS NULL AND commit_token IS NULL AND state IN ('running', 'terminal-awaiting-persist')" + filter)
+          .run(interruptedAt, sessionId, ...params);
         if (result.changes) this.advance(sessionId);
         return result.changes;
       });
@@ -201,8 +223,10 @@ export class StreamGenerationStore {
     return this.db.transaction(() => {
       const row = this.row(sessionId, generationId);
       if (!row || row.commit_token === null || row.committed_through_seq === null) return null;
-      const messages = this.db.prepare('SELECT message_id FROM stream_generation_messages WHERE session_id = ? AND generation_id = ? ORDER BY ordinal')
-        .all(sessionId, generationId) as { message_id: string }[];
+      const sdk = this.db.prepare('SELECT 1 FROM sdk_generation_control WHERE app_session_id=? AND generation_id=?').get(sessionId,generationId);
+      const messages = sdk
+        ? this.db.prepare('SELECT record_id AS message_id FROM sdk_generation_records WHERE app_session_id=? AND generation_id=? ORDER BY ordinal').all(sessionId,generationId) as {message_id:string}[]
+        : this.db.prepare('SELECT message_id FROM stream_generation_messages WHERE session_id = ? AND generation_id = ? ORDER BY ordinal').all(sessionId, generationId) as {message_id:string}[];
       return {
         proof: { sessionId, generationId, committedThroughSeq: row.committed_through_seq, commitToken: row.commit_token },
         messageIds: messages.map(message => message.message_id), reconciledAt: row.reconciled_at,

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { closeDb, createSession, addMessage } from '../../lib/db';
+import { closeDb, createSession, getDb } from '../../lib/db';
+import { appendAppMessage } from '../../lib/session-store/app-operations';
 import { FileMemoryProvider } from '../../lib/memory/file-provider';
 import { MemoryStore } from '../../lib/memory/store';
 
@@ -34,8 +35,10 @@ describe('CJK search fallback', () => {
   });
 
   it('finds a Chinese substring in session messages', async () => {
+    getDb().exec("UPDATE sdk_store_control SET cutover_state='active'");
     const session = createSession('CJK search');
-    const message = addMessage(session.id, 'user', '课程题：福特T型车售价约为当时美国同类车型的1/3。');
+    getDb().exec("UPDATE sdk_store_control SET cutover_state='active'");
+    const message = await appendAppMessage(session.id, 'user', '课程题：福特T型车售价约为当时美国同类车型的1/3。');
     const provider = new FileMemoryProvider();
 
     assert.equal((await provider.search('福特'))[0]?.messageId, message.id);

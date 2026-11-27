@@ -30,6 +30,17 @@ import { ensureMcpConfigExample } from '../src/lib/mcp-config-example';
 import { ensureSkillExample } from '../src/lib/skill-configuration';
 import { ensureUserAgentsMd } from '../src/lib/personalization';
 import { getDeploymentConfig, initializeDeploymentConfig } from './deployment-config';
+import { captureSyncConfig } from './cloud-sync-context';
+import { resolveSyncConfig } from '../src/lib/sync/sync-engine';
+import { activateSessionStore } from '../src/lib/session-store/activate';
+import { assertExclusiveDesktopStorageStartup } from './session-storage-startup';
+import { resolveDataDirectory } from '../src/lib/data-directory';
+import { getDb as getSyncDb } from '../src/lib/db/connection';
+import { reconcileSyncAccount } from '../src/lib/sync/v2/bindings';
+import { stopSyncScheduler } from '../src/lib/sync/sync-scheduler';
+import { createSyncConfigurationService, type SyncSelection } from '../src/lib/sync/v2/configuration';
+import { FetchSyncTransport } from '../src/lib/sync/v2/transport';
+import type { TargetKey } from '../src/lib/sync/v2/protocol';
 import { consumeDesktopPreviewCredential } from '../src/lib/preview-window-auth';
 import { installPreviewRequestInterceptor } from './preview-request-interceptor';
 
@@ -106,6 +117,7 @@ function sanitizedProcessEnv(): Record<string, string> {
 }
 
 let mainWindow: BrowserWindow | null = null;
+let initialServerReady = false;
 let serverProcess: Electron.UtilityProcess | null = null;
 let serverPort: number | null = null;
 let wsServerPort: number | null = null;
@@ -144,9 +156,31 @@ if (isDev) {
 const autoStartManager = new AutoStartManager();
 const isAutoStartMode = autoStartManager.isAutoStartLaunch();
 
+function currentCloudSyncConfig() {
+  return captureSyncConfig({ getState: getAuthState, getToken: getAccessToken, apiUrl: getDeploymentConfig().hubUrl, resolve: resolveSyncConfig });
+}
+
+function cloudSyncConfiguration() {
+  return createSyncConfigurationService(getSyncDb(), {
+    account: () => {
+      const state = getAuthState();
+      return state.status === 'authenticated' ? { origin: new URL(getDeploymentConfig().hubUrl).origin, tenantId: state.user.tenant_id, userId: state.user.id } : null;
+    },
+    context: () => captureSyncConfig({ getState: getAuthState, getToken: getAccessToken, apiUrl: getDeploymentConfig().hubUrl,
+      resolve: (token, url, user) => { const origin = new URL(url).origin; return { target: { origin, serverIdentity: origin, tenantId: user.tenant_id, userId: user.id }, credentials: { token } }; } }),
+    transport: new FetchSyncTransport(),
+  });
+}
+
 async function initializeAuthenticationAfterServerReady(): Promise<AuthState> {
   if (!authStateSubscribed) {
     await subscribeToAuthState((nextState) => {
+      if (nextState.status === 'authenticated') {
+        reconcileSyncAccount(getSyncDb(), { origin: new URL(getDeploymentConfig().hubUrl).origin, tenantId: nextState.user.tenant_id, userId: nextState.user.id });
+      } else if (nextState.status === 'signed_out' || nextState.status === 'misconfigured') {
+        stopSyncScheduler();
+        reconcileSyncAccount(getSyncDb(), null);
+      }
       mainWindow?.webContents.send('auth:state-changed', nextState);
     });
     authStateSubscribed = true;
@@ -571,6 +605,7 @@ function destroyTray(): void {
  * Show the existing hidden window or create a new one.
  */
 function showOrRestoreWindow(): void {
+  if (!initialServerReady) return;
   if (mainWindow) {
     restoreMainWindowSize(mainWindow);
     mainWindow.show();
@@ -734,7 +769,7 @@ function startServer(port: number, wsPort: number): Electron.UtilityProcess {
     HOSTNAME: '127.0.0.1',
     ZERONE: '1',
     ZERONE_WS_PORT: String(wsPort),
-    ZERONE_DATA_DIR: path.join(home, '.zerone'),
+    ZERONE_DATA_DIR: resolveDataDirectory(),
     ZERONE_CRON_SHUTDOWN_TOKEN: cronShutdownToken,
     ZERONE_PREVIEW_REQUEST_CREDENTIAL: previewRequestCredential,
     HOME: home,
@@ -1181,6 +1216,7 @@ app.on('open-url', (event, url) => {
 // ── App ready ──
 
 app.whenReady().then(async () => {
+  if (!gotTheLock) return;
   installPreviewRequestInterceptor(session.defaultSession.webRequest, {
     port: () => serverPort,
     authenticated: () => getAuthState().status === 'authenticated',
@@ -1442,18 +1478,28 @@ app.whenReady().then(async () => {
   });
 
   // --- Sync IPC handlers ---
+  ipcMain.handle('sync:configuration', () => cloudSyncConfiguration().read());
+  ipcMain.handle('sync:configure', async (_event, selection: SyncSelection) => {
+    try {
+      const configuration = await cloudSyncConfiguration().configure(selection);
+      const { startSyncScheduler } = await import('../src/lib/sync/sync-scheduler');
+      startSyncScheduler(currentCloudSyncConfig);
+      return { ok: true, configuration };
+    } catch (error) { return { ok: false, error: error instanceof Error ? error.message : 'sync_unavailable' }; }
+  });
+  ipcMain.handle('sync:pause', (_event, target: TargetKey) => {
+    try {
+      cloudSyncConfiguration().pause(target);
+      stopSyncScheduler();
+      return { ok: true };
+    } catch (error) { return { ok: false, error: error instanceof Error ? error.message : 'sync_unavailable' }; }
+  });
   ipcMain.handle('sync:start', async () => {
     try {
-      const { loadTokens } = await import('./auth');
-      const { getAgentsApiUrl } = await import('./config');
-      const tokens = await loadTokens();
-      if (!tokens) {
-        console.log('[main] sync:start skipped: no tokens');
-        return { ok: false, error: 'no_tokens' };
-      }
-      const apiUrl = getAgentsApiUrl();
       const { startSyncScheduler } = await import('../src/lib/sync/sync-scheduler');
-      startSyncScheduler(tokens.accessToken, apiUrl);
+      const config = await currentCloudSyncConfig();
+      if (!config) return { ok: false, error: 'sync_not_authorized' };
+      startSyncScheduler(currentCloudSyncConfig);
       return { ok: true };
     } catch (err) {
       console.error('[main] sync:start failed:', err);
@@ -1474,15 +1520,10 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('sync:now', async () => {
     try {
-      const { loadTokens } = await import('./auth');
-      const { getAgentsApiUrl } = await import('./config');
-      const tokens = await loadTokens();
-      if (!tokens) {
-        return { ok: false, error: 'no_tokens' };
-      }
-      const apiUrl = getAgentsApiUrl();
       const { syncNow } = await import('../src/lib/sync/sync-scheduler');
-      await syncNow(tokens.accessToken, apiUrl);
+      const config = await currentCloudSyncConfig();
+      if (!config) return { ok: false, error: 'sync_not_authorized' };
+      await syncNow(config);
       return { ok: true };
     } catch (err) {
       console.error('[main] sync:now failed:', err);
@@ -1754,6 +1795,7 @@ app.whenReady().then(async () => {
       port = 3000;
       serverPort = port;
       await waitForServer(port);
+      initialServerReady = true;
       void initializeAuthenticationAfterServerReady().catch((error) => {
         console.error('[main] Authentication initialization failed:', error);
       });
@@ -1762,6 +1804,29 @@ app.whenReady().then(async () => {
         createWindow(`http://127.0.0.1:${port}`);
       }
     } else {
+      const assertExclusiveStartup = () => assertExclusiveDesktopStorageStartup({
+        packaged: app.isPackaged, ownsSingleInstanceLock: app.hasSingleInstanceLock(),
+        serverRunning: !!serverProcess, customUserDataProfile: app.commandLine.hasSwitch('user-data-dir'),
+      });
+      // Complete storage upgrade before the server, scheduler or agents can start.
+      while (true) {
+        try {
+          assertExclusiveStartup();
+          const directory = resolveDataDirectory();
+          await activateSessionStore(getSyncDb(), {
+            backupParent: path.join(directory, 'backups'),
+            legacyRoot: path.join(process.env.HOME ?? process.env.USERPROFILE ?? os.homedir(), '.agents', 'sessions'),
+            assertExclusiveStartup,
+          });
+          break;
+        } catch (error) {
+          mainDiagnosticLog.error('session-storage-upgrade-failed', error);
+          const result = await dialog.showMessageBox({ type: 'error', title: t('storageUpgrade.title'),
+            message: t('storageUpgrade.failed'), detail: t('storageUpgrade.help'),
+            buttons: [t('legacy.retry'), t('storageUpgrade.quit')], defaultId: 0, cancelId: 1 });
+          if (result.response !== 0) { app.quit(); return; }
+        }
+      }
       port = await getPort();
       const wsPort = await getWebSocketPort();
       console.log(`Starting server on port ${port}...`);
@@ -1776,6 +1841,7 @@ app.whenReady().then(async () => {
 
       // Wait for server in background, then navigate to real URL
       await waitForServer(port);
+      initialServerReady = true;
       console.log('Server is ready');
       void initializeAuthenticationAfterServerReady().catch((error) => {
         console.error('[main] Authentication initialization failed:', error);
@@ -1851,6 +1917,8 @@ app.on('window-all-closed', () => {
 });
 
 app.on('activate', async () => {
+  // The initial startup owns storage activation and server launch, including retries.
+  if (!initialServerReady) return;
   if (mainWindow) {
     mainWindow.show();
     mainWindow.focus();

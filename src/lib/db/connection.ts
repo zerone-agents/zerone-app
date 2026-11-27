@@ -7,8 +7,10 @@ import { resetStaleRuntimeState } from './locks';
 import { shouldResetStaleRuntimeState } from './runtime-startup';
 import { createDiagnosticLogger } from '../diagnostic-log';
 import { ensureDeploymentBinding, resolveServerDeploymentBinding } from './deployment-binding';
+import { settleBeforeShutdown } from './shutdown';
 
 function getDbPath(): string {
+  // Desktop resolves relative overrides before launching the server, whose cwd differs.
   const dataDir = process.env.ZERONE_DATA_DIR || path.join(os.homedir(), '.zerone');
   return path.join(dataDir, 'zerone.db');
 }
@@ -40,7 +42,7 @@ export function getDb(): Database.Database {
 
     db = new Database(dbPath);
     db.pragma('journal_mode = WAL');
-    db.pragma('synchronous = NORMAL');
+    db.pragma('synchronous = FULL');
     db.pragma('foreign_keys = ON');
     db.pragma('busy_timeout = 5000');
     try {
@@ -56,9 +58,8 @@ export function getDb(): Database.Database {
       throw error;
     }
 
-    // Server process startup: any non-idle runtime state from a previous
-    // (killed/crashed) server process is now stale, because the in-memory
-    // StreamRegistry has been reset. Reconcile DB state accordingly.
+    // An empty local registry does not imply another process's lease is stale.
+    // Reconcile expired legacy work without discarding SDK recovery evidence.
     const resetPaths = getResetRuntimeDbPaths();
     if (shouldResetStaleRuntimeState(process.env) && !resetPaths.has(currentPath)) {
       try {
@@ -88,33 +89,36 @@ export function closeDb(): void {
 function registerShutdownHandlers(): void {
   let shuttingDown = false;
 
-  const shutdown = () => {
+  const shutdown = async () => {
     if (shuttingDown) return;
     shuttingDown = true;
     try {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       const { closeAllConversations } = require('../conversation-registry');
-      closeAllConversations();
-    } catch {
-      // best effort
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { closeSessionRuntimes } = require('../session-store/lifecycle') as typeof import('../session-store/lifecycle');
+      const result = await settleBeforeShutdown(async () => {
+        const results = await Promise.allSettled([closeSessionRuntimes(), closeAllConversations()]);
+        const failed = results.filter((value): value is PromiseRejectedResult => value.status === 'rejected');
+        if (failed.length) throw new AggregateError(failed.map(value => value.reason), 'shutdown settlement failed');
+      }, closeDb);
+      if (result === 'timeout') {
+        console.error('[db] Shutdown settlement timed out; journal recovery is required');
+        process.exitCode = 1;
+      }
+    } catch (error) {
+      console.error('[db] Shutdown settlement failed:', error);
+      process.exitCode = 1;
     }
-    closeDb();
   };
 
-  process.on('exit', shutdown);
-  process.on('SIGTERM', () => {
-    shutdown();
-    process.exit(0);
-  });
-  process.on('SIGINT', () => {
-    shutdown();
-    process.exit(0);
-  });
+  // The exit event cannot await. No pending callback runs after this fallback.
+  process.on('exit', closeDb);
+  const signal = () => { if (!shuttingDown) void shutdown().finally(() => process.exit(process.exitCode ?? 0)); };
+  process.on('SIGTERM', signal);
+  process.on('SIGINT', signal);
   if (process.platform === 'win32') {
-    process.on('SIGHUP', () => {
-      shutdown();
-      process.exit(0);
-    });
+    process.on('SIGHUP', signal);
   }
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback, useSyncExternalStore } from "react";
-import { type Icon, Archive, BatteryWarning, Gear, Plug, Info, Keyboard, UserCircle } from "@/components/ui/icon";
+import { type Icon, Archive, BatteryWarning, CloudArrowUp, Gear, Plug, Info, Keyboard, UserCircle } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { GeneralSection } from "./GeneralSection";
@@ -10,11 +10,12 @@ import { AboutSection } from "./AboutSection";
 import { ArchiveSection } from "./ArchiveSection";
 import { ShortcutsSection } from "./ShortcutsSection";
 import { PersonalizationSection } from "./PersonalizationSection";
+import { CloudSyncSection } from './CloudSyncSection';
 import { useTranslation } from "@/hooks/useTranslation";
 import type { TranslationKey } from "@/i18n";
 import { useAppActivityKeepaliveBatteryWarning } from "@/hooks/useAppActivityKeepaliveBatteryWarning";
 
-type Section = "general" | "personalization" | "shortcuts" | "providers" | "archive" | "about";
+type Section = "general" | "personalization" | "shortcuts" | "providers" | "archive" | "cloud-sync" | "about";
 
 interface SidebarItem {
   id: Section;
@@ -28,6 +29,7 @@ const sidebarItems: SidebarItem[] = [
   { id: "providers", label: "Providers", icon: Plug },
   { id: "shortcuts", label: "Shortcuts", icon: Keyboard },
   { id: "archive", label: "Archive", icon: Archive },
+  { id: "cloud-sync", label: "CloudSync", icon: CloudArrowUp },
   { id: "about", label: "About", icon: Info },
 ];
 
@@ -63,6 +65,7 @@ export function SettingsLayout() {
     'Shortcuts': 'settings.shortcuts',
     'Providers': 'settings.providers',
     'Archive': 'sessions.archiveManagement',
+    'CloudSync': 'cloudSync.title',
     'About': 'settings.about',
   };
 
@@ -113,6 +116,7 @@ export function SettingsLayout() {
           {activeSection === "shortcuts" && <ShortcutsSection />}
           {activeSection === "providers" && <ProviderManager />}
           {activeSection === "archive" && <ArchiveSection />}
+          {activeSection === "cloud-sync" && <CloudSyncSection />}
           {activeSection === "about" && <AboutSection />}
         </div>
       </div>

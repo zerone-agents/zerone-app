@@ -1,88 +1,28 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSession, createSession, updateSdkSessionId } from '@/lib/db';
-import { getMessageSdkIdByRowid, copyMessagesToSession } from '@/lib/db/messages';
+import { WriteNotAuthorizedError } from '@zerone-agent/agent-sdk/store';
+import { getSession } from '@/lib/db';
+import { MessageVersionConflict } from '@/lib/session-store/app-operations';
+import { forkAppSession } from '@/lib/session-store/app-fork';
+import type { MessageIdentity } from '@/lib/session-store/types';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+function isIdentity(value: unknown): value is MessageIdentity {
+  return !!value && typeof value === 'object' && ['sessionId','branchId','messageId','recordId'].every(key => typeof (value as Record<string, unknown>)[key] === 'string' && (value as Record<string, unknown>)[key] !== '');
+}
+
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { sessionId, rowid } = body;
-
-    if (!sessionId || !rowid) {
-      return NextResponse.json(
-        { success: false, error: 'sessionId and rowid are required' },
-        { status: 400 },
-      );
+    if (!body || typeof body.sessionId !== 'string' || !body.sessionId || !isIdentity(body.source) || Object.hasOwn(body,'rowid')) {
+      return NextResponse.json({success:false,error:'sessionId and exact source identity required'}, {status:400});
     }
-
-    const session = getSession(sessionId);
-    if (!session) {
-      return NextResponse.json(
-        { success: false, error: 'Session not found' },
-        { status: 404 },
-      );
-    }
-
-    const { getDb } = await import('@/lib/db');
-    const db = getDb();
-
-    const now = new Date().toISOString().replace('T', ' ').split('.')[0];
-    const sourceIsStreaming = !!db.prepare(
-      "SELECT 1 FROM session_runtime_locks WHERE session_id = ? AND expires_at > ? LIMIT 1"
-    ).get(sessionId, now);
-
-    const sdkSessionId = session.sdk_session_id;
-    const sdkMessageId = getMessageSdkIdByRowid(rowid);
-    let sdkForked = false;
-    let forkedId: string | null = null;
-
-    if (!sourceIsStreaming && sdkSessionId && sdkMessageId) {
-      try {
-        const { forkSession } = await import('@zerone-agent/agent-sdk');
-        forkedId = await forkSession(
-          { sessionId: sdkSessionId, messageId: sdkMessageId },
-          undefined,
-          { preserveIds: true },
-        );
-        sdkForked = !!forkedId;
-      } catch (err) {
-        console.warn('[fork] SDK fork failed, falling back to DB-only copy', err instanceof Error ? err.message : String(err));
-      }
-    }
-
-    const newSession = createSession(
-      `${session.title} (Fork)`,
-      session.model,
-      session.system_prompt,
-      session.working_directory,
-      session.mode,
-      session.provider_id,
-      session.permission_profile,
-      session.agent_id,
-      undefined,
-      session.model_selection_id,
-      session.effort,
-    );
-
-    if (sdkForked && forkedId) {
-      updateSdkSessionId(newSession.id, forkedId);
-    }
-
-    const copiedCount = copyMessagesToSession(sessionId, newSession.id, rowid);
-
-    return NextResponse.json({
-      success: true,
-      newSessionId: newSession.id,
-      copiedCount,
-      sdkForked,
-    });
+    if (!getSession(body.sessionId)) return NextResponse.json({success:false,error:'Session not found'}, {status:404});
+    const result = await forkAppSession(body.sessionId, body.source);
+    return NextResponse.json({success:true,...result});
   } catch (error) {
-    console.error('[fork] Failed:', error);
-    return NextResponse.json(
-      { success: false, error: String(error) },
-      { status: 500 },
-    );
+    const status = error instanceof SyntaxError ? 400 : error instanceof MessageVersionConflict || error instanceof WriteNotAuthorizedError ? 409 : 500;
+    return NextResponse.json({success:false,error:error instanceof Error ? error.message : String(error)}, {status});
   }
 }

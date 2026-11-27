@@ -7,15 +7,18 @@ import { Button } from "@/components/ui/button";
 import { Copy, Check, Rewind, SpinnerGap, ThumbsUp, ThumbsDown, GitFork } from "@/components/ui/icon";
 import { useTranslation } from '@/hooks/useTranslation';
 import type { TranslationKey } from '@/i18n';
+import type { MessageIdentity } from '@/lib/session-store/types';
 
 const ACTION_BUTTON_CLASS = "inline-flex items-center gap-1 !p-1.5 text-xs text-muted-foreground hover:text-muted-foreground h-auto";
 
 export function FeedbackButtons({
-  messageId,
+  sessionId,
+  sources,
   feedback,
   onChange,
 }: {
-  messageId: string;
+  sessionId: string;
+  sources: MessageIdentity[];
   feedback?: 'positive' | 'negative' | null;
   onChange: (feedback: 'positive' | 'negative' | null) => void;
 }) {
@@ -28,7 +31,7 @@ export function FeedbackButtons({
       const res = await fetch('/api/chat/messages', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message_id: messageId, feedback: next }),
+        body: JSON.stringify({ session_id: sessionId, sources, attributes: { feedback: next } }),
       });
       if (res.ok) {
         onChange(next);
@@ -38,7 +41,7 @@ export function FeedbackButtons({
     } finally {
       setLoading(false);
     }
-  }, [messageId, feedback, onChange]);
+  }, [sessionId, sources, feedback, onChange]);
 
   return (
     <>
@@ -99,10 +102,10 @@ export function CopyButton({ text }: { text: string }) {
 
 export function ForkButton({
   sessionId,
-  rowid,
+  source,
 }: {
   sessionId: string;
-  rowid: number;
+  source: MessageIdentity;
 }) {
   const { t } = useTranslation();
   const router = useRouter();
@@ -114,7 +117,7 @@ export function ForkButton({
       const res = await fetch('/api/chat/fork', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionId, rowid }),
+        body: JSON.stringify({ sessionId, source }),
       });
       const data = await res.json();
       if (data.success && data.newSessionId) {
@@ -126,7 +129,7 @@ export function ForkButton({
     } catch {
       setState('idle');
     }
-  }, [sessionId, rowid, router]);
+  }, [sessionId, source, router]);
 
   return (
     <Button
@@ -151,12 +154,12 @@ interface RollbackPreview {
 
 export function RollbackButton({
   sessionId,
-  rowid,
+  source,
   onRollback,
 }: {
   sessionId: string;
-  rowid: number;
-  onRollback: (keepUpToRowid: number, promptToRestore?: string | null) => void;
+  source: MessageIdentity;
+  onRollback: (promptToRestore?: string | null) => void;
 }) {
   const { t } = useTranslation();
   const [state, setState] = useState<'idle' | 'preview' | 'loading' | 'done'>('idle');
@@ -168,7 +171,7 @@ export function RollbackButton({
       const res = await fetch('/api/chat/rollback', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionId, rowid, dryRun: true }),
+        body: JSON.stringify({ sessionId, source, dryRun: true }),
       });
       const data = await res.json();
       if (data.success) {
@@ -180,7 +183,7 @@ export function RollbackButton({
     } catch {
       setState('idle');
     }
-  }, [sessionId, rowid]);
+  }, [sessionId, source]);
 
   const handleRollback = useCallback(async () => {
     setState('loading');
@@ -188,12 +191,12 @@ export function RollbackButton({
       const res = await fetch('/api/chat/rollback', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionId, rowid }),
+        body: JSON.stringify({ sessionId, source }),
       });
       const data = await res.json();
       if (data.success) {
         setState('done');
-        onRollback(rowid, data.promptToRestore);
+        onRollback(data.promptToRestore);
         setTimeout(() => setState('idle'), 3000);
       } else {
         setState('idle');
@@ -201,7 +204,7 @@ export function RollbackButton({
     } catch {
       setState('idle');
     }
-  }, [sessionId, rowid, onRollback]);
+  }, [sessionId, source, onRollback]);
 
   if (state === 'done') {
     return (

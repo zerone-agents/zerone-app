@@ -47,7 +47,7 @@ export interface UseMessageInputProps {
   messages?: Message[];
   streamSnapshot?: SessionStreamSnapshot | null;
   onLocalUserMessage?: (message: Message) => void;
-  onRollback?: (keepUpToRowid: number, promptToRestore?: string | null) => void;
+  onRollback?: (promptToRestore?: string | null) => void;
 }
 
 export interface UseMessageInputReturn {
@@ -208,8 +208,8 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
       ?.slice()
       .reverse()
       .find((m) => m.role === 'user' && m._rowid);
-    if (!lastUser?._rowid || !onRollback) return;
-    void triggerUndo(sessionId, () => lastUser._rowid ?? null, onRollback);
+    if (!lastUser?.sources?.[0] || !onRollback) return;
+    void triggerUndo(sessionId, () => lastUser.sources?.[0] ?? null, onRollback);
   }, [sessionId, messages, onRollback]);
 
   const skillsPopover = useSkillsPopover({

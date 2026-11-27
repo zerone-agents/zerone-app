@@ -2,6 +2,10 @@
 
 import { useEffect, useState, use, Suspense, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
+import { Button } from '@/components/ui/button';
+import { LegacyArchivePanel } from '@/components/chat/LegacyArchivePanel';
+import { requireHistoryResponse, SessionHistoryLoadError } from '@/lib/session-history-response';
+import type { TranslationKey } from '@/i18n';
 import type { Message, ChatSession, MessagesResponse } from '@/types';
 import { ChatView } from '@/components/chat/ChatView';
 import { ChatToolbar } from '@/components/chat/ChatToolbar';
@@ -32,8 +36,15 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [messagesVersion, setMessagesVersion] = useState(0);
   const [hasMore, setHasMore] = useState(false);
+  const [nextCursor, setNextCursor] = useState<string>();
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<TranslationKey | null>(null);
+  const [reload, setReload] = useState(0);
+  const [repairing, setRepairing] = useState(false);
+  const [repairFailed, setRepairFailed] = useState(false);
+  const repairSession = useRef(id);
+  repairSession.current = id;
+  useEffect(() => { setRepairing(false); setRepairFailed(false); }, [id]);
   const [sessionModel, setSessionModel] = useState<string>('');
   const [sessionModelSelectionId, setSessionModelSelectionId] = useState<string>('');
   const [sessionModelDisplayName, setSessionModelDisplayName] = useState<string>('');
@@ -164,6 +175,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
     if (cached) {
       applyMessages(cached.messages);
       setHasMore(cached.hasMore);
+      setNextCursor(cached.nextCursor);
       setSessionModel(cached.sessionInfo.model);
       setSessionModelSelectionId(cached.sessionInfo.modelSelectionId || '');
       setSessionModelDisplayName(cached.sessionInfo.modelDisplayName || '');
@@ -179,7 +191,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
       );
       setSessionId(id);
       setPanelSessionTitle(cached.sessionInfo.title || t('chat.newConversation'));
-      setLoading(false);
+      setLoading(true);
       setSessionInfoLoaded(true);
     } else {
       setSessionModel('');
@@ -195,6 +207,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
       setLoading(true);
       applyMessages([]);
       setHasMore(false);
+      setNextCursor(undefined);
     }
 
     async function revalidate() {
@@ -202,7 +215,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
         const cacheAtRequest = getSessionCache(id);
         const [sessionRes, msgRes] = await Promise.all([
           fetch(`/api/chat/sessions/${id}`).then(r => r.ok ? r.json() as Promise<{ session: ChatSession }> : null),
-          fetch(`/api/chat/sessions/${id}/messages?limit=${MESSAGE_PAGE_SIZE}`).then(r => r.ok ? r.json() as Promise<MessagesResponse> : null),
+          fetch(`/api/chat/sessions/${id}/messages?limit=${MESSAGE_PAGE_SIZE}`).then(requireHistoryResponse<MessagesResponse>),
         ]);
         if (cancelled) return;
         const latestCache = getSessionCache(id);
@@ -213,7 +226,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
         }
 
         if (!sessionRes && !msgRes) {
-          setError('Session not found');
+          setError('legacy.sessionMissing');
           return;
         }
         setError(null);
@@ -260,18 +273,20 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
         if (msgRes?.messages) {
           applyMessages(msgRes.messages);
           setHasMore(msgRes.hasMore ?? false);
+          setNextCursor(msgRes.nextCursor);
         }
 
         if (sessionInfo) {
           setSessionCache(id, {
             messages: msgRes?.messages ?? cached?.messages ?? [],
             hasMore: msgRes?.hasMore ?? false,
+            nextCursor: msgRes?.nextCursor,
             sessionInfo,
             cachedAt: Date.now(),
           });
         }
-      } catch {
-        // Network error — keep cached data if available
+      } catch (failure) {
+        if (!cancelled) setError(failure instanceof SessionHistoryLoadError ? failure.translationKey : 'legacy.historyFailed');
       } finally {
         if (!cancelled) {
           setSessionInfoLoaded(true);
@@ -283,15 +298,29 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
     revalidate();
 
     return () => { cancelled = true; };
-  }, [id, setSessionId, setPanelSessionTitle, setPanelIsUserBound, applyMessages, applySessionDirectories, t]);
+  }, [id, reload, setSessionId, setPanelSessionTitle, setPanelIsUserBound, applyMessages, applySessionDirectories, t]);
+
+  async function rebuildSnapshot() {
+    setRepairing(true); setRepairFailed(false);
+    try {
+      const response=await fetch(`/api/chat/sessions/${encodeURIComponent(id)}/import-snapshot`,{method:'POST'});
+      if(repairSession.current!==id) return;
+      if(!response.ok) {setRepairFailed(true);return;}
+      setError(null);setLoading(true);setReload(value=>value+1);
+    } catch {if(repairSession.current===id)setRepairFailed(true);} finally {if(repairSession.current===id)setRepairing(false);}
+  }
 
   if (error) {
     return (
       <div className="flex h-full items-center justify-center">
         <div className="text-center space-y-2">
-          <p className="text-destructive font-medium">{error}</p>
+          <p role="alert" className="text-destructive font-medium">{t(error)}</p>
+          <Button variant="outline" disabled={repairing} onClick={() => { setError(null); setLoading(true); setReload(value => value + 1); }}>{t('legacy.retry')}</Button>
+          {error==='legacy.importRequired' && <Button variant="outline" disabled={repairing} onClick={() => void rebuildSnapshot()}>{t('legacy.rebuild')}</Button>}
+          {repairFailed && <p role="alert" className="text-sm text-destructive">{t('legacy.rebuildFailed')}</p>}
+          <LegacyArchivePanel sessionId={id} />
           <Link href="/chat" className="text-sm text-muted-foreground hover:underline">
-            Start a new chat
+            {t('legacy.newChat')}
           </Link>
         </div>
       </div>
@@ -301,6 +330,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
   return (
     <div className="flex h-full min-h-0 flex-col rounded-xl overflow-hidden border border-border/30 bg-background">
       <ChatToolbar />
+      <LegacyArchivePanel sessionId={id} />
       <div className="flex flex-1 min-h-0 overflow-hidden">
         <div className="flex flex-1 flex-col min-w-[320px]">
           <Suspense fallback={<div className="flex h-full items-center justify-center"><SpinnerGap size={32} className="animate-spin text-muted-foreground" /></div>}>
@@ -309,7 +339,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
                 <SpinnerGap size={32} className="animate-spin text-muted-foreground" />
               </div>
             ) : (
-              <ChatView key={id} sessionId={id} initialMessages={messages} messagesVersion={messagesVersion} initialHasMore={hasMore} modelName={sessionModel} modelSelectionId={sessionModelSelectionId} modelDisplayName={sessionModelDisplayName} initialEffort={sessionEffort} providerId={sessionProviderId} initialPermissionProfile={sessionPermissionProfile} agentId={sessionAgentId} isUserBound={isUserBound} />
+              <ChatView key={id} sessionId={id} initialMessages={messages} messagesVersion={messagesVersion} initialHasMore={hasMore} initialNextCursor={nextCursor} modelName={sessionModel} modelSelectionId={sessionModelSelectionId} modelDisplayName={sessionModelDisplayName} initialEffort={sessionEffort} providerId={sessionProviderId} initialPermissionProfile={sessionPermissionProfile} agentId={sessionAgentId} isUserBound={isUserBound} />
             )}
           </Suspense>
         </div>

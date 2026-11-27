@@ -1,10 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
-import {
-  compactSessionStream,
-  createProvider,
-} from '@zerone-agent/agent-sdk';
-import { getSession, acquireSessionLock, releaseSessionLock, setSessionRuntimeStatus, addMessage } from '@/lib/db';
+import { getSession, acquireSessionLock, releaseSessionLock, setSessionRuntimeStatus } from '@/lib/db';
+import { compactAppSession } from '@/lib/session-store/compact';
 import { resolveForAgentRuntime } from '@/lib/provider-resolver';
 import { getStreamRegistry } from '@/lib/stream-registry';
 import { collectCompactStream } from './_collect-compact-stream';
@@ -21,7 +18,6 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
     sessionId = body.sessionId;
-    const displayMessage = body.displayMessage as string | undefined;
 
     if (!sessionId) {
       return NextResponse.json({ error: 'sessionId is required' }, { status: 400 });
@@ -50,9 +46,6 @@ export async function POST(request: NextRequest) {
 
     setSessionRuntimeStatus(sessionId, 'compacting');
 
-    if (displayMessage) {
-      addMessage(sessionId, 'user', displayMessage);
-    }
 
     const resolved = resolveForAgentRuntime(undefined, {
       providerId: session.provider_id || undefined,
@@ -63,23 +56,18 @@ export async function POST(request: NextRequest) {
 
     const currentModel = session.model || resolved.model;
 
-    const provider = createProvider(resolved.apiType, {
-      apiKey: resolved.provider?.api_key ?? undefined,
-      baseURL: resolved.provider?.base_url ?? undefined,
-    });
-
-    const stream = createCompactRuntimeStream(
-      compactSessionStream({
-        sessionId: session.sdk_session_id!,
-        provider,
-        model: currentModel ?? 'claude-sonnet-4-6',
-      }),
-    );
-
     const registry = getStreamRegistry();
     const { collectorStream, generation } = registry.register(
       sessionId,
-      () => stream,
+      (abortController,generationId) => createCompactRuntimeStream(compactAppSession(sessionId!,generationId,{
+        abortController,
+        apiType:resolved.apiType,
+        apiKey:resolved.provider?.api_key??undefined,
+        baseURL:resolved.provider?.base_url??undefined,
+        model:currentModel??'claude-sonnet-4-6',
+        cwd:session.working_directory||session.workspace_directory||process.cwd(),
+        settingSources:[],
+      })),
       { sdkSessionId: session.sdk_session_id, lifecycle: new StreamGenerationStore(getDb()) },
     );
 

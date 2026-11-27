@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 import fs from 'fs';
+import fsPromises from 'node:fs/promises';
 import os from 'os';
 import path from 'path';
-import { saveSession } from '@zerone-agent/agent-sdk';
+import { appendAppMessage } from '../../lib/session-store/app-operations';
+import { createAppSessionRuntime,createBackgroundSessionRuntime } from '../../lib/session-store/runtime';
+import {prepareOperation} from '@zerone-agent/agent-sdk/store';
+import {createOperationJournal} from '../../lib/session-store/journal';
 
 import { StreamRegistry } from '../../lib/stream-registry';
 import { registerPendingPermission } from '../../lib/permission-registry';
@@ -20,6 +24,7 @@ import {
 } from '../../lib/db';
 import { purgeArchivedSession } from '../../lib/session-purge';
 import type { AgentRuntimeEvent } from '../../types';
+import { readSyncState } from '../../lib/sync/v2/state';
 
 let tmpDir: string;
 const originalDataDir = process.env.ZERONE_DATA_DIR;
@@ -111,17 +116,78 @@ test('StreamRegistry consumes a steering request with existing output only at a 
 });
 
 test('purgeArchivedSession removes SDK transcript and its owned workspace', async () => {
+  getDb().exec("UPDATE sdk_store_control SET cutover_state='active'");
   const session = createSession('purge');
   updateSessionStatus(session.id, 'archived');
-  updateSdkSessionId(session.id, 'sdk-purge');
-  await saveSession('sdk-purge', [], { cwd: process.cwd() });
+  getDb().exec("UPDATE sdk_store_control SET cutover_state='active'");
+  await appendAppMessage(session.id,'user','delete SDK body');
+  const sdkId=getSession(session.id)!.sdk_session_id;
+  const background=await createBackgroundSessionRuntime({kind:'chat',appSessionId:session.id});
+  const backgroundId=background.agentOptions.sessionId!;
+  await background.close();
+  const independent=await createBackgroundSessionRuntime({kind:'system',name:'dreaming'});
+  const independentId=independent.agentOptions.sessionId!;
+  await independent.close();
   fs.writeFileSync(path.join(session.workspace_directory, 'scratch.txt'), 'temporary');
+  const syncBefore=readSyncState(getDb(),session.id)!;
 
   await purgeArchivedSession(getSession(session.id)!);
 
-  assert.equal(fs.existsSync(path.join(os.homedir(), '.agents', 'sessions', 'sdk-purge')), false);
+  assert.equal(getDb().prepare('SELECT deleted_at FROM sdk_sessions WHERE session_id=?').pluck().get(sdkId)!==null,true);
+  assert.equal(getDb().prepare('SELECT deleted_at FROM sdk_sessions WHERE session_id=?').pluck().get(independentId),null);
+  assert.ok(getDb().prepare('SELECT deleted_at FROM sdk_sessions WHERE session_id=?').pluck().get(backgroundId));
+  await assert.rejects(background.store.saveTodos(backgroundId,prepareOperation(backgroundId,{kind:'save-todos',todos:[]})),/deleted|deleting/i);
+  assert.equal(getDb().prepare('SELECT state FROM sdk_imports WHERE app_session_id=?').pluck().get(session.id),'deleted');
   assert.equal(fs.existsSync(session.workspace_directory), false);
   assert.equal(getSession(session.id), undefined);
+  assert.equal(readSyncState(getDb(),session.id)?.deleted,true);
+  assert.equal(readSyncState(getDb(),session.id)?.version,(BigInt(syncBefore.version)+BigInt(1)).toString());
+});
+
+test('filesystem purge failure keeps cloud deletion unconfirmed until successful retry',async t=>{
+  const db=getDb(); db.exec("UPDATE sdk_store_control SET cutover_state='active'");
+  const session=createSession('retry purge');
+  await appendAppMessage(session.id,'user','body');
+  updateSessionStatus(session.id,'archived');
+  const before=readSyncState(db,session.id)!;
+  const rm=t.mock.method(fsPromises,'rm',async()=>{throw Object.assign(new Error('denied'),{code:'EACCES'});});
+  await assert.rejects(purgeArchivedSession(getSession(session.id)!),/denied/);
+  assert.deepEqual(readSyncState(db,session.id),before);
+  assert.ok(getSession(session.id));
+  rm.mock.restore();
+  await purgeArchivedSession(getSession(session.id)!);
+  assert.equal(readSyncState(db,session.id)?.deleted,true);
+  assert.equal(readSyncState(db,session.id)?.version,(BigInt(before.version)+BigInt(1)).toString());
+});
+
+test('purge keeps unknown pending payloads and refuses deletion until recovery',async()=>{
+  getDb().exec("UPDATE sdk_store_control SET cutover_state='active'");
+  const session=createSession('unknown purge');
+  const db=getDb();db.exec("UPDATE sdk_store_control SET cutover_state='active'");
+  await appendAppMessage(session.id,'user','keep original');
+  const sid=getSession(session.id)!.sdk_session_id;
+  const prepared=prepareOperation(sid,{kind:'save-todos',todos:[]});
+  await createOperationJournal(db).persist(prepared);
+  updateSessionStatus(session.id,'archived');
+  await assert.rejects(purgeArchivedSession(getSession(session.id)!),/requires recovery/);
+  assert.ok(getSession(session.id));
+  assert.equal(db.prepare('SELECT prepared_json FROM sdk_operation_journal WHERE operation_id=?').pluck().get(prepared.operationId),JSON.stringify(prepared));
+  assert.equal(db.prepare('SELECT deleted_at FROM sdk_sessions WHERE session_id=?').pluck().get(sid),null);
+  assert.equal(db.prepare('SELECT 1 FROM sdk_deleted_scopes WHERE app_scope_id=?').get(session.id),undefined);
+});
+
+test('purge refuses an unsettled SDK writer and retains its workspace and journal',async()=>{
+  getDb().exec("UPDATE sdk_store_control SET cutover_state='active'");
+  const session=createSession('busy purge');
+  getDb().exec("UPDATE sdk_store_control SET cutover_state='active'");
+  const runtime=await createAppSessionRuntime(session.id,'running');
+  updateSessionStatus(session.id,'archived');
+  try {
+    await assert.rejects(purgeArchivedSession(getSession(session.id)!),/busy|producer|pending/i);
+    assert.ok(getSession(session.id));
+    assert.equal(fs.existsSync(session.workspace_directory),true);
+    assert.ok(getDb().prepare('SELECT 1 FROM sdk_operation_journal WHERE app_session_id=?').get(session.id));
+  } finally {await runtime.close();}
 });
 
 test('purgeArchivedSession retains an unsafe workspace session', async () => {

@@ -28,7 +28,7 @@ export function updateTask(id: string, updates: { title?: string; status?: TaskS
   const db = getDb();
   const now = new Date().toISOString().replace('T', ' ').split('.')[0];
   const existing = getTask(id);
-  if (!existing) return undefined;
+  if (!existing || existing.source !== 'user') return undefined;
 
   const title = updates.title ?? existing.title;
   const status = updates.status ?? existing.status;
@@ -43,7 +43,7 @@ export function updateTask(id: string, updates: { title?: string; status?: TaskS
 
 export function deleteTask(id: string): boolean {
   const db = getDb();
-  const result = db.prepare('DELETE FROM tasks WHERE id = ?').run(id);
+  const result = db.prepare("DELETE FROM tasks WHERE id = ? AND source = 'user'").run(id);
   return result.changes > 0;
 }
 

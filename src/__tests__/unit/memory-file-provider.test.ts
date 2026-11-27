@@ -169,6 +169,8 @@ describe('FileMemoryProvider (global memory)', () => {
 
   describe('search', () => {
     it('returns empty array when no matches', async () => {
+      const { getDb } = await import('../../lib/db');
+      getDb().exec("UPDATE sdk_store_control SET cutover_state='active'");
       const results = await memoryProvider.search('nonexistentqueryxyz');
       assert.deepEqual(results, []);
     });

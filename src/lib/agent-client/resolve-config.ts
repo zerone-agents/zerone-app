@@ -1,7 +1,7 @@
 import type { AgentDefinition, AgentOptions } from '@zerone-agent/agent-sdk';
 import { defaultRegistry, filterSkillsByAllowlist, getContextWindowSize, loadSkillsFromFilesystem, SkillRegistry } from '@zerone-agent/agent-sdk';
 import type { AgentRuntimeEvent, AgentStreamOptions } from '@/types';
-import { getAgentConfig, getAgentSkills, getSetting, updateSdkSessionId } from '../db';
+import { getAgentConfig, getAgentSkills, getSetting } from '../db';
 import { resolveForAgentRuntime } from '../provider-resolver';
 import type { ResolvedProvider } from '../provider-resolver';
 import { resolveWorkingDirectory } from '../working-directory';
@@ -341,25 +341,7 @@ export async function resolveAgentStreamConfig(
   if (outputFormat) {
     agentOptions.outputFormat = outputFormat;
   }
-  let shouldResume = !!sdkSessionId;
-  if (shouldResume && workingDirectory && resolvedWorkingDirectory.source !== 'requested') {
-    console.warn(
-      `[agent-client] Working directory "${workingDirectory}" does not exist, skipping resume`,
-    );
-    shouldResume = false;
-    if (sessionId) {
-      try { updateSdkSessionId(sessionId, ''); } catch { /* best effort */ }
-    }
-    emitRuntimeEvent({
-      type: 'status',
-      data: JSON.stringify({
-        _internal: true,
-        resumeFallback: true,
-        title: 'Session fallback',
-        message: 'Original working directory no longer exists. Starting fresh conversation.',
-      }),
-    });
-  }
+  const shouldResume = !!sdkSessionId;
   if (shouldResume) {
     emitRuntimeEvent({
       type: 'status',
@@ -369,7 +351,7 @@ export async function resolveAgentStreamConfig(
         message: 'Reconnecting to previous conversation...',
       }),
     });
-    agentOptions.resume = sdkSessionId;
+    // The SQLite runtime decides resume from transcript existence, not cwd.
   }
 
   const telegramOpts: TelegramNotifyOptions = {

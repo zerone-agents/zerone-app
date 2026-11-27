@@ -1,142 +1,60 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { addErrorMessage, addMessage, updateMessageContent, updateMessageBySessionAndHint, updateLatestAssistantMessage, updateMessageFeedback, getSession } from '@/lib/db';
+import { getDb, getSession } from '@/lib/db';
+import { appendAppMessage, reviseAppMessage, MessageVersionConflict } from '@/lib/session-store/app-operations';
+import { writeAnnotation, type MessageAnnotation } from '@/lib/session-store/annotations';
+import type { MessageIdentity } from '@/lib/session-store/types';
+import { assertSessionStoreReady } from '@/lib/session-store/cutover';
+import { recordSessionError } from '@/lib/session-store/events';
+import { withSyncChanges } from '@/lib/sync/v2/changes';
 
 export const runtime = 'nodejs';
 
-/**
- * POST /api/chat/messages
- * Persist a message to the DB without triggering the model.
- * Used by image-gen mode to write user/assistant messages directly.
- */
-export async function POST(request: NextRequest) {
-  try {
-    const body = await request.json();
-    const { session_id, role, content, generation_id } = body as {
-      session_id: string;
-      role: 'user' | 'assistant' | 'error';
-      content: string;
-      generation_id?: string | number;
-    };
-
-    if (!session_id || !role || !content) {
-      return NextResponse.json(
-        { error: 'session_id, role, and content are required' },
-        { status: 400 },
-      );
-    }
-
-    const session = getSession(session_id);
-    if (!session) {
-      return NextResponse.json({ error: 'Session not found' }, { status: 404 });
-    }
-
-    const message = role === 'error' && generation_id !== undefined
-      ? addErrorMessage(session_id, content, generation_id)
-      : addMessage(session_id, role, content);
-    return NextResponse.json({ message });
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : 'Failed to save message';
-    return NextResponse.json({ error: msg }, { status: 500 });
-  }
+function sourceIdentity(value: unknown): value is MessageIdentity {
+  return !!value && typeof value === 'object' && ['sessionId','branchId','messageId','recordId'].every(key => typeof (value as Record<string,unknown>)[key] === 'string' && (value as Record<string,unknown>)[key] !== '');
 }
 
-/**
- * PUT /api/chat/messages
- * Update the content of an existing message.
- * Used to replace image-gen-request with image-gen-result after generation.
- *
- * Tries message_id first. If no rows updated (temp ID), falls back to
- * searching by session_id + prompt_hint for the real DB message.
- */
+function failure(error: unknown) {
+  return NextResponse.json({ error:error instanceof Error?error.message:String(error) }, { status:error instanceof MessageVersionConflict?409:500 });
+}
+
+/** Append without invoking the model; the SDK owns the sole committed body. */
+export async function POST(request: NextRequest) {
+  try {
+    const {session_id,role,content,generation_id} = await request.json();
+    if (typeof session_id!=='string' || !['user','assistant','error'].includes(role) || typeof content!=='string' || !content) return NextResponse.json({error:'session_id, role and content are required'},{status:400});
+    if (!getSession(session_id)) return NextResponse.json({error:'Session not found'},{status:404});
+    if (role==='error') {
+      if (!((typeof generation_id==='string' && generation_id.length>0) || (typeof generation_id==='number' && Number.isSafeInteger(generation_id)))) return NextResponse.json({error:'Error events require generation_id'},{status:400});
+      return NextResponse.json({message:recordSessionError(getDb(),session_id,generation_id,content)});
+    }
+    return NextResponse.json({message:await appendAppMessage(session_id,role,content)});
+  } catch(error) { return failure(error); }
+}
+
+/** Revisions require an exact current SDK version, never textual matching. */
 export async function PUT(request: NextRequest) {
   try {
     const body = await request.json();
-    const { message_id, content, session_id, prompt_hint, raw_request_block } = body as {
-      message_id: string;
-      content: string;
-      session_id?: string;
-      prompt_hint?: string;
-      raw_request_block?: string;
-    };
-
-    if (!content) {
-      return NextResponse.json(
-        { error: 'content is required' },
-        { status: 400 },
-      );
-    }
-
-    // Try direct update by message_id
-    let changes = 0;
-    let updatedMessageId = message_id;
-    let fallbackUsed = false;
-
-    if (message_id) {
-      changes = updateMessageContent(message_id, content);
-    }
-
-    // Fallback: search by session + exact block or prompt hint
-    if (changes === 0 && session_id && (raw_request_block || prompt_hint)) {
-      const result = updateMessageBySessionAndHint(session_id, content, raw_request_block, prompt_hint);
-      changes = result.changes;
-      if (result.messageId) {
-        updatedMessageId = result.messageId;
-        fallbackUsed = true;
-      }
-    }
-
-    if (changes === 0) {
-      return NextResponse.json(
-        { error: 'Message not found' },
-        { status: 404 },
-      );
-    }
-
-    return NextResponse.json({ ok: true, updated_message_id: updatedMessageId, fallback_used: fallbackUsed });
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : 'Failed to update message';
-    return NextResponse.json({ error: msg }, { status: 500 });
-  }
+    const {session_id,source,content} = body;
+    if (Object.hasOwn(body,'prompt_hint') || Object.hasOwn(body,'raw_request_block') || typeof session_id!=='string' || !sourceIdentity(source) || typeof content!=='string' || !content) return NextResponse.json({error:'Exact source identity, session_id and content required'},{status:400});
+    if (!getSession(session_id)) return NextResponse.json({error:'Session not found'},{status:404});
+    const updated = await reviseAppMessage(session_id,source,content);
+    return NextResponse.json({ok:true,source:updated,updated_message_id:updated.recordId});
+  } catch(error) { return failure(error); }
 }
 
-/**
- * PATCH /api/chat/messages
- * Update the latest assistant message content in a session.
- * Used to sync accurate reasoning duration from frontend after stream completes.
- */
+/** Display-only properties; this endpoint cannot change any message body. */
 export async function PATCH(request: NextRequest) {
   try {
     const body = await request.json();
-    const { session_id, content, message_id, feedback } = body as {
-      session_id?: string;
-      content?: string;
-      message_id?: string;
-      feedback?: 'positive' | 'negative' | null;
-    };
-
-    if (message_id !== undefined && feedback !== undefined) {
-      if (!['positive', 'negative', null].includes(feedback)) {
-        return NextResponse.json({ error: 'Invalid feedback value' }, { status: 400 });
-      }
-      const changes = updateMessageFeedback(message_id, feedback);
-      if (changes === 0) {
-        return NextResponse.json({ error: 'Message not found' }, { status: 404 });
-      }
-      return NextResponse.json({ ok: true });
-    }
-
-    if (!session_id || !content) {
-      return NextResponse.json({ error: 'session_id and content are required' }, { status: 400 });
-    }
-
-    const changes = updateLatestAssistantMessage(session_id, content);
-    if (changes === 0) {
-      return NextResponse.json({ error: 'No assistant message found' }, { status: 404 });
-    }
-
-    return NextResponse.json({ ok: true });
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : 'Failed to update message';
-    return NextResponse.json({ error: msg }, { status: 500 });
-  }
+    const {session_id,source,attributes,block_id} = body;
+    const sources=body.sources??[source];
+    if (Object.hasOwn(body,'content') || typeof session_id!=='string' || !Array.isArray(sources) || sources.length===0 || sources.length>500 || !sources.every(sourceIdentity) || !attributes || typeof attributes!=='object' || (block_id!==undefined && typeof block_id!=='string')) return NextResponse.json({error:'Exact source identities and annotations required'},{status:400});
+    if (!getSession(session_id)) return NextResponse.json({error:'Session not found'},{status:404});
+    const db=getDb();
+    assertSessionStoreReady(db);
+    try { withSyncChanges(db,()=>{for(const identity of sources) writeAnnotation(db,session_id,identity,attributes as MessageAnnotation,block_id);}); }
+    catch(error) { return NextResponse.json({error:error instanceof Error?error.message:String(error)},{status:400}); }
+    return NextResponse.json({ok:true});
+  } catch(error) { return failure(error); }
 }

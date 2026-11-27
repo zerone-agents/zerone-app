@@ -1,14 +1,20 @@
 import type { Agent } from '@zerone-agent/agent-sdk';
 
-const globalKey = '__activeConversations__' as const;
+const globalKey = '__activeSessionRuntimes__' as const;
 const interruptedKey = '__interruptedSessions__' as const;
 const interruptedTsKey = '__interruptedTimestamps__' as const;
 
-function getMap(): Map<string, Agent> {
+interface ActiveConversation {
+  agent: Agent;
+  close: () => Promise<void>;
+  closing?: Promise<void>;
+}
+
+function getMap(): Map<string, ActiveConversation> {
   if (!(globalThis as Record<string, unknown>)[globalKey]) {
-    (globalThis as Record<string, unknown>)[globalKey] = new Map<string, Agent>();
+    (globalThis as Record<string, unknown>)[globalKey] = new Map<string, ActiveConversation>();
   }
-  return (globalThis as Record<string, unknown>)[globalKey] as Map<string, Agent>;
+  return (globalThis as Record<string, unknown>)[globalKey] as Map<string, ActiveConversation>;
 }
 
 function getInterruptedSet(): Set<string> {
@@ -25,37 +31,29 @@ function getInterruptedTimestamps(): Map<string, number> {
   return (globalThis as Record<string, unknown>)[interruptedTsKey] as Map<string, number>;
 }
 
-export function registerConversation(sessionId: string, conversation: Agent): void {
-  getMap().set(sessionId, conversation);
+export function registerConversation(sessionId: string, conversation: Agent, close = () => conversation.close()): void {
+  if (getMap().has(sessionId)) throw new Error('session runtime already registered');
+  getMap().set(sessionId, { agent: conversation, close });
 }
 
-export function unregisterConversation(sessionId: string): void {
+export async function unregisterConversation(sessionId: string): Promise<void> {
   const map = getMap();
   const conversation = map.get(sessionId);
   if (conversation) {
-    try {
-      conversation.close();
-    } catch {
-      // best effort
-    }
-    map.delete(sessionId);
+    conversation.closing ??= Promise.resolve().then(conversation.close);
+    await conversation.closing;
+    if (map.get(sessionId) === conversation) map.delete(sessionId);
   }
 }
 
 export function getConversation(sessionId: string): Agent | undefined {
-  return getMap().get(sessionId);
+  return getMap().get(sessionId)?.agent;
 }
 
-export function closeAllConversations(): void {
-  const map = getMap();
-  for (const [, conversation] of map) {
-    try {
-      conversation.close();
-    } catch {
-      // best effort
-    }
-  }
-  map.clear();
+export async function closeAllConversations(): Promise<void> {
+  const results = await Promise.allSettled([...getMap().keys()].map(unregisterConversation));
+  const failures = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected');
+  if (failures.length) throw new AggregateError(failures.map(result => result.reason), 'session settlement failed');
 }
 
 export function markSessionInterrupted(sessionId: string): void {

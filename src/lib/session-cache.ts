@@ -17,6 +17,7 @@ export interface CachedSessionInfo {
 export interface CachedSession {
   messages: Message[];
   hasMore: boolean;
+  nextCursor?: string;
   sessionInfo: CachedSessionInfo;
   cachedAt: number;
 }

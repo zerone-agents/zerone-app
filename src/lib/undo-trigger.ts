@@ -3,18 +3,20 @@
  * Reuses the existing /api/chat/rollback endpoint.
  */
 
+import type { MessageIdentity } from './session-store/types';
+
 export async function triggerUndo(
   sessionId: string,
-  getLastUserRowid: () => number | null,
-  onRollback: (keepUpToRowid: number, promptToRestore?: string | null) => void,
+  getLastUserSource: () => MessageIdentity | null,
+  onRollback: (promptToRestore?: string | null) => void,
 ): Promise<void> {
-  const rowid = getLastUserRowid();
-  if (!rowid) return;
+  const source = getLastUserSource();
+  if (!source) return;
 
   const res = await fetch('/api/chat/rollback', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ sessionId, rowid }),
+    body: JSON.stringify({ sessionId, source }),
   });
 
   const data = (await res.json()) as {
@@ -24,6 +26,6 @@ export async function triggerUndo(
   };
 
   if (data.success) {
-    onRollback(rowid, data.promptToRestore);
+    onRollback(data.promptToRestore);
   }
 }

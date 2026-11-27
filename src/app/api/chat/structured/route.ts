@@ -56,6 +56,11 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const { prompt, outputFormat, options } = body;
 
+    const sessionFields = ['resume', 'sessionId', 'sdkSessionId', 'session_id', 'persistSession'];
+    if (sessionFields.some(field => Object.hasOwn(body, field) || (options && Object.hasOwn(options, field)))) {
+      return NextResponse.json({ code: 'STATELESS_ENDPOINT', error: 'Session options are not supported by this stateless endpoint' }, { status: 400 });
+    }
+
     if (!prompt) {
       return NextResponse.json({ error: 'prompt is required' }, { status: 400 });
     }
@@ -75,6 +80,7 @@ export async function POST(request: NextRequest) {
 
     const queryOptions: AgentOptions = {
       logger: createSdkDiagnostics(),
+      persistSession: false,
       cwd: options?.cwd || process.cwd(),
       model: options?.model,
       outputFormat,
