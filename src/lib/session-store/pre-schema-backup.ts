@@ -33,8 +33,9 @@ export function backupBeforeSessionSchema(db: Database.Database, targetVersion:n
   if(!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_sessions'").get()
     || !db.prepare('SELECT 1 FROM chat_sessions LIMIT 1').get()) return null;
   if(db.inTransaction)throw new Error('Pre-upgrade backup requires its own transaction');
-  const sourcePath=resolve(db.name),parent=resolve(options.backupParent??join(dirname(sourcePath),'backups'));
-  const root=resolve(options.legacyRoot??join(process.env.HOME??homedir(),'.agents','sessions'));
+  // User database backups and legacy archives are runtime data, never bundled assets.
+  const sourcePath=resolve(db.name),parent=resolve(/* turbopackIgnore: true */ options.backupParent??join(dirname(sourcePath),'backups'));
+  const root=resolve(/* turbopackIgnore: true */ options.legacyRoot??join(process.env.HOME??homedir(),'.agents','sessions'));
   const directory=join(parent,`pre-schema-${version}-${randomUUID()}`);
   return db.transaction(()=>{
     if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='session_runtime_locks'").get()
@@ -56,7 +57,7 @@ export function backupBeforeSessionSchema(db: Database.Database, targetVersion:n
     } finally {snapshot.close();}
     const files:{sessionId:string;name:string;sha256:string|null}[]=[];
     for(const sessionId of ids) for(const name of ['transcript.json','todos.json']) {
-      const bytes=optionalBytes(join(root,sessionId,name));
+      const bytes=optionalBytes(join(/* turbopackIgnore: true */ root,sessionId,name));
       const sha256=bytes===null?null:hash(bytes);
       files.push({sessionId,name,sha256});
       if(bytes===null)continue;

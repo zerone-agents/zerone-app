@@ -51,7 +51,8 @@ async function rebuild(db:Database.Database,appId:string,legacyRoot:string):Prom
     const files=[{sessionId:sid,name:'transcript.json',sha256:sha(transcript)},{sessionId:sid,name:'todos.json',sha256:todos===null?null:sha(todos)}];
     for(const entry of files) if(entry.sha256!==null && sha(await readFile(join(folder,entry.name)))!==entry.sha256)throw new Error('Rebuilt snapshot verification failed');
     for(const entry of files) {
-      const current=await readLegacyFileBytes(join(legacyRoot,sid,entry.name));
+      // This is the user-owned archive, not a build-time asset dependency.
+      const current=await readLegacyFileBytes(join(/* turbopackIgnore: true */ legacyRoot,sid,entry.name));
       if((current===null?null:sha(current))!==entry.sha256)throw new Error('Repair source changed while copying');
     }
     const manifest=Buffer.from(JSON.stringify({version:1,sessions:[{appSessionId:appId,sessionId:sid}],files}));
