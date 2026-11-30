@@ -1,3 +1,4 @@
+import { writeAnnotation } from './annotations';
 import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import type { PreparedOperation } from '@zerone-agent/agent-sdk/store';
@@ -37,6 +38,16 @@ export function finalizeGeneration(db:Database.Database,key:GenerationKey):void 
   if(!row||row.terminal_seq===null) throw new Error('generation not terminal');
   new StreamGenerationStore(db).commitGenerationReferences({sessionId:key.appSessionId,generationId:key.generationId,committedThroughSeq:row.terminal_seq,commitToken:row.commit_token??randomUUID()},()=>{
     handoffGeneration(db,key);
+    const timing = db.prepare('SELECT started_at,terminal_at FROM stream_generations WHERE session_id=? AND generation_id=?').get(key.appSessionId,key.generationId) as {started_at:number;terminal_at:number|null};
+    if (timing.terminal_at !== null) {
+      // Compact splits display groups: attach the whole turn to its final assistant.
+      const records = db.prepare(`SELECT g.session_id,g.branch_id,g.record_id,r.message_id
+        FROM sdk_generation_records g JOIN sdk_message_records r ON r.record_id=g.record_id
+        JOIN chat_sessions c ON c.id=g.app_session_id AND c.sdk_session_id=g.session_id
+        WHERE g.app_session_id=? AND g.generation_id=? AND r.kind='message'
+        AND json_extract(r.message_json,'$.role')='assistant' ORDER BY g.ordinal DESC LIMIT 1`).all(key.appSessionId,key.generationId) as {session_id:string;branch_id:string;record_id:string;message_id:string}[];
+      for (const r of records) writeAnnotation(db,key.appSessionId,{sessionId:r.session_id,branchId:r.branch_id,recordId:r.record_id,messageId:r.message_id},{durationMs:Math.max(0,timing.terminal_at-timing.started_at)});
+    }
   });
 }
 

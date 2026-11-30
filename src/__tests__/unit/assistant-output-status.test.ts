@@ -1,3 +1,4 @@
+import { canRollbackMessage, completedOutputDuration } from '@/components/chat/assistant-output-status';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { formatOutputDuration, getAssistantTextForCopy, resolveOutputTime, splitCompletedAssistantBlocks } from '@/components/chat/assistant-output-status';
@@ -44,4 +45,18 @@ test('returns empty copy text when work process blocks contain no final text', (
   ];
 
   assert.equal(getAssistantTextForCopy(blocks, true), '');
+});
+
+
+test('SDK identities enable rollback without legacy rowids and streaming disables it', () => {
+  const message = {role: 'user' as const, sources: [{sessionId:'s',branchId:'b',messageId:'m',recordId:'r'}]};
+  assert.equal(canRollbackMessage(message, false), true);
+  assert.equal(canRollbackMessage(message, true), false);
+  assert.equal(canRollbackMessage({role:'user'}, false), false);
+  assert.equal(canRollbackMessage({...message,role:'assistant'}, false), false);
+});
+test('completed duration uses persisted elapsed time and leaves missing history unknown', () => {
+  assert.equal(completedOutputDuration(42000), '42s');
+  assert.equal(completedOutputDuration(0), '0s');
+  assert.equal(completedOutputDuration(undefined), undefined);
 });
