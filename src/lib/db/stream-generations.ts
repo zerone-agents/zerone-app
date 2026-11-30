@@ -1,3 +1,4 @@
+import { withSyncChanges } from '../sync/v2/changes';
 import type Database from 'better-sqlite3';
 import { realpathSync } from 'node:fs';
 import type { GenerationDescriptor, PersistedProof, StreamGenerationInventory, StreamReconciledAck } from '../live-stream/protocol';
@@ -83,12 +84,12 @@ export class StreamGenerationStore {
   private mutate<T>(sessionId: string, mutation: () => T): T {
     // Nested commits cannot safely publish until an unknown outer transaction commits.
     if (this.db.inTransaction) throw new Error('Generation mutation requires an outermost transaction');
-    const { result, inventory } = this.db.transaction(() => {
+    const { result, inventory } = withSyncChanges(this.db, () => {
       const before = this.listGenerationInventory(sessionId).inventoryRevision;
       const result = mutation();
       const after = this.listGenerationInventory(sessionId);
       return { result, inventory: after.inventoryRevision > before ? after : null };
-    }).immediate();
+    });
     if (inventory) {
       const bus = this.bus();
       bus.pending.push(inventory);
@@ -146,8 +147,8 @@ export class StreamGenerationStore {
         if (row.terminal_seq !== terminalSeq) throw new Error('Conflicting terminal sequence');
         return;
       }
-      this.db.prepare("UPDATE stream_generations SET state = 'terminal-awaiting-persist', terminal_seq = ? WHERE session_id = ? AND generation_id = ?")
-        .run(terminalSeq, sessionId, generationId);
+      this.db.prepare("UPDATE stream_generations SET state = 'terminal-awaiting-persist', terminal_seq = ?, terminal_at = ? WHERE session_id = ? AND generation_id = ?")
+        .run(terminalSeq, Date.now(), sessionId, generationId);
       this.advance(sessionId);
     });
   }

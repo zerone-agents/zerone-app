@@ -37,3 +37,10 @@ export function getAssistantTextForCopy(
     .map((block) => block.content.trim())
     .join('\n');
 }
+
+export function canRollbackMessage(message: Pick<import('@/types').Message, 'role' | 'sources'>, isStreaming: boolean): boolean {
+  return message.role === 'user' && !!message.sources?.length && !isStreaming;
+}
+export function completedOutputDuration(durationMs: number | undefined): string | undefined {
+  return durationMs === undefined ? undefined : formatOutputDuration(durationMs);
+}

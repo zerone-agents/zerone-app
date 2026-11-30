@@ -630,6 +630,7 @@ function runMigrations(db: Database.Database): void {
     );
   `);
   addColumnIfMissing(db, 'stream_generations', 'interrupted_at INTEGER');
+  addColumnIfMissing(db, 'stream_generations', 'terminal_at INTEGER');
 
   addColumnIfMissing(db, 'cron_tasks', 'validation_error TEXT');
   addColumnIfMissing(db, 'cron_tasks', 'next_run_at INTEGER');

@@ -19,7 +19,7 @@ import { parsedToStreamingBlocks } from './message-parsers';
 import { WorkProcessBlock } from './WorkProcessBlock';
 import { MeasuredWindow } from './MeasuredWindow';
 import { groupWorkProcessBlocks, type WorkProcessEntry } from './work-process';
-import { formatOutputDuration, getAssistantTextForCopy, resolveOutputTime, splitCompletedAssistantBlocks } from './assistant-output-status';
+import { completedOutputDuration, formatOutputDuration, getAssistantTextForCopy, resolveOutputTime, splitCompletedAssistantBlocks } from './assistant-output-status';
 import { parseDBDate, cn } from '@/lib/utils';
 import type { StreamingBlock } from '@/types';
 import type { MessageIdentity } from '@/lib/session-store/types';
@@ -29,6 +29,7 @@ interface StreamingMessageProps {
   streamingBlocks?: StreamingBlock[];
   isStreaming: boolean;
   isWebSocketReconnecting?: boolean;
+  durationMs?: number;
   completedAt?: string;
   startedAt?: string | number;
   messageId?: string;
@@ -49,6 +50,7 @@ function StreamingMessageImpl({
   isStreaming,
   isWebSocketReconnecting,
   completedAt,
+  durationMs,
   startedAt,
   messageId,
   sources,
@@ -90,10 +92,9 @@ function StreamingMessageImpl({
     );
   });
   const startedAtMs = useMemo(() => resolveOutputTime(startedAt), [startedAt]);
-  const completedAtMs = useMemo(() => resolveOutputTime(completedAt), [completedAt]);
-  const outputDuration = startedAtMs === undefined
+  const outputDuration = !isStreaming ? completedOutputDuration(durationMs) : startedAtMs === undefined
     ? undefined
-    : formatOutputDuration((isStreaming ? now : completedAtMs ?? now) - startedAtMs);
+    : formatOutputDuration(now - startedAtMs);
 
   useEffect(() => {
     if (!isStreaming || startedAtMs === undefined) return;

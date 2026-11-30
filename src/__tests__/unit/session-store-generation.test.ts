@@ -1,3 +1,4 @@
+import { projectAppRecords } from '../../lib/session-store/app-history';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Database from 'better-sqlite3';
@@ -8,16 +9,19 @@ import { createTestSessionStore } from './helpers/session-store-fixture';
 import { createOperationJournal } from '../../lib/session-store/journal';
 import { recordProducerStart, recordProducerEnd, sealGeneration, finalizeGeneration } from '../../lib/session-store/generation';
 
-test('terminal output is not saved until all producers and prepared operations settle',async()=>{
+test('terminal output is not saved until all producers and prepared operations settle',async(t)=>{
   const db=new Database(':memory:');db.pragma('foreign_keys=ON');initDb(db);
-  db.prepare("INSERT INTO chat_sessions (id) VALUES ('app')").run();
+  db.prepare("INSERT INTO chat_sessions (id,sdk_session_id) VALUES ('app','sdk')").run();
+  db.prepare("INSERT INTO sdk_session_bindings VALUES ('sdk','app','sdk')").run();
   const lifecycle=new StreamGenerationStore(db),key={appSessionId:'app',generationId:'g'};
   lifecycle.registerStreamGeneration('app','g',1);
   const store=createTestSessionStore(db),journal=createOperationJournal(db,key);
   const p=prepareOperation('sdk',{kind:'checkpoint',expectedRevision:null,changeSet:{kind:'checkpoint',branchId:'b',newRecords:[{recordId:'r',message:{id:'m',role:'assistant',content:'saved'},actor:{kind:'main'}}]}});
   try{
     recordProducerStart(db,key,'main');await journal.persist(p);
+    t.mock.method(Date, 'now', () => 42001);
     lifecycle.markGenerationTerminal('app','g',3);
+    t.mock.method(Date, 'now', () => 99001);
     assert.throws(()=>sealGeneration(db,key),/producer/);
     recordProducerEnd(db,key,'main');sealGeneration(db,key);
     assert.throws(()=>finalizeGeneration(db,key),/receipt/);
@@ -28,6 +32,10 @@ test('terminal output is not saved until all producers and prepared operations s
     assert.equal(lifecycle.listGenerationInventory('app').inventoryRevision,before+1);
     assert.deepEqual(lifecycle.readPersistedGeneration('app','g')?.messageIds,['r']);
     assert.equal(db.prepare('SELECT count(*) FROM messages').pluck().get(),0);
+    const annotation = db.prepare('SELECT attributes_json FROM message_annotations WHERE record_id=?').pluck().get('r') as string;
+    assert.equal(JSON.parse(annotation).durationMs, 42000);
+    const history = await store.loadHistory('sdk','b');
+    assert.equal(projectAppRecords(db,'app','sdk','b',history.records)[0].durationMs,42000);
     assert.equal(db.prepare('SELECT prepared_json FROM sdk_operation_journal').pluck().get(),null);
     finalizeGeneration(db,key);
     assert.equal(lifecycle.listGenerationInventory('app').inventoryRevision,before+1);

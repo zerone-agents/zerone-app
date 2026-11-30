@@ -1,4 +1,5 @@
 'use client';
+import { canRollbackMessage } from './assistant-output-status';
 
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -210,6 +211,7 @@ export function MessageList({
               workProcessBlocksEnabled={workProcessBlocksEnabled}
               startedAt={turnUserMessage?.created_at}
               completedAt={message.created_at}
+              durationMs={message.durationMs}
               messageId={message.id}
               sources={message.sources}
               rowid={message._rowid}
@@ -236,7 +238,7 @@ export function MessageList({
             message={message}
             sessionId={sessionId}
             onRollback={onRollback}
-            canRollback={message.role === 'user' && !!message._rowid && !isStreaming}
+            canRollback={canRollbackMessage(message, isStreaming)}
           />
         </MeasuredWindow>
       );
