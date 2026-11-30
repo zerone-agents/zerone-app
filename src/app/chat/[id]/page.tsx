@@ -318,7 +318,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
           <Button variant="outline" disabled={repairing} onClick={() => { setError(null); setLoading(true); setReload(value => value + 1); }}>{t('legacy.retry')}</Button>
           {error==='legacy.importRequired' && <Button variant="outline" disabled={repairing} onClick={() => void rebuildSnapshot()}>{t('legacy.rebuild')}</Button>}
           {repairFailed && <p role="alert" className="text-sm text-destructive">{t('legacy.rebuildFailed')}</p>}
-          <LegacyArchivePanel sessionId={id} />
+          <LegacyArchivePanel key={id} sessionId={id} />
           <Link href="/chat" className="text-sm text-muted-foreground hover:underline">
             {t('legacy.newChat')}
           </Link>
@@ -330,7 +330,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
   return (
     <div className="flex h-full min-h-0 flex-col rounded-xl overflow-hidden border border-border/30 bg-background">
       <ChatToolbar />
-      <LegacyArchivePanel sessionId={id} />
+      {!loading && <LegacyArchivePanel key={id} sessionId={id} />}
       <div className="flex flex-1 min-h-0 overflow-hidden">
         <div className="flex flex-1 flex-col min-w-[320px]">
           <Suspense fallback={<div className="flex h-full items-center justify-center"><SpinnerGap size={32} className="animate-spin text-muted-foreground" /></div>}>
