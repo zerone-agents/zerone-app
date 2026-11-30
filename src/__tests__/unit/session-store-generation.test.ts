@@ -42,3 +42,34 @@ test('terminal output is not saved until all producers and prepared operations s
     await assert.rejects(journal.persist(prepareOperation('sdk',{kind:'save-todos',todos:[]})),/sealed/);
   }finally{db.close();}
 });
+
+test('whole-turn duration belongs only to the final assistant group across compact', async t => {
+  const db=new Database(':memory:');initDb(db);
+  t.after(()=>db.close());
+  db.exec("INSERT INTO chat_sessions(id,sdk_session_id) VALUES ('app','sdk'); INSERT INTO sdk_session_bindings VALUES ('sdk','app','sdk')");
+  const key={appSessionId:'app',generationId:'compact-turn'};
+  const lifecycle=new StreamGenerationStore(db),store=createTestSessionStore(db),journal=createOperationJournal(db,key);
+  lifecycle.registerStreamGeneration('app',key.generationId,1000);
+  recordProducerStart(db,key,'main');
+  const first=prepareOperation('sdk',{kind:'checkpoint',expectedRevision:null,changeSet:{kind:'checkpoint',branchId:'b',newRecords:[
+    {recordId:'a',message:{id:'a',role:'assistant',content:[{type:'tool_use',id:'tool',name:'Read',input:{}}]},actor:{kind:'main'}},
+    {recordId:'t',message:{id:'t',role:'user',content:[{type:'tool_result',tool_use_id:'tool',content:'result'}]},actor:{kind:'main'}},
+  ]}});
+  await journal.persist(first);await store.commit('sdk',first);
+  const summary={summaryRecordId:'s',covers:{branchId:'b',recordIds:['a','t']}};
+  const compact=prepareOperation('sdk',{kind:'compact',expectedRevision:(await store.loadSession('sdk'))!.revision,changeSet:{kind:'compact',branchId:'b',newRecords:[{recordId:'s',kind:'summary',actor:{kind:'sdk'},message:{id:'s',role:'assistant',content:'summary'}}],summary,context:{segments:[{kind:'summary',...summary}]}}});
+  await journal.persist(compact);await store.commit('sdk',compact);
+  const last=prepareOperation('sdk',{kind:'checkpoint',expectedRevision:(await store.loadSession('sdk'))!.revision,changeSet:{kind:'checkpoint',branchId:'b',newRecords:[{recordId:'z',actor:{kind:'main'},message:{id:'z',role:'assistant',content:'final answer'}}]}});
+  await journal.persist(last);await store.commit('sdk',last);
+  t.mock.method(Date,'now',()=>43000);
+  lifecycle.markGenerationTerminal('app',key.generationId,9);
+  recordProducerEnd(db,key,'main');sealGeneration(db,key);finalizeGeneration(db,key);
+  const projected=projectAppRecords(db,'app','sdk','b',(await store.loadHistory('sdk','b',{includeSuperseded:true})).records);
+  assert.equal(projected.length,3);
+  assert.equal(projected[0].durationMs,undefined);
+  assert.equal(projected[1].durationMs,undefined);
+  assert.equal(projected[2].content,'final answer');
+  assert.equal(projected[2].durationMs,42000);
+  finalizeGeneration(db,key);
+  assert.equal(db.prepare('SELECT count(*) FROM message_annotations').pluck().get(),1);
+});
