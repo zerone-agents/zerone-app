@@ -34,7 +34,6 @@ interface StreamingMessageProps {
   startedAt?: string | number;
   messageId?: string;
   sources?: MessageIdentity[];
-  rowid?: number;
   sessionId?: string;
   feedback?: 'positive' | 'negative' | null;
   onFeedbackChange?: (feedback: 'positive' | 'negative' | null) => void;

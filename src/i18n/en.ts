@@ -250,6 +250,9 @@ const en = {
   // ── Message list ────────────────────────────────────────────
   'messageList.loadEarlier': 'Load earlier messages',
   'messageList.loading': 'Loading...',
+  'messageList.copy': 'Copy',
+  'messageList.like': 'Like',
+  'messageList.dislike': 'Dislike',
 
   // ── Message Queue ───────────────────────────────────────────
   'chat.queue.waiting': 'Queued',
