@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import { useState, useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import {
   TreeStructure,
   PencilSimple,
@@ -23,7 +23,7 @@ import { updateCachedSessionTitle } from '@/lib/session-cache';
 
 const sessionHasMemory = new Map<string, boolean>();
 
-export function ChatToolbar() {
+export function ChatToolbar({ children }: { children?: ReactNode }) {
   const {
     sessionTitle,
     setSessionTitle,
@@ -258,6 +258,7 @@ export function ChatToolbar() {
             </TooltipContent>
           </Tooltip>
         )}
+        {children}
       </div>
 
       <div className="flex-1" />

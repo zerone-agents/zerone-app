@@ -282,6 +282,7 @@ const en = {
   'workProcess.memoryRecords': 'Memory records',
   'workProcess.updatedProgress': 'Updated progress',
   'assistantOutput.workingFor': 'Working for {duration}',
+  'assistantOutput.completed': 'Work completed',
   'assistantOutput.workedFor': 'Worked for {duration}',
 
   // ── Reasoning (extended thinking) ───────────────────────────────
