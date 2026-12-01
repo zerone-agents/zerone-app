@@ -1,5 +1,5 @@
 import { parseDBDate } from '@/lib/utils';
-import type { StreamingBlock } from '@/types';
+import type { Message, StreamingBlock } from '@/types';
 
 export function resolveOutputTime(value: string | number | undefined): number | undefined {
   if (typeof value === 'number') return value;
@@ -38,7 +38,15 @@ export function getAssistantTextForCopy(
     .join('\n');
 }
 
-export function canRollbackMessage(message: Pick<import('@/types').Message, 'role' | 'sources'>, isStreaming: boolean): boolean {
+/** Committed SDK history is identified by its source versions, not legacy rowids. */
+export function canShowAssistantActions(
+  message: Pick<Message, 'id' | 'role' | 'sources'>,
+  sessionId: string | undefined,
+): boolean {
+  return message.role === 'assistant' && !!message.id && !!sessionId && !!message.sources?.length;
+}
+
+export function canRollbackMessage(message: Pick<Message, 'role' | 'sources'>, isStreaming: boolean): boolean {
   return message.role === 'user' && !!message.sources?.length && !isStreaming;
 }
 export function completedOutputDuration(durationMs: number | undefined): string | undefined {

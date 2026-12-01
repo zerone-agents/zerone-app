@@ -1,5 +1,5 @@
 'use client';
-import { canRollbackMessage } from './assistant-output-status';
+import { canRollbackMessage, canShowAssistantActions } from './assistant-output-status';
 
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -190,8 +190,8 @@ export function MessageList({
           ? () => applySearchHighlights(searchQuery, new Set([message.id]), activeSearchMessageId)
           : undefined,
       };
-      const canShowAssistantActions = !!message.id && !!sessionId && !!message._rowid;
-      const isLastAssistant = !isStreaming && index === lastAssistantIndex && message.role === 'assistant' && canShowAssistantActions;
+      const showAssistantActions = canShowAssistantActions(message, sessionId);
+      const isLastAssistant = !isStreaming && index === lastAssistantIndex && message.role === 'assistant' && showAssistantActions;
 
       if (message.role === 'assistant') {
         const turnUserMessage = [...visible.slice(0, index)].reverse().find((candidate) => candidate.role === 'user');
@@ -214,12 +214,11 @@ export function MessageList({
               durationMs={message.durationMs}
               messageId={message.id}
               sources={message.sources}
-              rowid={message._rowid}
               sessionId={sessionId}
-              feedback={feedbackMap[message.id] ?? message.feedback ?? null}
+              feedback={Object.hasOwn(feedbackMap, message.id) ? feedbackMap[message.id] : message.feedback ?? null}
               onFeedbackChange={(fb) => setFeedbackMap(prev => ({ ...prev, [message.id]: fb }))}
               alwaysShowActions={isLastAssistant}
-              showActions={canShowAssistantActions}
+              showActions={showAssistantActions}
             />
           </MeasuredWindow>
         );

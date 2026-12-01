@@ -22,6 +22,7 @@ export function FeedbackButtons({
   feedback?: 'positive' | 'negative' | null;
   onChange: (feedback: 'positive' | 'negative' | null) => void;
 }) {
+  const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
 
   const handleClick = useCallback(async (value: 'positive' | 'negative') => {
@@ -50,6 +51,9 @@ export function FeedbackButtons({
         onClick={() => handleClick('positive')}
         disabled={loading}
         className={ACTION_BUTTON_CLASS}
+        title={t('messageList.like')}
+        aria-label={t('messageList.like')}
+        aria-pressed={feedback === 'positive'}
       >
         <ThumbsUp
           size={12}
@@ -62,6 +66,9 @@ export function FeedbackButtons({
         onClick={() => handleClick('negative')}
         disabled={loading}
         className={ACTION_BUTTON_CLASS}
+        title={t('messageList.dislike')}
+        aria-label={t('messageList.dislike')}
+        aria-pressed={feedback === 'negative'}
       >
         <ThumbsDown
           size={12}
@@ -74,6 +81,7 @@ export function FeedbackButtons({
 }
 
 export function CopyButton({ text }: { text: string }) {
+  const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
 
   const handleCopy = useCallback(async () => {
@@ -89,7 +97,8 @@ export function CopyButton({ text }: { text: string }) {
       variant="ghost"
       onClick={handleCopy}
       className={ACTION_BUTTON_CLASS}
-      title="Copy"
+      title={t('messageList.copy')}
+      aria-label={t('messageList.copy')}
     >
       {copied ? (
         <Check size={12} className="text-status-success-foreground" />

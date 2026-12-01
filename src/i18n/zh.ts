@@ -247,6 +247,9 @@ const zh: Record<TranslationKey, string> = {
   // ── Message list ────────────────────────────────────────────
   'messageList.loadEarlier': '加载更早的消息',
   'messageList.loading': '加载中...',
+  'messageList.copy': '复制',
+  'messageList.like': '点赞',
+  'messageList.dislike': '点踩',
 
   // ── Message Queue ───────────────────────────────────────────
   'chat.queue.waiting': '排队中',
