@@ -329,8 +329,12 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
 
   return (
     <div className="flex h-full min-h-0 flex-col rounded-xl overflow-hidden border border-border/30 bg-background">
-      <ChatToolbar />
-      {!loading && <LegacyArchivePanel key={id} sessionId={id} />}
+      <LegacyArchivePanel
+        key={id}
+        sessionId={id}
+        enabled={!loading}
+        renderHeader={trigger => <ChatToolbar>{trigger}</ChatToolbar>}
+      />
       <div className="flex flex-1 min-h-0 overflow-hidden">
         <div className="flex flex-1 flex-col min-w-[320px]">
           <Suspense fallback={<div className="flex h-full items-center justify-center"><SpinnerGap size={32} className="animate-spin text-muted-foreground" /></div>}>
