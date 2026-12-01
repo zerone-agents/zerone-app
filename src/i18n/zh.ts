@@ -279,6 +279,7 @@ const zh: Record<TranslationKey, string> = {
   'workProcess.memoryRecords': '记忆记录',
   'workProcess.updatedProgress': '更新进度',
   'assistantOutput.workingFor': '工作中 {duration}',
+  'assistantOutput.completed': '工作已完成',
   'assistantOutput.workedFor': '工作耗时 {duration}',
 
   // ── Reasoning (extended thinking) ───────────────────────────────

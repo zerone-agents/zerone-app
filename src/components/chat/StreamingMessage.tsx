@@ -189,7 +189,7 @@ function StreamingMessageImpl({
   return (
     <AIMessage from="assistant" className="group">
       <MessageContent>
-        {workProcessBlocksEnabled && outputDuration && (
+        {workProcessBlocksEnabled && (!isStreaming || outputDuration) && (
           <div className="mb-1 border-b border-border/60 pb-2 text-sm text-muted-foreground">
             {isStreaming ? (
               <span>{t('assistantOutput.workingFor', { duration: outputDuration })}</span>
@@ -201,7 +201,9 @@ function StreamingMessageImpl({
                 onClick={() => setCompletedDetailsExpanded((expanded) => !expanded)}
                 disabled={completedBlocks.details.length === 0}
               >
-                <span>{t('assistantOutput.workedFor', { duration: outputDuration })}</span>
+                <span>{outputDuration === undefined
+                  ? t('assistantOutput.completed')
+                  : t('assistantOutput.workedFor', { duration: outputDuration })}</span>
                 {completedBlocks.details.length > 0 && (
                   <CaretRight className={cn('size-4 opacity-0 transition-[transform,opacity] group-hover/worked-trigger:opacity-100', completedDetailsExpanded && 'rotate-90')} />
                 )}
