@@ -192,7 +192,7 @@ function StreamingMessageImpl({
         {workProcessBlocksEnabled && (!isStreaming || outputDuration) && (
           <div className="mb-1 border-b border-border/60 pb-2 text-sm text-muted-foreground">
             {isStreaming ? (
-              <span>{t('assistantOutput.workingFor', { duration: outputDuration })}</span>
+              outputDuration !== undefined && <span>{t('assistantOutput.workingFor', { duration: outputDuration })}</span>
             ) : (
               <Button
                 variant="ghost"
