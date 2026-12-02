@@ -219,9 +219,11 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
         ]);
         if (cancelled) return;
         const latestCache = getSessionCache(id);
-        if (msgRes?.messages && latestCache && latestCache !== cacheAtRequest) {
-          // A generation may have reconciled while this older history request was in flight.
-          msgRes.messages = mergeLiveMessages(latestCache.messages, msgRes.messages);
+        if (msgRes?.messages && latestCache && (latestCache !== cacheAtRequest
+          || latestCache.messages.some(message => message.role === 'user' && message.id.startsWith('temp-')))) {
+          // Preserve uncommitted input on navigation as well as generations
+          // reconciled while this history request was in flight.
+          msgRes.messages = mergeLiveMessages(latestCache.messages, msgRes.messages, { matchCachedUserEchoes: false });
           msgRes.hasMore = msgRes.hasMore || latestCache.hasMore;
         }
 

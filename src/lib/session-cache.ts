@@ -1,4 +1,5 @@
 import type { Message } from '@/types';
+import { getSessionGenerationId, getSessionStreamSummaries } from './session-stream-store';
 
 export interface CachedSessionInfo {
   title: string;
@@ -30,6 +31,30 @@ const cache: Map<string, CachedSession> =
   new Map<string, CachedSession>();
 (globalThis as Record<string, unknown>)[GLOBAL_KEY] = cache;
 
+const removalListeners = new Map<string, Set<(messageId: string) => void>>();
+
+export function subscribeCachedMessageRemoval(sessionId: string, listener: (messageId: string) => void): () => void {
+  let listeners = removalListeners.get(sessionId);
+  if (!listeners) removalListeners.set(sessionId, listeners = new Set());
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+    if (!listeners.size) removalListeners.delete(sessionId);
+  };
+}
+
+export function removeCachedMessage(sessionId: string, messageId: string): void {
+  const existing = cache.get(sessionId);
+  if (existing) setSessionCache(sessionId, {
+    ...existing,
+    messages: existing.messages.filter(message => message.id !== messageId),
+    cachedAt: Date.now(),
+  });
+  // The sending hook may have unmounted while POST was pending. Notify the
+  // current view by exact local identity, without discarding other messages.
+  for (const listener of removalListeners.get(sessionId) ?? []) listener(messageId);
+}
+
 export function getSessionCache(sessionId: string): CachedSession | undefined {
   const entry = cache.get(sessionId);
   if (!entry) return undefined;
@@ -41,9 +66,13 @@ export function getSessionCache(sessionId: string): CachedSession | undefined {
 export function setSessionCache(sessionId: string, data: CachedSession): void {
   if (cache.has(sessionId)) cache.delete(sessionId);
   cache.set(sessionId, data);
-  if (cache.size > MAX_SIZE) {
-    const oldest = cache.keys().next().value as string | undefined;
-    if (oldest) cache.delete(oldest);
+  while (cache.size > MAX_SIZE) {
+    const oldest = [...cache.keys()].find(id =>
+      id !== sessionId && !getSessionStreamSummaries().get(id)?.active && !getSessionGenerationId(id));
+    // Keep active inputs until their generation's durable handoff, even when
+    // the user visits more than ten conversations while the model is working.
+    if (!oldest) break;
+    cache.delete(oldest);
   }
 }
 

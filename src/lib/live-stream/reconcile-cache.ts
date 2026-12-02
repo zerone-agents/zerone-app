@@ -45,22 +45,26 @@ function userEchoKey(content: string): string {
 }
 
 /** Merge by durable identity; preserve newer optimistic messages while replacing matched user echoes. */
-export function mergeLiveMessages(previous: Message[], incoming: Message[]): Message[] {
+export function mergeLiveMessages(
+  previous: Message[], incoming: Message[],
+  options: { matchCachedUserEchoes?: boolean } = {},
+): Message[] {
   const previousIds = new Set(previous.map(message => message.id));
   const incomingIds = new Set(incoming.map(message => message.id));
   const lastPreviousAssistant = previous.findLastIndex(message => message.role === 'assistant');
   const echoes = [
     ...incoming.filter(message => message.role === 'user' && !previousIds.has(message.id)),
-    ...previous.slice(lastPreviousAssistant + 1).filter(message =>
+    ...(options.matchCachedUserEchoes === false ? [] : previous.slice(lastPreviousAssistant + 1).filter(message =>
       message.role === 'user'
       && !message.id.startsWith('temp-')
       && incomingIds.has(message.id),
-    ),
+    )),
   ];
   const remaining = previous.filter(message => {
     if (!message.id.startsWith('temp-') || message.role !== 'user') return true;
     const key = userEchoKey(message.content);
-    const index = echoes.findIndex(echo => userEchoKey(echo.content) === key);
+    const index = echoes.findIndex(echo => !message._optimisticBaselineUserIds?.includes(echo.id)
+      && userEchoKey(echo.content) === key);
     if (index < 0) return true;
     echoes.splice(index, 1); return false;
   });

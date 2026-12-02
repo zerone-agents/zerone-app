@@ -4,12 +4,16 @@ import {
   getSessionCache,
   setSessionCache,
   appendCachedMessages,
+  removeCachedMessage,
+  subscribeCachedMessageRemoval,
   updateCachedSessionTitle,
   invalidateSessionCache,
   clearAllSessionCache,
   type CachedSession,
 } from '../../lib/session-cache';
 import type { Message } from '../../types';
+import { acceptSessionInventory, acceptSessionSignal, clearSessionStreamStore, notifySessionReconciled } from '../../lib/session-stream-store';
+import type { StreamGenerationInventory } from '../../lib/live-stream/protocol';
 
 function makeMessage(overrides: Partial<Message> = {}): Message {
   return {
@@ -45,6 +49,7 @@ function makeCachedSession(overrides: Partial<CachedSession> = {}): CachedSessio
 describe('session-cache', () => {
   beforeEach(() => {
     clearAllSessionCache();
+    clearSessionStreamStore();
   });
 
   it('writes and reads a session', () => {
@@ -93,6 +98,44 @@ describe('session-cache', () => {
     assert.equal(getSessionCache('uncached'), undefined);
   });
 
+  it('removes rejected input by exact identity and notifies only current subscribers for that session', () => {
+    setSessionCache('s1', makeCachedSession({ messages: [makeMessage(), makeMessage({ id: 'temp-rejected' })] }));
+    setSessionCache('s2', makeCachedSession({ messages: [makeMessage({ id: 'temp-rejected', session_id: 's2' })] }));
+    const removed: string[] = [];
+    const unsubscribeOld = subscribeCachedMessageRemoval('s1', () => assert.fail('unmounted sender notified'));
+    unsubscribeOld();
+    const unsubscribeCurrent = subscribeCachedMessageRemoval('s1', id => removed.push(id));
+    const unsubscribeOther = subscribeCachedMessageRemoval('s2', () => assert.fail('other session notified'));
+    try {
+      removeCachedMessage('s1', 'temp-rejected');
+      assert.deepEqual(getSessionCache('s1')?.messages.map(message => message.id), ['msg-1']);
+      assert.deepEqual(removed, ['temp-rejected']);
+      assert.equal(getSessionCache('s2')?.messages.length, 1);
+    } finally {
+      unsubscribeCurrent(); unsubscribeOther();
+    }
+  });
+
+  it('keeps running and unreconciled inputs across LRU pressure, then releases them after handoff', () => {
+    const inventory: StreamGenerationInventory = {
+      type: 'stream.generation-inventory', sessionId: 's1', inventoryRevision: 1,
+      activeGeneration: { generationId: 'generation', state: 'running', startedAt: 1, headSeq: 0, persistedProof: null },
+      unreconciledGenerations: [],
+    };
+    acceptSessionInventory(inventory);
+    setSessionCache('s1', makeCachedSession());
+    // Terminal data still needs to be reconciled before this cache can be evicted.
+    acceptSessionInventory({ ...inventory, activeGeneration: { generationId: 'generation', state: 'terminal-awaiting-persist', startedAt: 1, headSeq: 2, persistedProof: null } });
+    acceptSessionSignal({ type: 'stream.signal', sessionId: 's1', generationId: 'generation', eventId: 'done',
+      eventSeq: 2, kind: 'completed', action: 'terminal', emittedAt: 2, deliveryDeadlineAt: 3,
+      summary: { phase: 'completed', pendingPermission: false, pendingQuestions: 0 } });
+    for (let i = 0; i < 12; i++) setSessionCache(`other-${i}`, makeCachedSession());
+    assert.ok(getSessionCache('s1'));
+    notifySessionReconciled({ sessionId: 's1', generationId: 'generation' });
+    for (let i = 12; i < 24; i++) setSessionCache(`other-${i}`, makeCachedSession());
+    assert.equal(getSessionCache('s1'), undefined);
+  });
+
   it('updates the title without discarding cached messages', () => {
     const cached = makeCachedSession({ messages: [makeMessage({ id: 'preserve' })] });
     setSessionCache('s1', cached);
@@ -101,6 +144,20 @@ describe('session-cache', () => {
 
     assert.equal(getSessionCache('s1')?.sessionInfo.title, 'Renamed');
     assert.equal(getSessionCache('s1')?.messages[0]?.id, 'preserve');
+  });
+
+  it('retains the newly opened session when every older entry is still running', () => {
+    for (let i = 0; i < 10; i++) {
+      const sessionId = `active-${i}`;
+      acceptSessionInventory({ type: 'stream.generation-inventory', sessionId, inventoryRevision: 1,
+        activeGeneration: { generationId: 'generation', state: 'running', startedAt: 1, headSeq: 0, persistedProof: null },
+        unreconciledGenerations: [] });
+      setSessionCache(sessionId, makeCachedSession());
+    }
+    setSessionCache('new', makeCachedSession());
+    appendCachedMessages('new', [makeMessage({ id: 'temp-new', session_id: 'new' })]);
+    assert.equal(getSessionCache('new')?.messages.at(-1)?.id, 'temp-new');
+    for (let i = 0; i < 10; i++) assert.ok(getSessionCache(`active-${i}`));
   });
 
   it('invalidate removes only the target session', () => {

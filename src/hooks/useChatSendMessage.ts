@@ -4,7 +4,7 @@ import {
   clearSnapshot,
   isStreamActive,
 } from '@/lib/stream-session-manager';
-import { appendCachedMessages } from '@/lib/session-cache';
+import { appendCachedMessages, getSessionCache, removeCachedMessage, subscribeCachedMessageRemoval } from '@/lib/session-cache';
 import { TODO_TURN_STARTED_EVENT } from '@/lib/todo-panel-state';
 import type { FileAttachment, Message, MessageContentBlock } from '@/types';
 
@@ -31,6 +31,10 @@ export function useChatSendMessage({
 }: UseChatSendMessageOptions) {
   const sendMessageRef = useRef<(content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string) => Promise<boolean>>(undefined);
   const initMetaRef = useRef<{ tools?: unknown; skills?: unknown } | null>(null);
+
+  useEffect(() => subscribeCachedMessageRemoval(sessionId, messageId => {
+    setMessages(previous => previous.filter(message => message.id !== messageId));
+  }), [sessionId, setMessages]);
 
   const sendMessage = useCallback(
     async (content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string): Promise<boolean> => {
@@ -76,6 +80,9 @@ export function useChatSendMessage({
         role: 'user',
         content: blocksJson,
         created_at: new Date().toISOString(),
+        _optimisticBaselineUserIds: (getSessionCache(sessionId)?.messages ?? [])
+          .filter(message => message.role === 'user' && !message.id.startsWith('temp-'))
+          .map(message => message.id),
       };
       const notices = pendingImageNoticesRef.current.length > 0
         ? [...pendingImageNoticesRef.current]
@@ -84,6 +91,8 @@ export function useChatSendMessage({
       // Render the sender's message before the stream can emit its first status.
       // Otherwise a fast "waiting for model" snapshot briefly appears above it.
       setMessages((prev) => [...prev, userMessage]);
+      // Navigation can unmount this view before POST is accepted.
+      appendCachedMessages(sessionId, [userMessage]);
 
       const started = await startStream({
         sessionId,
@@ -118,6 +127,7 @@ export function useChatSendMessage({
         },
       });
       if (!started) {
+        removeCachedMessage(sessionId, userMessage.id);
         setMessages((prev) => prev.filter((message) => message.id !== userMessage.id));
         return false;
       }
@@ -126,7 +136,6 @@ export function useChatSendMessage({
         detail: { sessionId },
       }));
       if (notices) pendingImageNoticesRef.current = [];
-      appendCachedMessages(sessionId, [userMessage]);
       return true;
     },
     [sessionId, mode, currentModel, currentProviderId, selectedEffort, handleModeChange, setMessages, pendingImageNoticesRef]

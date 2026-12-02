@@ -61,6 +61,17 @@ describe('generation cache reconciliation', () => {
     );
   });
 
+  it('keeps a repeated question after a failed turn until a new durable user identity arrives', () => {
+    const history = [message('old-user', '你好', 'user', 1), message('old-error', 'failed', 'error', 2)];
+    const pending = message('temp-next', '你好', 'user');
+    const refreshed = mergeLiveMessages([...history, pending], history, { matchCachedUserEchoes: false });
+    assert.deepEqual(refreshed.map(item => item.id), ['old-user', 'old-error', 'temp-next']);
+
+    const committed = [...history, message('new-user', '你好', 'user', 3), message('new-answer', 'answer', 'assistant', 4)];
+    assert.deepEqual(mergeLiveMessages(refreshed, committed, { matchCachedUserEchoes: false }).map(item => item.id),
+      committed.map(item => item.id));
+  });
+
   it('replaces an optimistic compact command stored later as plain text', () => {
     const displayMessage = 'Compress context(/compact)';
 
@@ -98,5 +109,23 @@ describe('generation cache reconciliation', () => {
     }) as typeof fetch;
     await assert.rejects(reconcileGenerationCache(proof, abort.signal), /cancelled/);
     assert.equal(getSessionCache('s'), base);
+  });
+
+  it('does not consume the next identical question when an older failed generation reconciles late', async () => {
+    const old = [message('a-user', '你好', 'user', 1), message('a-error', 'failed', 'error', 2)];
+    const next = Object.assign(message('temp-b', '你好', 'user'), { _optimisticBaselineUserIds: ['a-user'] });
+    setSessionCache('s', { ...base, messages: [...old, next] });
+    globalThis.fetch = (async input => Response.json(String(input).includes('generationId=')
+      ? { proof, messages: old } : { messages: old, hasMore: false })) as typeof fetch;
+
+    await reconcileGenerationCache(proof, new AbortController().signal);
+    assert.deepEqual(getSessionCache('s')?.messages.map(item => item.id), ['a-user', 'a-error', 'temp-b']);
+    const nextProof = { ...proof, generationId: 'b', commitToken: 'next-token' };
+    const nextCommitted = [message('b-user', '你好', 'user', 3), message('b-answer', 'answer', 'assistant', 4)];
+    globalThis.fetch = (async input => Response.json(String(input).includes('generationId=')
+      ? { proof: nextProof, messages: nextCommitted } : { messages: [...old, ...nextCommitted], hasMore: false })) as typeof fetch;
+    await reconcileGenerationCache(nextProof, new AbortController().signal);
+    await reconcileGenerationCache(nextProof, new AbortController().signal);
+    assert.deepEqual(getSessionCache('s')?.messages.map(item => item.id), ['a-user', 'a-error', 'b-user', 'b-answer']);
   });
 });
