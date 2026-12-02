@@ -323,6 +323,8 @@ export interface Message {
   sdk_checkpoint_uuid?: string | null;
   hidden?: number;
   _rowid?: number; // SQLite rowid, used for cursor pagination
+  /** Client-only send boundary: these existing user IDs cannot acknowledge this optimistic input. */
+  _optimisticBaselineUserIds?: string[];
   token_usage?: TokenUsage | null;
   feedback?: 'positive' | 'negative' | null;
   sdk_message_id?: string | null;

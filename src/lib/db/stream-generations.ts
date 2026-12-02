@@ -1,4 +1,5 @@
 import { withSyncChanges } from '../sync/v2/changes';
+import { withSessionMetadata } from '../sync/v2/metadata';
 import type Database from 'better-sqlite3';
 import { realpathSync } from 'node:fs';
 import type { GenerationDescriptor, PersistedProof, StreamGenerationInventory, StreamReconciledAck } from '../live-stream/protocol';
@@ -121,6 +122,16 @@ export class StreamGenerationStore {
     if (result.changes !== 1) throw new Error('Missing or exhausted inventory revision');
   }
 
+  private recordActivity(sessionId: string, occurredAt: number): void {
+    // Preserve milliseconds for concurrent conversations and never move the
+    // activity clock backwards when recovering older work or after clock skew.
+    const timestamp = new Date(occurredAt).toISOString().replace('T', ' ').replace('Z', '');
+    withSessionMetadata(this.db, sessionId, () => {
+      this.db.prepare('UPDATE chat_sessions SET updated_at=? WHERE id=? AND julianday(updated_at)<julianday(?)')
+        .run(timestamp, sessionId, timestamp);
+    });
+  }
+
   registerStreamGeneration(sessionId: string, generationId: string, startedAt: number): void {
     identifier(sessionId); identifier(generationId); sequence(startedAt);
     this.mutate(sessionId, () => {
@@ -133,6 +144,7 @@ export class StreamGenerationStore {
       this.db.prepare("INSERT INTO stream_generations(session_id, generation_id, state, started_at) VALUES (?, ?, 'running', ?)")
         .run(sessionId, generationId, startedAt);
       this.db.prepare('UPDATE stream_session_revisions SET active_generation_id = ? WHERE session_id = ?').run(generationId, sessionId);
+      this.recordActivity(sessionId, startedAt);
       this.advance(sessionId);
     });
   }
@@ -147,8 +159,10 @@ export class StreamGenerationStore {
         if (row.terminal_seq !== terminalSeq) throw new Error('Conflicting terminal sequence');
         return;
       }
+      const terminalAt = Date.now();
       this.db.prepare("UPDATE stream_generations SET state = 'terminal-awaiting-persist', terminal_seq = ?, terminal_at = ? WHERE session_id = ? AND generation_id = ?")
-        .run(terminalSeq, Date.now(), sessionId, generationId);
+        .run(terminalSeq, terminalAt, sessionId, generationId);
+      this.recordActivity(sessionId, terminalAt);
       this.advance(sessionId);
     });
   }

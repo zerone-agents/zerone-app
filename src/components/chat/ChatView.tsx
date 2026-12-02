@@ -28,7 +28,7 @@ import {
   clearSnapshot,
   respondToPermission,
 } from '@/lib/stream-session-manager';
-import { invalidateSessionCache, updateCachedSessionModelDisplayName } from '@/lib/session-cache';
+import { clearPendingUserMessages, invalidateSessionCache, updateCachedSessionModelDisplayName } from '@/lib/session-cache';
 import { shouldShowWebSocketReconnecting } from '@/lib/runtime-websocket-status';
 import { persistSessionAgent } from '@/lib/session-agent-client';
 import { MESSAGE_PAGE_SIZE } from '@/lib/constants';
@@ -266,6 +266,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
     selectedEffort: modelSupportsEffort ? selectedEffort : undefined,
     handleModeChange,
     pendingImageNoticesRef,
+    messages,
     setMessages,
   });
 
@@ -433,6 +434,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
       stopStream(sessionId);
     }
     clearSnapshot(sessionId);
+    clearPendingUserMessages(sessionId);
     invalidateSessionCache(sessionId);
     setStreamSnapshot(null);
     try {

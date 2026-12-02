@@ -19,8 +19,8 @@ import { usePanel } from '@/hooks/usePanel';
 import { useTranslation } from '@/hooks/useTranslation';
 import { showToast } from '@/hooks/useToast';
 import { cn } from '@/lib/utils';
-import { getSessionCache, setSessionCache, type CachedSessionInfo } from '@/lib/session-cache';
-import { mergeLiveMessages } from '@/lib/live-stream/reconcile-cache';
+import { acknowledgePendingUserMessages, getSessionCache, setSessionCache, type CachedSessionInfo } from '@/lib/session-cache';
+import { mergeSessionHistory } from '@/lib/live-stream/reconcile-cache';
 import { resolveSessionDirectory } from '@/lib/session-directory';
 import { MESSAGE_PAGE_SIZE } from '@/lib/constants';
 
@@ -219,10 +219,17 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
         ]);
         if (cancelled) return;
         const latestCache = getSessionCache(id);
-        if (msgRes?.messages && latestCache && latestCache !== cacheAtRequest) {
-          // A generation may have reconciled while this older history request was in flight.
-          msgRes.messages = mergeLiveMessages(latestCache.messages, msgRes.messages);
-          msgRes.hasMore = msgRes.hasMore || latestCache.hasMore;
+        let acknowledgedPendingIds: string[] = [];
+        if (msgRes?.messages) {
+          // Preserve uncommitted input on navigation as well as generations
+          // reconciled while this history request was in flight.
+          const preserveCache = latestCache && (latestCache !== cacheAtRequest
+            || latestCache.messages.some(message => message.role === 'user' && message.id.startsWith('temp-')));
+          const merged = mergeSessionHistory(id, preserveCache ? latestCache.messages : [], msgRes.messages,
+            { matchCachedUserEchoes: false });
+          msgRes.messages = merged.messages;
+          acknowledgedPendingIds = merged.acknowledgedPendingIds;
+          if (preserveCache) msgRes.hasMore = msgRes.hasMore || latestCache.hasMore;
         }
 
         if (!sessionRes && !msgRes) {
@@ -285,6 +292,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
             cachedAt: Date.now(),
           });
         }
+        acknowledgePendingUserMessages(id, acknowledgedPendingIds);
       } catch (failure) {
         if (!cancelled) setError(failure instanceof SessionHistoryLoadError ? failure.translationKey : 'legacy.historyFailed');
       } finally {

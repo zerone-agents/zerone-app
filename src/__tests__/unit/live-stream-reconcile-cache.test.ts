@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { mergeLiveMessages, reconcileGenerationCache } from '../../lib/live-stream/reconcile-cache';
-import { clearAllSessionCache, getSessionCache, setSessionCache, type CachedSession } from '../../lib/session-cache';
+import { mergeLiveMessages, mergeSessionHistory, reconcileGenerationCache } from '../../lib/live-stream/reconcile-cache';
+import { addPendingUserMessage, clearAllSessionCache, getPendingUserMessages, getSessionCache, setSessionCache, type CachedSession } from '../../lib/session-cache';
 import type { Message } from '../../types';
 
 const originalFetch = globalThis.fetch;
@@ -61,6 +61,17 @@ describe('generation cache reconciliation', () => {
     );
   });
 
+  it('keeps a repeated question after a failed turn until a new durable user identity arrives', () => {
+    const history = [message('old-user', '你好', 'user', 1), message('old-error', 'failed', 'error', 2)];
+    const pending = message('temp-next', '你好', 'user');
+    const refreshed = mergeLiveMessages([...history, pending], history, { matchCachedUserEchoes: false });
+    assert.deepEqual(refreshed.map(item => item.id), ['old-user', 'old-error', 'temp-next']);
+
+    const committed = [...history, message('new-user', '你好', 'user', 3), message('new-answer', 'answer', 'assistant', 4)];
+    assert.deepEqual(mergeLiveMessages(refreshed, committed, { matchCachedUserEchoes: false }).map(item => item.id),
+      committed.map(item => item.id));
+  });
+
   it('replaces an optimistic compact command stored later as plain text', () => {
     const displayMessage = 'Compress context(/compact)';
 
@@ -98,5 +109,65 @@ describe('generation cache reconciliation', () => {
     }) as typeof fetch;
     await assert.rejects(reconcileGenerationCache(proof, abort.signal), /cancelled/);
     assert.equal(getSessionCache('s'), base);
+  });
+
+  it('does not consume the next identical question when an older failed generation reconciles late', async () => {
+    const old = [message('a-user', '你好', 'user', 1), message('a-error', 'failed', 'error', 2)];
+    const next = Object.assign(message('temp-b', '你好', 'user'), { _optimisticBaselineUserIds: ['a-user'] });
+    setSessionCache('s', { ...base, messages: [...old, next] });
+    globalThis.fetch = (async input => Response.json(String(input).includes('generationId=')
+      ? { proof, messages: old } : { messages: old, hasMore: false })) as typeof fetch;
+
+    await reconcileGenerationCache(proof, new AbortController().signal);
+    assert.deepEqual(getSessionCache('s')?.messages.map(item => item.id), ['a-user', 'a-error', 'temp-b']);
+    const nextProof = { ...proof, generationId: 'b', commitToken: 'next-token' };
+    const nextCommitted = [message('b-user', '你好', 'user', 3), message('b-answer', 'answer', 'assistant', 4)];
+    globalThis.fetch = (async input => Response.json(String(input).includes('generationId=')
+      ? { proof: nextProof, messages: nextCommitted } : { messages: [...old, ...nextCommitted], hasMore: false })) as typeof fetch;
+    await reconcileGenerationCache(nextProof, new AbortController().signal);
+    await reconcileGenerationCache(nextProof, new AbortController().signal);
+    assert.deepEqual(getSessionCache('s')?.messages.map(item => item.id), ['a-user', 'a-error', 'b-user', 'b-answer']);
+  });
+
+  it('overlays pending input without a cache and does not treat a partial history page as acknowledgement', () => {
+    const pending = message('temp-user', 'new question', 'user');
+    addPendingUserMessage(pending);
+    const oldHistory = [message('old', 'old answer', 'assistant', 1)];
+    const merged = mergeSessionHistory('s', [], oldHistory, { matchCachedUserEchoes: false });
+    assert.deepEqual(merged.messages.map(item => item.id), ['old', 'temp-user']);
+    assert.deepEqual(merged.acknowledgedPendingIds, []);
+    assert.deepEqual(getPendingUserMessages('s'), [pending]);
+    assert.deepEqual(mergeSessionHistory('other', [], []).messages, []);
+  });
+
+  it('reconciles a cacheless input and only acknowledges that send after metadata and proof are read', async () => {
+    addPendingUserMessage(message('temp-first', 'question', 'user'));
+    const next = message('temp-next', 'next question', 'user');
+    const durable = [message('u', 'question', 'user', 1), message('a', 'answer', 'assistant', 2)];
+    globalThis.fetch = (async input => {
+      const url = String(input);
+      if (url.includes('generationId=')) return Response.json({ proof, messages: durable });
+      if (url.includes('/messages?')) return Response.json({ messages: durable, hasMore: false });
+      assert.equal(getSessionCache('s'), undefined);
+      assert.equal(getPendingUserMessages('s')[0]?.id, 'temp-first');
+      addPendingUserMessage(next);
+      return Response.json({ session: { id: 's', title: 'session' } });
+    }) as typeof fetch;
+
+    await reconcileGenerationCache(proof, new AbortController().signal);
+    assert.deepEqual(getSessionCache('s')?.messages.map(item => item.id), ['u', 'a', 'temp-next']);
+    assert.deepEqual(getPendingUserMessages('s'), [next]);
+    await reconcileGenerationCache(proof, new AbortController().signal);
+    assert.deepEqual(getSessionCache('s')?.messages.map(item => item.id), ['u', 'a', 'temp-next']);
+    assert.deepEqual(getPendingUserMessages('s'), [next]);
+  });
+
+  it('leaves cacheless pending input intact if persistence proof validation fails', async () => {
+    const pending = message('temp-user', 'question', 'user');
+    addPendingUserMessage(pending);
+    globalThis.fetch = (async () => Response.json({ proof: { ...proof, commitToken: 'wrong' }, messages: [] })) as typeof fetch;
+    await assert.rejects(reconcileGenerationCache(proof, new AbortController().signal), /proof/);
+    assert.equal(getSessionCache('s'), undefined);
+    assert.deepEqual(getPendingUserMessages('s'), [pending]);
   });
 });

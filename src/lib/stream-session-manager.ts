@@ -1,4 +1,5 @@
 import type { SessionStreamSnapshot } from '@/types';
+import { notifySessionListChanged } from './session-list-events';
 import type { ActiveStream, StartStreamParams } from './stream-session-manager/stream-blocks';
 import {
   buildSnapshot,
@@ -297,6 +298,7 @@ async function startBackendStream(stream: ActiveStream, params: StartStreamParam
       throw error;
     }
     refreshLiveSession();
+    notifySessionListChanged();
     return true;
   } catch (error) {
     if (stream.abortController.signal.aborted && stream.isUserStopped) return false;
@@ -335,6 +337,7 @@ export async function startRegisteredStream(
       throw error;
     }
     if (typeof window !== 'undefined') refreshLiveSession();
+    notifySessionListChanged();
     return true;
   } catch (error) {
     if (stream.abortController.signal.aborted && stream.isUserStopped) return false;

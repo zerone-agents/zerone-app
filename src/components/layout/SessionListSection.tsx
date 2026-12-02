@@ -2,6 +2,7 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
+import { motion, useReducedMotion } from "motion/react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { usePanel, useStreaming } from "@/hooks/usePanel";
 import { useTranslation } from "@/hooks/useTranslation";
@@ -11,6 +12,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn } from "@/lib/utils";
 import { clearQueue } from "@/lib/message-queue";
 import { notifySessionArchived } from "@/lib/session-list-events";
+import { subscribeSessionSummaries } from "@/lib/session-stream-store";
 import { SessionListItem } from "./SessionListItem";
 import { ProjectGroupHeader } from "./ProjectGroupHeader";
 import { FolderPicker } from "@/components/chat/FolderPicker";
@@ -35,6 +37,7 @@ interface SessionListSectionProps {
 export function SessionListSection({ onSessionSelected }: SessionListSectionProps) {
   const pathname = usePathname();
   const router = useRouter();
+  const reduceMotion = useReducedMotion();
   const { streamingSessionId, pendingApprovalSessionId, confirmPreviewNavigation } = usePanel();
   const { activeStreamingSessions, pendingApprovalSessionIds, completedSessions, markSessionRead } = useStreaming();
   const { t } = useTranslation();
@@ -50,6 +53,7 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
       collapsed ? "opacity-0 group-hover:opacity-100 -rotate-90" : "opacity-0 group-hover:opacity-100",
     );
   const [sessions, setSessions] = useState<ChatSession[]>([]);
+  const sessionOrder = useMemo(() => sessions.map(session => session.id).join('\0'), [sessions]);
   const [archivingSession, setArchivingSession] = useState<string | null>(null);
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
   const { collapsedProjects, setCollapsedProjects, expandedProjects, setExpandedProjects,
@@ -251,6 +255,10 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
     };
   }, [fetchSessions, debouncedFetchSessions, expandProject]);
 
+  // Refresh on stream state transitions, including background completion,
+  // without polling once for every streamed token.
+  useEffect(() => subscribeSessionSummaries(debouncedFetchSessions), [debouncedFetchSessions]);
+
   useEffect(() => {
     const interval = setInterval(() => {
       fetchSessions();
@@ -352,25 +360,33 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
   const renderItem = (session: ChatSession) => {
     const isActive = pathname === `/chat/${session.id}`;
     return (
-      <SessionListItem
+      <motion.div
         key={session.id}
-        session={session}
-        isActive={isActive}
-        isArchiving={archivingSession === session.id}
-        isSessionStreaming={activeStreamingSessions.has(session.id) || streamingSessionId === session.id}
-        needsApproval={pendingApprovalSessionIds.has(session.id) || pendingApprovalSessionId === session.id}
-        hasCompletedResponse={completedSessions.has(session.id)}
-        formatRelativeTime={formatRelativeTime}
-        t={t}
-        onArchive={handleArchiveSession}
-        onTogglePin={handleTogglePin}
-        onNavigate={() => {
-          if (!isActive && !confirmPreviewNavigation()) return false;
-          markSessionRead(session.id);
-          handleSessionNavigate();
-          return true;
-        }}
-      />
+        className="min-w-0"
+        layout={reduceMotion ? false : "position"}
+        layoutDependency={sessionOrder}
+        initial={false}
+        transition={{ layout: { duration: 0.18, ease: [0.22, 1, 0.36, 1] } }}
+      >
+        <SessionListItem
+          session={session}
+          isActive={isActive}
+          isArchiving={archivingSession === session.id}
+          isSessionStreaming={activeStreamingSessions.has(session.id) || streamingSessionId === session.id}
+          needsApproval={pendingApprovalSessionIds.has(session.id) || pendingApprovalSessionId === session.id}
+          hasCompletedResponse={completedSessions.has(session.id)}
+          formatRelativeTime={formatRelativeTime}
+          t={t}
+          onArchive={handleArchiveSession}
+          onTogglePin={handleTogglePin}
+          onNavigate={() => {
+            if (!isActive && !confirmPreviewNavigation()) return false;
+            markSessionRead(session.id);
+            handleSessionNavigate();
+            return true;
+          }}
+        />
+      </motion.div>
     );
   };
 
@@ -381,7 +397,7 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
           t={t}
         />
 
-      <ScrollArea className="flex-1 min-h-0 pl-2 pr-3">
+      <ScrollArea layoutScroll className="flex-1 min-h-0 pl-2 pr-3">
         <div className={navigationReady ? 'flex flex-col pb-3' : 'hidden'}>
           {pinnedSessions.length > 0 && (
             <div className="mb-3">

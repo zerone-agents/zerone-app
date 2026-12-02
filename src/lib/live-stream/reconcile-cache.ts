@@ -1,5 +1,5 @@
 import type { ChatSession, Message, MessagesResponse } from '@/types';
-import { getSessionCache, setSessionCache } from '../session-cache';
+import { acknowledgePendingUserMessages, getPendingUserMessages, getSessionCache, setSessionCache } from '../session-cache';
 import { MESSAGE_PAGE_SIZE } from '../constants';
 import { isPersistedProof, isRecord } from './control-validation';
 import type { PersistedProof } from './protocol';
@@ -45,22 +45,26 @@ function userEchoKey(content: string): string {
 }
 
 /** Merge by durable identity; preserve newer optimistic messages while replacing matched user echoes. */
-export function mergeLiveMessages(previous: Message[], incoming: Message[]): Message[] {
+export function mergeLiveMessages(
+  previous: Message[], incoming: Message[],
+  options: { matchCachedUserEchoes?: boolean } = {},
+): Message[] {
   const previousIds = new Set(previous.map(message => message.id));
   const incomingIds = new Set(incoming.map(message => message.id));
   const lastPreviousAssistant = previous.findLastIndex(message => message.role === 'assistant');
   const echoes = [
     ...incoming.filter(message => message.role === 'user' && !previousIds.has(message.id)),
-    ...previous.slice(lastPreviousAssistant + 1).filter(message =>
+    ...(options.matchCachedUserEchoes === false ? [] : previous.slice(lastPreviousAssistant + 1).filter(message =>
       message.role === 'user'
       && !message.id.startsWith('temp-')
       && incomingIds.has(message.id),
-    ),
+    )),
   ];
   const remaining = previous.filter(message => {
     if (!message.id.startsWith('temp-') || message.role !== 'user') return true;
     const key = userEchoKey(message.content);
-    const index = echoes.findIndex(echo => userEchoKey(echo.content) === key);
+    const index = echoes.findIndex(echo => !message._optimisticBaselineUserIds?.includes(echo.id)
+      && userEchoKey(echo.content) === key);
     if (index < 0) return true;
     echoes.splice(index, 1); return false;
   });
@@ -107,7 +111,24 @@ export async function reconcileGenerationCache(proof: PersistedProof, signal: Ab
     workingDirectory: session!.working_directory || '', permissionProfile: session!.permission_profile || 'default',
     agentId: session!.agent_id || '', isUserBound: session!.is_user_bound || false,
   };
+  const merged = mergeSessionHistory(proof.sessionId, existing?.messages ?? [], mergeLiveMessages(page.messages, exact));
   setSessionCache(proof.sessionId, { sessionInfo: info, hasMore: existing?.hasMore ?? page.hasMore ?? false,
-    messages: mergeLiveMessages(existing?.messages ?? [], mergeLiveMessages(page.messages, exact)), cachedAt: Date.now() });
+    messages: merged.messages, cachedAt: Date.now() });
+  acknowledgePendingUserMessages(proof.sessionId, merged.acknowledgedPendingIds);
   return result.proof;
+}
+
+/** Include sends even when rollback/eviction removed the history cache. */
+export function mergeSessionHistory(
+  sessionId: string, previous: Message[], incoming: Message[],
+  options: { matchCachedUserEchoes?: boolean } = {},
+): { messages: Message[]; acknowledgedPendingIds: string[] } {
+  const pending = getPendingUserMessages(sessionId);
+  const previousById = new Map(previous.map(message => [message.id, message]));
+  for (const message of pending) previousById.set(message.id, message);
+  const messages = mergeLiveMessages([...previousById.values()], incoming, options);
+  const retained = new Set(messages.map(message => message.id));
+  // mergeLiveMessages only removes an optimistic user when a durable echo
+  // matches it. An old/partial history page leaves the pending ID intact.
+  return { messages, acknowledgedPendingIds: pending.filter(message => !retained.has(message.id)).map(message => message.id) };
 }
