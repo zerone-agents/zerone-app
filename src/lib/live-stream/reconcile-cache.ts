@@ -1,5 +1,5 @@
 import type { ChatSession, Message, MessagesResponse } from '@/types';
-import { getSessionCache, setSessionCache } from '../session-cache';
+import { acknowledgePendingUserMessages, getPendingUserMessages, getSessionCache, setSessionCache } from '../session-cache';
 import { MESSAGE_PAGE_SIZE } from '../constants';
 import { isPersistedProof, isRecord } from './control-validation';
 import type { PersistedProof } from './protocol';
@@ -111,7 +111,24 @@ export async function reconcileGenerationCache(proof: PersistedProof, signal: Ab
     workingDirectory: session!.working_directory || '', permissionProfile: session!.permission_profile || 'default',
     agentId: session!.agent_id || '', isUserBound: session!.is_user_bound || false,
   };
+  const merged = mergeSessionHistory(proof.sessionId, existing?.messages ?? [], mergeLiveMessages(page.messages, exact));
   setSessionCache(proof.sessionId, { sessionInfo: info, hasMore: existing?.hasMore ?? page.hasMore ?? false,
-    messages: mergeLiveMessages(existing?.messages ?? [], mergeLiveMessages(page.messages, exact)), cachedAt: Date.now() });
+    messages: merged.messages, cachedAt: Date.now() });
+  acknowledgePendingUserMessages(proof.sessionId, merged.acknowledgedPendingIds);
   return result.proof;
+}
+
+/** Include sends even when rollback/eviction removed the history cache. */
+export function mergeSessionHistory(
+  sessionId: string, previous: Message[], incoming: Message[],
+  options: { matchCachedUserEchoes?: boolean } = {},
+): { messages: Message[]; acknowledgedPendingIds: string[] } {
+  const pending = getPendingUserMessages(sessionId);
+  const previousById = new Map(previous.map(message => [message.id, message]));
+  for (const message of pending) previousById.set(message.id, message);
+  const messages = mergeLiveMessages([...previousById.values()], incoming, options);
+  const retained = new Set(messages.map(message => message.id));
+  // mergeLiveMessages only removes an optimistic user when a durable echo
+  // matches it. An old/partial history page leaves the pending ID intact.
+  return { messages, acknowledgedPendingIds: pending.filter(message => !retained.has(message.id)).map(message => message.id) };
 }

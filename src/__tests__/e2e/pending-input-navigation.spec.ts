@@ -160,3 +160,24 @@ test('pending input survives opening more conversations than the cache capacity'
   await navigate(page, 'A');
   await expect(page.getByTestId('chat-A').getByText('你好', { exact: true })).toHaveCount(1);
 });
+
+test('an older visible history page does not let a cached failed-turn question acknowledge the new input', async ({ page }) => {
+  const controls = await setup(page, { delayStart: true, previousHello: true, previousError: true });
+  await expect(page.getByText('你好', { exact: true })).toHaveCount(1);
+  await page.getByRole('button', { name: 'Show older history' }).click();
+  await expect(page.getByText('Older search result', { exact: true })).toHaveCount(1);
+  await expect(page.getByText('你好', { exact: true })).toHaveCount(0);
+  expect(await page.evaluate(() => Reflect.get(window, 'fixtureCache')('A')?.messages
+    .some((item: Message) => item.id === 'A-previous-user'))).toBe(true);
+  await page.getByRole('button', { name: 'Send hello' }).click();
+  await expect(page.getByText('你好', { exact: true })).toHaveCount(1);
+  await controls.reconcilePrevious();
+  await navigate(page, 'B'); await navigate(page, 'A');
+  await expect(page.getByTestId('chat-A').getByText('你好', { exact: true })).toHaveCount(2);
+  controls.releaseStart();
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'fixtureSessionUpdates'))).toBe(1);
+  await controls.complete(); await controls.complete();
+  await navigate(page, 'B'); await navigate(page, 'A');
+  await expect(page.getByTestId('chat-A').getByText('你好', { exact: true })).toHaveCount(2);
+  await expect(page.getByText('Answer A', { exact: true })).toHaveCount(1);
+});

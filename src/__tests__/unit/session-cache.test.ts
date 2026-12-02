@@ -4,6 +4,9 @@ import {
   getSessionCache,
   setSessionCache,
   appendCachedMessages,
+  addPendingUserMessage,
+  getPendingUserMessages,
+  clearPendingUserMessages,
   removeCachedMessage,
   subscribeCachedMessageRemoval,
   updateCachedSessionTitle,
@@ -96,6 +99,24 @@ describe('session-cache', () => {
   it('append is no-op when session not cached', () => {
     appendCachedMessages('uncached', [makeMessage()]);
     assert.equal(getSessionCache('uncached'), undefined);
+  });
+
+  it('retains pending inputs without a history cache and across cache invalidation', () => {
+    const first = makeMessage({ id: 'temp-first' });
+    const other = makeMessage({ id: 'temp-other', session_id: 's2' });
+    addPendingUserMessage(first);
+    addPendingUserMessage(other);
+    assert.equal(getSessionCache('s1'), undefined);
+    assert.deepEqual(getPendingUserMessages('s1'), [first]);
+    setSessionCache('s1', makeCachedSession());
+    invalidateSessionCache('s1');
+    assert.deepEqual(getPendingUserMessages('s1'), [first]);
+
+    removeCachedMessage('s1', first.id);
+    assert.deepEqual(getPendingUserMessages('s1'), []);
+    assert.deepEqual(getPendingUserMessages('s2'), [other]);
+    clearPendingUserMessages('s2');
+    assert.deepEqual(getPendingUserMessages('s2'), []);
   });
 
   it('removes rejected input by exact identity and notifies only current subscribers for that session', () => {
