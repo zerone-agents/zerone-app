@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import {
   startStream,
   clearSnapshot,
@@ -10,6 +10,7 @@ import type { FileAttachment, Message, MessageContentBlock } from '@/types';
 
 interface UseChatSendMessageOptions {
   sessionId: string;
+  enabled?: boolean;
   mode: string;
   currentModel: string;
   currentProviderId: string;
@@ -22,6 +23,7 @@ interface UseChatSendMessageOptions {
 
 export function useChatSendMessage({
   sessionId,
+  enabled = true,
   mode,
   currentModel,
   currentProviderId,
@@ -33,6 +35,13 @@ export function useChatSendMessage({
 }: UseChatSendMessageOptions) {
   const sendMessageRef = useRef<(content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string) => Promise<boolean>>(undefined);
   const initMetaRef = useRef<{ tools?: unknown; skills?: unknown } | null>(null);
+  const enabledRef = useRef(enabled);
+
+  useLayoutEffect(() => {
+    enabledRef.current = enabled;
+    // Registered widget/queue callbacks may outlive the render that created them.
+    return () => { enabledRef.current = false; };
+  }, [enabled]);
 
   useEffect(() => subscribeCachedMessageRemoval(sessionId, messageId => {
     setMessages(previous => previous.filter(message => message.id !== messageId));
@@ -40,7 +49,7 @@ export function useChatSendMessage({
 
   const sendMessage = useCallback(
     async (content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string): Promise<boolean> => {
-      if (isStreamActive(sessionId)) return false;
+      if (!enabledRef.current || isStreamActive(sessionId)) return false;
 
       clearSnapshot(sessionId);
 

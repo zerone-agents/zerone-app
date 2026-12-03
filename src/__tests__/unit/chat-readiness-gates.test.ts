@@ -1,0 +1,206 @@
+import assert from 'node:assert/strict';
+import { afterEach, test } from 'node:test';
+import { createElement, useEffect, useState } from 'react';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { createRequire } from 'node:module';
+import { buildSync } from 'esbuild';
+import * as sessionCache from '../../lib/session-cache';
+import type { Message } from '../../types';
+import type { StartStreamParams } from '../../lib/stream-session-manager';
+
+const nodeRequire = createRequire(import.meta.url);
+const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+const originalStorage = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+const timers = new Map<number, () => void>();
+let timerSequence = 0;
+
+function loadHook<T>(entry: string, overrides: Record<string, unknown>): T {
+  const { outputFiles } = buildSync({ entryPoints: [entry], bundle: true, write: false,
+    platform: 'node', format: 'cjs', external: ['react', ...Object.keys(overrides)] });
+  const loaded = { exports: {} as T };
+  new Function('module', 'exports', 'require', outputFiles[0].text)(loaded, loaded.exports,
+    (id: string) => id in overrides ? overrides[id] : nodeRequire(id));
+  return loaded.exports;
+}
+
+afterEach(() => {
+  sessionCache.clearAllSessionCache();
+  timers.clear();
+  if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+  else Reflect.deleteProperty(globalThis, 'window');
+  if (originalStorage) Object.defineProperty(globalThis, 'sessionStorage', originalStorage);
+  else Reflect.deleteProperty(globalThis, 'sessionStorage');
+});
+
+test('a disabled sender cannot clear a snapshot, add input, or start a model request', async () => {
+  (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  Object.defineProperty(globalThis, 'window', { value: { dispatchEvent: () => true }, configurable: true });
+  const starts: StartStreamParams[] = [];
+  let clears = 0;
+  const { useChatSendMessage } = loadHook<typeof import('../../hooks/useChatSendMessage')>(
+    'src/hooks/useChatSendMessage.ts', {
+      '@/lib/session-cache': sessionCache,
+      '@/lib/stream-session-manager': {
+        isStreamActive: () => false,
+        clearSnapshot: () => { clears++; },
+        startStream: async (params: StartStreamParams) => { starts.push(params); return true; },
+      },
+    });
+  let send!: ReturnType<typeof useChatSendMessage>['sendMessage'];
+  let visible: Message[] = [];
+  const notices = { current: ['keep this notice'] };
+  let root!: ReactTestRenderer;
+  function Harness({ enabled }: { enabled: boolean }) {
+    const [messages, setMessages] = useState<Message[]>([]);
+    const { sendMessage } = useChatSendMessage({ sessionId: 'ready-session', mode: 'code', currentModel: 'expected-model',
+      currentProviderId: 'expected-provider', selectedEffort: undefined, handleModeChange: () => {},
+      pendingImageNoticesRef: notices, messages, setMessages, enabled });
+    useEffect(() => { visible = messages; send = sendMessage; }, [messages, sendMessage]);
+    return null;
+  }
+  try {
+    await act(async () => { root = create(createElement(Harness, { enabled: false })); });
+    let accepted = true;
+    await act(async () => { accepted = await send('new question'); });
+    assert.equal(accepted, false);
+    assert.equal(clears, 0);
+    assert.equal(starts.length, 0);
+    assert.deepEqual(visible, []);
+    assert.deepEqual(sessionCache.getPendingUserMessages('ready-session'), []);
+    assert.deepEqual(notices.current, ['keep this notice']);
+
+    await act(async () => { root.update(createElement(Harness, { enabled: true })); });
+    await act(async () => { accepted = await send('new question'); });
+    assert.equal(accepted, true);
+    assert.equal(clears, 1);
+    assert.equal(starts.length, 1);
+    assert.equal(starts[0].model, 'expected-model');
+    assert.equal(visible.length, 1);
+    assert.equal(sessionCache.getPendingUserMessages('ready-session').length, 1);
+
+    const registeredSend = send;
+    await act(async () => { root.update(createElement(Harness, { enabled: false })); });
+    await act(async () => { accepted = await registeredSend('stale widget callback'); });
+    assert.equal(accepted, false);
+    assert.equal(clears, 1);
+    assert.equal(starts.length, 1);
+    assert.equal(visible.length, 1);
+    assert.equal(sessionCache.getPendingUserMessages('ready-session').length, 1);
+  } finally { if (root) await act(async () => root.unmount()); }
+});
+
+test('disabled input rejects compact and undo even through an earlier command callback', async () => {
+  (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  Object.defineProperty(globalThis, 'window', { value: new EventTarget(), configurable: true });
+  const commands: string[] = [];
+  const localMessages: Message[] = [];
+  const { useMessageInput } = loadHook<typeof import('../../hooks/useMessageInput')>(
+    'src/hooks/useMessageInput.ts', {
+      '@/hooks/useTranslation': { useTranslation: () => ({ t: (key: string) => key }) },
+      '@/hooks/useRemoteAgents': { useRemoteAgents: () => ({ agents: [], resolveName: () => '' }) },
+      '@/hooks/useProviderModels': { useProviderModels: () => ({ providerGroups: [], modelOptions: [], currentProviderIdValue: '' }) },
+      '@/lib/stream-session-manager': { isStreamActive: () => false },
+      '@/lib/compact-trigger': { triggerCompact: () => { commands.push('compact'); } },
+      '@/lib/undo-trigger': { triggerUndo: () => { commands.push('undo'); } },
+    });
+  const messages: Message[] = [{ id: 'user', session_id: 'commands', role: 'user', content: 'hello',
+    created_at: '2026-12-03T00:00:00.000Z', _rowid: 1,
+    sources: [{ sessionId: 'commands', branchId: 'main', messageId: 'user', recordId: 'user-v1' }] }];
+  let input!: ReturnType<typeof useMessageInput>;
+  let root!: ReactTestRenderer;
+  function Harness({ disabled }: { disabled: boolean }) {
+    const result = useMessageInput({ disabled, sessionId: 'commands', messages, onSend: () => {},
+      onRollback: () => {}, onLocalUserMessage: message => localMessages.push(message) });
+    useEffect(() => { input = result; }, [result]);
+    return null;
+  }
+  const compact = { label: 'compact', value: '/compact', action: 'compact' as const };
+  const undo = { label: 'undo', value: '/undo', action: 'undo' as const };
+  try {
+    await act(async () => { root = create(createElement(Harness, { disabled: true })); });
+    await act(async () => {
+      input.skillsPopover.insertItem(compact);
+      input.executeCompact();
+      input.skillsPopover.insertItem(undo);
+    });
+    assert.equal(input.showCompactConfirm, false);
+    assert.equal(commands.length, 0);
+    assert.equal(localMessages.length, 0);
+
+    await act(async () => { root.update(createElement(Harness, { disabled: false })); });
+    await act(async () => { input.skillsPopover.insertItem(compact); });
+    assert.equal(input.showCompactConfirm, true);
+    const enabledInput = input;
+    await act(async () => { root.update(createElement(Harness, { disabled: true })); });
+    await act(async () => { enabledInput.executeCompact(); enabledInput.skillsPopover.insertItem(undo); });
+    assert.equal(commands.length, 0);
+    assert.equal(localMessages.length, 0);
+
+    await act(async () => { root.update(createElement(Harness, { disabled: false })); });
+    await act(async () => { input.executeCompact(); input.skillsPopover.insertItem(undo); });
+    assert.deepEqual(commands, ['compact', 'undo']);
+    assert.equal(localMessages.length, 1);
+  } finally { if (root) await act(async () => root.unmount()); }
+});
+
+for (const source of ['storage', 'url'] as const) {
+  test(`auto-send preserves ${source} input until history is ready and sends it once`, async t => {
+    (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const storage = new Map<string, string>();
+    const key = 'zerone:pending-msg:auto-session';
+    const query = source === 'storage' ? 'pendingMsg=1' : 'content=hello&userPromptAppend=extra';
+    if (source === 'storage') storage.set(key, JSON.stringify({ content: 'hello', userPromptAppend: 'extra' }));
+    let href = `http://localhost/chat/auto-session?${query}`;
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: {
+      location: { get href() { return href; } },
+      history: { replaceState: (_state: object, _title: string, url: string) => { href = url; } },
+    } });
+    Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: {
+      getItem: (id: string) => storage.get(id) ?? null,
+      removeItem: (id: string) => storage.delete(id),
+    } });
+    const params = new URLSearchParams(query);
+    const { useAutoSendMessage } = loadHook<typeof import('../../hooks/useAutoSendMessage')>(
+      'src/hooks/useAutoSendMessage.ts', { 'next/navigation': { useSearchParams: () => params } });
+    t.mock.method(globalThis, 'setTimeout', ((callback: () => void) => {
+      const id = ++timerSequence; timers.set(id, callback); return id;
+    }) as typeof setTimeout);
+    t.mock.method(globalThis, 'clearTimeout', ((id: number) => { timers.delete(id); }) as typeof clearTimeout);
+    const sends: Array<{ content: string; append?: string }> = [];
+    const sendMessageRef = { current: async (content: string, _files?: unknown, append?: string) => {
+      sends.push({ content, append }); return true;
+    } };
+    let root!: ReactTestRenderer;
+    function Harness({ enabled }: { enabled: boolean }) {
+      useAutoSendMessage({ sessionId: 'auto-session', initialMessagesLength: 0, sendMessageRef, enabled });
+      return null;
+    }
+    const flushTimers = async () => act(async () => {
+      const pending = [...timers.values()]; timers.clear(); pending.forEach(callback => callback());
+    });
+    try {
+      await act(async () => { root = create(createElement(Harness, { enabled: false })); });
+      await flushTimers();
+      assert.deepEqual(sends, []);
+      assert.equal(new URL(href).search, `?${query}`);
+      if (source === 'storage') assert.ok(storage.has(key));
+
+      await act(async () => { root.update(createElement(Harness, { enabled: true })); });
+      // A load error arriving before the dispatch timer must keep the original input recoverable.
+      await act(async () => { root.update(createElement(Harness, { enabled: false })); });
+      await flushTimers();
+      assert.deepEqual(sends, []);
+      assert.equal(new URL(href).search, `?${query}`);
+      if (source === 'storage') assert.ok(storage.has(key));
+
+      await act(async () => { root.update(createElement(Harness, { enabled: true })); });
+      await flushTimers();
+      assert.deepEqual(sends, [{ content: 'hello', append: 'extra' }]);
+      assert.equal(new URL(href).search, '');
+      assert.equal(storage.has(key), false);
+      await act(async () => { root.update(createElement(Harness, { enabled: true })); });
+      await flushTimers();
+      assert.equal(sends.length, 1);
+    } finally { if (root) await act(async () => root.unmount()); }
+  });
+}

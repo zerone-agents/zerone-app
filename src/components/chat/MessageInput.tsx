@@ -193,7 +193,8 @@ export function MessageInput(props: MessageInputProps) {
                 {/* Slash command button */}
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <PromptInputButton onClick={skillsPopover.handleInsertSlash}>
+                    <PromptInputButton onClick={skillsPopover.handleInsertSlash} disabled={props.disabled}
+                      aria-label={t('composer.slashCommand')}>
                       <Lightning size={16} />
                     </PromptInputButton>
                   </TooltipTrigger>
