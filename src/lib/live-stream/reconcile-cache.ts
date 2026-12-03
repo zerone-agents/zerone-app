@@ -1,36 +1,45 @@
 import type { ChatSession, Message, MessagesResponse } from '@/types';
 import { acknowledgePendingUserMessages, getPendingUserMessages, getSessionCache, setSessionCache } from '../session-cache';
 import { MESSAGE_PAGE_SIZE } from '../constants';
+import { parseMessageFiles } from '../message-attachments';
 import { isPersistedProof, isRecord } from './control-validation';
 import type { PersistedProof } from './protocol';
 
-function normalizeAttachmentComment(text: string): string {
-  const match = text.match(/^<!--files:(.*?)-->/);
-  if (!match) return text;
-  try {
-    const files: unknown = JSON.parse(match[1]);
-    if (!Array.isArray(files)) return text;
-    const identities = files.map(file => {
-      if (!isRecord(file)) return file;
-      if (typeof file.id === 'string' && file.id) return { id: file.id };
-      return {
-        name: typeof file.name === 'string' ? file.name : '',
-        type: typeof file.type === 'string' ? file.type : '',
-      };
-    });
-    return `<!--files:${JSON.stringify(identities)}-->${text.slice(match[0].length)}`;
-  } catch {
-    return text;
-  }
+function attachmentEcho(text: string): { text: string; imageCount: number } | undefined {
+  if (text.split('<!--files:').length !== 2) return undefined;
+  const parsed = parseMessageFiles(text);
+  // Attachment IDs survive upload, filename normalization and image resizing.
+  // Without them, matching only a filename could acknowledge a different send.
+  if (!parsed.files.length || !parsed.files.every(file => isRecord(file)
+    && typeof file.id === 'string' && file.id.length > 0
+    && typeof file.name === 'string' && typeof file.type === 'string')) return undefined;
+  return {
+    text: `<!--files:${JSON.stringify(parsed.files.map(file => ({ id: file.id })))}-->${parsed.text}`,
+    imageCount: parsed.files.filter(file => file.type.startsWith('image/')).length,
+  };
+}
+
+function isInlineImage(block: unknown): boolean {
+  return isRecord(block) && block.type === 'image' && isRecord(block.source)
+    && block.source.type === 'base64' && typeof block.source.data === 'string'
+    && typeof block.source.media_type === 'string' && block.source.media_type.startsWith('image/');
 }
 
 function userEchoKey(content: string): string {
+  const textKey = (text: string) => `text:${attachmentEcho(text)?.text ?? text}`;
   try {
     const blocks: unknown = JSON.parse(content);
-    if (!Array.isArray(blocks)) return `text:${normalizeAttachmentComment(content)}`;
-    const normalizedBlocks = blocks.map(block => {
+    if (!Array.isArray(blocks)) return textKey(content);
+    const textBlocks = blocks.filter(block => isRecord(block) && block.type === 'text' && typeof block.text === 'string');
+    const attachment = textBlocks.length === 1 ? attachmentEcho(textBlocks[0].text) : undefined;
+    const imageCount = blocks.filter(isInlineImage).length;
+    // The SDK stores resized image blocks alongside the same attachment list
+    // shown by the UI. Ignore only that fully corroborated transport shape.
+    const omitImages = imageCount > 0 && attachment?.imageCount === imageCount
+      && blocks.length === imageCount + 1;
+    const normalizedBlocks = blocks.filter(block => !omitImages || !isInlineImage(block)).map(block => {
       if (!isRecord(block) || block.type !== 'text' || typeof block.text !== 'string') return block;
-      return { ...block, text: normalizeAttachmentComment(block.text) };
+      return { ...block, text: attachmentEcho(block.text)?.text ?? block.text };
     });
     if (normalizedBlocks.length === 1) {
       const block = normalizedBlocks[0];
@@ -40,7 +49,7 @@ function userEchoKey(content: string): string {
     }
     return `blocks:${JSON.stringify(normalizedBlocks)}`;
   } catch {
-    return `text:${normalizeAttachmentComment(content)}`;
+    return textKey(content);
   }
 }
 

@@ -61,6 +61,42 @@ describe('generation cache reconciliation', () => {
     );
   });
 
+  const imageFile = { id: 'image-1', name: 'capture.png', type: 'image/png', size: 12 };
+  const imageBlock = { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'resized-image' } };
+  const imageText = (files: unknown[], text = '这里月份选择改成中文') => `<!--files:${JSON.stringify(files)}-->${text}`;
+  const imageEcho = (files: unknown[] = [{ ...imageFile, filePath: '/uploads/capture.png' }]) => [
+    imageBlock,
+    { type: 'text', text: `[User attached image: /uploads/capture.png (capture.png)]\n\n${imageText(files)}` },
+  ];
+  const pendingImage = () => message('temp-image', JSON.stringify([
+    { type: 'text', text: imageText([{ ...imageFile, data: 'original-image' }]) },
+  ]), 'user');
+
+  it('replaces an image echo despite SDK image resizing and generated path references', () => {
+    const durable = message('image-user', JSON.stringify(imageEcho()), 'user', 1);
+    const merged = mergeLiveMessages([pendingImage()], [durable]);
+    assert.deepEqual(merged, [durable]);
+    assert.deepEqual(mergeLiveMessages(merged, [durable]), [durable]);
+  });
+
+  it('keeps unrelated or uncorroborated image bodies distinct from pending attachments', () => {
+    const alternatives = [
+      imageEcho([{ ...imageFile, id: 'different-image', filePath: '/uploads/capture.png' }]),
+      [imageBlock, ...imageEcho()],
+      [imageBlock, { type: 'text', text: '这里月份选择改成中文' }],
+      imageEcho([{ name: imageFile.name, type: imageFile.type, filePath: '/uploads/capture.png' }]),
+      imageEcho([null]),
+      [...imageEcho(), { type: 'unknown', content: 'keep this block' }],
+      [imageBlock, { type: 'text', text: `[User attached image: /different/capture.png (capture.png)]\n\n${imageText([{ ...imageFile, filePath: '/uploads/capture.png' }])}` }],
+      [imageBlock, { type: 'text', text: imageText([{ ...imageFile, filePath: '/uploads/capture.png' }], 'different question') }],
+    ];
+    for (const content of alternatives) {
+      const durable = message('other-image-user', JSON.stringify(content), 'user', 1);
+      assert.deepEqual(mergeLiveMessages([pendingImage()], [durable]).map(item => item.id),
+        ['other-image-user', 'temp-image'], JSON.stringify(content));
+    }
+  });
+
   it('keeps a repeated question after a failed turn until a new durable user identity arrives', () => {
     const history = [message('old-user', '你好', 'user', 1), message('old-error', 'failed', 'error', 2)];
     const pending = message('temp-next', '你好', 'user');
