@@ -120,6 +120,73 @@ describe('generation cache reconciliation', () => {
     );
   });
 
+  const skillContent = (text: string, name = 'db-design') => JSON.stringify([
+    { type: 'skill', name }, { type: 'text', text },
+  ]);
+
+  it('acknowledges skill-tagged input from plain, block, and unchanged display echoes', () => {
+    const pending = message('temp-skill', skillContent('你好'), 'user');
+    addPendingUserMessage(pending);
+    for (const content of ['你好', JSON.stringify([{ type: 'text', text: '你好' }]), pending.content]) {
+      const durable = message('skill-user', content, 'user', 1);
+      const merged = mergeSessionHistory('s', [], [durable]);
+      assert.deepEqual(merged.messages, [durable]);
+      assert.deepEqual(merged.acknowledgedPendingIds, [pending.id]);
+      assert.equal(pending.content, skillContent('你好'), 'comparison must not rewrite the displayed input');
+    }
+  });
+
+  it('matches skill-tagged image input by attachment identity and keeps mismatches pending', () => {
+    const pending = message('temp-skill-image', skillContent(imageText([{ ...imageFile, data: 'original-image' }])), 'user');
+    const durable = message('image-user', JSON.stringify(imageEcho()), 'user', 1);
+    assert.deepEqual(mergeLiveMessages([pending], [durable]), [durable]);
+    const other = message('other-image-user', JSON.stringify(imageEcho([
+      { ...imageFile, id: 'other-image', filePath: '/uploads/capture.png' },
+    ])), 'user', 1);
+    assert.deepEqual(mergeLiveMessages([pending], [other]), [other, pending]);
+  });
+
+  it('prefers a complete skill display echo before using a body-only match', () => {
+    const tagged = message('temp-tagged', skillContent('你好'), 'user');
+    const plain = message('temp-plain', '你好', 'user');
+    const incoming = [message('plain-user', '你好', 'user', 1), message('tagged-user', tagged.content, 'user', 2)];
+    assert.deepEqual(mergeLiveMessages([tagged, plain], incoming), incoming);
+  });
+
+  it('does not acknowledge repeated skill-tagged questions with old or already consumed echoes', () => {
+    const old = message('old-user', '你好', 'user', 1);
+    const first = { ...message('temp-first', skillContent('你好'), 'user'), _optimisticBaselineUserIds: [old.id] };
+    const second = { ...message('temp-second', skillContent('你好', 'other-skill'), 'user'), _optimisticBaselineUserIds: [old.id] };
+    const previous = [old, first, second];
+    assert.deepEqual(mergeLiveMessages(previous, [old]), previous);
+    const next = message('new-user', '你好', 'user', 2);
+    assert.deepEqual(mergeLiveMessages(previous, [old, next]), [old, next, second]);
+  });
+
+  it('preserves literal skill JSON and does not discard unknown or malformed display blocks', () => {
+    const textBlock = { type: 'text', text: '你好' };
+    for (const blocks of [
+      [{ type: 'skill', name: 'db-design', content: 'authored content' }, textBlock],
+      [{ type: 'skill', name: '' }, textBlock],
+      [{ type: 'skill', name: 42 }, textBlock],
+      [textBlock, { type: 'skill', name: 'db-design' }],
+      [{ type: 'skill', name: 'db-design' }, textBlock, { type: 'unknown', content: 'keep' }],
+      [{ type: 'skill', name: 'db-design' }, { ...textBlock, extra: 'keep' }],
+      [{ type: 'text', text: skillContent('你好') }],
+    ]) {
+      const pending = message('temp-unknown', JSON.stringify(blocks), 'user');
+      const durable = message('plain-user', '你好', 'user', 1);
+      assert.deepEqual(mergeLiveMessages([pending], [durable]), [durable, pending]);
+    }
+    const literal = message('temp-literal', JSON.stringify([{ type: 'text', text: skillContent('你好') }]), 'user');
+    const durable = message('literal-user', skillContent('你好'), 'user', 1);
+    // Never remove skill-shaped content from the authoritative side merely to
+    // make an unrelated plain input match.
+    const plain = message('temp-plain', JSON.stringify([textBlock]), 'user');
+    assert.deepEqual(mergeLiveMessages([plain], [durable]), [durable, plain]);
+    assert.deepEqual(mergeLiveMessages([literal], [message('literal-blocks', literal.content, 'user', 1)]).map(item => item.id), ['literal-blocks']);
+  });
+
   it('validates exact proof before changing cache and rereads concurrent cache updates after fetch', async () => {
     setSessionCache('s', { ...base, messages: [message('old', 'older', 'assistant', 1)] });
     globalThis.fetch = (async input => {

@@ -72,9 +72,10 @@ export async function POST(request: NextRequest) {
       finalSystemPrompt = (cliToolsCtx || '');
     } catch { /* CLI tools context injection failed — don't block chat */ }
 
-    let finalPrompt = promptContent;
+    // Steering/skill guidance applies to this request; it is not authored user
+    // content. Keeping it out of the transcript also preserves the pending echo.
     if (userPromptAppend) {
-      finalPrompt = userPromptAppend + '\n\n' + promptContent;
+      finalSystemPrompt = [finalSystemPrompt, userPromptAppend].filter(Boolean).join('\n\n');
     }
 
     const registry = getStreamRegistry();
@@ -86,7 +87,7 @@ export async function POST(request: NextRequest) {
     const { collectorStream, generation } = registry.register(
       sessionId,
       (abortController, generationId) => streamChat({
-        prompt: finalPrompt,
+        prompt: promptContent,
         sessionId,
         generationId,
         sdkSessionId: session.sdk_session_id || undefined,

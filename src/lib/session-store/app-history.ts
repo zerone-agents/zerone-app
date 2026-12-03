@@ -2,7 +2,7 @@ import type Database from 'better-sqlite3';
 import { createHash } from 'node:crypto';
 import type { MessageRecord } from '@zerone-agent/agent-sdk/store';
 import type { Message } from '@/types';
-import { projectHistory } from './history';
+import { orderHistoryForDisplay, projectHistory } from './history';
 import { indexHistoryPage } from './history-page-index';
 import { prepareAppSessionAccess } from './first-access';
 import { assertSessionStoreReady } from './cutover';
@@ -94,7 +94,7 @@ export function readGenerationMessages(db:Database.Database,appId:string,generat
     const messages:Message[]=[];
     // A generation can switch branch during rollback; never group across branches.
     let group:typeof rows=[];
-    const flush=()=>{if(group.length) messages.push(...projectAppRecords(db,appId,sid,group[0].branch_id,group.map(row=>requireRecord(db,sid,row.record_id))));group=[];};
+    const flush=()=>{if(group.length) messages.push(...projectAppRecords(db,appId,sid,group[0].branch_id,orderHistoryForDisplay(group.map(row=>requireRecord(db,sid,row.record_id)))));group=[];};
     for(const row of rows){if(group.length&&group[0].branch_id!==row.branch_id) flush();group.push(row);}flush();
     messages.push(...readSessionEvents(db,appId,generationId));
     return {status:200,body:{messages,hasMore:false,proof:persisted.proof}};
