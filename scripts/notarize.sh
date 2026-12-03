@@ -53,17 +53,20 @@ fi
 
 # Build notarytool credentials args
 if [[ -n "${NOTARYTOOL_CREDENTIALS:-}" ]]; then
-  NOTARY_ARGS="--keychain-profile $NOTARYTOOL_CREDENTIALS"
+  NOTARY_ARGS=(--keychain-profile "$NOTARYTOOL_CREDENTIALS")
 elif [[ -n "${APPLE_ID:-}" && -n "${APPLE_TEAM_ID:-}" && -n "${APPLE_APP_SPECIFIC_PASSWORD:-}" ]]; then
-  NOTARY_ARGS="--apple-id $APPLE_ID --team-id $APPLE_TEAM_ID --password $APPLE_APP_SPECIFIC_PASSWORD"
+  NOTARY_ARGS=(--apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD")
 elif [[ -n "${APPLE_ID:-}" && -n "${APPLE_TEAM_ID:-}" && -n "${APPLE_APP_PASSWORD:-}" ]]; then
-  NOTARY_ARGS="--apple-id $APPLE_ID --team-id $APPLE_TEAM_ID --password $APPLE_APP_PASSWORD"
+  NOTARY_ARGS=(--apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD")
 else
   echo "Error: Missing credentials. Provide either:" >&2
   echo "  - NOTARYTOOL_CREDENTIALS (keychain profile name), or" >&2
   echo "  - APPLE_ID, APPLE_TEAM_ID, and APPLE_APP_SPECIFIC_PASSWORD (or APPLE_APP_PASSWORD)" >&2
   exit 1
 fi
+
+SUBMIT_LOG=$(mktemp "${TMPDIR:-/tmp}/zerone-notarize.XXXXXX")
+trap 'rm -f "$SUBMIT_LOG"' EXIT
 
 echo "[notarize] Found DMG files:"
 echo "$DMG_FILES" | while read -r f; do echo "  - $(basename "$f")"; done
@@ -75,19 +78,19 @@ for DMG_PATH in $DMG_FILES; do
 
   echo "[notarize] Submitting $FILE_NAME for notarization..."
 
-  # Submit and wait for completion (tee to show progress in real-time)
-  SUBMIT_OUTPUT=$(xcrun notarytool submit "$ABS_PATH" $NOTARY_ARGS --wait 2>&1 | tee /dev/tty) || {
+  # Give notarytool a terminal for its native upload progress, even when this
+  # script's output is redirected. macOS script also preserves the child exit
+  # status and records output for the acceptance check without buffering it.
+  /usr/bin/script -q "$SUBMIT_LOG" xcrun notarytool submit "$ABS_PATH" "${NOTARY_ARGS[@]}" --wait --progress || {
     echo "[notarize] ✗ Submission failed" >&2
-    echo "$SUBMIT_OUTPUT" >&2
     exit 1
   }
 
   # Check if successful
-  if echo "$SUBMIT_OUTPUT" | grep -q "status: Accepted"; then
+  if grep -q "status: Accepted" "$SUBMIT_LOG"; then
     echo "[notarize] ✓ Notarization successful!"
   else
     echo "[notarize] ✗ Notarization failed" >&2
-    echo "$SUBMIT_OUTPUT" >&2
     exit 1
   fi
 
