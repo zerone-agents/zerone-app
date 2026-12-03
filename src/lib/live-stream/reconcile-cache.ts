@@ -53,6 +53,22 @@ function userEchoKey(content: string): string {
   }
 }
 
+/** Only the pending UI's exact skill badge + text shape has a body-only echo. */
+function skillBadgeEchoKey(content: string): string | undefined {
+  try {
+    const blocks: unknown = JSON.parse(content);
+    if (!Array.isArray(blocks) || blocks.length !== 2) return undefined;
+    const [badge, body] = blocks;
+    if (!isRecord(badge) || badge.type !== 'skill' || typeof badge.name !== 'string' || !badge.name.trim()
+      || Object.keys(badge).length !== 2
+      || !isRecord(body) || body.type !== 'text' || typeof body.text !== 'string'
+      || Object.keys(body).length !== 2) return undefined;
+    return userEchoKey(JSON.stringify([body]));
+  } catch {
+    return undefined;
+  }
+}
+
 /** Keep authoritative overlap order without moving older cached pages to the end. */
 function mergeMessageOrder(previous: Message[], incoming: Message[]): Message[] {
   const authoritative = new Map(incoming.map(message => [message.id, message]));
@@ -98,9 +114,15 @@ export function mergeLiveMessages(
   ];
   const remaining = previous.filter(message => {
     if (!message.id.startsWith('temp-') || message.role !== 'user') return true;
-    const key = userEchoKey(message.content);
-    const index = echoes.findIndex(echo => !message._optimisticBaselineUserIds?.includes(echo.id)
+    const matchEcho = (key: string) => echoes.findIndex(echo => !message._optimisticBaselineUserIds?.includes(echo.id)
       && userEchoKey(echo.content) === key);
+    let index = matchEcho(userEchoKey(message.content));
+    if (index < 0) {
+      // Skills are request guidance, not SDK user content. Never strip blocks
+      // from authoritative records or arbitrary user-authored JSON to match.
+      const bodyKey = skillBadgeEchoKey(message.content);
+      if (bodyKey !== undefined) index = matchEcho(bodyKey);
+    }
     if (index < 0) return true;
     echoes.splice(index, 1); return false;
   });

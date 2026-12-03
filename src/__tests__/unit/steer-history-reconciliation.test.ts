@@ -10,6 +10,7 @@ import { createAgent } from '@zerone-agent/agent-sdk';
 import { NextRequest } from 'next/server';
 import * as attachments from '../../app/api/chat/_file-attachments';
 import { clearQueue, enqueueMessage, steerMessage } from '../../lib/message-queue';
+import { buildBadgeAppend } from '../../lib/message-input-logic';
 import { registerSendFn, unregisterSendFn, tryDrainNow, STEER_MESSAGE_PROMPT } from '../../lib/queue-drainer';
 import { clearSessionStreamStore } from '../../lib/session-stream-store';
 import { initDb } from '../../lib/db/migrations';
@@ -60,10 +61,18 @@ async function loadPost(db: Database.Database, session: ChatSession, launched: (
   return loaded.exports.POST;
 }
 
-for (const literalPrefix of [false, true]) {
-  test(`steered input ${literalPrefix ? 'containing the instruction literally' : 'with a hidden instruction'} remains one verbatim user message after completion`, async t => {
-    const sessionId = literalPrefix ? 'steer-literal' : 'steer-plain';
+for (const { literalPrefix, skill } of [
+  { literalPrefix: false, skill: false }, { literalPrefix: true, skill: false },
+  { literalPrefix: false, skill: true }, { literalPrefix: true, skill: true },
+]) {
+  test(`steered input ${skill ? 'with a skill badge ' : ''}${literalPrefix ? 'containing the instruction literally' : 'with a hidden instruction'} remains one verbatim user message after completion`, async t => {
+    const sessionId = `steer-${literalPrefix ? 'literal' : 'plain'}${skill ? '-skill' : ''}`;
     const text = literalPrefix ? `${STEER_MESSAGE_PROMPT}\n\n直接扩展员工账号表` : '直接扩展员工账号表';
+    const skillName = skill ? 'superpowers:brainstorming' : undefined;
+    const badgeAppend = skillName ? buildBadgeAppend({ id: `/${skillName}`, name: skillName, type: 'skill' }) : undefined;
+    // useMessageInput encodes the selected skill separately from the actual
+    // text; useChatSendMessage uses these same blocks for its optimistic echo.
+    const blocksJson = JSON.stringify([...(skillName ? [{ type: 'skill', name: skillName }] : []), { type: 'text', text }]);
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'steer-history-'));
     const db = new Database(':memory:');
     t.after(() => { unregisterSendFn(sessionId); clearQueue(sessionId); clearSessionStreamStore(); clearAllSessionCache();
@@ -98,7 +107,7 @@ for (const literalPrefix of [false, true]) {
         assert.equal(response.status, 200); resolveSent(); return true;
       } catch (error) { rejectSent(error); return false; }
     });
-    const queuedId = enqueueMessage(sessionId, { content: text });
+    const queuedId = enqueueMessage(sessionId, { content: text, blocksJson, skillName, badgeAppend });
     assert.equal(steerMessage(sessionId, queuedId), true); tryDrainNow(sessionId); await sent;
     assert.ok(options);
     const streamOptions = options;
@@ -115,13 +124,14 @@ for (const literalPrefix of [false, true]) {
       const firstSystem = JSON.stringify(requests[0].messages.filter(message => message.role === 'system'));
       assert.ok(firstSystem.includes(STEER_MESSAGE_PROMPT), 'model receives the steering instruction in system context');
       assert.ok(firstSystem.includes('Existing system instructions'));
+      if (badgeAppend) assert.ok(firstSystem.includes(JSON.stringify(badgeAppend).slice(1, -1)), 'skill instructions remain available to the model');
       lifecycle.markGenerationTerminal(sessionId, 'generation', 2); await runtime.close();
       finalizeGeneration(db, { appSessionId: sessionId, generationId: 'generation' });
       const proof = lifecycle.readPersistedGeneration(sessionId, 'generation')!.proof;
       const history = await readAppHistory(db, sessionId); assert.ok(history);
       const generation = readGenerationMessages(db, sessionId, 'generation', proof.commitToken);
       assert.equal(generation.status, 200); const generationMessages = generation.body.messages; assert.ok(generationMessages);
-      addPendingUserMessage({ id: 'temp-steer', session_id: sessionId, role: 'user', content: JSON.stringify([{ type: 'text', text }]),
+      addPendingUserMessage({ id: 'temp-steer', session_id: sessionId, role: 'user', content: blocksJson,
         created_at: new Date().toISOString() });
       const merged = mergeSessionHistory(sessionId, [], generationMessages);
       const userTexts = (messages: typeof history.messages) => messages.filter(message => message.role === 'user').map(message => message.content);
@@ -139,8 +149,17 @@ for (const literalPrefix of [false, true]) {
           mergedUserTexts: userTexts(merged.messages), acknowledged: merged.acknowledgedPendingIds }));
         throw error;
       }
+      const nextText = skill ? text : '继续检查';
+      if (skill) {
+        addPendingUserMessage({ id: 'temp-steer-repeat', session_id: sessionId, role: 'user', content: blocksJson,
+          created_at: new Date().toISOString(), _optimisticBaselineUserIds: history.messages.filter(message => message.role === 'user').map(message => message.id) });
+        const staleHandoff = mergeSessionHistory(sessionId, merged.messages, generationMessages);
+        assert.deepEqual(staleHandoff.acknowledgedPendingIds, [], 'the previous generation cannot confirm a second identical skill input');
+        assert.ok(staleHandoff.messages.some(message => message.id === 'temp-steer-repeat'));
+      }
       const nextResponse = await post(new NextRequest('http://localhost/api/chat', { method: 'POST',
-        headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session_id: sessionId, content: '继续检查' }) }));
+        headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session_id: sessionId, content: nextText,
+          ...(skill ? { displayOverride: blocksJson, userPromptAppend: badgeAppend } : {}) }) }));
       assert.equal(nextResponse.status, 200); assert.ok(options);
       const nextOptions = options;
       lifecycle.registerStreamGeneration(sessionId, 'followup', Date.now());
@@ -162,7 +181,12 @@ for (const literalPrefix of [false, true]) {
           'hidden steering instructions are not restored as user history');
         await resumed.close();
         const nextHistory = await readAppHistory(db, sessionId); assert.ok(nextHistory);
-        assert.deepEqual(userTexts(nextHistory.messages), [text, '继续检查'], 'resume preserves literal user input verbatim');
+        assert.deepEqual(userTexts(nextHistory.messages), [text, nextText], 'resume preserves literal user input verbatim');
+        if (skill) {
+          const nextMerged = mergeSessionHistory(sessionId, merged.messages, nextHistory.messages);
+          assert.deepEqual(userTexts(nextMerged.messages), [text, text], 'each identical send has exactly one durable echo');
+          assert.deepEqual(nextMerged.acknowledgedPendingIds, ['temp-steer-repeat']);
+        }
       } finally { await resumed.close(); }
     } finally { await runtime.close(); }
   });
