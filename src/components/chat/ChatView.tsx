@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { motion, useReducedMotion } from 'motion/react';
 import type { Message, MessagesResponse, SessionStreamSnapshot } from '@/types';
@@ -54,9 +54,11 @@ interface ChatViewProps {
   agentId?: string;
   isUserBound?: boolean;
   showFolderPicker?: boolean;
+  historyReady?: boolean;
+  historyFallback?: ReactNode;
 }
 
-export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0, initialHasMore = false, initialNextCursor, modelName, modelSelectionId, modelDisplayName, initialEffort, providerId, initialPermissionProfile, agentId, isUserBound = false, showFolderPicker = false }: ChatViewProps) {
+export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0, initialHasMore = false, initialNextCursor, modelName, modelSelectionId, modelDisplayName, initialEffort, providerId, initialPermissionProfile, agentId, isUserBound = false, showFolderPicker = false, historyReady = true, historyFallback }: ChatViewProps) {
   const reduceMotion = useReducedMotion();
   const { setStreamingSessionId, workingDirectory, setWorkingDirectory, setPendingApprovalSessionId, setIsUserBound: setPanelIsUserBound } = usePanel();
   const [localIsUserBound, setLocalIsUserBound] = useState(isUserBound);
@@ -92,6 +94,8 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
   const selectedEffortRef = useRef<string | undefined>(initialEffort || undefined);
   const [modelSupportsEffort, setModelSupportsEffort] = useState(false);
   const [currentAgentId, setCurrentAgentId] = useState<string | undefined>(agentId);
+  const [configurationApplied, setConfigurationApplied] = useState(historyReady);
+  const ready = historyReady && configurationApplied;
 
   const updateSharedConversationConfig = useCallback((overrides: Partial<{
     agentId: string;
@@ -115,17 +119,20 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
     });
   }, [currentAgentId, currentModel, currentModelSelectionId, currentProviderId, permissionProfile, selectedEffort, updateLastConversationConfig]);
 
-  useEffect(() => { if (modelName) setCurrentModel(modelName); }, [modelName]);
+  useEffect(() => { setCurrentModel(modelName || ''); }, [modelName]);
   useEffect(() => { setCurrentModelSelectionId(modelSelectionId || ''); }, [modelSelectionId]);
   useEffect(() => { setCurrentModelDisplayName(modelDisplayName || ''); }, [modelDisplayName]);
+  useEffect(() => { setCurrentProviderId(providerId || ''); }, [providerId]);
   useEffect(() => {
     const effort = initialEffort || undefined;
     selectedEffortRef.current = effort;
     setSelectedEffort(effort);
   }, [initialEffort]);
-  useEffect(() => { if (providerId) setCurrentProviderId(providerId); }, [providerId]);
-
-  useEffect(() => { if (initialPermissionProfile) setPermissionProfile(initialPermissionProfile); }, [initialPermissionProfile]);
+  useEffect(() => { setPermissionProfile(initialPermissionProfile || 'default'); }, [initialPermissionProfile]);
+  useEffect(() => { setCurrentAgentId(agentId); }, [agentId]);
+  useEffect(() => { setLocalIsUserBound(isUserBound); }, [isUserBound]);
+  // Enable sends only on the render after the loaded configuration is applied.
+  useEffect(() => { setConfigurationApplied(historyReady); }, [historyReady]);
 
   useEffect(() => { loadLastGenerated(sessionId); }, [sessionId]);
 
@@ -259,6 +266,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
   // ── Extracted hooks ──
 
   const { sendMessage, sendMessageRef, initMetaRef } = useChatSendMessage({
+    enabled: ready,
     sessionId,
     mode,
     currentModel,
@@ -271,7 +279,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
   });
 
   const { queue, cancelMessage, steerQueuedMessage } = useMessageQueue(sessionId);
-  useMessageQueueDrain(sessionId, sendMessage);
+  useMessageQueueDrain(ready ? sessionId : null, sendMessage);
 
   useStreamSubscription({
     sessionId,
@@ -282,6 +290,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
   });
 
   useAutoSendMessage({
+    enabled: ready,
     sessionId,
     initialMessagesLength: initialMessages.length,
     sendMessageRef,
@@ -309,6 +318,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
   useEffect(() => { setNextCursor(initialNextCursor); }, [initialNextCursor, messagesVersion]);
 
   const focusSearchMessage = useCallback(async (messageId: string) => {
+    if (!ready) return;
     let element = document.getElementById(`msg-${messageId}`);
     if (!element) {
       const response = await fetch(`/api/chat/sessions/${sessionId}/messages?around=${encodeURIComponent(messageId)}`);
@@ -321,9 +331,10 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
       element = document.getElementById(`msg-${messageId}`);
     }
     element?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  }, [sessionId]);
+  }, [sessionId, ready]);
 
   useEffect(() => {
+    if (!ready) return;
     const target = searchParams.get('message');
     if (!target) return;
     focusSearchMessage(target).finally(() => {
@@ -331,7 +342,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
       next.searchParams.delete('message');
       router.replace(`${next.pathname}${next.search}`);
     });
-  }, [focusSearchMessage, router, searchParams]);
+  }, [ready, focusSearchMessage, router, searchParams]);
 
   useEffect(() => {
     const toggleSearch = () => {
@@ -362,7 +373,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
   }, []);
 
   useEffect(() => {
-    if (!sessionSearchOpen || !sessionSearchQuery.trim()) {
+    if (!ready || !sessionSearchOpen || !sessionSearchQuery.trim()) {
       setSessionSearchMatches([]);
       setSessionSearchTotal(0);
       setSessionSearchIndex(0);
@@ -393,7 +404,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [focusSearchMessage, sessionId, sessionSearchOpen, sessionSearchQuery]);
+  }, [ready, focusSearchMessage, sessionId, sessionSearchOpen, sessionSearchQuery]);
 
   useSessionSearchStateBroadcast(sessionId, sessionSearchOpen);
 
@@ -514,7 +525,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
         transition={reduceMotion ? { duration: 0 } : { duration: 0.16, ease: 'easeOut' }}
         className="flex min-h-0 flex-1"
       >
-        <MessageList
+        {historyFallback ?? <MessageList
           messages={messages}
           streamingBlocks={streamingBlocks}
           isStreaming={isStreaming}
@@ -528,11 +539,11 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
           searchMatchIds={new Set(sessionSearchMatches.map((match) => match.messageId))}
           activeSearchMessageId={sessionSearchMatches[sessionSearchIndex]?.messageId ?? null}
           searchQuery={sessionSearchQuery}
-        />
+        />}
       </motion.div>
       <SessionTodoCapsule
         sessionId={sessionId}
-        hidden={pendingPermission !== null || pendingQuestions.length > 0}
+        hidden={!ready || pendingPermission !== null || pendingQuestions.length > 0}
       />
       <PermissionPrompt
         pendingPermission={pendingPermission}
@@ -556,7 +567,8 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
         key={sessionId}
         onSend={sendMessage}
         onStop={stopStreaming}
-        disabled={false}
+        disabled={!ready}
+        configurationReady={ready}
         isStreaming={isStreaming}
         sessionId={sessionId}
         queuedMessages={queue}
@@ -565,22 +577,22 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
         modelName={currentModel}
         modelSelectionId={currentModelSelectionId}
         modelDisplayName={currentModelDisplayName}
-        onModelChange={setCurrentModel}
+        onModelChange={ready ? setCurrentModel : undefined}
         providerId={currentProviderId}
-        onProviderModelChange={handleProviderModelChange}
+        onProviderModelChange={ready ? handleProviderModelChange : undefined}
         onModelDisplayNameResolved={handleModelDisplayNameResolved}
         workingDirectory={workingDirectory}
         effort={selectedEffort}
-        onEffortChange={handleEffortChange}
+        onEffortChange={ready ? handleEffortChange : undefined}
         onEffortSupportChange={setModelSupportsEffort}
         sdkInitMeta={initMetaRef.current}
         prefill={prefill}
         initialDraft={draft}
         onDraftClear={clearDraft}
-        onDraftSave={updateDraft}
+        onDraftSave={ready ? updateDraft : undefined}
         onOpenFolder={showFolderPicker ? handleSelectFolder : undefined}
         folderLocked={showFolderPicker ? localIsUserBound : undefined}
-        attachFileDisabled={false}
+        attachFileDisabled={!ready}
         permissionProfile={permissionProfile}
         onPermissionChange={handlePermissionProfileChange}
         agentId={currentAgentId}

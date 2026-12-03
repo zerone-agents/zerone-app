@@ -4,11 +4,12 @@ import type { FileAttachment } from '@/types';
 
 interface UseAutoSendMessageOptions {
   sessionId: string;
+  enabled?: boolean;
   initialMessagesLength: number;
   sendMessageRef: React.MutableRefObject<((content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string) => Promise<boolean>) | undefined>;
 }
 
-export function useAutoSendMessage({ sessionId, initialMessagesLength, sendMessageRef }: UseAutoSendMessageOptions) {
+export function useAutoSendMessage({ sessionId, enabled = true, initialMessagesLength, sendMessageRef }: UseAutoSendMessageOptions) {
   const searchParams = useSearchParams();
   const initializedRef = useRef(false);
   const autoSendTriggeredRef = useRef(false);
@@ -20,6 +21,7 @@ export function useAutoSendMessage({ sessionId, initialMessagesLength, sendMessa
   }, [initialMessagesLength]);
 
   useEffect(() => {
+    if (!enabled) return;
     if (autoSendTriggeredRef.current) return;
     if (initialMessagesLength > 0) return;
 
@@ -46,7 +48,6 @@ export function useAutoSendMessage({ sessionId, initialMessagesLength, sendMessa
           displayOverride = parsed.displayOverride;
           usedStorage = true;
         } catch { /* ignore */ }
-        sessionStorage.removeItem(`zerone:pending-msg:${sessionId}`);
       }
     }
 
@@ -60,19 +61,22 @@ export function useAutoSendMessage({ sessionId, initialMessagesLength, sendMessa
     }
 
     if (!content) return;
-    autoSendTriggeredRef.current = true;
 
-    const url = new URL(window.location.href);
-    url.searchParams.delete('content');
-    url.searchParams.delete('files');
-    url.searchParams.delete('userPromptAppend');
-    url.searchParams.delete('displayOverride');
-    url.searchParams.delete('pendingMsg');
-    window.history.replaceState({}, '', url.toString());
-
-    setTimeout(() => {
+    // Keep the original input until dispatch. A failed revalidation or route
+    // change can cancel this timer without consuming the pending request.
+    const timer = setTimeout(() => {
+      autoSendTriggeredRef.current = true;
+      if (usedStorage) sessionStorage.removeItem(`zerone:pending-msg:${sessionId}`);
+      const url = new URL(window.location.href);
+      url.searchParams.delete('content');
+      url.searchParams.delete('files');
+      url.searchParams.delete('userPromptAppend');
+      url.searchParams.delete('displayOverride');
+      url.searchParams.delete('pendingMsg');
+      window.history.replaceState({}, '', url.toString());
       sendMessageRef.current?.(content, files, userPromptAppend, displayOverride);
     }, 100);
+    return () => clearTimeout(timer);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionId, initialMessagesLength, searchParams]);
+  }, [sessionId, enabled, initialMessagesLength, searchParams]);
 }

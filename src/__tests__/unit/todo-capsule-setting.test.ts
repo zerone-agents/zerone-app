@@ -45,7 +45,7 @@ test('chat hides the TodoList capsule while a tool or AskUser request needs inpu
   const chat = readFileSync('src/components/chat/ChatView.tsx', 'utf8');
   const capsule = readFileSync('src/components/chat/SessionTodoCapsule.tsx', 'utf8');
 
-  assert.match(chat, /hidden=\{pendingPermission !== null \|\| pendingQuestions\.length > 0\}/);
+  assert.match(chat, /hidden=\{!ready \|\| pendingPermission !== null \|\| pendingQuestions\.length > 0\}/);
   assert.match(capsule, /if \(hidden \|\| !showTodoCapsule \|\| tasks\.length === 0\) return null/);
 });
 
@@ -67,11 +67,11 @@ test('conversation content fades into the TodoList and composer area', () => {
 });
 
 test('file tree overlay renders above the chat composer', () => {
-  const chatPage = readFileSync('src/app/chat/[id]/page.tsx', 'utf8');
+  const chatShell = readFileSync('src/components/chat/ChatSessionShell.tsx', 'utf8');
   const composer = readFileSync('src/components/chat/MessageInput.tsx', 'utf8');
 
-  assert.match(chatPage, /"z-60 pointer-events-auto bg-background"/);
-  assert.match(chatPage, /"fixed top-11 right-0 bottom-0/);
-  assert.doesNotMatch(chatPage, /<div className="h-11 shrink-0" \/>/);
+  assert.match(chatShell, /['"]z-60 pointer-events-auto bg-background['"]/);
+  assert.match(chatShell, /['"]fixed top-11 right-0 bottom-0/);
+  assert.doesNotMatch(chatShell, /<div className="h-11 shrink-0" \/>/);
   assert.match(composer, /data-chat-composer className="relative z-50/);
 });

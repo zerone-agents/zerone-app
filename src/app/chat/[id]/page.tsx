@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, use, Suspense, useCallback, useMemo, useRef } from 'react';
+import { useEffect, useState, use, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { LegacyArchivePanel } from '@/components/chat/LegacyArchivePanel';
@@ -9,16 +9,10 @@ import type { TranslationKey } from '@/i18n';
 import type { Message, ChatSession, MessagesResponse } from '@/types';
 import { ChatView } from '@/components/chat/ChatView';
 import { ChatToolbar } from '@/components/chat/ChatToolbar';
-import { ChatFilePanel } from '@/components/chat/ChatFilePanel';
-import { SessionTodoPanel } from '@/components/chat/SessionTodoPanel';
-import { SessionGitPanel } from '@/components/chat/SessionGitPanel';
-import { FileTree } from '@/components/project/FileTree';
-import { PreviewPanel } from '@/components/layout/panels/PreviewPanel';
+import { WindowControls } from '@/components/layout/WindowControls';
 import { SpinnerGap } from "@/components/ui/icon";
 import { usePanel } from '@/hooks/usePanel';
 import { useTranslation } from '@/hooks/useTranslation';
-import { showToast } from '@/hooks/useToast';
-import { cn } from '@/lib/utils';
 import { acknowledgePendingUserMessages, getSessionCache, setSessionCache, type CachedSessionInfo } from '@/lib/session-cache';
 import { mergeSessionHistory } from '@/lib/live-stream/reconcile-cache';
 import { resolveSessionDirectory } from '@/lib/session-directory';
@@ -27,9 +21,6 @@ import { MESSAGE_PAGE_SIZE } from '@/lib/constants';
 interface ChatSessionPageProps {
   params: Promise<{ id: string }>;
 }
-
-const CONVERSATION_MIN_WIDTH = 320;
-const PREVIEW_MIN_WIDTH = 280;
 
 export default function ChatSessionPage({ params }: ChatSessionPageProps) {
   const { id } = use(params);
@@ -54,7 +45,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
   const [sessionPermissionProfile, setSessionPermissionProfile] = useState<'default' | 'relaxed' | 'full_access'>('default');
   const [sessionAgentId, setSessionAgentId] = useState<string | undefined>(undefined);
   const [isUserBound, setIsUserBound] = useState<boolean>(false);
-  const { setWorkingDirectory, setWorkspaceDirectory, setSessionId, setSessionTitle: setPanelSessionTitle, setIsUserBound: setPanelIsUserBound, fileTreeOpen, previewOpen, previewFile, setPreviewOpen, setPreviewFile, setMaxPreviewWidth, fileTreeOverlayVisible, setFileTreeOverlayVisible, fileTreeOverlayLocked, setFileTreeOverlayLocked, workingDirectory, workspaceDirectory, resolveBaseDir } = usePanel();
+  const { setWorkingDirectory, setWorkspaceDirectory, sessionId: panelSessionId, setSessionId, setSessionTitle: setPanelSessionTitle, setIsUserBound: setPanelIsUserBound, workingDirectory, workspaceDirectory } = usePanel();
   const { t } = useTranslation();
   const workingDirectoryRef = useRef(workingDirectory);
   const workspaceDirectoryRef = useRef(workspaceDirectory);
@@ -80,85 +71,6 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
       localStorage.setItem('zerone:last-working-directory', nextWorkingDirectory);
     }
   }, [setWorkingDirectory, setWorkspaceDirectory]);
-
-  const [fileTreeCurrentWidth, setFileTreeCurrentWidth] = useState(() => {
-    try { return parseInt(localStorage.getItem("zerone:file-tree-width") || "240", 10); } catch { return 240; }
-  });
-
-  useEffect(() => {
-    const handler = () => {
-      try { setFileTreeCurrentWidth(parseInt(localStorage.getItem("zerone:file-tree-width") || "240", 10)); } catch {}
-    };
-    window.addEventListener("file-tree-resized", handler);
-    return () => window.removeEventListener("file-tree-resized", handler);
-  }, []);
-
-  const [fileTreeOverlayFading, setFileTreeOverlayFading] = useState(false);
-
-  useEffect(() => {
-    if (fileTreeOpen) {
-      const fadeTimer = setTimeout(() => {
-        setFileTreeOverlayFading(true);
-      }, 200);
-      const removeTimer = setTimeout(() => {
-        setFileTreeOverlayVisible(false);
-        setFileTreeOverlayLocked(false);
-        setFileTreeOverlayFading(false);
-      }, 400);
-      return () => { clearTimeout(fadeTimer); clearTimeout(removeTimer); };
-    }
-    setFileTreeOverlayFading(false);
-    let raf = 0;
-    const handler = (e: MouseEvent) => {
-      cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(() => {
-        if (fileTreeOverlayLocked) return;
-        const panelWidth = fileTreeCurrentWidth || 240;
-        const inZone = e.clientX >= window.innerWidth - panelWidth;
-        if (!inZone) {
-          setFileTreeOverlayVisible(false);
-        }
-      });
-    };
-    window.addEventListener('mousemove', handler);
-    return () => { cancelAnimationFrame(raf); window.removeEventListener('mousemove', handler); };
-  }, [fileTreeOpen, fileTreeOverlayLocked, fileTreeCurrentWidth, setFileTreeOverlayVisible, setFileTreeOverlayLocked]);
-
-  const maxPreviewWidth = useMemo(() => {
-    const w = window.innerWidth - 240 - (fileTreeOpen ? fileTreeCurrentWidth : 0) - CONVERSATION_MIN_WIDTH - 12;
-    return Math.max(PREVIEW_MIN_WIDTH, w);
-  }, [fileTreeOpen, fileTreeCurrentWidth]);
-
-  const prevMaxPreviewWidthRef = useRef(maxPreviewWidth);
-  useEffect(() => {
-    if (prevMaxPreviewWidthRef.current !== maxPreviewWidth) {
-      prevMaxPreviewWidthRef.current = maxPreviewWidth;
-      setMaxPreviewWidth(maxPreviewWidth);
-    }
-  }, [maxPreviewWidth, setMaxPreviewWidth]);
-
-  useEffect(() => {
-    if (maxPreviewWidth < PREVIEW_MIN_WIDTH && previewOpen) {
-      setPreviewFile(null);
-    }
-  }, [maxPreviewWidth, previewOpen, setPreviewOpen, setPreviewFile]);
-
-  const handleOverlayFileSelect = useCallback((path: string) => {
-    if (maxPreviewWidth < PREVIEW_MIN_WIDTH) {
-      showToast({ type: 'warning', message: t('preview.insufficientSpace') });
-      return;
-    }
-    if (previewFile === path) {
-      setPreviewFile(null);
-    } else {
-      setPreviewFile(path);
-    }
-    setFileTreeOverlayVisible(false);
-  }, [previewFile, setPreviewFile, maxPreviewWidth, t, setFileTreeOverlayVisible]);
-
-  const handleOverlayFileAdd = useCallback((path: string) => {
-    window.dispatchEvent(new CustomEvent('attach-file-to-chat', { detail: { path, baseDir: resolveBaseDir(path) } }));
-  }, [resolveBaseDir]);
 
   // 权威 messages 更新：bump version 让 ChatView 子组件按版本同步，避免其内部
   // streaming 期间的临时态被覆盖，同时保证 revalidate/cache 刷新能传入内部 state。
@@ -214,10 +126,13 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
       try {
         const cacheAtRequest = getSessionCache(id);
         const [sessionRes, msgRes] = await Promise.all([
-          fetch(`/api/chat/sessions/${id}`).then(r => r.ok ? r.json() as Promise<{ session: ChatSession }> : null),
+          fetch(`/api/chat/sessions/${id}`).then(requireHistoryResponse<{ session: ChatSession }>),
           fetch(`/api/chat/sessions/${id}/messages?limit=${MESSAGE_PAGE_SIZE}`).then(requireHistoryResponse<MessagesResponse>),
         ]);
         if (cancelled) return;
+        if (sessionRes?.session?.id !== id || !Array.isArray(msgRes.messages)) {
+          throw new SessionHistoryLoadError('legacy.historyFailed');
+        }
         const latestCache = getSessionCache(id);
         let acknowledgedPendingIds: string[] = [];
         if (msgRes?.messages) {
@@ -232,16 +147,13 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
           if (preserveCache) msgRes.hasMore = msgRes.hasMore || latestCache.hasMore;
         }
 
-        if (!sessionRes && !msgRes) {
-          setError('legacy.sessionMissing');
-          return;
-        }
         setError(null);
 
         let sessionInfo: CachedSessionInfo | null = null;
 
         if (sessionRes?.session) {
           const s = sessionRes.session as ChatSession;
+          setSessionInfoLoaded(true);
           applySessionDirectories(s.working_directory || '', s.workspace_directory || '');
           const userBound = s.is_user_bound || false;
           setIsUserBound(userBound);
@@ -297,7 +209,6 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
         if (!cancelled) setError(failure instanceof SessionHistoryLoadError ? failure.translationKey : 'legacy.historyFailed');
       } finally {
         if (!cancelled) {
-          setSessionInfoLoaded(true);
           setLoading(false);
         }
       }
@@ -318,75 +229,61 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
     } catch {if(repairSession.current===id)setRepairFailed(true);} finally {if(repairSession.current===id)setRepairing(false);}
   }
 
-  if (error) {
-    return (
-      <div className="flex h-full items-center justify-center">
+  const historyFallback = error ? (
+      <div className="flex h-full w-full items-center justify-center">
         <div className="text-center space-y-2">
           <p role="alert" className="text-destructive font-medium">{t(error)}</p>
           <Button variant="outline" disabled={repairing} onClick={() => { setError(null); setLoading(true); setReload(value => value + 1); }}>{t('legacy.retry')}</Button>
           {error==='legacy.importRequired' && <Button variant="outline" disabled={repairing} onClick={() => void rebuildSnapshot()}>{t('legacy.rebuild')}</Button>}
           {repairFailed && <p role="alert" className="text-sm text-destructive">{t('legacy.rebuildFailed')}</p>}
-          <LegacyArchivePanel key={id} sessionId={id} />
           <Link href="/chat" className="text-sm text-muted-foreground hover:underline">
             {t('legacy.newChat')}
           </Link>
         </div>
       </div>
-    );
-  }
+  ) : loading || !sessionInfoLoaded ? (
+    <div className="flex h-full w-full items-center justify-center" role="status" aria-label={t('common.loading')}>
+      <SpinnerGap size={32} className="animate-spin text-muted-foreground" />
+    </div>
+  ) : undefined;
 
   return (
-    <div className="flex h-full min-h-0 flex-col rounded-xl overflow-hidden border border-border/30 bg-background">
-      <LegacyArchivePanel
-        key={id}
-        sessionId={id}
-        enabled={!loading}
-        renderHeader={trigger => <ChatToolbar>{trigger}</ChatToolbar>}
-      />
-      <div className="flex flex-1 min-h-0 overflow-hidden">
-        <div className="flex flex-1 flex-col min-w-[320px]">
-          <Suspense fallback={<div className="flex h-full items-center justify-center"><SpinnerGap size={32} className="animate-spin text-muted-foreground" /></div>}>
-            {loading || !sessionInfoLoaded ? (
-              <div className="flex h-full items-center justify-center">
-                <SpinnerGap size={32} className="animate-spin text-muted-foreground" />
-              </div>
-            ) : (
-              <ChatView key={id} sessionId={id} initialMessages={messages} messagesVersion={messagesVersion} initialHasMore={hasMore} initialNextCursor={nextCursor} modelName={sessionModel} modelSelectionId={sessionModelSelectionId} modelDisplayName={sessionModelDisplayName} initialEffort={sessionEffort} providerId={sessionProviderId} initialPermissionProfile={sessionPermissionProfile} agentId={sessionAgentId} isUserBound={isUserBound} />
-            )}
-          </Suspense>
-        </div>
-        <PreviewPanel open={previewOpen && !!previewFile} maxWidth={maxPreviewWidth} />
-        <ChatFilePanel open={fileTreeOpen} />
+    <div className="contents">
+      <div className="col-span-2 min-w-0">
+        <LegacyArchivePanel
+          key={id}
+          sessionId={id}
+          enabled={!loading}
+          renderHeader={trigger => sessionInfoLoaded && panelSessionId === id
+            ? <ChatToolbar>{trigger}</ChatToolbar>
+            : <div className="flex h-11 shrink-0 items-center gap-2 bg-background px-2"
+                style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
+                <div style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>{trigger}</div>
+                <div className="flex-1" />
+                <WindowControls />
+              </div>}
+        />
       </div>
-      {(!fileTreeOpen || fileTreeOverlayVisible) && (
-          <div
-            className={cn(
-              "fixed top-11 right-0 bottom-0 flex overflow-hidden rounded-l-lg",
-              "transition-[width,opacity] duration-200",
-              "shadow-xl border-l border-border/30",
-              "z-60 pointer-events-auto bg-background",
-            )}
-            style={{
-              width: fileTreeOverlayFading || (fileTreeOverlayVisible && !fileTreeOverlayLocked) ? fileTreeCurrentWidth : 0,
-              opacity: fileTreeOverlayVisible && !fileTreeOverlayLocked && !fileTreeOverlayFading ? 1 : 0,
-            }}
-          >
-            <div className="flex h-full flex-1 flex-col bg-background overflow-hidden">
-              <div className="flex-1 min-h-0">
-              {fileTreeOverlayVisible && (
-                <FileTree
-                  workingDirectory={workingDirectory}
-                  workspaceDirectory={workspaceDirectory}
-                  onFileSelect={handleOverlayFileSelect}
-                  onFileAdd={handleOverlayFileAdd}
-                />
-              )}
-              </div>
-              <SessionGitPanel />
-              <SessionTodoPanel />
-            </div>
-          </div>
-      )}
+      <div className="col-start-1 row-start-2 flex min-h-0 min-w-[320px] flex-col overflow-hidden">
+        <ChatView
+          key={id}
+          sessionId={id}
+          initialMessages={messages}
+          messagesVersion={messagesVersion}
+          initialHasMore={hasMore}
+          initialNextCursor={nextCursor}
+          modelName={sessionModel}
+          modelSelectionId={sessionModelSelectionId}
+          modelDisplayName={sessionModelDisplayName}
+          initialEffort={sessionEffort}
+          providerId={sessionProviderId}
+          initialPermissionProfile={sessionPermissionProfile}
+          agentId={sessionAgentId}
+          isUserBound={isUserBound}
+          historyReady={!loading && sessionInfoLoaded && !error}
+          historyFallback={historyFallback}
+        />
+      </div>
     </div>
   );
 }

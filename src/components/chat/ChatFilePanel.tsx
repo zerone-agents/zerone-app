@@ -8,6 +8,7 @@ import { SessionGitPanel } from '@/components/chat/SessionGitPanel';
 import { ResizeHandle } from '@/components/layout/ResizeHandle';
 import { showToast } from '@/hooks/useToast';
 import { useTranslation } from '@/hooks/useTranslation';
+import { resolveSessionDirectory } from '@/lib/session-directory';
 
 const MIN_PANEL_WIDTH = 240;
 const CONVERSATION_MIN = 320;
@@ -76,6 +77,7 @@ export function ChatFilePanel({ open }: { open: boolean }) {
           <div className="flex h-full flex-1 flex-col bg-background overflow-hidden border-l border-border/40">
             <div className="flex-1 min-h-0 overflow-hidden">
               <FileTree
+                key={resolveSessionDirectory(workingDirectory, workspaceDirectory)}
                 workingDirectory={workingDirectory}
                 workspaceDirectory={workspaceDirectory}
                 onFileSelect={handleFileSelect}

@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState, useEffect, useCallback, type KeyboardEvent, type FormEvent } from 'react';
+import { useRef, useState, useEffect, useLayoutEffect, useCallback, type KeyboardEvent, type FormEvent } from 'react';
 import type { ChatStatus } from 'ai';
 import type { FileAttachment, Message, QueuedMessage, SessionStreamSnapshot } from '@/types';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -115,6 +115,12 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
   const [inputValue, setInputValue] = useState('');
   const [showCompactConfirm, setShowCompactConfirm] = useState(false);
   const draftAppliedRef = useRef(false);
+  const disabledRef = useRef(Boolean(disabled));
+
+  useLayoutEffect(() => {
+    disabledRef.current = Boolean(disabled);
+    return () => { disabledRef.current = true; };
+  }, [disabled]);
 
   useEffect(() => {
     if (prefill) {
@@ -184,13 +190,13 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
   const { cliBadge, setCliBadge, removeCliBadge } = useCommandBadge(textareaRef);
 
   const handleCompactTrigger = useCallback(() => {
-    if (!sessionId) return;
+    if (disabledRef.current || !sessionId) return;
     if (isStreamActive(sessionId)) return;
     setShowCompactConfirm(true);
   }, [sessionId]);
 
   const executeCompact = useCallback(() => {
-    if (!sessionId) return;
+    if (disabledRef.current || !sessionId) return;
     const displayMessage = `${t('compact.trigger' as Parameters<typeof t>[0])}(/compact)`;
     onLocalUserMessage?.({
       id: 'temp-' + Date.now(),
@@ -203,7 +209,7 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
   }, [sessionId, t, onLocalUserMessage]);
 
   const handleUndoTrigger = useCallback(() => {
-    if (!sessionId) return;
+    if (disabledRef.current || !sessionId) return;
     const lastUser = messages
       ?.slice()
       .reverse()
@@ -303,7 +309,7 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
     const files = await convertFiles();
     const hasFiles = files.length > 0;
 
-    if ((!content && !hasFiles && !cliBadge) || disabled) return;
+    if ((!content && !hasFiles && !cliBadge) || disabledRef.current) return;
     if (isStreaming && !sessionId) return;
 
     const badgeAppend = buildBadgeAppend(cliBadge);
@@ -345,7 +351,7 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
 
     setInputValue('');
     onDraftClear?.();
-  }, [onSend, disabled, isStreaming, sessionId, popover, cliBadge, setCliBadge, onDraftClear]);
+  }, [onSend, isStreaming, sessionId, popover, cliBadge, setCliBadge, onDraftClear]);
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLTextAreaElement>) => {
