@@ -1,15 +1,16 @@
 import type Database from 'better-sqlite3';
 import type { MessageRecord } from '@zerone-agent/agent-sdk/store';
-import { projectHistory } from './history';
+import { orderHistoryForDisplay, projectHistory } from './history';
 
 interface IndexRow {
-  record_id:string; message_id:string; kind:MessageRecord['kind']; created_at:string;
+  record_id:string; message_id:string; kind:MessageRecord['kind']; created_at:string; timestamp:string|null;
   role:MessageRecord['message']['role']; tool_result_only:number; hidden:number|null; visible_summary:number;
 }
 
 /** Read only ordering/grouping metadata into JS. Bodies are loaded for the page. */
 export function indexHistoryPage(db:Database.Database,sid:string,bid:string) {
   const rows=db.prepare(`SELECT r.record_id,r.message_id,r.kind,r.created_at,
+    json_extract(r.message_json,'$.timestamp') AS timestamp,
     json_extract(r.message_json,'$.role') AS role,
     CASE WHEN json_type(r.message_json,'$.content')='array'
       AND json_array_length(r.message_json,'$.content')>0 THEN
@@ -29,7 +30,6 @@ export function indexHistoryPage(db:Database.Database,sid:string,bid:string) {
     return [row.message_id,row];
   }));
   const seen=new Set<string>();
-  const timestamps=new Map<string,string>();
   const shells:MessageRecord[]=[];
   for(const original of rows) {
     let row=original;
@@ -40,9 +40,10 @@ export function indexHistoryPage(db:Database.Database,sid:string,bid:string) {
       row=current;
     }
     if(row.hidden || (row.kind==='summary'&&!row.visible_summary))continue;
-    timestamps.set(row.record_id,original.created_at);
     shells.push({recordId:row.record_id,messageId:row.message_id,kind:row.kind,actor:{kind:'main'},createdAt:original.created_at,
-      message:{id:row.message_id,role:row.role,content:row.tool_result_only?[{type:'tool_result',tool_use_id:'index',content:''}]:''}});
+      message:{id:row.message_id,role:row.role,timestamp:original.timestamp??undefined,content:row.tool_result_only?[{type:'tool_result',tool_use_id:'index',content:''}]:''}});
   }
-  return {groups:projectHistory(sid,bid,shells),timestamps};
+  const ordered=orderHistoryForDisplay(shells);
+  const timestamps=new Map(ordered.map(record=>[record.recordId,record.createdAt]));
+  return {groups:projectHistory(sid,bid,ordered),timestamps};
 }

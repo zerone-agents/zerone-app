@@ -53,6 +53,33 @@ function userEchoKey(content: string): string {
   }
 }
 
+/** Keep authoritative overlap order without moving older cached pages to the end. */
+function mergeMessageOrder(previous: Message[], incoming: Message[]): Message[] {
+  const authoritative = new Map(incoming.map(message => [message.id, message]));
+  const previousById = new Map(previous.map(message => [message.id, message]));
+  const prefix: Message[] = [];
+  const beforeAnchor = new Map<string, Message[]>();
+  let gap: Message[] = [];
+  let anchored = false;
+  for (const message of previousById.values()) {
+    if (!authoritative.has(message.id)) {
+      gap.push(message);
+      continue;
+    }
+    if (anchored) beforeAnchor.set(message.id, gap);
+    else prefix.push(...gap);
+    gap = [];
+    anchored = true;
+  }
+  if (!anchored) prefix.push(...gap);
+  const merged = [...prefix];
+  for (const message of authoritative.values()) {
+    merged.push(...(beforeAnchor.get(message.id) ?? []), message);
+  }
+  if (anchored) merged.push(...gap);
+  return merged;
+}
+
 /** Merge by durable identity; preserve newer optimistic messages while replacing matched user echoes. */
 export function mergeLiveMessages(
   previous: Message[], incoming: Message[],
@@ -77,9 +104,9 @@ export function mergeLiveMessages(
     if (index < 0) return true;
     echoes.splice(index, 1); return false;
   });
-  const merged = new Map(remaining.map(message => [message.id, message]));
-  for (const message of incoming) merged.set(message.id, message);
-  return [...merged.values()].sort((a, b) => {
+  // Establish one stable order before sorting. Equal commit timestamps must not
+  // leave a newly discovered compact card after an already-cached final reply.
+  return mergeMessageOrder(remaining, incoming).sort((a, b) => {
     if (typeof a._rowid === 'number' && typeof b._rowid === 'number') return a._rowid - b._rowid;
     if (a.id.startsWith('temp-') !== b.id.startsWith('temp-')) return a.id.startsWith('temp-') ? 1 : -1;
     return a.created_at.localeCompare(b.created_at);
