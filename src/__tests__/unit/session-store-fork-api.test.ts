@@ -6,13 +6,16 @@ import { POST } from '../../app/api/chat/fork/route';
 import { appendAppMessage } from '../../lib/session-store/app-operations';
 import { readAppHistory } from '../../lib/session-store/app-history';
 import { getDb, closeDb } from '../../lib/db/connection';
+import { getSession } from '../../lib/db/sessions';
 import { createAppOperationRuntime } from '../../lib/session-store/runtime';
 
 const request = (body: unknown) => new NextRequest('http://localhost/api/chat/fork', {method:'POST',body:JSON.stringify(body)});
 
-test('point fork API creates SDK history only through the selected identity', async () => {
+test('point fork API preserves the Fork title marker and creates SDK history only through the selected identity', async () => {
   const db = getDb();
-  db.exec("UPDATE sdk_store_control SET cutover_state='active'; INSERT INTO chat_sessions(id) VALUES ('fork-api')");
+  const sourceTitle = 'Project discussion';
+  db.exec("UPDATE sdk_store_control SET cutover_state='active'");
+  db.prepare('INSERT INTO chat_sessions(id, title) VALUES (?, ?)').run('fork-api', sourceTitle);
   registerNativeFixtureSessions(db);
   try {
     await appendAppMessage('fork-api','user','first');
@@ -44,6 +47,8 @@ test('point fork API creates SDK history only through the selected identity', as
     const response = await POST(request({sessionId:'fork-api',source}));
     assert.equal(response.status,200);
     const result = await response.json();
+    assert.equal(getSession(result.newSessionId)?.title, `${sourceTitle} (Fork)`);
+    assert.equal(getSession('fork-api')?.title, sourceTitle);
     const target = await readAppHistory(db,result.newSessionId);
     assert.deepEqual(target?.messages.map(message=>message.content),['first','answer']);
     assert.deepEqual(await readAppHistory(db,'fork-api'),original);
