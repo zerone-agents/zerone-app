@@ -1,3 +1,4 @@
+import type { TokenUsage } from '@/types';
 import type Database from 'better-sqlite3';
 import type { MessageIdentity } from './types';
 import { withSyncChanges } from '../sync/v2/changes';
@@ -6,6 +7,7 @@ export interface MessageAnnotation {
   feedback?: 'positive' | 'negative' | null;
   durationMs?: number;
   hidden?: boolean;
+  tokenUsage?: TokenUsage;
 }
 
 export function assertMessageIdentity(db: Database.Database, appSessionId: string, identity: MessageIdentity): void {
@@ -18,7 +20,7 @@ export function assertMessageIdentity(db: Database.Database, appSessionId: strin
 }
 
 function validate(attributes: MessageAnnotation): void {
-  if (!attributes || typeof attributes !== 'object' || Array.isArray(attributes) || Object.keys(attributes).some(key => !['feedback','durationMs','hidden'].includes(key))) throw new Error('unsupported annotation attribute');
+  if (!attributes || typeof attributes !== 'object' || Array.isArray(attributes) || Object.keys(attributes).some(key => !['feedback','durationMs','hidden','tokenUsage'].includes(key))) throw new Error('unsupported annotation attribute');
   if (attributes.feedback !== undefined && !['positive','negative',null].includes(attributes.feedback)) throw new Error('invalid feedback attribute');
   if (attributes.durationMs !== undefined && (!Number.isFinite(attributes.durationMs) || attributes.durationMs < 0)) throw new Error('invalid duration attribute');
   if (attributes.hidden !== undefined && typeof attributes.hidden !== 'boolean') throw new Error('invalid hidden attribute');
