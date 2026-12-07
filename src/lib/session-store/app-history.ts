@@ -32,7 +32,8 @@ export function projectRecordSnapshot(appId:string,sid:string,bid:string,records
       :item.blocks.length===1&&typeof item.blocks[0]==='string'?item.blocks[0]:JSON.stringify(blocks);
     const annotations=item.sources.map(source=>attributes.get(source.recordId));
     const feedback=annotations.every(value=>value?.feedback===annotations[0]?.feedback)?annotations[0]?.feedback??null:null;
-    return {id:item.sources.length===1?first.recordId:item.id,session_id:appId,role:item.kind==='compact'?'assistant':first.message.role,content,created_at:first.createdAt,sources:item.sources,durationMs:annotations.find(value=>value?.durationMs!==undefined)?.durationMs,feedback,sdk_message_id:first.messageId};
+    const tokenUsage = annotations.findLast(value => value?.tokenUsage)?.tokenUsage;
+    return {...(tokenUsage ? {token_usage:tokenUsage} : {}),id:item.sources.length===1?first.recordId:item.id,session_id:appId,role:item.kind==='compact'?'assistant':first.message.role,content,created_at:first.createdAt,sources:item.sources,durationMs:annotations.find(value=>value?.durationMs!==undefined)?.durationMs,feedback,sdk_message_id:first.messageId};
   });
 }
 

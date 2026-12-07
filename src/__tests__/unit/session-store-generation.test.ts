@@ -28,14 +28,17 @@ test('terminal output is not saved until all producers and prepared operations s
     assert.equal(lifecycle.readPersistedGeneration('app','g'),null);
     await store.commit('sdk',p); // crash window: journal.release did not happen
     const before=lifecycle.listGenerationInventory('app').inventoryRevision;
-    finalizeGeneration(db,key);
+    const usage = { inputTokens: 120, outputTokens: 20, totalInputTokens: 200, cacheReadTokens: 80, cacheCreationTokens: 0 };
+    finalizeGeneration(db,key,usage);
     assert.equal(lifecycle.listGenerationInventory('app').inventoryRevision,before+1);
     assert.deepEqual(lifecycle.readPersistedGeneration('app','g')?.messageIds,['r']);
     assert.equal(db.prepare('SELECT count(*) FROM messages').pluck().get(),0);
     const annotation = db.prepare('SELECT attributes_json FROM message_annotations WHERE record_id=?').pluck().get('r') as string;
     assert.equal(JSON.parse(annotation).durationMs, 42000);
     const history = await store.loadHistory('sdk','b');
-    assert.equal(projectAppRecords(db,'app','sdk','b',history.records)[0].durationMs,42000);
+    const [message] = projectAppRecords(db,'app','sdk','b',history.records);
+    assert.equal(message.durationMs,42000);
+    assert.deepEqual(message.token_usage, usage);
     assert.equal(db.prepare('SELECT prepared_json FROM sdk_operation_journal').pluck().get(),null);
     finalizeGeneration(db,key);
     assert.equal(lifecycle.listGenerationInventory('app').inventoryRevision,before+1);

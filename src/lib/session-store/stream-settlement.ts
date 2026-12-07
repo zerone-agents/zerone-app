@@ -1,5 +1,5 @@
 import { getDb } from '../db/connection';
-import type { StreamGenerationHandle } from '../stream-registry';
+import { getStreamRegistry, type StreamGenerationHandle } from '../stream-registry';
 import { finalizeGeneration } from './generation';
 import { recordSessionError } from './events';
 
@@ -9,5 +9,6 @@ export async function settleStreamGeneration(appSessionId:string,generation:Stre
   const db=getDb();
   // Error events are independently durable; they never imply a body commit.
   if(errorMessage) recordSessionError(db,appSessionId,generation.generationId,errorMessage);
-  finalizeGeneration(db,{appSessionId,generationId:generation.generationId});
+  const usage = getStreamRegistry().getSnapshot(appSessionId, generation.generationId)?.lastUsage;
+  finalizeGeneration(db,{appSessionId,generationId:generation.generationId},usage ?? undefined);
 }
