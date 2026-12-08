@@ -13,7 +13,7 @@ import { finalizeGeneration } from '../../lib/session-store/generation';
 import { registerNativeFixtureSessions } from './native-session-fixture';
 import type { Message } from '../../types';
 
-test('automatic compact stays between the tool response and final answer after SQLite history recovery', async t => {
+test('automatic compact stays inside the same assistant work group after SQLite history recovery', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 3, 0, 0, 0) });
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'compact-order-'));
   const databasePath = path.join(directory, 'history.db');
@@ -94,7 +94,7 @@ test('automatic compact stays between the tool response and final answer after S
     const paged: Message[] = [];
     let cursor: string | undefined;
     do {
-      const page = await readAppHistory(db, 'compact-order', { limit: 2, cursor }); assert.ok(page);
+      const page = await readAppHistory(db, 'compact-order', { limit: 1, cursor }); assert.ok(page);
       paged.unshift(...page.messages); cursor = page.nextCursor;
     } while (cursor);
     db.close();
@@ -104,20 +104,27 @@ test('automatic compact stays between the tool response and final answer after S
     assert.equal(reopenedGeneration.status, 200); assert.ok('messages' in reopenedGeneration.body);
     const reopenedGenerationMessages = reopenedGeneration.body.messages; assert.ok(reopenedGenerationMessages);
     try {
-      const compactIndex = restored.messages.findIndex(message => message.content.includes('"type":"compact"'));
-      const answerIndex = restored.messages.findIndex(message => message.content.includes('Final answer after automatic compact.'));
-      const toolIndex = restored.messages.findIndex(message => message.content.includes('Tool work completed before compact.'));
-      assert.ok(compactIndex >= 0, 'completed compact is visible in restored history');
-      assert.ok(answerIndex >= 0, 'final answer is visible in restored history');
-      assert.ok(toolIndex >= 0, 'original tool result is retained in restored history');
+      assert.equal(restored.messages.length, 2, 'one user message and one assistant work group');
+      const assistant = restored.messages[1];
+      assert.equal(assistant.role, 'assistant');
+      const blocks = JSON.parse(assistant.content) as { type: string; content?: string; text?: string }[];
+      const compactIndex = blocks.findIndex(block => block.type === 'compact');
+      const answerIndex = blocks.findIndex(block => block.text === 'Final answer after automatic compact.');
+      const toolIndex = blocks.findIndex(block => block.content === 'Tool work completed before compact.');
+      assert.ok(compactIndex >= 0, 'completed compact is visible inside the assistant work group');
+      assert.ok(answerIndex >= 0, 'final answer is retained');
+      assert.ok(toolIndex >= 0, 'original tool result is retained');
       assert.ok(toolIndex < compactIndex && compactIndex < answerIndex,
         `Restored order must be tool → compact → answer, got tool=${toolIndex}, compact=${compactIndex}, answer=${answerIndex}`);
       assert.deepEqual(restored.messages.map(message => message.created_at), [
         '2026-12-03T00:00:00.000Z', '2026-12-03T00:00:01.000Z',
-        '2026-12-03T00:00:04.000Z', '2026-12-03T00:00:05.000Z',
       ], 'presentation timestamps follow message events, not the deferred checkpoint time');
-      assert.equal(restored.messages[answerIndex].durationMs, 5_000);
-      assert.ok(restored.messages.every((message, index) => index === answerIndex || message.durationMs === undefined));
+      assert.equal(assistant.durationMs, 5_000);
+      assert.equal(assistant.sources?.length, 4, 'the work group retains tool, compact and final identities');
+      const summary = history.records.find(record => record.kind === 'summary' && record.message.role === 'user');
+      assert.ok(summary);
+      assert.deepEqual((await readAppHistory(db, 'compact-order', { limit: 1, around: summary.recordId }))?.messages,
+        [assistant], 'summary identity navigation opens its containing work group');
       assert.deepEqual(generationMessages, restored.messages, 'generation reconciliation uses the same chronological groups');
       assert.deepEqual(paged, restored.messages, 'cursor pages preserve the complete history ordering');
       assert.deepEqual(reopened.messages, restored.messages, 'history survives closing and reopening SQLite');

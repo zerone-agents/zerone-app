@@ -4,6 +4,7 @@ import { readState, requireRecord } from '../../session-store/reads';
 import { readAnnotation, type MessageAnnotation } from '../../session-store/annotations';
 import { projectRecordSnapshot } from '../../session-store/app-history';
 import { foldEffectiveHistory } from '../../session-store/history';
+import { readInlineCompactRecordIds } from '../../session-store/history-compaction';
 import { toConsoleSyncContent } from '../content-transformer';
 import { readSyncState } from './state';
 import { canonicalize, digestEnvelope, MAX_REQUEST_BYTES, parseEnvelope, type Envelope, type SyncSessionPayload, type TargetKey } from './protocol';
@@ -22,7 +23,7 @@ interface FrozenProjection {
   session: SyncSessionPayload | null;
   sessionId: string;
   branchId: string;
-  records: { recordId: string; createdAt: string; annotation?: MessageAnnotation; summary: boolean }[];
+  records: { recordId: string; createdAt: string; annotation?: MessageAnnotation; summary: boolean; inlineCompact?: boolean }[];
 }
 interface StoredSnapshot extends FrozenEnvelope { frozenJSON: string | null; projectionVersion: number }
 
@@ -42,7 +43,10 @@ function projectV1(db: Database.Database, row: FrozenEnvelope, frozen: FrozenPro
   const records = frozen.records.map(ref => ({ ...requireRecord(db, frozen.sessionId, ref.recordId), createdAt: ref.createdAt }));
   const messages = projectRecordSnapshot(row.appSessionId, frozen.sessionId, frozen.branchId, records,
     new Map(frozen.records.map(ref => [ref.recordId, ref.annotation])),
-    new Set(frozen.records.filter(ref => ref.summary).map(ref => ref.recordId)));
+    new Set(frozen.records.filter(ref => ref.summary).map(ref => ref.recordId)),
+    // Older outboxes lack this field and must retain their original standalone
+    // summaries: retrying cannot adopt today's grouping and change the digest.
+    new Set(frozen.records.filter(ref => ref.inlineCompact).map(ref => ref.recordId)));
   const unsigned: Omit<Envelope, 'digest'> = {
     protocolVersion: 2, projectionVersion: 1, sourceId: frozen.sourceId, appSessionId: row.appSessionId,
     version: row.version, snapshotId: row.snapshotId, kind: row.kind,
@@ -68,11 +72,13 @@ function capture(db: Database.Database, id: string, sourceId: string, deleted: b
     sessionId: sid, branchId: branch?.branchId ?? '', records: [],
   };
   if (!branch) return frozen;
+  const inlineCompacts = readInlineCompactRecordIds(db, sid, branch.branchId);
   const log = branch.records.map(rid => requireRecord(db, sid, rid));
   for (const record of foldEffectiveHistory(log, branch.effective)) {
     frozen.records.push({ recordId: record.recordId, createdAt: record.createdAt,
       annotation: readAnnotation(db, id, { sessionId: sid, branchId: branch.branchId, messageId: record.messageId, recordId: record.recordId }),
       summary: !!db.prepare('SELECT 1 FROM sdk_summary_records WHERE record_id=?').get(record.recordId),
+      ...(inlineCompacts.has(record.recordId) ? { inlineCompact: true } : {}),
     });
   }
   return frozen;

@@ -25,14 +25,20 @@ afterEach(() => {
 
 test('starts compact as a registered typed runtime stream', async () => {
   let requestedUrl = '';
-  globalThis.fetch = async (input) => {
+  let requestedBody: unknown;
+  globalThis.fetch = async (input, init) => {
     requestedUrl = String(input);
+    requestedBody = JSON.parse(String(init?.body));
     return Response.json({ sessionId: 'compact-session', started: true });
   };
 
-  await triggerCompact('compact-session', 'Compress context');
+  const started = await triggerCompact('compact-session', 'Compress context', 'compact-command:first');
 
   assert.equal(requestedUrl, '/api/chat/compact');
+  assert.deepEqual(requestedBody, {
+    sessionId: 'compact-session', displayMessage: 'Compress context', clientMessageId: 'compact-command:first',
+  });
+  assert.equal(started, true);
   const active = getSessionSnapshot('compact-session');
   assert.equal(active?.phase, 'active');
   assert.equal(active?.statusText, 'Compressing context...');
@@ -44,8 +50,9 @@ test('preserves the localized no-history error from compact startup', async () =
     { status: 400 },
   );
 
-  await triggerCompact('empty-session');
+  const started = await triggerCompact('empty-session');
 
+  assert.equal(started, false);
   const failed = getSessionSnapshot('empty-session');
   assert.equal(failed?.phase, 'error');
   assert.equal(failed?.errorCode, 'compact.noHistory');

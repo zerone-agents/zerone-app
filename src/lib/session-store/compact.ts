@@ -1,12 +1,15 @@
 import {createAgent,type AgentOptions,type SDKCompactMessage} from '@zerone-agent/agent-sdk';
 import {createAppSessionRuntime} from './runtime';
+import {appendSessionMessage} from './operations';
 
 export interface AppCompactResult {summary:string;compacted:boolean;error?:string}
+export interface AppCompactCommand {messageId:string;content:string}
 
 /** The returned result is emitted only after SDK persistence and close settle. */
 export async function* compactAppSession(
   appSessionId:string,generationId:string,options:AgentOptions,
   compactOptions?:{protectedQueries?:number;toolProtectedQueries?:number},
+  command?:AppCompactCommand,
 ):AsyncGenerator<SDKCompactMessage,AppCompactResult>{
   const runtime=await createAppSessionRuntime(appSessionId,generationId);
   let finish!:()=>void;
@@ -19,7 +22,16 @@ export async function* compactAppSession(
   };
   try {
     checkCancelled();
-    const agent=createAgent({...options,...runtime.agentOptions});
+    const sessionId=runtime.agentOptions.sessionId!;
+    if(command){
+      // Persist the accepted UI command in the same generation, but never add
+      // it to the model context. Append before Agent setup reads its revision.
+      await runtime.run(()=>appendSessionMessage(runtime.store,runtime.coordinator,
+        {appSessionId,sessionId,rootSessionId:sessionId},
+        {id:command.messageId,role:'user',content:command.content,timestamp:new Date().toISOString()},false));
+      checkCancelled();
+    }
+    const agent=createAgent({...options,...runtime.agentOptions,...(command?{resume:sessionId}:{})});
     runtime.attach(agent);
     const stream=agent.compactStream(compactOptions);
     let terminal:SDKCompactMessage|undefined;

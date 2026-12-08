@@ -214,6 +214,7 @@ export function MessageList({
               durationMs={message.durationMs}
               messageId={message.id}
               sources={message.sources}
+              forkSource={message.forkSource}
               sessionId={sessionId}
               feedback={Object.hasOwn(feedbackMap, message.id) ? feedbackMap[message.id] : message.feedback ?? null}
               onFeedbackChange={(fb) => setFeedbackMap(prev => ({ ...prev, [message.id]: fb }))}
