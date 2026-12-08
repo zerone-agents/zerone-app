@@ -18,6 +18,18 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
     sessionId = body.sessionId;
+    const { displayMessage, clientMessageId } = body;
+
+    if ((displayMessage !== undefined && (typeof displayMessage !== 'string' || !displayMessage.trim() || displayMessage.length > 1000))
+      || (clientMessageId !== undefined && (typeof clientMessageId !== 'string'
+        || !/^compact-command:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(clientMessageId)
+        || displayMessage === undefined))) {
+      return NextResponse.json({ error: 'Invalid compact command' }, { status: 400 });
+    }
+    const command = displayMessage === undefined ? undefined : {
+      messageId: clientMessageId ?? `compact-command:${crypto.randomUUID()}`,
+      content: displayMessage as string,
+    };
 
     if (!sessionId) {
       return NextResponse.json({ error: 'sessionId is required' }, { status: 400 });
@@ -67,7 +79,7 @@ export async function POST(request: NextRequest) {
         model:currentModel??'claude-sonnet-4-6',
         cwd:session.working_directory||session.workspace_directory||process.cwd(),
         settingSources:[],
-      })),
+      }, undefined, command)),
       { sdkSessionId: session.sdk_session_id, lifecycle: new StreamGenerationStore(getDb()) },
     );
 

@@ -69,6 +69,38 @@ function skillBadgeEchoKey(content: string): string | undefined {
   }
 }
 
+function isCompactCommand(message: Message): boolean {
+  return message.sdk_message_id?.startsWith('compact-command:') === true;
+}
+
+/** A grouped projection supersedes only records it can identify completely. */
+function reconcileProjections(previous: Message[], incoming: Message[]): { previous: Message[]; incoming: Message[] } {
+  const sourceKey = (source: NonNullable<Message['sources']>[number]) => JSON.stringify([
+    source.sessionId, source.branchId, source.messageId, source.recordId,
+  ]);
+  const isProjection = (message: Message) => message.role === 'assistant'
+    && !message.id.startsWith('temp-') && Boolean(message.sources?.length);
+  const groupsIn = (messages: Message[]) => messages.filter(message => isProjection(message) && message.sources!.length > 1)
+    .map(message => ({ message, sources: new Set(message.sources!.map(sourceKey)) }));
+  const covers = (group: ReturnType<typeof groupsIn>[number], message: Message) =>
+    group.message.session_id === message.session_id
+    && message.sources!.every(source => group.sources.has(sourceKey(source)));
+  const cachedGroups = groupsIn(previous);
+  // A late partial page must not reintroduce rows already represented by a
+  // larger cached group. Equal coverage still favors the incoming projection.
+  const authoritative = incoming.filter(message => !isProjection(message) || !cachedGroups.some(group =>
+    group.sources.size > new Set(message.sources!.map(sourceKey)).size && covers(group, message)));
+  const incomingGroups = groupsIn(authoritative);
+  const anchored = previous.map(message => {
+    if (!isProjection(message)) return message;
+    const replacement = incomingGroups.find(group => covers(group, message));
+    // Replacing in place supplies an order anchor even when the newer group ID
+    // changed and a partial incoming page contains no other overlapping row.
+    return replacement?.message ?? message;
+  });
+  return { previous: anchored, incoming: authoritative };
+}
+
 /** Keep authoritative overlap order without moving older cached pages to the end. */
 function mergeMessageOrder(previous: Message[], incoming: Message[]): Message[] {
   const authoritative = new Map(incoming.map(message => [message.id, message]));
@@ -114,7 +146,14 @@ export function mergeLiveMessages(
   ];
   const remaining = previous.filter(message => {
     if (!message.id.startsWith('temp-') || message.role !== 'user') return true;
-    const matchEcho = (key: string) => echoes.findIndex(echo => !message._optimisticBaselineUserIds?.includes(echo.id)
+    if (isCompactCommand(message)) {
+      // Commands can repeat verbatim. Their stable request identity is the
+      // acknowledgement, even when the localized display text has changed.
+      return !incoming.some(echo => echo.role === 'user' && !echo.id.startsWith('temp-')
+        && echo.session_id === message.session_id && echo.sdk_message_id === message.sdk_message_id);
+    }
+    const matchEcho = (key: string) => echoes.findIndex(echo => !isCompactCommand(echo)
+      && !message._optimisticBaselineUserIds?.includes(echo.id)
       && userEchoKey(echo.content) === key);
     let index = matchEcho(userEchoKey(message.content));
     if (index < 0) {
@@ -128,7 +167,8 @@ export function mergeLiveMessages(
   });
   // Establish one stable order before sorting. Equal commit timestamps must not
   // leave a newly discovered compact card after an already-cached final reply.
-  return mergeMessageOrder(remaining, incoming).sort((a, b) => {
+  const projections = reconcileProjections(remaining, incoming);
+  return mergeMessageOrder(projections.previous, projections.incoming).sort((a, b) => {
     if (typeof a._rowid === 'number' && typeof b._rowid === 'number') return a._rowid - b._rowid;
     if (a.id.startsWith('temp-') !== b.id.startsWith('temp-')) return a.id.startsWith('temp-') ? 1 : -1;
     return a.created_at.localeCompare(b.created_at);

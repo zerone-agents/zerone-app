@@ -120,6 +120,23 @@ describe('generation cache reconciliation', () => {
     );
   });
 
+  it('acknowledges a compact command only by its stable SDK identity, never an older identical command', () => {
+    const pending = { ...message('temp-compact-command:new', 'Compress context(/compact)', 'user'),
+      sdk_message_id: 'compact-command:new' };
+    const old = { ...message('old-command', pending.content, 'user'), sdk_message_id: 'compact-command:old' };
+    assert.deepEqual(mergeLiveMessages([pending], [old]), [old, pending]);
+    const durable = { ...message('new-command', '压缩上下文(/compact)', 'user'), sdk_message_id: pending.sdk_message_id };
+    assert.deepEqual(mergeLiveMessages([old, pending], [old, durable]), [old, durable]);
+  });
+
+  it('does not consume an ordinary pending message with a same-text compact command echo', () => {
+    const pending = message('temp-ordinary', 'Compress context(/compact)', 'user');
+    const command = { ...message('command', pending.content, 'user'), sdk_message_id: 'compact-command:new' };
+    assert.deepEqual(mergeLiveMessages([pending], [command]), [command, pending]);
+    const durable = message('ordinary', pending.content, 'user');
+    assert.deepEqual(mergeLiveMessages([command, pending], [command, durable]), [command, durable]);
+  });
+
   const skillContent = (text: string, name = 'db-design') => JSON.stringify([
     { type: 'skill', name }, { type: 'text', text },
   ]);
@@ -198,6 +215,42 @@ describe('generation cache reconciliation', () => {
     }) as typeof fetch;
     assert.deepEqual(await reconcileGenerationCache(proof, new AbortController().signal), proof);
     assert.deepEqual(getSessionCache('s')?.messages.map(item => item.id), ['old', 'u', 'a', 'temp-b']);
+  });
+
+  it('converges split history and generation projections without resurrecting compact cards on a late partial handoff', async () => {
+    const projected = (id: string, records: string[]): Message => ({
+      ...message(id, id), sources: records.map(recordId => ({
+        sessionId: 'sdk-session', branchId: 'main', messageId: `message-${recordId}`, recordId,
+      })),
+    });
+    const user = message('u', 'Continue', 'user');
+    const first = projected('first', ['first']);
+    const compact = projected('compact', ['summary']);
+    const final = projected('final', ['final']);
+    const partial = projected('partial', ['first', 'tool']);
+    const complete = projected('complete', ['first', 'tool', 'summary', 'final']);
+    const pending = message('temp-next', 'Next question', 'user');
+    setSessionCache('s', { ...base, messages: [user, first, compact, final, pending] });
+    globalThis.fetch = (async input => Response.json(String(input).includes('generationId=')
+      ? { proof, messages: [user, complete] }
+      : { messages: [user, partial, compact, final], hasMore: false })) as typeof fetch;
+    await reconcileGenerationCache(proof, new AbortController().signal);
+    const assertComplete = () => {
+      const messages = getSessionCache('s')!.messages;
+      assert.deepEqual(messages.map(item => item.id), ['u', 'complete', 'temp-next']);
+      assert.deepEqual(messages[1].sources, complete.sources);
+      assert.equal(messages[2], pending);
+    };
+    assertComplete();
+
+    // History is now complete, but a delayed generation response still carries
+    // the former split projection. It cannot add the same records a second time.
+    globalThis.fetch = (async input => Response.json(String(input).includes('generationId=')
+      ? { proof, messages: [partial, compact] }
+      : { messages: [user, complete], hasMore: false })) as typeof fetch;
+    await reconcileGenerationCache(proof, new AbortController().signal);
+    await reconcileGenerationCache(proof, new AbortController().signal);
+    assertComplete();
   });
 
   it('does not accept a mismatched proof or mutate cache after cancellation', async () => {

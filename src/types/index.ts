@@ -315,6 +315,8 @@ export interface Message {
   durationMs?: number;
   /** Exact SDK versions represented by this display unit; absent for runtime events. */
   sources?: import('../lib/session-store/types').MessageIdentity[];
+  /** Last normal SDK message usable for fork. Null disables fork; undefined preserves legacy cache behavior. */
+  forkSource?: import('../lib/session-store/types').MessageIdentity | null;
   id: string;
   session_id: string;
   role: 'user' | 'assistant' | 'error';

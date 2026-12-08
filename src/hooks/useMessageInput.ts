@@ -16,6 +16,7 @@ import { enqueueMessage } from '@/lib/message-queue';
 import { triggerCompact } from '@/lib/compact-trigger';
 import { triggerUndo } from '@/lib/undo-trigger';
 import { isStreamActive } from '@/lib/stream-session-manager';
+import { addPendingUserMessage, removeCachedMessage } from '@/lib/session-cache';
 
 export interface UseMessageInputProps {
   onSend: (content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string) => void;
@@ -195,17 +196,23 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
     setShowCompactConfirm(true);
   }, [sessionId]);
 
-  const executeCompact = useCallback(() => {
+  const executeCompact = useCallback(async () => {
     if (disabledRef.current || !sessionId) return;
+    if (isStreamActive(sessionId)) return;
     const displayMessage = `${t('compact.trigger' as Parameters<typeof t>[0])}(/compact)`;
-    onLocalUserMessage?.({
-      id: 'temp-' + Date.now(),
+    const clientMessageId = `compact-command:${crypto.randomUUID()}`;
+    const userMessage: Message = {
+      id: `temp-${clientMessageId}`,
+      sdk_message_id: clientMessageId,
       session_id: sessionId,
       role: 'user',
       content: JSON.stringify([{ type: 'text' as const, text: displayMessage }]),
       created_at: new Date().toISOString(),
-    });
-    triggerCompact(sessionId, displayMessage);
+    };
+    onLocalUserMessage?.(userMessage);
+    addPendingUserMessage(userMessage);
+    const started = await triggerCompact(sessionId, displayMessage, clientMessageId);
+    if (!started) removeCachedMessage(sessionId, userMessage.id);
   }, [sessionId, t, onLocalUserMessage]);
 
   const handleUndoTrigger = useCallback(() => {

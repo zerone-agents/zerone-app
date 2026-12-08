@@ -46,7 +46,7 @@ test('terminal output is not saved until all producers and prepared operations s
   }finally{db.close();}
 });
 
-test('whole-turn duration belongs only to the final assistant group across compact', async t => {
+test('whole-turn duration belongs to the unified assistant work group across automatic compact', async t => {
   const db=new Database(':memory:');initDb(db);
   t.after(()=>db.close());
   db.exec("INSERT INTO chat_sessions(id,sdk_session_id) VALUES ('app','sdk'); INSERT INTO sdk_session_bindings VALUES ('sdk','app','sdk')");
@@ -68,11 +68,10 @@ test('whole-turn duration belongs only to the final assistant group across compa
   lifecycle.markGenerationTerminal('app',key.generationId,9);
   recordProducerEnd(db,key,'main');sealGeneration(db,key);finalizeGeneration(db,key);
   const projected=projectAppRecords(db,'app','sdk','b',(await store.loadHistory('sdk','b',{includeSuperseded:true})).records);
-  assert.equal(projected.length,3);
-  assert.equal(projected[0].durationMs,undefined);
-  assert.equal(projected[1].durationMs,undefined);
-  assert.equal(projected[2].content,'final answer');
-  assert.equal(projected[2].durationMs,42000);
+  assert.equal(projected.length,1);
+  assert.deepEqual(JSON.parse(projected[0].content).map((block:{type:string})=>block.type),['tool_use','tool_result','compact','text']);
+  assert.equal(projected[0].durationMs,42000);
+  assert.deepEqual(projected[0].sources.map(source=>source.recordId),['a','t','s','z']);
   finalizeGeneration(db,key);
   assert.equal(db.prepare('SELECT count(*) FROM message_annotations').pluck().get(),1);
 });

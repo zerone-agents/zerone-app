@@ -2,6 +2,7 @@ import { collectUnreferencedRecords } from './gc';
 import type Database from 'better-sqlite3';
 import { foldEffective, SessionDataInvalidError, type ChangeSet, type ContextRef, type NewRecord } from '@zerone-agent/agent-sdk/store';
 import { readSessionRow, requireBranch, requireRecord } from './reads';
+import { copyInlineCompactMarkers } from './history-compaction';
 
 function writeContext(db:Database.Database,sid:string,bid:string,context:ContextRef):void {
   db.prepare('DELETE FROM sdk_context_segments WHERE session_id=? AND branch_id=?').run(sid,bid);
@@ -84,14 +85,18 @@ export function applyChangeSetSQL(db:Database.Database,sid:string,cs:ChangeSet,n
     }
     case 'rollback': {
       requireBranch(db,sid,cs.fromBranchId);bid=cs.newBranchId;createBranch(db,sid,bid,now);
-      appendLogs(db,sid,bid,cs.records);writeEffective(db,sid,bid,cs.effective);writeContext(db,sid,bid,cs.context);break;
+      appendLogs(db,sid,bid,cs.records);writeEffective(db,sid,bid,cs.effective);writeContext(db,sid,bid,cs.context);
+      copyInlineCompactMarkers(db,sid,cs.fromBranchId,sid,bid);
+      break;
     }
     case 'branch-switch': bid=cs.toBranchId;requireBranch(db,sid,bid);break;
     case 'fork': {
       if(cs.newSessionId!==sid) throw new SessionDataInvalidError(sid,'fork target mismatch');
       requireBranch(db,cs.source.sessionId,cs.source.branchId);
       bid=cs.source.branchId;createBranch(db,sid,bid,now);
-      appendLogs(db,sid,bid,cs.records);writeEffective(db,sid,bid,cs.effective);writeContext(db,sid,bid,cs.context);patch=cs.metadata;break;
+      appendLogs(db,sid,bid,cs.records);writeEffective(db,sid,bid,cs.effective);writeContext(db,sid,bid,cs.context);
+      copyInlineCompactMarkers(db,cs.source.sessionId,cs.source.branchId,sid,bid);
+      patch=cs.metadata;break;
     }
     case 'import': {
       bid=cs.branchId;createBranch(db,sid,bid,now);

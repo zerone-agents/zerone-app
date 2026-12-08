@@ -22,6 +22,15 @@ test('shows a model-response placeholder after completed tool calls', () => {
   assert.match(streamingMessage, /SpinnerGap/);
 });
 
+test('assistant fork actions use the projected normal-message boundary and preserve explicit null', () => {
+  const messageList = readFileSync('src/components/chat/MessageList.tsx', 'utf8');
+  const streamingMessage = readFileSync('src/components/chat/StreamingMessage.tsx', 'utf8');
+  assert.match(messageList, /forkSource=\{message\.forkSource\}/);
+  assert.match(streamingMessage, /forkSource === undefined \? sources\?\.at\(-1\) : forkSource/);
+  assert.match(streamingMessage, /sessionId && resolvedForkSource &&/);
+  assert.match(streamingMessage, /<ForkButton sessionId=\{sessionId\} source=\{resolvedForkSource\}/);
+});
+
 
 test('streaming messages rely on the upstream LobeUI animation contract', () => {
   const streamingMessage = readFileSync('src/components/chat/StreamingMessage.tsx', 'utf8');

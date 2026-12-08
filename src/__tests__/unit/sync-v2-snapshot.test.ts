@@ -145,3 +145,48 @@ test('full cloud history preserves tool grouping, summary events and ordinal rat
     assert.deepEqual(materializeSnapshot(db, frozen.snapshotId).payload!.messages, messages, 'retry uses frozen summary markers');
   } finally { db.close(); }
 });
+
+test('automatic compact grouping is frozen without changing older outbox projections', async t => {
+  const db = new Database(':memory:');
+  t.after(() => db.close());
+  setup(db);
+  const store = createTestSessionStore(db);
+  await store.commit('main', prepareOperation('main', { kind: 'checkpoint', expectedRevision: null, changeSet: {
+    kind: 'checkpoint', branchId: 'b', newRecords: [
+      { recordId: 'u', actor: { kind: 'main' }, message: { id: 'u', role: 'user', content: 'question', timestamp: '2026-12-08T00:00:00Z' } },
+      { recordId: 'a', actor: { kind: 'main' }, message: { id: 'a', role: 'assistant', content: 'Working', timestamp: '2026-12-08T00:00:01Z' } },
+    ],
+  } }));
+  const summary = { summaryRecordId: 's', covers: { branchId: 'b', recordIds: ['u', 'a'] } };
+  await store.commit('main', prepareOperation('main', { kind: 'compact', expectedRevision: 1, changeSet: {
+    kind: 'compact', branchId: 'b', newRecords: [
+      { recordId: 's', kind: 'summary', actor: { kind: 'sdk' }, message: { id: 's', role: 'user', content: 'summary', timestamp: '2026-12-08T00:00:02Z' } },
+    ], summary, context: { segments: [{ kind: 'summary', ...summary }] },
+  } }));
+  await store.commit('main', prepareOperation('main', { kind: 'checkpoint', expectedRevision: 2, changeSet: {
+    kind: 'checkpoint', branchId: 'b', newRecords: [
+      { recordId: 'z', actor: { kind: 'main' }, message: { id: 'z', role: 'assistant', content: 'Final', timestamp: '2026-12-08T00:00:03Z' } },
+    ],
+  } }));
+  const preCompactUsage = { inputTokens: 180_000, totalInputTokens: 180_000, outputTokens: 100, cacheReadTokens: 0, cacheCreationTokens: 0 };
+  writeAnnotation(db, 'app', { sessionId: 'main', branchId: 'b', recordId: 'a', messageId: 'a' }, { tokenUsage: preCompactUsage });
+  const oldSnapshot = freezeSnapshot(db, target, 'app')!;
+  const oldEnvelope = materializeSnapshot(db, oldSnapshot.snapshotId);
+  assert.equal(oldEnvelope.payload!.messages.length, 4, 'unknown compaction keeps the legacy standalone grouping');
+  // A version-1 snapshot written before this display metadata existed.
+  db.exec("UPDATE cloud_sync_outbox SET frozen_json=json_remove(frozen_json,'$.records[0].inlineCompact','$.records[1].inlineCompact','$.records[2].inlineCompact','$.records[3].inlineCompact')");
+  for (const [ordinal, id] of ['u', 'a', 's', 'z'].entries()) {
+    db.prepare('INSERT INTO sdk_generation_records VALUES (?,?,?,?,?,?)').run('app', 'auto', ordinal, 'main', 'b', id);
+  }
+  withSyncChanges(db, changes => changes.touch('app'));
+  const snapshot = freezeSnapshot(db, target, 'app')!;
+  const envelope = materializeSnapshot(db, snapshot.snapshotId);
+  assert.equal(envelope.payload!.messages.length, 2, 'automatic compact stays inside the single assistant work group');
+  assert.equal(envelope.payload!.messages[1].token_usage, JSON.stringify(preCompactUsage),
+    'the frozen version-1 projection keeps its existing wire contract; current UI invalidation must not rewrite it');
+  assert.match(envelope.payload!.messages[1].content, /summary/);
+  assert.match(envelope.payload!.messages[1].content, /Final/);
+  db.exec('DELETE FROM sdk_generation_records');
+  assert.deepEqual(materializeSnapshot(db, snapshot.snapshotId), envelope, 'retry uses frozen grouping, not current provenance');
+  assert.deepEqual(materializeSnapshot(db, oldSnapshot.snapshotId), oldEnvelope, 'old projection bytes and digest remain valid');
+});

@@ -40,21 +40,22 @@ export function readHistoryPage(store: SessionStore, sessionId: string, query: H
 }
 
 /** A display group is never itself an editable SDK message. */
-export function projectHistory(sessionId: string, branchId: string, records: MessageRecord[]): HistoryItem[] {
+export function projectHistory(sessionId: string, branchId: string, records: MessageRecord[], inlineSummaryIds: ReadonlySet<string> = new Set()): HistoryItem[] {
   const items: HistoryItem[] = [];
   let assistantGroup: HistoryItem | undefined;
   for (const record of records) {
     const source = { sessionId, branchId, messageId: record.messageId, recordId: record.recordId };
     const content = structuredClone(record.message.content);
+    const inlineSummary = record.kind === 'summary' && inlineSummaryIds.has(record.recordId);
     const toolResult = record.message.role === 'user' && Array.isArray(content) && content.length > 0 && content.every(block => block.type === 'tool_result');
-    if (record.kind !== 'summary' && assistantGroup && (record.message.role === 'assistant' || toolResult)) {
+    if (assistantGroup && (inlineSummary || (record.kind !== 'summary' && (record.message.role === 'assistant' || toolResult)))) {
       assistantGroup.sources.push(source);
       assistantGroup.blocks.push(content);
       continue;
     }
-    const item: HistoryItem = { id: `${branchId}:${record.recordId}`, sources: [source], kind: record.kind === 'summary' ? 'compact' : 'message', blocks: [content] };
+    const item: HistoryItem = { id: `${branchId}:${record.recordId}`, sources: [source], kind: record.kind === 'summary' && !inlineSummary ? 'compact' : 'message', blocks: [content] };
     items.push(item);
-    assistantGroup = record.kind !== 'summary' && record.message.role === 'assistant' ? item : undefined;
+    assistantGroup = inlineSummary || (record.kind !== 'summary' && record.message.role === 'assistant') ? item : undefined;
   }
   return items.map(item=>item.sources.length===1?item:{...item,id:`group:${createHash('sha256').update(JSON.stringify(item.sources)).digest('hex')}`});
 }

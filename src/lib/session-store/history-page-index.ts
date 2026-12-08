@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3';
 import type { MessageRecord } from '@zerone-agent/agent-sdk/store';
 import { orderHistoryForDisplay, projectHistory } from './history';
+import { readInlineCompactRecordIds } from './history-compaction';
 
 interface IndexRow {
   record_id:string; message_id:string; kind:MessageRecord['kind']; created_at:string; timestamp:string|null;
@@ -45,5 +46,6 @@ export function indexHistoryPage(db:Database.Database,sid:string,bid:string) {
   }
   const ordered=orderHistoryForDisplay(shells);
   const timestamps=new Map(ordered.map(record=>[record.recordId,record.createdAt]));
-  return {groups:projectHistory(sid,bid,ordered),timestamps};
+  const inlineSummaryIds=readInlineCompactRecordIds(db,sid,bid);
+  return {groups:projectHistory(sid,bid,ordered,inlineSummaryIds),timestamps,inlineSummaryIds};
 }

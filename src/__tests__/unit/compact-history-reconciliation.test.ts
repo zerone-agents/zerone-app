@@ -9,6 +9,12 @@ function message(id: string, role: Message['role'], content: string): Message {
   return { id, session_id: 'session', role, content, created_at: createdAt };
 }
 
+function projection(id: string, recordIds: string[], content = id): Message {
+  return { ...message(id, 'assistant', content), sources: recordIds.map(recordId => ({
+    sessionId: 'sdk-session', branchId: 'main', messageId: `message-${recordId}`, recordId,
+  })) };
+}
+
 afterEach(() => clearAllSessionCache());
 
 test('authoritative handoff inserts a compact card before the cached final reply at the same timestamp', () => {
@@ -24,6 +30,59 @@ test('authoritative handoff inserts a compact card before the cached final reply
 
   assert.deepEqual(merged.map(item => item.id), ['u', 'before', 'compact', 'final']);
   assert.deepEqual(mergeLiveMessages(merged, incoming), merged, 'repeated handoff must keep the same order');
+});
+
+test('an inline compact group replaces its cached split projections in place by complete source identity', () => {
+  const user = message('u', 'user', 'Continue');
+  const before = projection('group-before', ['assistant', 'tool']);
+  const compact = projection('summary', ['summary'], '[{"type":"compact","phase":"end"}]');
+  const final = projection('final', ['final']);
+  const next = message('next-user', 'user', 'Next question');
+  const grouped = projection('group-complete', ['assistant', 'tool', 'summary', 'final']);
+  const merged = mergeLiveMessages([user, before, compact, final, next], [grouped]);
+  assert.deepEqual(merged, [user, grouped, next]);
+  assert.deepEqual(mergeLiveMessages(merged, [grouped]), merged, 'repeated handoff is idempotent');
+});
+
+test('successively larger history and generation groups replace only fully covered earlier groups', () => {
+  const user = message('u', 'user', 'Continue');
+  const first = projection('assistant', ['assistant']);
+  const compact = projection('summary', ['summary']);
+  const final = projection('final', ['final']);
+  const page = projection('page-group', ['assistant', 'tool']);
+  const complete = projection('generation-group', ['assistant', 'tool', 'summary', 'final']);
+  const streamed = message('temp-stream', 'assistant', 'Current live draft');
+  const cached = mergeLiveMessages([user, first, compact, final, streamed], [user, page, compact, final]);
+  assert.deepEqual(cached, [user, page, compact, final, streamed]);
+  assert.deepEqual(mergeLiveMessages(cached, [user, complete]), [user, complete, streamed]);
+});
+
+test('a late partial group or single compact record cannot split an already complete projection again', () => {
+  const user = message('u', 'user', 'Continue');
+  const complete = projection('complete', ['assistant', 'tool', 'summary', 'final']);
+  const partial = projection('partial', ['assistant', 'tool']);
+  const compact = projection('summary', ['summary']);
+  const next = message('next-user', 'user', 'Next question');
+  const previous = [user, complete, next];
+  assert.deepEqual(mergeLiveMessages(previous, [user, partial, compact]), previous);
+  const sameCoverage = { ...complete, id: 'authoritative', content: 'Updated presentation' };
+  assert.deepEqual(mergeLiveMessages(previous, [sameCoverage]), [user, sameCoverage, next]);
+});
+
+test('projection coverage requires exact session, branch, message and record identity and preserves drafts', () => {
+  const grouped = projection('group', ['assistant', 'summary']);
+  const single = projection('summary', ['summary'], grouped.content);
+  const partial = projection('partial', ['assistant', 'not-covered'], grouped.content);
+  const ordinary = { ...single, id: 'ordinary', role: 'user' as const };
+  const draft = { ...single, id: 'temp-stream' };
+  const unsourced = message('stream-draft', 'assistant', grouped.content);
+  const otherAppSession = { ...single, id: 'other-app-session', session_id: 'other' };
+  const mismatches = ['sessionId', 'branchId', 'messageId', 'recordId'].map(field => ({
+    ...single, id: `different-${field}`, sources: single.sources!.map(source => ({ ...source, [field]: 'different' })),
+  }));
+  const preserved = [partial, ordinary, unsourced, otherAppSession, ...mismatches];
+  assert.deepEqual(mergeLiveMessages([single, ...preserved, draft], [grouped]), [grouped, ...preserved, draft]);
+  assert.deepEqual(mergeLiveMessages([grouped], [...preserved, draft]), [grouped, ...preserved, draft]);
 });
 
 test('a partial handoff retains older pages, cached gaps and later messages at the same timestamp', () => {

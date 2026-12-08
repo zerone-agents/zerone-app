@@ -34,6 +34,7 @@ interface StreamingMessageProps {
   startedAt?: string | number;
   messageId?: string;
   sources?: MessageIdentity[];
+  forkSource?: MessageIdentity | null;
   sessionId?: string;
   feedback?: 'positive' | 'negative' | null;
   onFeedbackChange?: (feedback: 'positive' | 'negative' | null) => void;
@@ -53,6 +54,7 @@ function StreamingMessageImpl({
   startedAt,
   messageId,
   sources,
+  forkSource,
   sessionId,
   feedback,
   onFeedbackChange,
@@ -82,6 +84,7 @@ function StreamingMessageImpl({
   );
 
   const textForCopy = getAssistantTextForCopy(streamingBlocks, workProcessBlocksEnabled);
+  const resolvedForkSource = forkSource === undefined ? sources?.at(-1) : forkSource;
 
   const isAwaitingModelResponse = isStreaming && !isWebSocketReconnecting && !streamingBlocks.some((block) => {
     if (block.isStreaming || block.isPending) return true;
@@ -248,8 +251,8 @@ function StreamingMessageImpl({
           alwaysShowActions ? "opacity-100" : "opacity-0 group-hover:opacity-100"
         )}>
           {messageId && <CopyButton text={textForCopy} />}
-          {sessionId && sources?.length && (
-            <ForkButton sessionId={sessionId} source={sources[sources.length - 1]} />
+          {sessionId && resolvedForkSource && (
+            <ForkButton sessionId={sessionId} source={resolvedForkSource} />
           )}
           {messageId && onFeedbackChange && (
             sessionId && sources?.length ? <FeedbackButtons sessionId={sessionId} sources={sources} feedback={feedback ?? null} onChange={onFeedbackChange} /> : null

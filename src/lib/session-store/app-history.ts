@@ -11,29 +11,51 @@ import { readSessionEvents } from './events';
 import { StreamGenerationStore } from '../db/stream-generations';
 import { requireRecord } from './reads';
 import type { MessageIdentity } from './types';
+import { readInlineCompactRecordIds } from './history-compaction';
 
 export class HistoryReloadRequired extends Error {}
 export type ProjectedMessage = Message & { sources: MessageIdentity[] };
 
-export function projectAppRecords(db:Database.Database,appId:string,sid:string,bid:string,records:MessageRecord[]):ProjectedMessage[] {
+export function projectAppRecords(db:Database.Database,appId:string,sid:string,bid:string,records:MessageRecord[],inlineSummaryIds:ReadonlySet<string>=readInlineCompactRecordIds(db,sid,bid)):ProjectedMessage[] {
   const attributes = new Map(records.map(record => [record.recordId, readAnnotation(db,appId,{sessionId:sid,branchId:bid,messageId:record.messageId,recordId:record.recordId})]));
   const summaries = new Set(records.filter(record => record.kind === 'summary' && db.prepare('SELECT 1 FROM sdk_summary_records WHERE record_id=?').get(record.recordId)).map(record => record.recordId));
-  return projectRecordSnapshot(appId,sid,bid,records,attributes,summaries);
+  return projectRecordSnapshot(appId,sid,bid,records,attributes,summaries,inlineSummaryIds).map(message=>{
+    const boundary=message.sources.findLastIndex(source=>summaries.has(source.recordId));
+    if(boundary<0)return message;
+    // A provider sample from before the last successful compact no longer
+    // describes this context. Keep this current UI policy outside the frozen
+    // snapshot projector: existing outbox payloads must replay byte-for-byte.
+    const tokenUsage=message.sources.slice(boundary+1).map(source=>attributes.get(source.recordId))
+      .findLast(value=>value?.tokenUsage)?.tokenUsage;
+    const projected={...message};
+    delete projected.token_usage;
+    if(tokenUsage)projected.token_usage=tokenUsage;
+    return projected;
+  });
 }
 
 /** Pure projection: durable retries supply frozen presentation attributes. */
-export function projectRecordSnapshot(appId:string,sid:string,bid:string,records:MessageRecord[],attributes:ReadonlyMap<string,MessageAnnotation|undefined>,summaries:ReadonlySet<string>):ProjectedMessage[] {
+export function projectRecordSnapshot(appId:string,sid:string,bid:string,records:MessageRecord[],attributes:ReadonlyMap<string,MessageAnnotation|undefined>,summaries:ReadonlySet<string>,inlineSummaryIds:ReadonlySet<string>=new Set()):ProjectedMessage[] {
   const visible=records.filter(record=>(record.kind!=='summary'||summaries.has(record.recordId))&&!attributes.get(record.recordId)?.hidden);
   const recordMap=new Map(records.map(record=>[record.recordId,record]));
-  return projectHistory(sid,bid,visible).map(item=>{
+  return projectHistory(sid,bid,visible,inlineSummaryIds).map(item=>{
     const first=recordMap.get(item.sources[0].recordId)!;
-    const blocks=item.blocks.flatMap(content=>typeof content==='string'?[{type:'text' as const,text:content}]:content).map(block=>block.type==='thinking'?{type:'reasoning' as const,reasoning:block.thinking}:block);
-    const content=item.kind==='compact'?JSON.stringify([{type:'compact',phase:'end',compacted:true,summary:blocks.filter(block=>block.type==='text').map(block=>'text' in block?block.text:'').join('\n')}])
-      :item.blocks.length===1&&typeof item.blocks[0]==='string'?item.blocks[0]:JSON.stringify(blocks);
+    const blocks=item.sources.map(source=>{
+      const record=recordMap.get(source.recordId)!;
+      const content=record.message.content;
+      const sourceBlocks=typeof content==='string'?[{type:'text' as const,text:content}]:content;
+      return record.kind==='summary'
+        ?[{type:'compact' as const,phase:'end' as const,compacted:true,summary:sourceBlocks.filter(block=>block.type==='text').map(block=>'text' in block?block.text:'').join('\n')}]
+        :sourceBlocks.map(block=>block.type==='thinking'?{type:'reasoning' as const,reasoning:block.thinking}:block);
+    }).flat();
+    const content=first.kind!=='summary'&&item.blocks.length===1&&typeof item.blocks[0]==='string'?item.blocks[0]:JSON.stringify(blocks);
     const annotations=item.sources.map(source=>attributes.get(source.recordId));
     const feedback=annotations.every(value=>value?.feedback===annotations[0]?.feedback)?annotations[0]?.feedback??null:null;
     const tokenUsage = annotations.findLast(value => value?.tokenUsage)?.tokenUsage;
-    return {...(tokenUsage ? {token_usage:tokenUsage} : {}),id:item.sources.length===1?first.recordId:item.id,session_id:appId,role:item.kind==='compact'?'assistant':first.message.role,content,created_at:first.createdAt,sources:item.sources,durationMs:annotations.find(value=>value?.durationMs!==undefined)?.durationMs,feedback,sdk_message_id:first.messageId};
+    // Compaction records belong to the work timeline but are not SDK fork
+    // boundaries. Keep the complete source inventory for feedback and identity.
+    const forkSource=item.sources.findLast(source=>recordMap.get(source.recordId)?.kind==='message')??null;
+    return {...(tokenUsage ? {token_usage:tokenUsage} : {}),id:item.sources.length===1?first.recordId:item.id,session_id:appId,role:first.kind==='summary'?'assistant':first.message.role,content,created_at:first.createdAt,sources:item.sources,forkSource,durationMs:annotations.find(value=>value?.durationMs!==undefined)?.durationMs,feedback,sdk_message_id:first.messageId};
   });
 }
 
@@ -49,7 +71,7 @@ export async function readAppHistory(db:Database.Database,appId:string,options:{
     const sid=state?.session_id,bid=state?.current_branch_id;
     if(!sid||!bid) return {messages:readSessionEvents(db,appId),hasMore:false};
     const revision=state.transcript_revision;
-    const {groups,timestamps}=indexHistoryPage(db,sid,bid);
+    const {groups,timestamps,inlineSummaryIds}=indexHistoryPage(db,sid,bid);
     type Entry={group:(typeof groups)[number];created_at:string}|{event:Message;created_at:string};
     const entries:Entry[]=groups.map(group=>({group,created_at:timestamps.get(group.sources[0].recordId)!}));
     for(const event of readSessionEvents(db,appId)) {
@@ -78,7 +100,7 @@ export async function readAppHistory(db:Database.Database,appId:string,options:{
     const messages=entries.slice(start,end).flatMap(entry=>{
       if('event' in entry)return [entry.event];
       const records=entry.group.sources.map(source=>({...requireRecord(db,sid,source.recordId),createdAt:timestamps.get(source.recordId)!}));
-      return projectAppRecords(db,appId,sid,bid,records);
+      return projectAppRecords(db,appId,sid,bid,records,inlineSummaryIds);
     });
     return {messages,hasMore:start>0,nextCursor:start?Buffer.from(JSON.stringify({sid,bid,revision,inventory,end:start})).toString('base64url'):undefined};
   })();
