@@ -18,8 +18,8 @@ export function readInlineCompactRecordIds(db: Database.Database, sessionId: str
   return new Set(ids);
 }
 
-/** Freeze only this display flag in the fork transaction. Source generation
- * references can disappear later without changing the surviving fork's layout. */
+/** Carry only this display flag into a fork or rollback branch, in the same
+ * transaction. Source generation references may already have been deleted. */
 export function copyInlineCompactMarkers(db: Database.Database, sourceSessionId: string, sourceBranchId: string, targetSessionId: string, targetBranchId: string): void {
   const inlineIds = readInlineCompactRecordIds(db, sourceSessionId, sourceBranchId);
   const insert = db.prepare(`INSERT INTO message_annotations(session_id,branch_id,message_id,record_id,block_id,attributes_json)

@@ -19,7 +19,19 @@ export type ProjectedMessage = Message & { sources: MessageIdentity[] };
 export function projectAppRecords(db:Database.Database,appId:string,sid:string,bid:string,records:MessageRecord[],inlineSummaryIds:ReadonlySet<string>=readInlineCompactRecordIds(db,sid,bid)):ProjectedMessage[] {
   const attributes = new Map(records.map(record => [record.recordId, readAnnotation(db,appId,{sessionId:sid,branchId:bid,messageId:record.messageId,recordId:record.recordId})]));
   const summaries = new Set(records.filter(record => record.kind === 'summary' && db.prepare('SELECT 1 FROM sdk_summary_records WHERE record_id=?').get(record.recordId)).map(record => record.recordId));
-  return projectRecordSnapshot(appId,sid,bid,records,attributes,summaries,inlineSummaryIds);
+  return projectRecordSnapshot(appId,sid,bid,records,attributes,summaries,inlineSummaryIds).map(message=>{
+    const boundary=message.sources.findLastIndex(source=>summaries.has(source.recordId));
+    if(boundary<0)return message;
+    // A provider sample from before the last successful compact no longer
+    // describes this context. Keep this current UI policy outside the frozen
+    // snapshot projector: existing outbox payloads must replay byte-for-byte.
+    const tokenUsage=message.sources.slice(boundary+1).map(source=>attributes.get(source.recordId))
+      .findLast(value=>value?.tokenUsage)?.tokenUsage;
+    const projected={...message};
+    delete projected.token_usage;
+    if(tokenUsage)projected.token_usage=tokenUsage;
+    return projected;
+  });
 }
 
 /** Pure projection: durable retries supply frozen presentation attributes. */

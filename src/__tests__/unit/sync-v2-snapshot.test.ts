@@ -168,6 +168,8 @@ test('automatic compact grouping is frozen without changing older outbox project
       { recordId: 'z', actor: { kind: 'main' }, message: { id: 'z', role: 'assistant', content: 'Final', timestamp: '2026-12-08T00:00:03Z' } },
     ],
   } }));
+  const preCompactUsage = { inputTokens: 180_000, totalInputTokens: 180_000, outputTokens: 100, cacheReadTokens: 0, cacheCreationTokens: 0 };
+  writeAnnotation(db, 'app', { sessionId: 'main', branchId: 'b', recordId: 'a', messageId: 'a' }, { tokenUsage: preCompactUsage });
   const oldSnapshot = freezeSnapshot(db, target, 'app')!;
   const oldEnvelope = materializeSnapshot(db, oldSnapshot.snapshotId);
   assert.equal(oldEnvelope.payload!.messages.length, 4, 'unknown compaction keeps the legacy standalone grouping');
@@ -180,6 +182,8 @@ test('automatic compact grouping is frozen without changing older outbox project
   const snapshot = freezeSnapshot(db, target, 'app')!;
   const envelope = materializeSnapshot(db, snapshot.snapshotId);
   assert.equal(envelope.payload!.messages.length, 2, 'automatic compact stays inside the single assistant work group');
+  assert.equal(envelope.payload!.messages[1].token_usage, JSON.stringify(preCompactUsage),
+    'the frozen version-1 projection keeps its existing wire contract; current UI invalidation must not rewrite it');
   assert.match(envelope.payload!.messages[1].content, /summary/);
   assert.match(envelope.payload!.messages[1].content, /Final/);
   db.exec('DELETE FROM sdk_generation_records');

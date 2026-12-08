@@ -5,6 +5,7 @@ import { createAppSessionRuntime } from '../../lib/session-store/runtime';
 import { finalizeGeneration } from '../../lib/session-store/generation';
 import { readAppHistory } from '../../lib/session-store/app-history';
 import { forkAppSession } from '../../lib/session-store/app-fork';
+import { appendAppMessage, rollbackAppMessage } from '../../lib/session-store/app-operations';
 import { purgeSDKScope } from '../../lib/session-store/purge';
 import Database from 'better-sqlite3';
 import { prepareOperation, type MessageRecord } from '@zerone-agent/agent-sdk/store';
@@ -108,7 +109,7 @@ test('an automatic summary at an interrupted work group tail forks at its last n
   }
 });
 
-test('fork keeps automatic compact inside its original work group after the source is deleted', async () => {
+test('fork keeps automatic compact grouped after source deletion, repeated rollback and reopening', async () => {
   const db = getDb();
   db.exec("UPDATE sdk_store_control SET cutover_state='active'");
   const session = createSession('Inline compact fork');
@@ -149,6 +150,19 @@ test('fork keeps automatic compact inside its original work group after the sour
     await purgeSDKScope(db, session.id);
     const afterDelete = (await readAppHistory(db, newSessionId))!.messages;
     assert.deepEqual(afterDelete, forked, 'source deletion must not change the fork display grouping');
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const added = await appendAppMessage(newSessionId, 'user', `Later question ${attempt}`);
+      await appendAppMessage(newSessionId, 'assistant', `Later answer ${attempt}`);
+      const rolledBack = await rollbackAppMessage(newSessionId, added.sources[0]);
+      assert.equal(rolledBack.deletedCount, 2);
+      const restored = (await readAppHistory(getDb(), newSessionId))!.messages;
+      assert.equal(restored.length, 2, 'rollback must not split the preserved automatic compaction out of its work group');
+      assert.deepEqual(restored.map(message => message.content), afterDelete.map(message => message.content));
+      assert.notEqual(restored[1].sources![0].branchId, added.sources[0].branchId);
+      closeDb();
+      const reopened = (await readAppHistory(getDb(), newSessionId))!.messages;
+      assert.deepEqual(reopened, restored, 'the new branch retains its grouping after reopening SQLite');
+    }
   } finally {
     await runtime.close();
     closeDb();

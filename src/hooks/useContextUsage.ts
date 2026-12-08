@@ -12,15 +12,26 @@ export interface ContextUsageData {
   hasData: boolean;
 }
 
+function hasSuccessfulCompaction(content: string): boolean {
+  try {
+    const blocks: unknown = JSON.parse(content);
+    return Array.isArray(blocks) && blocks.some(block => block && typeof block === 'object'
+      && block.type === 'compact' && block.phase === 'end' && block.compacted !== false && !block.error);
+  } catch {
+    return false;
+  }
+}
+
 function extractUsage(messages: Message[]): TokenUsage | null {
   for (let i = messages.length - 1; i >= 0; i--) {
     const msg = messages[i];
     if (msg.role === 'assistant' && msg.token_usage) {
       return msg.token_usage ?? null;
     }
-    // Compact boundary: a manual compact message (no token_usage, compact-only content)
-    // signals that all prior token stats are irrelevant — context was compressed.
-    if (msg.role === 'assistant' && !msg.token_usage && msg.content.startsWith('[{"type":"compact"')) {
+    // History projection only carries usage from after the last successful
+    // compact in a group. Without a newer sample, do not fall back to earlier
+    // turns, whether the compact is standalone or inline with text/tools.
+    if (msg.role === 'assistant' && hasSuccessfulCompaction(msg.content)) {
       return null;
     }
   }

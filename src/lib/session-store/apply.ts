@@ -85,7 +85,9 @@ export function applyChangeSetSQL(db:Database.Database,sid:string,cs:ChangeSet,n
     }
     case 'rollback': {
       requireBranch(db,sid,cs.fromBranchId);bid=cs.newBranchId;createBranch(db,sid,bid,now);
-      appendLogs(db,sid,bid,cs.records);writeEffective(db,sid,bid,cs.effective);writeContext(db,sid,bid,cs.context);break;
+      appendLogs(db,sid,bid,cs.records);writeEffective(db,sid,bid,cs.effective);writeContext(db,sid,bid,cs.context);
+      copyInlineCompactMarkers(db,sid,cs.fromBranchId,sid,bid);
+      break;
     }
     case 'branch-switch': bid=cs.toBranchId;requireBranch(db,sid,bid);break;
     case 'fork': {
