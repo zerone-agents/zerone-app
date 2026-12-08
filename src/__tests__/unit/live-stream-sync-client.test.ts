@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { LiveStreamSync } from '../../lib/live-stream/sync-client';
 import { encodeDeltaBatches, encodeRuntimeEvent } from '../../lib/live-stream/event-codec';
+import { emptyStreamSnapshot } from '../../lib/live-stream/delta-reducer';
+import { encodeSnapshot } from '../../lib/live-stream/snapshot-codec';
 import type { GenerationDescriptor, PersistedProof, StreamSignal } from '../../lib/live-stream/protocol';
 import type { SessionStreamSnapshot } from '../../types';
 
@@ -27,6 +29,73 @@ function fixture(reconcile: (proof: PersistedProof) => Promise<PersistedProof> =
 }
 
 describe('live stream sync client', () => {
+  it('restores a terminal generation without showing it as running before replay arrives', t => {
+    const f = fixture(); t.after(() => f.client.dispose());
+    f.client.setForeground('s');
+    f.client.acceptControl({ ...inventory('s', 'a'), activeGeneration: {
+      ...running('a'), state: 'terminal-awaiting-persist', headSeq: 2,
+    } });
+
+    assert.equal(f.views.at(-1)?.snapshot.phase, 'completed');
+    assert.equal(f.views.at(-1)?.snapshot.completedAt, null, 'the terminal timestamp is not known before replay');
+    assert.equal(f.views.at(-1)?.snapshot.streamingContent, '');
+    assert.equal(f.data.at(-1)?.type, 'stream.data-subscribe', 'content replay remains required');
+    assert.equal(f.data.at(-1)?.sinceSeq, 0, 'the inventory does not advance the content checkpoint');
+  });
+
+  it('keeps late replay non-running while awaiting persistence reconciliation', t => {
+    const f = fixture(() => new Promise(() => {})); t.after(() => f.client.dispose());
+    f.client.setForeground('s');
+    f.client.acceptControl({ ...inventory('s', 'a'), activeGeneration: {
+      ...running('a'), state: 'terminal-awaiting-persist', headSeq: 2,
+    } });
+    f.client.acceptData(f.batch('s', 'a', 'saved answer'));
+    assert.equal(f.views.at(-1)?.snapshot.phase, 'completed');
+    assert.equal(f.views.at(-1)?.snapshot.streamingContent, 'saved answer');
+
+    f.client.acceptControl({ ...inventory('s', 'a', 2), activeGeneration: {
+      ...running('a'), state: 'persisted-awaiting-reconciliation', headSeq: 2,
+      persistedProof: { committedThroughSeq: 2, commitToken: 'token' },
+    } });
+    f.client.setForeground('t');
+    f.client.setForeground('s');
+    assert.equal(f.views.at(-1)?.snapshot.phase, 'completed');
+    assert.equal(f.views.at(-1)?.snapshot.streamingContent, 'saved answer');
+    assert.equal(f.control.some(message => message.type === 'stream.reconciled'), false,
+      'a non-running view is not a persistence acknowledgement');
+  });
+
+  for (const phase of ['completed', 'stopped', 'error'] as const) {
+    it(`preserves the exact ${phase} outcome after non-running terminal recovery`, t => {
+      const f = fixture(); t.after(() => f.client.dispose());
+      f.client.setForeground('s');
+      f.client.acceptControl({ ...inventory('s', 'a'), activeGeneration: {
+        ...running('a'), state: 'terminal-awaiting-persist', headSeq: 2,
+      } });
+      const identity = { sessionId: 's', generationId: 'a', subscriptionEpoch: f.epoch('s', 'a') };
+      const checkpoint = { ...emptyStreamSnapshot('s', 1), streamingContent: 'partial answer',
+        pendingQuestions: [{ questionId: 'old-question', question: 'Continue?' }],
+        pendingPermission: { permissionRequestId: 'old-permission', toolName: 'Bash', toolInput: {} } };
+      for (const frame of encodeSnapshot(checkpoint, identity, 'recovery', 1, 'retention-expired')) {
+        assert.equal(f.client.acceptData(frame), true);
+      }
+      assert.equal(f.views.at(-1)?.snapshot.phase, 'completed');
+      assert.equal(f.views.at(-1)?.snapshot.streamingContent, 'partial answer');
+      assert.deepEqual(f.views.at(-1)?.snapshot.pendingQuestions, []);
+      assert.equal(f.views.at(-1)?.snapshot.pendingPermission, null);
+      const terminal = { phase, completedAt: 100, error: phase === 'error' ? 'Model failed' : null,
+        errorCode: phase === 'error' ? 'streamError.general' : null, errorParams: null, isUserStopped: phase === 'stopped' };
+      for (const batch of encodeDeltaBatches(encodeRuntimeEvent({ type: 'stream_terminal', data: JSON.stringify(terminal) }, 'a', 1, 2), identity)) {
+        assert.equal(f.client.acceptData(batch), true);
+      }
+      assert.equal(f.views.at(-1)?.snapshot.phase, phase);
+      assert.equal(f.views.at(-1)?.snapshot.completedAt, 100);
+      assert.equal(f.views.at(-1)?.snapshot.error, terminal.error);
+      assert.equal(f.views.at(-1)?.snapshot.isUserStopped, phase === 'stopped');
+      assert.equal(f.views.at(-1)?.snapshot.streamingContent, 'partial answer');
+    });
+  }
+
   it('ignores already applied batches without replay or duplicated content', t => {
     const f = fixture(); t.after(() => f.client.dispose());
     f.client.setForeground('s'); f.client.acceptControl(inventory('s', 'a'));

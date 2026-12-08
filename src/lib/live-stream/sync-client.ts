@@ -212,7 +212,19 @@ export class LiveStreamSync {
   }
   private publish(entry: Entry): void {
     if (entry.descriptor.persistedProof && entry.document.appliedSeq === 0) return;
-    if (this.mode(entry) === 'foreground') this.options.onView(entry.document.identity, entry.document.view(), entry.document.appliedSeq);
+    if (this.mode(entry) !== 'foreground') return;
+    const snapshot = entry.document.view();
+    // The durable inventory can arrive before replay reaches its terminal event.
+    // Stop the running UI without inventing a timestamp or advancing content;
+    // the canonical terminal event still supplies its exact outcome later.
+    const awaitingTerminalReplay = (entry.descriptor.state === 'terminal-awaiting-persist'
+      || entry.descriptor.state === 'persisted-awaiting-reconciliation')
+      && (snapshot.phase === 'active' || snapshot.phase === 'reconnecting');
+    const view: SessionStreamSnapshot = awaitingTerminalReplay
+      ? { ...snapshot, phase: 'completed', statusText: undefined,
+        pendingPermission: null, permissionResolved: null, pendingQuestions: [] }
+      : snapshot;
+    this.options.onView(entry.document.identity, view, entry.document.appliedSeq);
   }
   private subscribeData(entry: Entry): void {
     if (entry.descriptor.persistedProof || entry.descriptor.state === 'interrupted') return;

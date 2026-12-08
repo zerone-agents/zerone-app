@@ -72,6 +72,26 @@ describe('live browser runtime', () => {
     assert.equal(control.sent.at(-1)?.type, 'stream.signal-ack');
   });
 
+  it('stops the same generation summary on terminal inventory without replacing its later exact outcome', () => {
+    subscribeLiveSession('s', () => {}); setLiveForeground('s');
+    const [control, data] = FakeSocket.instances; control.open(); data.open();
+    control.receive(inventory('s'));
+    control.receive(inventory('s'));
+    assert.equal(getSessionStreamSummaries().get('s')?.active, true);
+    const terminalInventory = { ...inventory('s'), inventoryRevision: 2,
+      activeGeneration: { ...inventory('s').activeGeneration, state: 'terminal-awaiting-persist', headSeq: 1 } };
+    control.receive(terminalInventory);
+    assert.equal(getSessionStreamSummaries().get('s')?.active, false);
+    assert.equal(getSessionSnapshot('s')?.phase, 'completed');
+
+    control.receive({ type: 'stream.signal', sessionId: 's', generationId: 'g', eventId: 'g:1', eventSeq: 1,
+      kind: 'failed', action: 'terminal', emittedAt: 1000, deliveryDeadlineAt: 1250,
+      summary: { phase: 'error', pendingPermission: false, pendingQuestions: 0 } });
+    control.receive(terminalInventory);
+    assert.equal(getSessionStreamSummaries().get('s')?.phase, 'error');
+    assert.equal(getSessionStreamSummaries().get('s')?.completedAt, 1000);
+  });
+
   it('forwards status metadata to existing session-manager callbacks even in the background', () => {
     const events: Record<string, unknown>[] = [];
     subscribeLiveSession('s', message => { if (message.type === 'event') events.push(message.event); });

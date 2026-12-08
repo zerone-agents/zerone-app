@@ -48,7 +48,9 @@ export function acceptSessionInventory(inventory: StreamGenerationInventory): vo
     needsApproval: false, hasPendingQuestion: false, completedAt: generation.interruptedAt ?? null });
   else if (changed && generation.state === 'running') setSummary({ sessionId: inventory.sessionId, phase: 'active', active: true,
     needsApproval: false, hasPendingQuestion: false, completedAt: null });
-  else if (changed) setSummary({ sessionId: inventory.sessionId, phase: 'completed', active: false,
+  // Terminal inventory can precede its signal, including for the same generation.
+  // Preserve an exact terminal outcome already supplied by a signal on reconnect.
+  else if (generation.state !== 'running' && (changed || summaries.get(inventory.sessionId)?.active)) setSummary({ sessionId: inventory.sessionId, phase: 'completed', active: false,
     needsApproval: false, hasPendingQuestion: false, completedAt: null });
 }
 export function acceptSessionSignal(signal: StreamSignal): void {
