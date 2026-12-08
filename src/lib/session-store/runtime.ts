@@ -12,6 +12,7 @@ import type { GenerationKey, SessionBinding } from './types';
 import { trackRuntimeCreation } from './lifecycle';
 import { prepareAppSessionAccess } from './first-access';
 import { withSessionMetadata } from '../sync/v2/metadata';
+import { runtimeOwner } from '../db/runtime-owner';
 
 type CloseableAgent = { close(): Promise<void> };
 export interface SessionRuntime {
@@ -154,7 +155,7 @@ async function createRuntime(
     }
     db.prepare('INSERT OR IGNORE INTO sdk_session_bindings VALUES (?,?,?)')
       .run(binding.sessionId, binding.appSessionId, binding.rootSessionId);
-    const acquired = acquireRootLease(db, binding.rootSessionId, randomUUID(), 300_000, Date.now);
+    const acquired = acquireRootLease(db, binding.rootSessionId, runtimeOwner(randomUUID()), 300_000, Date.now);
     recordProducerStart(db, key, producerId);
     if (background) db.prepare('INSERT INTO sdk_background_generations (scope_id,generation_id) VALUES (?,?)').run(key.appSessionId,key.generationId);
     return acquired;

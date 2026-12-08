@@ -17,15 +17,14 @@ function getDbPath(): string {
 
 let db: Database.Database | null = null;
 let dbPath: string | null = null;
-const RESET_PATHS_KEY = '__zerone_reset_runtime_db_paths__' as const;
+let runtimeRecoveryTimer: ReturnType<typeof setInterval> | null = null;
 const diagnosticLog = createDiagnosticLogger({ source: 'server' });
 
-function getResetRuntimeDbPaths(): Set<string> {
-  const globalState = globalThis as Record<string, unknown>;
-  if (!globalState[RESET_PATHS_KEY]) {
-    globalState[RESET_PATHS_KEY] = new Set<string>();
+function recoverStaleRuntimeState(): void {
+  try { resetStaleRuntimeState(); }
+  catch (err) {
+    console.warn('[db] Failed to reset stale runtime state:', err instanceof Error ? err.message : err);
   }
-  return globalState[RESET_PATHS_KEY] as Set<string>;
 }
 
 export function getDb(): Database.Database {
@@ -58,22 +57,20 @@ export function getDb(): Database.Database {
       throw error;
     }
 
-    // An empty local registry does not imply another process's lease is stale.
-    // Reconcile expired legacy work without discarding SDK recovery evidence.
-    const resetPaths = getResetRuntimeDbPaths();
-    if (shouldResetStaleRuntimeState(process.env) && !resetPaths.has(currentPath)) {
-      try {
-        resetStaleRuntimeState();
-        resetPaths.add(currentPath);
-      } catch (err) {
-        console.warn('[db] Failed to reset stale runtime state:', err instanceof Error ? err.message : err);
-      }
+    if (shouldResetStaleRuntimeState(process.env)) {
+      recoverStaleRuntimeState();
+      // Owners from older builds may have no PID. Revisit once their leases expire,
+      // and publish interruption to renderers already connected after startup.
+      runtimeRecoveryTimer = setInterval(recoverStaleRuntimeState, 30_000);
+      runtimeRecoveryTimer.unref();
     }
   }
   return db;
 }
 
 export function closeDb(): void {
+  if (runtimeRecoveryTimer) clearInterval(runtimeRecoveryTimer);
+  runtimeRecoveryTimer = null;
   if (db) {
     try {
       db.close();
