@@ -14,6 +14,11 @@ import {
 } from '../../lib/personalization';
 
 describe('personalization storage', () => {
+  it('only recommends TodoWrite when the tool is available', () => {
+    assert.match(DEFAULT_USER_AGENTS_MD, /Use TodoWrite only when it is available to you/);
+    assert.match(DEFAULT_USER_AGENTS_MD, /otherwise plan without calling it/);
+  });
+
   it('creates and reads the default AGENTS.md when the file does not exist', () => {
     const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-personalization-'));
     const filePath = getUserAgentsMdPath(homeDir);
@@ -31,6 +36,18 @@ describe('personalization storage', () => {
 
     assert.equal(getUserAgentsMdPath(homeDir), path.join(homeDir, '.agents', 'AGENTS.md'));
     assert.equal(readUserAgentsMd(homeDir), content);
+  });
+
+  it('preserves existing instructions, including the old TodoWrite recommendation', (t) => {
+    const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-personalization-'));
+    t.after(() => fs.rmSync(homeDir, { recursive: true, force: true }));
+    const content = '# My instructions\n\nWhen starting a task, use TodoWrite to outline what you plan to do next.\nKeep my custom preferences.\n';
+    writeUserAgentsMd(content, homeDir);
+
+    ensureUserAgentsMd(homeDir);
+
+    assert.equal(readUserAgentsMd(homeDir), content);
+    assert.equal(fs.readFileSync(getUserAgentsMdPath(homeDir), 'utf-8'), content);
   });
 
   it('initializes an existing empty AGENTS.md with the default content', () => {

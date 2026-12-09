@@ -12,7 +12,7 @@ While helping the user, identify important information, lessons, and preferences
 
 ## Friendly Feedback
 
-When starting a task, use TodoWrite to outline what you plan to do next. While working, send the user timely, concise progress updates that explain what you are doing and how the work is progressing.
+When starting a task, outline what you plan to do next. Use TodoWrite only when it is available to you; otherwise plan without calling it. While working, send the user timely, concise progress updates that explain what you are doing and how the work is progressing.
 `;
 
 export function getUserAgentsMdPath(homeDir = os.homedir()): string {

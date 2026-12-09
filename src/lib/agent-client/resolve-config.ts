@@ -18,6 +18,7 @@ import { buildSkillConfigurationPromptBlock, ensureSkillExample } from '../skill
 import { createSdkDiagnostics } from './diagnostics';
 
 const SUBAGENT_DISALLOWED_TOOLS = ['Task', 'MultiTask', 'AskUserQuestion', 'TodoWrite', 'Memory', 'MemorySearch', 'SessionSearch'];
+const SUBAGENT_TODO_GUIDANCE = 'You are a spawned subagent. TodoWrite is not available to you. Do not call or try to discover TodoWrite, even if inherited instructions or skills ask you to use it. Organize your assigned work without TodoWrite and report progress and results to the parent agent; the parent manages the task list.';
 export const MEMORY_AGENT_GUIDANCE = [
   'Memory records written by this app are limited to 500 weighted characters per record.',
   'ASCII characters count as 1; all other Unicode characters count as 2.',
@@ -436,6 +437,8 @@ function applySubagentPolicy(
 ): AgentDefinition {
   return {
     ...definition,
+    // The SDK appends this after inherited AGENTS.md instructions, including older defaults.
+    appendPrompt: [definition.appendPrompt, SUBAGENT_TODO_GUIDANCE].filter(Boolean).join('\n\n'),
     capabilities: {
       ...definition.capabilities,
       ...(definition.capabilities?.allowedTools && definition.capabilities.allowedTools.length > 0
