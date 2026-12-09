@@ -4,6 +4,15 @@
  * Other locale files must implement `Record<TranslationKey, string>`.
  */
 const en = {
+  'chat.error.runtimeUnavailable': 'The previous conversation run has not finished releasing its resources.',
+  'chat.error.runtimeUnavailableHint': 'Wait for the current operation to stop, then retry. If you still cannot continue, restart the app. Your saved conversation history will not be cleared.',
+  'chat.error.persistenceFailed': 'This response could not be fully saved. The latest content may be incomplete.',
+  'chat.error.persistenceFailedHint': 'Wait for the current operation to stop, then retry. If the problem persists, restart the app. Previously saved history and pending write records are retained.',
+  'chat.error.responseInterrupted': 'The response was interrupted before completion. Check your connection and continue the conversation when ready.',
+  'chat.error.action': 'What to do',
+  'chat.error.details': 'Details',
+  'chat.error.original': 'Original error',
+  'chat.error.providerDiagnostics': '💡 [Run Provider Diagnostics](/settings#providers) to troubleshoot.',
   'storageUpgrade.title': 'Conversation storage upgrade',
   'storageUpgrade.failed': 'The storage upgrade could not finish. Your conversation data has not been replaced.',
   'storageUpgrade.help': 'Close other app instances and check disk space and file permissions, then retry. Existing backups and pending operations are retained. The chat service has not started.',

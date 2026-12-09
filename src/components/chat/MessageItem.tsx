@@ -14,27 +14,13 @@ import { SkillCard } from './MessageInputParts';
 import { parseContentBlocks, parseMessageFiles } from './message-parsers';
 import { CopyButton, RollbackButton } from './message-actions';
 import { parseDBDate } from '@/lib/utils';
+import { formatChatError } from '@/lib/chat-error-display';
 
 interface MessageItemProps {
   message: Message;
   sessionId?: string;
   onRollback?: (promptToRestore?: string | null) => void;
   canRollback?: boolean;
-}
-
-function getErrorDisplay(
-  content: string,
-  t: ReturnType<typeof useTranslation>['t'],
-): string {
-  try {
-    const parsed = JSON.parse(content) as { errorCode?: string; errorParams?: Record<string, string | number> };
-    if (parsed.errorCode) {
-      return t(parsed.errorCode as Parameters<typeof t>[0], parsed.errorParams);
-    }
-  } catch {
-    // Legacy error messages are stored as plain text.
-  }
-  return content;
 }
 
 const COLLAPSE_HEIGHT = 300;
@@ -44,7 +30,7 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
   const isUser = message.role === 'user';
   const isError = message.role === 'error';
   const errorDisplay = useMemo(
-    () => isError ? getErrorDisplay(message.content, t) : null,
+    () => isError ? formatChatError(message.content, t) : null,
     [isError, message.content, t],
   );
 

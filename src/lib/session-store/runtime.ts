@@ -16,6 +16,8 @@ import { runtimeOwner } from '../db/runtime-owner';
 
 type CloseableAgent = { close(): Promise<void> };
 export interface SessionRuntime {
+  /** Writers have stopped and the root lease has been released, even if persistence failed. */
+  readonly isStopped: boolean;
   readonly store: SessionStore;
   readonly coordinator: WriteCoordinator;
   readonly agentOptions: Pick<AgentOptions, 'sessionId' | 'resume' | 'store' | 'coordinator' | 'ownership'>;
@@ -174,12 +176,14 @@ async function createRuntime(
   timer.unref();
   let agent: CloseableAgent | undefined;
   let closing: Promise<void> | undefined;
+  let stopped = false;
   const running = new Set<Promise<unknown>>();
 
   try {
     await coordinator.execute(binding.sessionId, { kind: 'register', ownership: { rootSessionId: binding.rootSessionId } });
     const state = await store.loadSession(binding.sessionId);
     return {
+      get isStopped() { return stopped; },
       store,
       coordinator,
       agentOptions: {
@@ -228,6 +232,7 @@ async function createRuntime(
               clearInterval(timer);
               recordProducerEnd(db, key, producerId);
               releaseRootLease(db, lease);
+              stopped = true;
             }
           }
         })();

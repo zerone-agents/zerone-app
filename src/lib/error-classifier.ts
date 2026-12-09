@@ -4,6 +4,8 @@
  * Replaces the ad-hoc if/else chain in agent-client.ts with a pattern-matching
  * classifier that produces actionable, user-facing error messages.
  */
+import { translate, type TranslationKey } from '@/i18n';
+import { getLocalSessionError } from './chat-error-display';
 
 // ── Error categories ────────────────────────────────────────────
 
@@ -20,12 +22,16 @@ export type ErrorCategory =
   | 'MISSING_GIT_BASH'
   | 'RESUME_FAILED'
   | 'SESSION_STATE_ERROR'
+  | 'SESSION_RUNTIME_ERROR'
+  | 'SESSION_PERSISTENCE_ERROR'
   | 'PROVIDER_NOT_APPLIED'
   | 'PROCESS_CRASH'
   | 'UNKNOWN';
 
 export interface ClassifiedError {
   category: ErrorCategory;
+  errorCode?: TranslationKey;
+  actionHintCode?: TranslationKey;
   /** User-facing message explaining what went wrong */
   userMessage: string;
   /** Actionable hint telling the user how to fix it */
@@ -240,6 +246,18 @@ export function classifyError(ctx: ErrorContext): ClassifiedError {
   // Combined text to search through
   const searchText = `${rawMessage}\n${stderrContent}\n${extraDetail}`.toLowerCase();
 
+  const local = getLocalSessionError(searchText);
+  if (local) {
+    return {
+      ...local,
+      userMessage: translate('en', local.errorCode),
+      actionHint: translate('en', local.actionHintCode),
+      rawMessage,
+      details: extraDetail || undefined,
+      retryable: true,
+    };
+  }
+
   for (const pattern of ERROR_PATTERNS) {
     // Check error code first (most specific)
     if (pattern.codes && errorCode && pattern.codes.includes(errorCode)) {
@@ -331,6 +349,8 @@ export function formatClassifiedError(err: ClassifiedError): string {
 export function serializeClassifiedError(err: ClassifiedError): string {
   return JSON.stringify({
     category: err.category,
+    errorCode: err.errorCode,
+    actionHintCode: err.actionHintCode,
     userMessage: err.userMessage,
     actionHint: err.actionHint,
     retryable: err.retryable,
@@ -340,14 +360,45 @@ export function serializeClassifiedError(err: ClassifiedError): string {
   });
 }
 
+/** Persistence failures originate locally, even when their underlying cause is unknown. */
+export function classifyPersistenceError(error: unknown): ClassifiedError {
+  const local = getLocalSessionError('', 'persistence')!;
+  const cause = error instanceof Error ? error.cause : undefined;
+  return {
+    ...local,
+    userMessage: translate('en', local.errorCode),
+    actionHint: translate('en', local.actionHintCode),
+    rawMessage: String(error),
+    details: cause instanceof Error ? cause.message : undefined,
+    retryable: true,
+  };
+}
+
 /**
  * Determine if an SDK result message represents an error.
  * Some providers (e.g. Xiaomi) set subtype='error' but leave is_error undefined,
- * so we check both fields.
+ * so we check both fields. A partially received stream may still use success
+ * while setting truncated=true; it must not be shown as a completed response.
  */
-export function isSdkResultError(result: { is_error?: boolean; subtype?: string }): boolean {
-  if (result.is_error) return true;
+export function isSdkResultError(result: { is_error?: boolean; subtype?: string; truncated?: boolean }): boolean {
+  if (result.is_error || result.truncated === true) return true;
   return !!result.subtype && result.subtype !== 'success';
+}
+
+/** Keep structured error codes durable so history can render in the current locale. */
+export function getSdkResultErrorContent(result: {
+  subtype?: string;
+  truncated?: boolean;
+  errors?: string[];
+  num_turns?: number;
+}): string {
+  if (result.truncated === true) {
+    return JSON.stringify({
+      errorCode: 'chat.error.responseInterrupted',
+      ...(result.errors?.length ? { rawMessage: result.errors.join('\n') } : {}),
+    });
+  }
+  return result.errors?.join('\n') || getSdkResultErrorMessage(result.subtype || 'error', result.num_turns);
 }
 
 /**

@@ -7,6 +7,7 @@ const interruptedTsKey = '__interruptedTimestamps__' as const;
 interface ActiveConversation {
   agent: Agent;
   close: () => Promise<void>;
+  isStopped?: () => boolean;
   closing?: Promise<void>;
 }
 
@@ -31,9 +32,9 @@ function getInterruptedTimestamps(): Map<string, number> {
   return (globalThis as Record<string, unknown>)[interruptedTsKey] as Map<string, number>;
 }
 
-export function registerConversation(sessionId: string, conversation: Agent, close = () => conversation.close()): void {
+export function registerConversation(sessionId: string, conversation: Agent, close = () => conversation.close(), isStopped?: () => boolean): void {
   if (getMap().has(sessionId)) throw new Error('session runtime already registered');
-  getMap().set(sessionId, { agent: conversation, close });
+  getMap().set(sessionId, { agent: conversation, close, isStopped });
 }
 
 export async function unregisterConversation(sessionId: string): Promise<void> {
@@ -41,8 +42,17 @@ export async function unregisterConversation(sessionId: string): Promise<void> {
   const conversation = map.get(sessionId);
   if (conversation) {
     conversation.closing ??= Promise.resolve().then(conversation.close);
-    await conversation.closing;
-    if (map.get(sessionId) === conversation) map.delete(sessionId);
+    let closed = false;
+    try {
+      await conversation.closing;
+      closed = true;
+    } finally {
+      // A failed checkpoint must not pin a dead runtime forever. Unknown or
+      // still-running writers remain registered until their owner proves stop.
+      if ((closed || conversation.isStopped?.()) && map.get(sessionId) === conversation) {
+        map.delete(sessionId);
+      }
+    }
   }
 }
 

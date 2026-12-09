@@ -11,7 +11,8 @@ import type {
 import type { AgentRuntimeEvent } from '@/types';
 import { setCachedMcpStatus, setCachedPlugins } from '../agent-sdk-capabilities';
 import { notifyGeneric } from '../telegram-bot';
-import { isSdkResultError } from '../error-classifier';
+import { getSdkResultErrorContent, isSdkResultError } from '../error-classifier';
+import { formatChatError } from '../chat-error-display';
 import type { TelegramNotifyOptions } from '../telegram-bot';
 
 // SDK 0.8 includes this member in SDKSubagentMessage.event, but does not yet
@@ -361,8 +362,7 @@ export function resultHandler(msg: SDKResultMessage, ctx: StreamContext): void {
   });
   if (isSdkResultError(msg)) {
     const errTitle = 'Conversation error';
-    const errDetail = msg.errors?.join('\n') || '';
-    const errMsg = errDetail || msg.subtype || 'The conversation ended with an error';
+    const errMsg = formatChatError(getSdkResultErrorContent(msg));
     ctx.enqueue({
       type: 'status',
       data: JSON.stringify({ notification: true, title: errTitle, message: errMsg }),
