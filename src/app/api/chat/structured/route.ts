@@ -81,6 +81,7 @@ export async function POST(request: NextRequest) {
     const queryOptions: AgentOptions = {
       logger: createSdkDiagnostics(),
       persistSession: false,
+      enableFileRevert: false,
       cwd: options?.cwd || process.cwd(),
       model: options?.model,
       outputFormat,
