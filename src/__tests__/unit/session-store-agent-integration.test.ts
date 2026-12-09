@@ -4,11 +4,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
-import { createAgent } from '@zerone-agent/agent-sdk';
+import { createAgent, SnapshotEngine } from '@zerone-agent/agent-sdk';
 import { initDb } from '../../lib/db/migrations';
 import { createSessionRuntime, runBackgroundAgent } from '../../lib/session-store/runtime';
 
-test('real Agent checkpoints and resumes SQLite history without creating transcript files', async (t) => {
+test('real Agent checkpoints and resumes SQLite history without file snapshots or transcript files', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sqlite-agent-'));
   const previousHome = process.env.HOME;
   process.env.HOME = dir;
@@ -20,6 +20,14 @@ test('real Agent checkpoints and resumes SQLite history without creating transcr
     if (previousHome === undefined) delete process.env.HOME; else process.env.HOME = previousHome;
     fs.rmSync(dir, { recursive: true, force: true });
   });
+  const snapshots = {
+    init: t.mock.method(SnapshotEngine.prototype, 'init', async () => {}),
+    track: t.mock.method(SnapshotEngine.prototype, 'track', async () => 'unexpected-file-snapshot'),
+    gc: t.mock.method(SnapshotEngine.prototype, 'gc', async () => {}),
+  };
+  const oldSnapshot = path.join(dir, '.agents', 'snapshot', 'existing', 'marker');
+  fs.mkdirSync(path.dirname(oldSnapshot), { recursive: true });
+  fs.writeFileSync(oldSnapshot, 'preserve existing snapshot');
   const requests: string[] = [];
   t.mock.method(globalThis, 'fetch', async (_url: unknown, init?: RequestInit) => {
     requests.push(String(init?.body));
@@ -80,4 +88,19 @@ test('real Agent checkpoints and resumes SQLite history without creating transcr
     const files = fs.readdirSync(dir, { recursive: true }).map(String);
     assert.equal(files.some(file => /(?:transcript|todos)\.json$/.test(file)), false);
   } finally { await second.close(); }
+  const explicitSnapshot = new SnapshotEngine({ worktree: dir });
+  const attemptedOverride = { enableFileRevert: true, snapshotEngine: explicitSnapshot };
+  const overridden = await runBackgroundAgent(
+    { kind: 'chat', appSessionId: 'app' }, { ...config, ...attemptedOverride },
+    'background without file snapshots', attemptedOverride, { db },
+  );
+  assert.equal(overridden.is_error, false);
+  assert.equal(overridden.text, 'stored answer');
+  for (const [method, spy] of Object.entries(snapshots)) {
+    assert.equal(spy.mock.callCount(), 0, `file snapshot ${method} must stay disabled`);
+  }
+  const records = db.prepare('SELECT message_json FROM sdk_message_records').pluck().all() as string[];
+  assert.ok(records.length > 0);
+  assert.ok(records.every(record => !Object.hasOwn(JSON.parse(record), '_snapshot')));
+  assert.equal(fs.readFileSync(oldSnapshot, 'utf8'), 'preserve existing snapshot');
 });

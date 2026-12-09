@@ -20,7 +20,7 @@ export interface SessionRuntime {
   readonly isStopped: boolean;
   readonly store: SessionStore;
   readonly coordinator: WriteCoordinator;
-  readonly agentOptions: Pick<AgentOptions, 'sessionId' | 'resume' | 'store' | 'coordinator' | 'ownership'>;
+  readonly agentOptions: Pick<AgentOptions, 'sessionId' | 'resume' | 'store' | 'coordinator' | 'ownership' | 'enableFileRevert' | 'snapshotEngine'>;
   attach(agent: CloseableAgent): void;
   /** Track the entire query drain, not merely receipt of the SDK result event. */
   run<T>(work: () => Promise<T>): Promise<T>;
@@ -50,7 +50,9 @@ export async function runBackgroundAgent(
       let final: SDKResultMessage | undefined;
       let text = '';
       const startedAt = performance.now();
-      for await (const event of agent.query(prompt, queryOptions)) {
+      for await (const event of agent.query(prompt, {
+        ...queryOptions, enableFileRevert: false, snapshotEngine: undefined,
+      })) {
         if (event.type === 'assistant') {
           const fragments = event.message.content.filter(block => block.type === 'text').map(block => block.text);
           if (fragments.length) text = fragments.join('');
@@ -187,6 +189,10 @@ async function createRuntime(
       store,
       coordinator,
       agentOptions: {
+        // App rollback is conversation-only. Disable both automatic snapshots
+        // and caller-supplied engines without touching existing snapshot data.
+        enableFileRevert: false,
+        snapshotEngine: undefined,
         sessionId: binding.sessionId,
         ...(state?.branches.length ? { resume: binding.sessionId } : {}),
         store, coordinator, ownership: { rootSessionId: binding.rootSessionId },
