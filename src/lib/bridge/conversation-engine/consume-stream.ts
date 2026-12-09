@@ -2,7 +2,8 @@ import type { AgentRuntimeEvent, MessageContentBlock } from '@/types';
 import {
   updateSessionModel,
 } from '../../db';
-import { getSdkResultErrorMessage, isSdkResultError } from '../../error-classifier';
+import { getSdkResultErrorContent, isSdkResultError } from '../../error-classifier';
+import { formatChatError } from '../../chat-error-display';
 import type { ConversationResult, ConsumeStreamOptions, PermissionRequestInfo } from './types';
 
 function handleTextEvent(
@@ -130,9 +131,9 @@ function handleResultEvent(
   let capturedSdkSessionId: string | null = null;
   try {
     const resultData = JSON.parse(event.data);
-    if (isSdkResultError(resultData) && resultData.subtype) {
+    if (isSdkResultError(resultData)) {
       hasError = true;
-      errorMessage = resultData.errors?.join('\n') || getSdkResultErrorMessage(resultData.subtype, resultData.num_turns);
+      errorMessage = formatChatError(getSdkResultErrorContent(resultData));
     }
     if (resultData.session_id) {
       capturedSdkSessionId = resultData.session_id;

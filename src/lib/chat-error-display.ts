@@ -40,7 +40,7 @@ function params(value: unknown): Record<string, string | number> | undefined {
   return Object.fromEntries(Object.entries(value).filter(([, entry]) => typeof entry === 'string' || typeof entry === 'number'));
 }
 
-/** Shared by live events, server snapshots, and persisted error messages. */
+/** Format at the display boundary; live and persisted payloads stay locale-neutral. */
 export function formatChatError(content: string, t: ChatErrorTranslator = (key, values) => translate('en', key, values)): string {
   let parsed: unknown;
   try { parsed = JSON.parse(content); }

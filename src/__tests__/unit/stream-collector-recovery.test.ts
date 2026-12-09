@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { formatChatError } from '../../lib/chat-error-display';
 import test from 'node:test';
 import type { Agent } from '@zerone-agent/agent-sdk';
 import { collectStreamResponse } from '../../app/api/chat/_stream-collector';
@@ -89,7 +90,7 @@ test('collector releases admission after a fenced close and the next generation 
     const snapshot = registry.getSnapshot(sessionId, generation.generationId);
     assert.equal(snapshot?.phase, phase === 'interrupted' ? 'error' : 'completed');
     if (phase === 'interrupted') {
-      assert.match(snapshot.error ?? '', /could not be fully saved/i);
+      assert.match(formatChatError(snapshot.error ?? ''), /could not be fully saved/i);
       assert.equal(lifecycle.readPersistedGeneration(sessionId, generation.generationId), null,
         'A failed checkpoint must not manufacture a persisted-generation proof');
       const history = await readAppHistory(db, sessionId);

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, it } from 'node:test';
 import { isSdkResultError } from '../../lib/error-classifier';
+import { formatChatError } from '../../lib/chat-error-display';
 import { handleRuntimeEvent, type RuntimeEventCallbacks } from '../../hooks/runtime-event-handlers';
 import { getStreamRegistry } from '../../lib/stream-registry';
 import { collectStreamResponse } from '../../app/api/chat/_stream-collector';
@@ -51,10 +52,21 @@ it('reports interruption in the renderer without discarding the received partial
   } as unknown as RuntimeEventCallbacks;
   const content = handleRuntimeEvent(resultEvent, 'Partial answer', new Map(), callbacks);
   assert.equal(completed, false);
-  assert.equal(error, content);
-  assert.match(content, /^Partial answer/);
-  assert.match(content, /interrupted/i);
-  assert.doesNotMatch(content, /Conversation error: success/);
+  assert.equal(content, 'Partial answer');
+  assert.equal(JSON.parse(error).errorCode, 'chat.error.responseInterrupted');
+  assert.match(formatChatError(error), /interrupted/i);
+  assert.doesNotMatch(formatChatError(error), /Conversation error: success/);
+});
+
+it('forwards later structured runtime errors separately from the partial answer', () => {
+  let error = '';
+  const callbacks = {
+    onError: (value: string) => { error = value; },
+  } as unknown as RuntimeEventCallbacks;
+  const payload = JSON.stringify({ category: 'persistence', rawMessage: 'Final checkpoint failed', details: 'Pending writes retained' });
+  const content = handleRuntimeEvent({ type: 'error', data: payload }, 'Partial answer', new Map(), callbacks);
+  assert.equal(content, 'Partial answer');
+  assert.equal(error, payload);
 });
 
 it('replaces an earlier interruption code when persistence subsequently fails', async () => {
@@ -82,7 +94,7 @@ it('replaces an earlier interruption code when persistence subsequently fails', 
   assert.equal(snapshot?.phase, 'error');
   assert.equal(snapshot.errorCode, null, 'the later error must not use the interrupted-response translation');
   assert.equal(snapshot.errorParams, null);
-  assert.match(snapshot.error ?? '', /saved|save/i);
+  assert.match(formatChatError(snapshot.error ?? ''), /saved|save/i);
   assert.match(snapshot.error ?? '', /lease expired/);
   assert.match(snapshot.streamingContent, /Partial answer/);
 });
@@ -121,7 +133,8 @@ it('persists the interrupted status alongside committed partial content and expo
   const snapshot = getStreamRegistry().getSnapshot(sessionId, generation.generationId);
   assert.equal(snapshot?.phase, 'error');
   assert.equal(snapshot.errorCode, 'chat.error.responseInterrupted');
-  assert.match(snapshot.error ?? '', /interrupted/i);
+  assert.equal(JSON.parse(snapshot.error!).errorCode, 'chat.error.responseInterrupted');
+  assert.match(formatChatError(snapshot.error ?? ''), /interrupted/i);
   assert.match(snapshot.streamingContent, /Partial answer/);
   const history = await readAppHistory(db, sessionId);
   assert.ok(history);

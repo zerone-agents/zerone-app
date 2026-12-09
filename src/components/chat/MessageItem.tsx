@@ -7,14 +7,14 @@ import {
   MessageContent,
 } from '@/components/ai-elements/message';
 import { Button } from "@/components/ui/button";
-import { CaretDown, CaretUp, WarningCircle } from "@/components/ui/icon";
+import { CaretDown, CaretUp } from "@/components/ui/icon";
 import { useTranslation } from "@/hooks/useTranslation";
 import { FileAttachmentDisplay } from './FileAttachmentDisplay';
 import { SkillCard } from './MessageInputParts';
 import { parseContentBlocks, parseMessageFiles } from './message-parsers';
 import { CopyButton, RollbackButton } from './message-actions';
 import { parseDBDate } from '@/lib/utils';
-import { formatChatError } from '@/lib/chat-error-display';
+import { ChatErrorMessage } from './ChatErrorMessage';
 
 interface MessageItemProps {
   message: Message;
@@ -29,10 +29,6 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
   const { t } = useTranslation();
   const isUser = message.role === 'user';
   const isError = message.role === 'error';
-  const errorDisplay = useMemo(
-    () => isError ? formatChatError(message.content, t) : null,
-    [isError, message.content, t],
-  );
 
   const [isExpanded, setIsExpanded] = useState(false);
   const [isOverflowing, setIsOverflowing] = useState(false);
@@ -83,12 +79,7 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
   return (
     <AIMessage from={isUser ? 'user' : 'assistant'}>
       <MessageContent>
-        {isError && (
-          <div className="flex items-start gap-2 rounded-md border border-status-error-border bg-status-error-muted/30 px-3 py-2 text-sm text-status-error-foreground">
-            <WarningCircle size={16} className="mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap break-words">{errorDisplay}</span>
-          </div>
-        )}
+        {isError && <ChatErrorMessage content={message.content} />}
 
         {isUser && skillName && (
           <SkillCard name={skillName} />

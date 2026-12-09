@@ -191,11 +191,10 @@ export function createEventHandlers(deps: EventHandlerParams): RuntimeEventCallb
     onKeepAlive: () => {
       markActive();
     },
-    onError: (acc) => {
+    onError: (errorContent) => {
       markActive();
       clearRetryBannerIfAny(stream);
-      stream.accumulatedText = acc;
-      updateOrAppendTextBlock(stream, 'text', acc);
+      stream.snapshot = { ...stream.snapshot, error: errorContent, errorCode: null, errorParams: null };
       emit(stream, 'snapshot-updated');
     },
     onInitMeta: (meta) => {

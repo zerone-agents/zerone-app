@@ -1,6 +1,5 @@
 import type { AgentRuntimeEvent, CompactStreamPayload, PermissionRequestEvent, TokenUsage } from '@/types';
 import { getSdkResultErrorContent, isSdkResultError } from '@/lib/error-classifier';
-import { formatChatError } from '@/lib/chat-error-display';
 
 import { toTokenUsage } from '@/lib/token-usage';
 export { toTokenUsage } from '@/lib/token-usage';
@@ -63,7 +62,7 @@ export interface RuntimeEventCallbacks {
   onModeChanged: (mode: string) => void;
   onTaskUpdate: (sessionId: string, todos?: Array<{ id: string; content: string; status: string }>) => void;
   onKeepAlive: () => void;
-  onError: (accumulated: string) => void;
+  onError: (errorContent: string) => void;
   onInitMeta?: (meta: {
     tools?: unknown;
     skills?: unknown;
@@ -267,11 +266,9 @@ export function handleRuntimeEvent(
       try {
         const resultData = JSON.parse(event.data);
         if (isSdkResultError(resultData)) {
-          const errorText = formatChatError(getSdkResultErrorContent(resultData));
-          const next = accumulated + '\n\n**Error:** ' + errorText;
-          callbacks.onError(next);
+          callbacks.onError(getSdkResultErrorContent(resultData));
           callbacks.onStatus(undefined);
-          return next;
+          return accumulated;
         }
         let usage: TokenUsage | undefined;
         if (resultData.usage) {
@@ -353,10 +350,8 @@ export function handleRuntimeEvent(
     }
 
     case 'error': {
-      const errorDisplay = formatChatError(event.data);
-      const next = accumulated + '\n\n**Error:** ' + errorDisplay;
-      callbacks.onError(next);
-      return next;
+      callbacks.onError(event.data);
+      return accumulated;
     }
 
     case 'done': {

@@ -10,7 +10,6 @@ import {
   getSdkResultErrorContent,
   isSdkResultError,
 } from '@/lib/error-classifier';
-import { formatChatError } from '@/lib/chat-error-display';
 import { normalizeUserQuestionOptions } from '@/lib/user-question-options';
 import {
   insertChildToolResultBlock,
@@ -328,18 +327,14 @@ export function applyRuntimeEvent(state: ServerStreamState, event: AgentRuntimeE
           usage?: RawSdkUsage;
         };
         if (isSdkResultError(resultData)) {
-          const errorText = formatChatError(getSdkResultErrorContent(resultData));
-          const next = state.accumulatedText + '\n\n**Error:** ' + errorText;
-          state.accumulatedText = next;
-          // Inline updateOrAppendTextBlock for the error text
-          updateOrAppendTextBlock(state, 'text', next);
+          const errorContent = getSdkResultErrorContent(resultData);
           state.snapshot = {
             ...state.snapshot,
             statusText: undefined,
-            error: errorText,
+            error: errorContent,
             errorCode: resultData.truncated === true ? 'chat.error.responseInterrupted'
               : resultData.error_type === 'connection' ? 'streamError.connectionFailed' : 'streamError.general',
-            errorParams: resultData.truncated === true ? null : { message: errorText },
+            errorParams: resultData.truncated === true ? null : { message: errorContent },
           };
         } else if (resultData.usage) {
           state.snapshot = { ...state.snapshot, lastUsage: toTokenUsage(resultData.usage) };
@@ -460,13 +455,10 @@ export function applyRuntimeEvent(state: ServerStreamState, event: AgentRuntimeE
     }
 
     case 'error': {
-      const errorDisplay = formatChatError(event.data);
-      const next = state.accumulatedText + '\n\n**Error:** ' + errorDisplay;
-      state.accumulatedText = next;
-      updateOrAppendTextBlock(state, 'text', next);
       // A later failure (for example the final checkpoint) supersedes the
-      // result's error. Do not let its stale translation hide these details.
-      state.snapshot = { ...state.snapshot, error: errorDisplay, errorCode: null, errorParams: null };
+      // result's error. Preserve the payload for localization in the renderer,
+      // rather than baking a server-locale error into the assistant's answer.
+      state.snapshot = { ...state.snapshot, error: event.data, errorCode: null, errorParams: null };
       break;
     }
 
