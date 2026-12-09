@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { backupSessionDatabase, verifySessionDatabaseBackup, type SessionDatabaseBackup } from './backup';
 import { readCutoverState } from './cutover';
 
+// Archive and manifest paths are runtime data, including nested path operations.
 type LegacyName = 'transcript.json' | 'todos.json';
 interface SessionReference { appSessionId: string; sessionId: string }
 interface FileEntry { sessionId: string; name: LegacyName; sha256: string | null }
@@ -52,20 +53,20 @@ export async function backupSessionBundle(db: Database.Database, backupParent: s
   let sessions:SessionReference[];
   try {sessions=references(copy);} finally {copy.close();}
   const files:FileEntry[]=[];
-  const root=resolve(legacyRoot);
-  await mkdir(join(directory,'legacy'),{mode:0o700});
+  const root=resolve(/* turbopackIgnore: true */ legacyRoot);
+  await mkdir(join(/* turbopackIgnore: true */ directory,'legacy'),{mode:0o700});
   for(const entry of expectedFiles(sessions)) {
-    const bytes=await readLegacyFileBytes(join(root,entry.sessionId,entry.name));
+    const bytes=await readLegacyFileBytes(join(/* turbopackIgnore: true */ root,entry.sessionId,entry.name));
     files.push({...entry,sha256:bytes===null?null:hash(bytes)});
     if(bytes===null) continue;
-    const folder=join(directory,'legacy',entry.sessionId);
+    const folder=join(/* turbopackIgnore: true */ directory,'legacy',entry.sessionId);
     await mkdir(folder,{recursive:true,mode:0o700});
-    await durableWrite(join(folder,entry.name),bytes);
+    await durableWrite(join(/* turbopackIgnore: true */ folder,entry.name),bytes);
     await syncDirectory(folder);
   }
-  await syncDirectory(join(directory,'legacy'));
+  await syncDirectory(join(/* turbopackIgnore: true */ directory,'legacy'));
   const bundle:SessionBackupBundle={version:1,database,legacyRoot:root,sessions,files};
-  const manifestPath=join(directory,'backup-manifest.json');
+  const manifestPath=join(/* turbopackIgnore: true */ directory,'backup-manifest.json');
   await durableWrite(manifestPath,JSON.stringify(bundle));
   await syncDirectory(directory);
   await verifySessionBackupBundle(manifestPath,{db,legacyRoot:root});
@@ -74,9 +75,9 @@ export async function backupSessionBundle(db: Database.Database, backupParent: s
 
 /** With a live database, also verifies its identity, registered references and source bytes. */
 export async function verifySessionBackupBundle(manifestPath: string, current?: {db:Database.Database;legacyRoot:string}): Promise<SessionBackupBundle> {
-  const directory=dirname(resolve(manifestPath));
+  const directory=dirname(resolve(/* turbopackIgnore: true */ manifestPath));
   const bundle=JSON.parse(await readFile(manifestPath,'utf8')) as SessionBackupBundle;
-  const database=await verifySessionDatabaseBackup(join(directory,'database-manifest.json'));
+  const database=await verifySessionDatabaseBackup(join(/* turbopackIgnore: true */ directory,'database-manifest.json'));
   if(bundle.version!==1 || JSON.stringify(bundle.database)!==JSON.stringify(database) || typeof bundle.legacyRoot!=='string'
     || !Array.isArray(bundle.sessions) || !Array.isArray(bundle.files)) throw new Error('Invalid backup bundle manifest');
   const copy=new Database(database.databasePath,{readonly:true,fileMustExist:true});
@@ -88,14 +89,14 @@ export async function verifySessionBackupBundle(manifestPath: string, current?: 
   for(let i=0;i<expected.length;i++) {
     const entry=bundle.files[i], wanted=expected[i];
     if(!entry || entry.sessionId!==wanted.sessionId || entry.name!==wanted.name || !(entry.sha256===null || typeof entry.sha256==='string'&&/^[a-f0-9]{64}$/.test(entry.sha256))) throw new Error('Invalid backup file identity');
-    const archived=await readLegacyFileBytes(join(directory,'legacy',entry.sessionId,entry.name));
+    const archived=await readLegacyFileBytes(join(/* turbopackIgnore: true */ directory,'legacy',entry.sessionId,entry.name));
     if((archived===null?null:hash(archived))!==entry.sha256) throw new Error('Backup file digest mismatch');
     if(current) {
-      const source=await readLegacyFileBytes(join(resolve(current.legacyRoot),entry.sessionId,entry.name));
+      const source=await readLegacyFileBytes(join(/* turbopackIgnore: true */ resolve(/* turbopackIgnore: true */ current.legacyRoot),entry.sessionId,entry.name));
       if((source===null?null:hash(source))!==entry.sha256) throw new Error('Legacy source changed since backup');
     }
   }
-  if(current && (readCutoverState(current.db)!=='preparing' || resolve(current.db.name)!==database.sourcePath
-    || resolve(current.legacyRoot)!==bundle.legacyRoot || JSON.stringify(references(current.db))!==JSON.stringify(sessions))) throw new Error('Backup source identity changed');
+  if(current && (readCutoverState(current.db)!=='preparing' || resolve(/* turbopackIgnore: true */ current.db.name)!==database.sourcePath
+    || resolve(/* turbopackIgnore: true */ current.legacyRoot)!==bundle.legacyRoot || JSON.stringify(references(current.db))!==JSON.stringify(sessions))) throw new Error('Backup source identity changed');
   return bundle;
 }
