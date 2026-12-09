@@ -109,6 +109,13 @@ export interface SessionStreamSummary {
   pendingQuestions: number;
 }
 
+/** Bounded primary error information; full diagnostics remain in the session history. */
+export interface StreamSignalFailure {
+  errorCode?: string;
+  errorParams?: Record<string, string | number>;
+  message?: string;
+}
+
 export interface StreamSignal extends StreamIdentity {
   type: 'stream.signal';
   eventId: string;
@@ -119,6 +126,7 @@ export interface StreamSignal extends StreamIdentity {
   deliveryDeadlineAt: number;
   summary: SessionStreamSummary;
   preview?: string;
+  failure?: StreamSignalFailure;
   reason?: 'server-restart';
 }
 

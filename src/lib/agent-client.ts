@@ -17,7 +17,7 @@ import { createCanUseToolHandler, SessionApprovedRegistry } from './permission-p
 import { rejectPendingQuestionsForSession } from './question-registry';
 import { resolveForAgentRuntime } from './provider-resolver';
 import { notifyPermissionRequest } from './telegram-bot';
-import { classifyError, formatClassifiedError } from './error-classifier';
+import { classifyError, classifyPersistenceError, serializeClassifiedError } from './error-classifier';
 import { createDiagnosticLogger } from './diagnostic-log';
 import { DreamScheduler, DEFAULT_GLOBAL_DREAM_PROMPT } from './dreaming';
 import { resolveAgentStreamConfig } from './agent-client/resolve-config';
@@ -312,7 +312,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRun
           toolCount: 0,
         }));
         setCachedMcpStatus(resolved.provider?.id || '', pendingMcpStatus);
-        registerConversation(sessionId, sdkAgent, sessionRuntime.close);
+        registerConversation(sessionId, sdkAgent, sessionRuntime.close, () => sessionRuntime?.isStopped === true);
         conversationRegistered = true;
 
         // ── Step 4: Stream conversation ──
@@ -493,20 +493,10 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRun
           effortSet: !!effort,
         });
 
-        const errorMessage = formatClassifiedError(classified);
         if (!forceClosed) {
           controller.enqueue({
             type: 'error',
-            data: JSON.stringify({
-              category: classified.category,
-              userMessage: classified.userMessage,
-              actionHint: classified.actionHint,
-              retryable: classified.retryable,
-              providerName: classified.providerName,
-              details: classified.details,
-              rawMessage: classified.rawMessage,
-              _formattedMessage: errorMessage,
-            }),
+            data: serializeClassifiedError(classified),
           });
         }
 
@@ -518,7 +508,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRun
           sessionOutcome = 'error';
           diagnosticLog.error('session.persistence-failed', { sessionId, error: String(error) });
           if (!forceClosed) {
-            controller.enqueue({ type: 'error', data: JSON.stringify({ rawMessage: String(error), category: 'persistence' }) });
+            controller.enqueue({ type: 'error', data: serializeClassifiedError(classifyPersistenceError(error)) });
           }
         }
         if (sessionStartedAt !== null) {

@@ -7,7 +7,7 @@ import type {
   ToolResultInfo,
 } from '@/types';
 import {
-  getSdkResultErrorMessage,
+  getSdkResultErrorContent,
   isSdkResultError,
 } from '@/lib/error-classifier';
 import { normalizeUserQuestionOptions } from '@/lib/user-question-options';
@@ -51,37 +51,6 @@ function getSubAccumulators(state: ServerStreamState): SubAccumulators {
 }
 
 import { toTokenUsage, type RawSdkUsage } from '@/lib/token-usage';
-
-const DIAGNOSTIC_CATEGORIES = new Set([
-  'AUTH_REJECTED', 'AUTH_FORBIDDEN', 'AUTH_STYLE_MISMATCH',
-  'NO_CREDENTIALS', 'PROVIDER_NOT_APPLIED', 'MODEL_NOT_AVAILABLE',
-  'NETWORK_UNREACHABLE', 'ENDPOINT_NOT_FOUND', 'PROCESS_CRASH',
-  'CLI_NOT_FOUND', 'UNSUPPORTED_FEATURE',
-]);
-
-function buildDiagnosticHint(category: string | undefined): string | undefined {
-  if (!category) return undefined;
-  return DIAGNOSTIC_CATEGORIES.has(category)
-    ? '\n\n💡 [Run Provider Diagnostics](/settings#providers) to troubleshoot.'
-    : undefined;
-}
-
-function buildErrorDisplay(data: string): string {
-  let parsed: Record<string, unknown>;
-  try {
-    parsed = JSON.parse(data);
-  } catch {
-    return data;
-  }
-  if (!parsed.category || !parsed.userMessage) return data;
-
-  let display = parsed.userMessage as string;
-  if (parsed.actionHint) display += `\n\n**What to do:** ${parsed.actionHint}`;
-  if (parsed.details) display += `\n\nDetails: ${parsed.details}`;
-  const hint = buildDiagnosticHint(parsed.category as string);
-  if (hint) display += hint;
-  return display;
-}
 
 /**
  * Apply a typed Agent runtime event to `ServerStreamState`.
@@ -350,25 +319,22 @@ export function applyRuntimeEvent(state: ServerStreamState, event: AgentRuntimeE
       try {
         const resultData = JSON.parse(event.data) as {
           is_error?: boolean;
+          truncated?: boolean;
           subtype?: string;
           errors?: string[];
           error_type?: string;
           num_turns?: number;
           usage?: RawSdkUsage;
         };
-        if (isSdkResultError(resultData) && resultData.subtype) {
-          const sdkError = resultData.errors?.join('\n') || '';
-          const errorText = sdkError || getSdkResultErrorMessage(resultData.subtype, resultData.num_turns);
-          const next = state.accumulatedText + '\n\n**Error:** ' + errorText;
-          state.accumulatedText = next;
-          // Inline updateOrAppendTextBlock for the error text
-          updateOrAppendTextBlock(state, 'text', next);
+        if (isSdkResultError(resultData)) {
+          const errorContent = getSdkResultErrorContent(resultData);
           state.snapshot = {
             ...state.snapshot,
             statusText: undefined,
-            error: errorText,
-            errorCode: resultData.error_type === 'connection' ? 'streamError.connectionFailed' : 'streamError.general',
-            errorParams: { message: errorText },
+            error: errorContent,
+            errorCode: resultData.truncated === true ? 'chat.error.responseInterrupted'
+              : resultData.error_type === 'connection' ? 'streamError.connectionFailed' : 'streamError.general',
+            errorParams: resultData.truncated === true ? null : { message: errorContent },
           };
         } else if (resultData.usage) {
           state.snapshot = { ...state.snapshot, lastUsage: toTokenUsage(resultData.usage) };
@@ -489,11 +455,10 @@ export function applyRuntimeEvent(state: ServerStreamState, event: AgentRuntimeE
     }
 
     case 'error': {
-      const errorDisplay = buildErrorDisplay(event.data);
-      const next = state.accumulatedText + '\n\n**Error:** ' + errorDisplay;
-      state.accumulatedText = next;
-      updateOrAppendTextBlock(state, 'text', next);
-      state.snapshot = { ...state.snapshot, error: errorDisplay };
+      // A later failure (for example the final checkpoint) supersedes the
+      // result's error. Preserve the payload for localization in the renderer,
+      // rather than baking a server-locale error into the assistant's answer.
+      state.snapshot = { ...state.snapshot, error: event.data, errorCode: null, errorParams: null };
       break;
     }
 

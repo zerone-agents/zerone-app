@@ -56,11 +56,13 @@ test('runtime holds its lease through close timeout completion, then seals witho
   try {
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(closed, false);
+    assert.equal(runtime.isStopped, false);
     assert.ok(db.prepare('SELECT owner_id FROM sdk_root_leases').pluck().get());
     assert.equal(db.prepare('SELECT sealed FROM sdk_generation_control').pluck().get(), 0);
     await runtime.coordinator.execute('root', { kind: 'save-todos', todos: [] });
     complete({ status: 'committed' });
     await closing;
+    assert.equal(runtime.isStopped, true);
     assert.equal(db.prepare('SELECT owner_id FROM sdk_root_leases').pluck().get(), null);
     assert.equal(db.prepare('SELECT sealed FROM sdk_generation_control').pluck().get(), 1);
     await runtime.close();
@@ -81,9 +83,30 @@ test('failed completion preserves journal and never seals a successful generatio
   } });
   try {
     await assert.rejects(runtime.close(), error => error === failure);
+    assert.equal(runtime.isStopped, true);
     assert.equal(db.prepare('SELECT sealed FROM sdk_generation_control').pluck().get(), 0);
     assert.equal(db.prepare('SELECT owner_id FROM sdk_root_leases').pluck().get(), null);
     assert.equal(db.prepare('SELECT count(*) FROM sdk_operation_journal').pluck().get(), 1);
+  } finally { db.close(); }
+});
+
+test('a close timeout without completion does not claim writers stopped or release its lease', async () => {
+  const db = fixture();
+  const runtime = await createSessionRuntime(
+    { appSessionId: 'app', sessionId: 'unsettled', rootSessionId: 'unsettled' },
+    { appSessionId: 'app', generationId: 'unsettled' }, { db },
+  );
+  const timeout = new SessionCloseTimeoutError('unsettled', 1);
+  runtime.attach({ close: async () => { throw timeout; } });
+  try {
+    await assert.rejects(runtime.close(), error => error === timeout);
+    assert.equal(runtime.isStopped, false);
+    assert.ok(db.prepare('SELECT owner_id FROM sdk_root_leases').pluck().get());
+    assert.equal(db.prepare('SELECT sealed FROM sdk_generation_control').pluck().get(), 0);
+    await assert.rejects(createSessionRuntime(
+      { appSessionId: 'app', sessionId: 'unsettled', rootSessionId: 'unsettled' },
+      { appSessionId: 'app', generationId: 'replacement' }, { db },
+    ), /busy/);
   } finally { db.close(); }
 });
 

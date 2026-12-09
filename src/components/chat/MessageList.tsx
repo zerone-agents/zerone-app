@@ -13,6 +13,8 @@ import {
   ConversationScrollButton,
 } from '@/components/ai-elements/conversation';
 import { MessageItem } from './MessageItem';
+import { ChatErrorMessage } from './ChatErrorMessage';
+import { getStreamErrorContent } from '@/lib/stream-error-content';
 import { StreamingMessage } from './StreamingMessage';
 import { MeasuredWindow } from './MeasuredWindow';
 import { useCloseWorkDetails, WorkDetailProvider } from './WorkDetailView';
@@ -152,6 +154,7 @@ export function MessageList({
   searchQuery = '',
 }: MessageListProps) {
   const { t } = useTranslation();
+  const streamErrorContent = getStreamErrorContent(streamSnapshot);
   const anchorIdRef = useRef<string | null>(null);
   const skipNextAutoScrollRef = useRef(false);
   const prevMessageCountRef = useRef(messages.length);
@@ -266,7 +269,7 @@ export function MessageList({
     prevMessageCountRef.current = messages.length;
   }, [messages]);
 
-  if (messages.length === 0 && !isStreaming && streamingBlocks.length === 0 && !streamSnapshot?.errorCode) {
+  if (messages.length === 0 && !isStreaming && streamingBlocks.length === 0 && !streamErrorContent) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center p-8">
         <h1 className="text-lg font-semibold">{t('chat.empty.welcome')}</h1>
@@ -297,10 +300,6 @@ export function MessageList({
         )}
         {renderedMessages}
 
-        {streamSnapshot?.errorCode === 'chat.error.streamInterrupted' && (
-          <p role="alert" className="text-sm text-destructive">{t('chat.error.streamInterrupted')}</p>
-        )}
-
         {(isStreaming || streamingBlocks.length > 0 || !!streamSnapshot?.finalMessageContent) && (
           <StreamingMessage
             content={!isStreaming ? streamSnapshot?.finalMessageContent ?? undefined : undefined}
@@ -312,6 +311,7 @@ export function MessageList({
             completedAt={streamSnapshot?.completedAt ? new Date(streamSnapshot.completedAt).toISOString() : undefined}
           />
         )}
+        {streamErrorContent && <ChatErrorMessage content={streamErrorContent} />}
         </ConversationContent>
         <ConversationScrollButton />
       </WorkDetailProvider>

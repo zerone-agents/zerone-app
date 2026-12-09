@@ -1,6 +1,16 @@
 import type { TranslationKey } from './en';
 
 const zh: Record<TranslationKey, string> = {
+  'chat.error.runtimeUnavailable': '上一轮会话尚未完成资源释放。',
+  'chat.error.runtimeUnavailableHint': '请等待当前操作停止后重试。若仍无法继续，请重启应用；已保存的会话历史不会被清空。',
+  'chat.error.persistenceFailed': '本次回复未能完整保存，最近的内容可能不完整。',
+  'chat.error.persistenceFailedHint': '请等待当前操作停止后重试。若问题持续，请重启应用；已保存的历史和待处理写入记录会保留。',
+  'chat.error.responseInterrupted': '回复在完成前已中断。请检查网络连接，准备好后继续对话。',
+  'chat.error.action': '建议操作',
+  'chat.error.details': '详细信息',
+  'chat.error.original': '原始错误',
+  'chat.error.providerDiagnostics': '💡 [运行供应商诊断](/settings#providers)以排查问题。',
+  'chat.error.providerDiagnosticsLabel': '运行供应商诊断',
   'storageUpgrade.title': '会话存储升级',
   'storageUpgrade.failed': '存储升级未能完成，现有会话数据未被替换。',
   'storageUpgrade.help': '请关闭其他应用实例，检查磁盘空间和文件权限后重试。已有备份和待恢复操作会保留，聊天服务尚未启动。',

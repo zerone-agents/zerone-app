@@ -87,6 +87,29 @@ describe('SDK Subagent configuration', () => {
     ]);
   });
 
+  it('preserves original prompts and append instructions while restricting named and fallback children', () => {
+    const parent: AgentDefinition = {
+      ...mainDefinition,
+      prompt: { type: 'preset', preset: 'default', append: 'Keep the parent preset addition.' },
+      appendPrompt: 'Keep the parent appended instructions.',
+    };
+    const reviewer: AgentDefinition = {
+      description: 'Reviewer',
+      prompt: { type: 'preset', preset: 'default', append: 'Keep the reviewer preset addition.' },
+      appendPrompt: 'Keep the reviewer appended instructions.',
+    };
+    const originals = structuredClone({ parent, reviewer });
+
+    const definitions = buildSubagentDefinitions({ reviewer }, parent, 'main-agent');
+
+    for (const [key, original] of [['reviewer', reviewer], ['main-agent', parent]] as const) {
+      assert.deepEqual(definitions?.[key].prompt, original.prompt);
+      assert.ok(definitions?.[key].appendPrompt?.startsWith(`${original.appendPrompt}\n\n`));
+      assert.match(definitions?.[key].appendPrompt ?? '', /TodoWrite is not available to you/);
+    }
+    assert.deepEqual({ parent, reviewer }, originals, 'Child policy must not mutate caller-owned definitions');
+  });
+
   it('inherits the Main Agent allowlist when a Subagent omits one', () => {
     const definitions = buildSubagentDefinitions({
       researcher: {

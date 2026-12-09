@@ -1,5 +1,5 @@
 import type { AgentRuntimeEvent, CompactStreamPayload, PermissionRequestEvent, TokenUsage } from '@/types';
-import { getSdkResultErrorMessage, isSdkResultError } from '@/lib/error-classifier';
+import { getSdkResultErrorContent, isSdkResultError } from '@/lib/error-classifier';
 
 import { toTokenUsage } from '@/lib/token-usage';
 export { toTokenUsage } from '@/lib/token-usage';
@@ -62,7 +62,7 @@ export interface RuntimeEventCallbacks {
   onModeChanged: (mode: string) => void;
   onTaskUpdate: (sessionId: string, todos?: Array<{ id: string; content: string; status: string }>) => void;
   onKeepAlive: () => void;
-  onError: (accumulated: string) => void;
+  onError: (errorContent: string) => void;
   onInitMeta?: (meta: {
     tools?: unknown;
     skills?: unknown;
@@ -265,13 +265,10 @@ export function handleRuntimeEvent(
     case 'result': {
       try {
         const resultData = JSON.parse(event.data);
-        if (isSdkResultError(resultData) && resultData.subtype) {
-          const sdkError = resultData.errors?.join('\n') || '';
-          const errorText = sdkError || getSdkResultErrorMessage(resultData.subtype, resultData.num_turns);
-          const next = accumulated + '\n\n**Error:** ' + errorText;
-          callbacks.onError(next);
+        if (isSdkResultError(resultData)) {
+          callbacks.onError(getSdkResultErrorContent(resultData));
           callbacks.onStatus(undefined);
-          return next;
+          return accumulated;
         }
         let usage: TokenUsage | undefined;
         if (resultData.usage) {
@@ -353,10 +350,8 @@ export function handleRuntimeEvent(
     }
 
     case 'error': {
-      const errorDisplay = buildErrorDisplay(event.data);
-      const next = accumulated + '\n\n**Error:** ' + errorDisplay;
-      callbacks.onError(next);
-      return next;
+      callbacks.onError(event.data);
+      return accumulated;
     }
 
     case 'done': {
@@ -371,44 +366,4 @@ export function handleRuntimeEvent(
     default:
       return accumulated;
   }
-}
-
-const DIAGNOSTIC_CATEGORIES = new Set([
-  'AUTH_REJECTED', 'AUTH_FORBIDDEN', 'AUTH_STYLE_MISMATCH',
-  'NO_CREDENTIALS', 'PROVIDER_NOT_APPLIED', 'MODEL_NOT_AVAILABLE',
-  'NETWORK_UNREACHABLE', 'ENDPOINT_NOT_FOUND', 'PROCESS_CRASH',
-  'CLI_NOT_FOUND', 'UNSUPPORTED_FEATURE',
-]);
-
-function buildDiagnosticHint(category: string | undefined): string | undefined {
-  if (!category) return undefined;
-  return DIAGNOSTIC_CATEGORIES.has(category)
-    ? '\n\n💡 [Run Provider Diagnostics](/settings#providers) to troubleshoot.'
-    : undefined;
-}
-
-function buildErrorDisplay(data: string): string {
-  let parsed: Record<string, unknown>;
-  try {
-    parsed = JSON.parse(data);
-  } catch {
-    return data;
-  }
-
-  if (!parsed.category || !parsed.userMessage) {
-    return data;
-  }
-
-  let display = parsed.userMessage as string;
-  if (parsed.actionHint) {
-    display += `\n\n**What to do:** ${parsed.actionHint}`;
-  }
-  if (parsed.details) {
-    display += `\n\nDetails: ${parsed.details}`;
-  }
-  const hint = buildDiagnosticHint(parsed.category as string);
-  if (hint) {
-    display += hint;
-  }
-  return display;
 }

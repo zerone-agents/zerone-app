@@ -1,6 +1,7 @@
 import { updateSessionModel } from '@/lib/db';
 import { wasSessionInterrupted } from '@/lib/conversation-registry';
-import { getSdkResultErrorMessage, isSdkResultError } from '@/lib/error-classifier';
+import { getSdkResultErrorContent, isSdkResultError } from '@/lib/error-classifier';
+import { formatChatError } from '@/lib/chat-error-display';
 import { notifySessionComplete, notifySessionError } from '@/lib/telegram-bot';
 import type { AgentRuntimeEvent, CompactStreamPayload, MessageContentBlock, TokenUsage } from '@/types';
 import { isTerminalCompactPhase } from '@/types';
@@ -168,10 +169,9 @@ function handleErrorEvent(state: CollectorState, event: AgentRuntimeEvent): void
 function handleResultEvent(sessionId: string, state: CollectorState, event: AgentRuntimeEvent): void {
   try {
     const resultData = JSON.parse(event.data);
-    if (isSdkResultError(resultData) && resultData.subtype) {
+    if (isSdkResultError(resultData)) {
       state.hasError = true;
-      const rawError = resultData.errors?.join('\n') || getSdkResultErrorMessage(resultData.subtype, resultData.num_turns);
-      state.errorMessage = rawError;
+      state.errorMessage = getSdkResultErrorContent(resultData);
       flushText(state);
     }
     if (resultData.usage) {
@@ -359,7 +359,7 @@ async function collectResponse(
     }
     const failedCompact=state.contentBlocks.find(block=>block.type==='compact'&&block.phase==='failed');
     if (state.hasError || failedCompact) {
-      notifySessionError(state.errorMessage || (failedCompact?.type==='compact'?failedCompact.error??'':''), telegramOpts).catch(() => {});
+      notifySessionError(formatChatError(state.errorMessage || (failedCompact?.type==='compact'?failedCompact.error??'':'')), telegramOpts).catch(() => {});
     } else {
       const textSummary = state.contentBlocks
         .filter((b): b is Extract<MessageContentBlock, { type: 'text' }> => b.type === 'text')

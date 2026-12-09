@@ -1,4 +1,4 @@
-type Closeable = { close(): Promise<void> };
+type Closeable = { close(): Promise<void>; readonly isStopped?: boolean };
 interface Lifecycle {
   stopping: boolean;
   pending: Set<Promise<Closeable>>;
@@ -18,7 +18,17 @@ export function trackRuntimeCreation<T extends Closeable>(create: () => Promise<
     const close = runtime.close.bind(runtime);
     let closing: Promise<void> | undefined;
     runtime.close = () => {
-      closing ??= Promise.resolve().then(close).then(() => { state.pending.delete(pending); });
+      closing ??= (async () => {
+        let closed = false;
+        try {
+          await Promise.resolve().then(close);
+          closed = true;
+        } finally {
+          // Keep uncertain writers tracked, but don't retain an already stopped
+          // runtime solely because its final checkpoint failed.
+          if (closed || runtime.isStopped === true) state.pending.delete(pending);
+        }
+      })();
       return closing;
     };
     return runtime;

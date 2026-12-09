@@ -31,3 +31,28 @@ test('shutdown waits for every runtime and propagates settlement failure', async
   await assert.rejects(closeAllConversations(), /checkpoint failed|settlement/i);
   assert.equal(otherClosed, true);
 });
+
+test('a stopped runtime is unregistered even when its final checkpoint failed', async () => {
+  const failure = new Error('fencing: lease expired or identity mismatch');
+  const agent = { close: async () => {} } as unknown as Agent;
+  registerConversation('failed-settled', agent, async () => { throw failure; }, () => true);
+
+  await assert.rejects(unregisterConversation('failed-settled'), error => error === failure);
+  assert.equal(getConversation('failed-settled'), undefined);
+  registerConversation('failed-settled', agent);
+  await unregisterConversation('failed-settled');
+});
+
+test('an unproven close failure still blocks replacement until writers stop', async () => {
+  const failure = new Error('close timed out without a completion handle');
+  const agent = { close: async () => {} } as unknown as Agent;
+  let stopped = false;
+  registerConversation('failed-pending', agent, async () => { throw failure; }, () => stopped);
+
+  await assert.rejects(unregisterConversation('failed-pending'), error => error === failure);
+  assert.equal(getConversation('failed-pending'), agent);
+  assert.throws(() => registerConversation('failed-pending', agent), /already registered/);
+  stopped = true;
+  await assert.rejects(unregisterConversation('failed-pending'), error => error === failure);
+  assert.equal(getConversation('failed-pending'), undefined);
+});

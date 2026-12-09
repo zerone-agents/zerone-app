@@ -25,7 +25,7 @@ import {
   makeStreamErrorMessage,
   reconcileStreamErrorMessage,
 } from '@/lib/stream-error-message';
-import type { TranslationKey } from '@/i18n';
+import { getStreamErrorContent } from '@/lib/stream-error-content';
 
 interface UseStreamSubscriptionOpts {
   sessionId: string;
@@ -33,15 +33,6 @@ interface UseStreamSubscriptionOpts {
   setStreamingSessionId: (id: string) => void;
   setPendingApprovalSessionId: (id: string) => void;
   setMessages: React.Dispatch<React.SetStateAction<Message[]>>;
-}
-
-function buildErrorContent(
-  snapshot: SessionStreamSnapshot,
-  t: (key: TranslationKey, params?: Record<string, string | number>) => string,
-): string | null {
-  const { errorCode, errorParams } = snapshot;
-  if (!errorCode) return null;
-  return t(errorCode as TranslationKey, errorParams ?? undefined);
 }
 
 async function persistErrorToDb(
@@ -206,14 +197,10 @@ export function useStreamSubscription({
       setStreamingSessionId('');
       setPendingApprovalSessionId('');
 
-      if (snapshot.errorCode) {
-        const errorContent = buildErrorContent(snapshot, t);
-        if (errorContent) {
-          const isSessionBusy = snapshot.errorCode === 'streamError.sessionBusy';
-          handleStreamError(sessionId, errorContent, setMessages, abortController.signal, snapshot.startedAt, isSessionBusy);
-        } else {
-          setMessages((prev) => [...prev, makeLocalError(sessionId, snapshot.error ?? 'Unknown error')]);
-        }
+      const errorContent = getStreamErrorContent(snapshot);
+      if (errorContent) {
+        const isSessionBusy = snapshot.errorCode === 'streamError.sessionBusy';
+        handleStreamError(sessionId, errorContent, setMessages, abortController.signal, snapshot.startedAt, isSessionBusy);
         clearSnapshot(sessionId);
         setStreamSnapshot(null);
         return;
