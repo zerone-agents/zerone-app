@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { readCutoverState } from './cutover';
 import { installSessionStoreWriteBarrier } from './write-barrier';
 
+// Backup paths belong to user data; path construction must not create build assets.
 export interface SessionDatabaseBackup { version: 1; databasePath: string; sha256: string; schemaVersion: number; sourcePath: string }
 export function assertCutoverQuiescent(db: Database.Database, now = Date.now()): void {
     if (db.prepare("SELECT 1 FROM stream_generations WHERE interrupted_at IS NULL AND commit_token IS NULL AND state IN ('running','terminal-awaiting-persist') LIMIT 1").get()
@@ -38,10 +39,10 @@ async function digest(path: string): Promise<string> {
 export async function backupSessionDatabase(db: Database.Database, backupParent: string): Promise<SessionDatabaseBackup> {
   if (db.inTransaction || readCutoverState(db)!=='preparing') throw new Error('Backup requires preparing outside a transaction');
   if (!db.name || db.name===':memory:') throw new Error('Backup requires a persistent source database');
-  const sourcePath=resolve(db.name);
-  const directory=join(resolve(backupParent),`session-store-${randomUUID()}`);
+  const sourcePath=resolve(/* turbopackIgnore: true */ db.name);
+  const directory=join(/* turbopackIgnore: true */ resolve(/* turbopackIgnore: true */ backupParent),`session-store-${randomUUID()}`);
   await mkdir(directory,{recursive:true,mode:0o700});
-  const databasePath=join(directory,'database.sqlite');
+  const databasePath=join(/* turbopackIgnore: true */ directory,'database.sqlite');
   await db.backup(databasePath);
   await chmod(databasePath,0o600);
   const file=await open(databasePath,'r+');
@@ -55,18 +56,18 @@ export async function backupSessionDatabase(db: Database.Database, backupParent:
     if (schemaVersion!==db.pragma('user_version',{simple:true})) throw new Error('Backup schema mismatch');
   } finally {copy.close();}
   const receipt:SessionDatabaseBackup={version:1,databasePath,sourcePath,sha256:await digest(databasePath),schemaVersion};
-  const manifest=await open(join(directory,'database-manifest.json'),'wx',0o600);
+  const manifest=await open(join(/* turbopackIgnore: true */ directory,'database-manifest.json'),'wx',0o600);
   try {await manifest.writeFile(JSON.stringify(receipt));await manifest.sync();} finally {await manifest.close();}
   await syncDirectory(directory);
-  await syncDirectory(resolve(backupParent));
+  await syncDirectory(resolve(/* turbopackIgnore: true */ backupParent));
   // Verify persisted bytes rather than trusting the in-memory receipt.
-  await verifySessionDatabaseBackup(join(directory,'database-manifest.json'));
+  await verifySessionDatabaseBackup(join(/* turbopackIgnore: true */ directory,'database-manifest.json'));
   if(readCutoverState(db)!=='preparing') throw new Error('Cutover state changed during backup');
   return receipt;
 }
 export async function verifySessionDatabaseBackup(manifestPath: string): Promise<SessionDatabaseBackup> {
   const receipt=JSON.parse(await readFile(manifestPath,'utf8')) as SessionDatabaseBackup;
-  if(receipt.version!==1 || typeof receipt.databasePath!=='string' || receipt.databasePath!==join(dirname(resolve(manifestPath)),'database.sqlite')
+  if(receipt.version!==1 || typeof receipt.databasePath!=='string' || receipt.databasePath!==join(/* turbopackIgnore: true */ dirname(resolve(/* turbopackIgnore: true */ manifestPath)),'database.sqlite')
     || typeof receipt.sourcePath!=='string' || typeof receipt.sha256!=='string'
     || !Number.isSafeInteger(receipt.schemaVersion) || await digest(receipt.databasePath)!==receipt.sha256) throw new Error('Backup digest verification failed');
   return receipt;
