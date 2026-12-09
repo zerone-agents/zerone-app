@@ -1,4 +1,5 @@
 import type { GenerationDescriptor, PersistedProof, StreamGenerationInventory, StreamSignal } from './protocol';
+import { isStreamSignalFailure } from './signal-error';
 
 export const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const id = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 256;
@@ -28,6 +29,7 @@ export function isGenerationInventory(value: unknown): value is StreamGeneration
 export function isStreamSignal(value: unknown): value is StreamSignal {
   if (!isRecord(value) || value.type !== 'stream.signal' || !id(value.sessionId) || !id(value.generationId) || !id(value.eventId)
     || (value.preview !== undefined && (typeof value.preview !== 'string' || value.preview.length > 512))
+    || (value.failure !== undefined && (value.kind !== 'failed' || !isStreamSignalFailure(value.failure)))
     || !seq(value.eventSeq) || !seq(value.emittedAt) || !seq(value.deliveryDeadlineAt) || value.deliveryDeadlineAt < value.emittedAt
     || !isRecord(value.summary) || !['active', 'completed', 'error', 'stopped'].includes(String(value.summary.phase))
     || typeof value.summary.pendingPermission !== 'boolean' || !seq(value.summary.pendingQuestions)) return false;

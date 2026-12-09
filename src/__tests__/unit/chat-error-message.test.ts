@@ -6,16 +6,22 @@ import { ChatErrorMessage } from '../../components/chat/ChatErrorMessage';
 import { I18nContext } from '../../components/layout/I18nProvider';
 import { translate, type Locale } from '../../i18n';
 import { getStreamErrorContent } from '../../lib/stream-error-content';
+import { formatChatError } from '../../lib/chat-error-display';
 
 const originalActEnvironment = Object.getOwnPropertyDescriptor(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
+const originalSelf = Object.getOwnPropertyDescriptor(globalThis, 'self');
 
 beforeEach(() => {
   Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true });
+  // Next Link's idle scheduling uses the browser's self reference.
+  Object.defineProperty(globalThis, 'self', { configurable: true, value: globalThis });
 });
 
 afterEach(() => {
   if (originalActEnvironment) Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', originalActEnvironment);
   else Reflect.deleteProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
+  if (originalSelf) Object.defineProperty(globalThis, 'self', originalSelf);
+  else Reflect.deleteProperty(globalThis, 'self');
 });
 
 function localizedErrors(locale: Locale, ...contents: string[]) {
@@ -131,6 +137,90 @@ test('legacy plaintext remains unchanged in both live and historical alerts', as
   await act(async () => { root = create(localizedErrors('zh', liveContent, original)); });
   try {
     assert.deepEqual(root.root.findAllByProps({ role: 'alert' }).map(textContent), [original, original]);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+for (const locale of ['zh', 'en'] as const) {
+  test(`${locale} provider errors offer a clickable diagnostic action without interpreting error content as Markdown`, async () => {
+    const details = '<script>untrusted()</script> [external link](https://example.invalid)';
+    const rawMessage = '<img src=x onerror=untrusted()> **provider failure**';
+    const content = JSON.stringify({ category: 'AUTH_REJECTED', userMessage: 'Authentication failed.', details, rawMessage });
+    let root!: ReactTestRenderer;
+    await act(async () => { root = create(localizedErrors(locale, content)); });
+    try {
+      const links = root.root.findAllByType('a');
+      assert.equal(links.length, 1, 'only the trusted provider diagnostic action should be a link');
+      assert.equal(links[0].props.href, '/settings#providers');
+      assert.equal(textContent(links[0]), locale === 'zh' ? '运行供应商诊断' : 'Run Provider Diagnostics');
+      const displayed = alertText(root);
+      assert.ok(displayed.includes(details));
+      assert.ok(displayed.includes(rawMessage));
+      assert.doesNotMatch(displayed, /\[(?:运行供应商诊断|Run Provider Diagnostics)\]\(\/settings#providers\)/);
+      for (const tag of ['script', 'img', 'strong'] as const) assert.equal(root.root.findAllByType(tag).length, 0);
+      // Non-React consumers retain the existing text contract.
+      assert.ok(formatChatError(content, (key, params) => translate(locale, key, params)).endsWith(
+        locale === 'zh'
+          ? '💡 [运行供应商诊断](/settings#providers)以排查问题。'
+          : '💡 [Run Provider Diagnostics](/settings#providers) to troubleshoot.',
+      ));
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+}
+
+test('an already visible provider diagnostic link follows the current language', async () => {
+  const content = JSON.stringify({ category: 'NETWORK_UNREACHABLE', userMessage: 'Network unavailable.' });
+  let root!: ReactTestRenderer;
+  await act(async () => { root = create(localizedErrors('en', content)); });
+  try {
+    assert.equal(textContent(root.root.findByType('a')), 'Run Provider Diagnostics');
+    await act(async () => { root.update(localizedErrors('zh', content)); });
+    const link = root.root.findByType('a');
+    assert.equal(textContent(link), '运行供应商诊断');
+    assert.equal(link.props.href, '/settings#providers');
+    assert.match(alertText(root), /Network unavailable\./);
+    assert.doesNotMatch(alertText(root), /Run Provider Diagnostics/);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+test('other diagnosable provider failures retain the fixed diagnostic action', async () => {
+  const contents = ['NO_CREDENTIALS', 'MODEL_NOT_AVAILABLE', 'CLI_NOT_FOUND'].map(category => JSON.stringify({
+    category,
+    userMessage: 'Provider could not be used.',
+  }));
+  let root!: ReactTestRenderer;
+  await act(async () => { root = create(localizedErrors('en', ...contents)); });
+  try {
+    const alerts = root.root.findAllByProps({ role: 'alert' });
+    assert.equal(alerts.length, 3);
+    for (const alert of alerts) assert.equal(alert.findByType('a').props.href, '/settings#providers');
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+test('local runtime and persistence failures never inherit provider diagnostic actions', async () => {
+  const contents = [persistenceDiagnostic, 'session runtime already registered'].map(rawMessage => JSON.stringify({
+    category: 'AUTH_REJECTED',
+    userMessage: 'Authentication failed.',
+    rawMessage,
+  }));
+  let root!: ReactTestRenderer;
+  await act(async () => { root = create(localizedErrors('en', persistencePayload, ...contents)); });
+  try {
+    assert.equal(root.root.findAllByType('a').length, 0);
+    const alerts = root.root.findAllByProps({ role: 'alert' }).map(textContent);
+    assert.match(alerts[0], /could not be fully saved/);
+    assert.match(alerts[1], /could not be fully saved/);
+    assert.ok(alerts[1].includes(persistenceDiagnostic));
+    assert.match(alerts[2], /previous conversation run/);
+    assert.match(alerts[2], /session runtime already registered/);
+    for (const displayed of alerts) assert.doesNotMatch(displayed, /Authentication failed|Provider Diagnostics/);
   } finally {
     await act(async () => root.unmount());
   }

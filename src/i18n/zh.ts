@@ -10,6 +10,7 @@ const zh: Record<TranslationKey, string> = {
   'chat.error.details': '详细信息',
   'chat.error.original': '原始错误',
   'chat.error.providerDiagnostics': '💡 [运行供应商诊断](/settings#providers)以排查问题。',
+  'chat.error.providerDiagnosticsLabel': '运行供应商诊断',
   'storageUpgrade.title': '会话存储升级',
   'storageUpgrade.failed': '存储升级未能完成，现有会话数据未被替换。',
   'storageUpgrade.help': '请关闭其他应用实例，检查磁盘空间和文件权限后重试。已有备份和待恢复操作会保留，聊天服务尚未启动。',

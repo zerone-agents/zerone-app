@@ -13,6 +13,7 @@ const en = {
   'chat.error.details': 'Details',
   'chat.error.original': 'Original error',
   'chat.error.providerDiagnostics': '💡 [Run Provider Diagnostics](/settings#providers) to troubleshoot.',
+  'chat.error.providerDiagnosticsLabel': 'Run Provider Diagnostics',
   'storageUpgrade.title': 'Conversation storage upgrade',
   'storageUpgrade.failed': 'The storage upgrade could not finish. Your conversation data has not been replaced.',
   'storageUpgrade.help': 'Close other app instances and check disk space and file permissions, then retry. Existing backups and pending operations are retained. The chat service has not started.',

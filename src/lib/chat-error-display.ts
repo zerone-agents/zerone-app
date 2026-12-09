@@ -2,6 +2,10 @@ import { translate, type TranslationKey } from '@/i18n';
 
 export type ChatErrorTranslator = (key: TranslationKey, params?: Record<string, string | number>) => string;
 export type LocalSessionErrorCategory = 'SESSION_RUNTIME_ERROR' | 'SESSION_PERSISTENCE_ERROR';
+export interface ChatErrorPresentation {
+  text: string;
+  providerDiagnostics: boolean;
+}
 
 export function getLocalSessionError(rawMessage: string, category?: string): {
   category: LocalSessionErrorCategory;
@@ -40,12 +44,12 @@ function params(value: unknown): Record<string, string | number> | undefined {
   return Object.fromEntries(Object.entries(value).filter(([, entry]) => typeof entry === 'string' || typeof entry === 'number'));
 }
 
-/** Format at the display boundary; live and persisted payloads stay locale-neutral. */
-export function formatChatError(content: string, t: ChatErrorTranslator = (key, values) => translate('en', key, values)): string {
+/** Keep untrusted error text separate from trusted UI actions. */
+export function getChatErrorPresentation(content: string, t: ChatErrorTranslator = (key, values) => translate('en', key, values)): ChatErrorPresentation {
   let parsed: unknown;
   try { parsed = JSON.parse(content); }
-  catch { return content; }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return content;
+  catch { return { text: content, providerDiagnostics: false }; }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { text: content, providerDiagnostics: false };
   const data = parsed as Record<string, unknown>;
   const rawMessage = text(data.rawMessage);
   const local = getLocalSessionError(rawMessage ?? '', text(data.category));
@@ -54,7 +58,7 @@ export function formatChatError(content: string, t: ChatErrorTranslator = (key, 
   const message = errorCode
     ? t(errorCode as TranslationKey, params(data.errorParams))
     : text(data.userMessage);
-  if (!message) return text(data._formattedMessage) ?? rawMessage ?? content;
+  if (!message) return { text: text(data._formattedMessage) ?? rawMessage ?? content, providerDiagnostics: false };
 
   const sections = [message];
   const hint = actionHintCode ? t(actionHintCode as TranslationKey) : text(data.actionHint);
@@ -62,8 +66,16 @@ export function formatChatError(content: string, t: ChatErrorTranslator = (key, 
   const details = text(data.details);
   if (details) sections.push(`${t('chat.error.details')}: ${details}`);
   if (rawMessage && rawMessage !== message && rawMessage !== details) sections.push(`${t('chat.error.original')}: ${rawMessage}`);
-  if (!local && typeof data.category === 'string' && DIAGNOSTIC_CATEGORIES.has(data.category)) {
-    sections.push(t('chat.error.providerDiagnostics'));
-  }
-  return sections.join('\n\n');
+  return {
+    text: sections.join('\n\n'),
+    providerDiagnostics: !local && typeof data.category === 'string' && DIAGNOSTIC_CATEGORIES.has(data.category),
+  };
+}
+
+/** Preserve the text-only contract for bridge and notification consumers. */
+export function formatChatError(content: string, t: ChatErrorTranslator = (key, values) => translate('en', key, values)): string {
+  const presentation = getChatErrorPresentation(content, t);
+  return presentation.providerDiagnostics
+    ? `${presentation.text}\n\n${t('chat.error.providerDiagnostics')}`
+    : presentation.text;
 }

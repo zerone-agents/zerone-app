@@ -2,6 +2,7 @@ import type { SessionStreamSnapshot } from '@/types';
 import type { RuntimeStreamEvent } from '../stream-registry/types';
 import type { SessionStreamSummary, StreamSignal } from './protocol';
 import { CONTROL_ACK_TIMEOUT_MS } from './control-delivery';
+import { getStreamSignalError } from './signal-error';
 
 /** Retains actionable state independently of the byte/age-bounded content replay log. */
 export class RegistrySignals {
@@ -35,7 +36,8 @@ export class RegistrySignals {
       emittedAt, deliveryDeadlineAt: emittedAt + CONTROL_ACK_TIMEOUT_MS, summary,
       preview: kind === 'permission' ? [snapshot.pendingPermission?.toolName, snapshot.pendingPermission?.description].filter(Boolean).join(': ').slice(0, 512)
         : kind === 'question' ? (typeof snapshot.pendingQuestions.at(-1)?.question === 'string' ? snapshot.pendingQuestions.at(-1)!.question.slice(0, 512) : undefined)
-          : kind === 'failed' && typeof snapshot.error === 'string' ? snapshot.error.slice(0, 512) : undefined,
+          : undefined,
+      failure: kind === 'failed' ? getStreamSignalError(snapshot) : undefined,
     };
     // The UI summary represents current actionable state; resolved requests do not replay on reconnect.
     if (terminalNotice) {
