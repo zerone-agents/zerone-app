@@ -53,10 +53,10 @@ export function SessionExportMenu({ sessionId }: { sessionId: string }) {
         <TooltipContent side="bottom">{label}</TooltipContent>
       </Tooltip>
       <DropdownMenuContent align="end" className="w-64">
-        <DropdownMenuItem disabled={busy} onSelect={() => { void handleExport('markdown'); }}>
+        <DropdownMenuItem className="cursor-pointer data-[disabled]:cursor-default" disabled={busy} onSelect={() => { void handleExport('markdown'); }}>
           {t('sessionExport.markdown')}
         </DropdownMenuItem>
-        <DropdownMenuItem disabled={busy} onSelect={() => { void handleExport('json'); }}>
+        <DropdownMenuItem className="cursor-pointer data-[disabled]:cursor-default" disabled={busy} onSelect={() => { void handleExport('json'); }}>
           {t('sessionExport.json')}
         </DropdownMenuItem>
         <DropdownMenuSeparator />

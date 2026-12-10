@@ -1325,7 +1325,7 @@ const zh: Record<TranslationKey, string> = {
   'sessionExport.markdown': 'Markdown',
   'sessionExport.exporting': '正在导出会话...',
   'sessionExport.failed': '无法导出此会话，请重试。',
-  'sessionExport.scopeNotice': '导出当前对话中已保存的消息，包含压缩前原文。附件仅保留引用，不包含旧版归档、已回退或隐藏的消息。',
+  'sessionExport.scopeNotice': '导出当前对话中已保存的消息，包含压缩前原文。附件仅保留引用，不包含已回退或隐藏的消息。',
   'sessionExport.exportedAt': '导出时间',
   'sessionExport.sessionId': '会话 ID',
   'sessionExport.branchId': '分支 ID',

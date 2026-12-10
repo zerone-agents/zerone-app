@@ -20,7 +20,6 @@ function object(value: unknown): value is Block {
 }
 
 const mediaTypes = new Set(['image', 'image_url', 'audio', 'input_audio', 'video', 'file', 'document']);
-const noToolIds: ReadonlySet<string> = new Set();
 
 function reference(value: unknown): string | undefined {
   return typeof value === 'string' && !/^(data|blob):/i.test(value) ? value : undefined;
@@ -92,16 +91,16 @@ function exportToolText(text: string): string {
   return output + text.slice(copied);
 }
 
-function exportBlock(value: unknown, mcpToolIds: ReadonlySet<string> = noToolIds): Block {
+function exportBlock(value: unknown, isMcpResult = false): Block {
   if (!object(value)) return { type: 'unknown', value };
   if (typeof value.type === 'string' && mediaTypes.has(value.type)) return mediaReference(value);
   const resource = resourceReference(value);
   if (resource) return resource;
   if (value.type === 'tool_result') {
-    if (typeof value.content === 'string' && typeof value.tool_use_id === 'string' && mcpToolIds.has(value.tool_use_id)) {
+    if (typeof value.content === 'string' && isMcpResult) {
       return { ...value, content: exportToolText(value.content) };
     }
-    if (Array.isArray(value.content)) return { ...value, content: value.content.map(item => exportBlock(item, mcpToolIds)) };
+    if (Array.isArray(value.content)) return { ...value, content: value.content.map(item => exportBlock(item)) };
   }
   return { ...value };
 }
@@ -130,13 +129,9 @@ function splitAttachments(text: string): { text: string; attachments: ExportAtta
 
 /** A versioned sharing format, not an SDK backup or session import format. */
 export function buildSessionExportDocument(snapshot: SessionExportSnapshot) {
-  const mcpToolIds = new Set<string>();
-  for (const message of snapshot.messages) {
-    for (const block of message.blocks ?? []) {
-      if (object(block) && block.type === 'tool_use' && typeof block.id === 'string'
-        && typeof block.name === 'string' && block.name.startsWith('mcp__')) mcpToolIds.add(block.id);
-    }
-  }
+  // Pure callers without store provenance can still resolve visible calls in
+  // sequence. Production snapshots supply authoritative per-result positions.
+  const visibleCalls = new Map<string, boolean>();
   return {
     schemaVersion: 1,
     exportedAt: snapshot.exportedAt,
@@ -148,13 +143,19 @@ export function buildSessionExportDocument(snapshot: SessionExportSnapshot) {
     session: snapshot.session,
     messages: snapshot.messages.map(message => {
       const attachments: ExportAttachment[] = [];
-      const content = (message.blocks ?? [{ type: 'text', text: message.content }]).map(value => {
+      const mcpResults = message.mcpToolResultIndices === undefined ? undefined : new Set(message.mcpToolResultIndices);
+      const content = (message.blocks ?? [{ type: 'text', text: message.content }]).map((value, index) => {
+        if (object(value) && value.type === 'tool_use' && message.role === 'assistant' && typeof value.id === 'string') {
+          visibleCalls.set(value.id, typeof value.name === 'string' && value.name.startsWith('mcp__'));
+        }
         if (message.role === 'user' && object(value) && value.type === 'text' && typeof value.text === 'string') {
           const parsed = splitAttachments(value.text);
           attachments.push(...parsed.attachments);
           return { ...value, text: parsed.text };
         }
-        return exportBlock(value, mcpToolIds);
+        const isMcpResult = mcpResults ? mcpResults.has(index)
+          : object(value) && value.type === 'tool_result' && typeof value.tool_use_id === 'string' && visibleCalls.get(value.tool_use_id) === true;
+        return exportBlock(value, isMcpResult);
       });
       return {
         id: message.id,

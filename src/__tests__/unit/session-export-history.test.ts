@@ -4,6 +4,7 @@ import Database from 'better-sqlite3';
 import { prepareOperation, rebuildRollback, type MessageRecord } from '@zerone-agent/agent-sdk/store';
 import { initDb } from '../../lib/db/migrations';
 import { readSessionExport } from '../../lib/session-store/export';
+import { buildSessionExportDocument, formatSessionExport } from '../../lib/session-export';
 import { writeAnnotation } from '../../lib/session-store/annotations';
 import { readAppHistory } from '../../lib/session-store/app-history';
 import { recordSessionError } from '../../lib/session-store/events';
@@ -39,6 +40,76 @@ function persistentState(db: Database.Database) {
     'sdk_operation_journal', 'message_annotations', 'session_runtime_events'];
   return Object.fromEntries(tables.map(table => [table, db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all()]));
 }
+
+for (const media of [
+  { type: 'image', mimeType: 'image/png', data: 'HIDDEN-MCP-IMAGE-PAYLOAD' },
+  { type: 'audio', mimeType: 'audio/wav', data: 'HIDDEN-MCP-AUDIO-PAYLOAD' },
+  { type: 'resource', resource: { uri: 'file:///fixture/report.pdf', mimeType: 'application/pdf', blob: 'HIDDEN-MCP-RESOURCE-PAYLOAD' } },
+]) {
+  test(`hidden MCP calls still omit ${media.type} payloads from visible exported results`, async () => {
+    const db = fixture();
+    try {
+      addSession(db, 'hidden-mcp');
+      const store = createTestSessionStore(db);
+      // Matches the SDK MCP adapter: text followed by JSON media, without a delimiter.
+      const content = 'Visible result text' + JSON.stringify(media);
+      await store.commit('hidden-mcp', prepareOperation('hidden-mcp', { kind: 'checkpoint', expectedRevision: null,
+        changeSet: { kind: 'checkpoint', branchId: 'main', newRecords: [
+          record('question', 'user', 'Question', 0),
+          record('call', 'assistant', [{ type: 'tool_use', id: 'media-call', name: 'mcp__fixture__media', input: { hidden: 'DO-NOT-EXPORT-INPUT' } }], 1),
+          record('result', 'user', [{ type: 'tool_result', tool_use_id: 'media-call', content }], 2),
+          record('answer', 'assistant', 'Answer', 3),
+        ] } }));
+      const visible = await readSessionExport(db, 'hidden-mcp');
+      assert.ok(visible);
+      for (const format of ['json', 'markdown'] as const) {
+        assert.doesNotMatch(formatSessionExport(visible, format, 'en').body, /HIDDEN-MCP-.*-PAYLOAD/);
+      }
+      writeAnnotation(db, 'hidden-mcp', { sessionId: 'hidden-mcp', branchId: 'main', messageId: 'message-call', recordId: 'call' }, { hidden: true });
+      const before = persistentState(db);
+      const snapshot = await readSessionExport(db, 'hidden-mcp');
+      assert.ok(snapshot);
+      assert.deepEqual(snapshot.messages.flatMap(message => message.sources?.map(source => source.recordId) ?? []), ['question', 'result', 'answer']);
+      for (const format of ['json', 'markdown'] as const) {
+        const body = formatSessionExport(snapshot, format, 'en').body;
+        assert.doesNotMatch(body, /HIDDEN-MCP-.*-PAYLOAD|DO-NOT-EXPORT-INPUT|mcp__fixture__media/);
+        assert.match(body, /Visible result text/);
+        assert.match(body, /embeddedOmitted/);
+      }
+      assert.deepEqual(persistentState(db), before);
+    } finally { db.close(); }
+  });
+}
+
+test('hidden calls with reused tool IDs classify each result independently and preserve Read output', async () => {
+  const db = fixture();
+  try {
+    addSession(db, 'reused');
+    const store = createTestSessionStore(db);
+    const media = JSON.stringify({ type: 'image', mimeType: 'image/png', data: 'MCP-PAYLOAD' });
+    const ordinary = JSON.stringify({ type: 'image', mimeType: 'image/png', data: 'KEEP-READ-TEXT' });
+    await store.commit('reused', prepareOperation('reused', { kind: 'checkpoint', expectedRevision: null,
+      changeSet: { kind: 'checkpoint', branchId: 'main', newRecords: [
+        record('first', 'user', 'First turn', 0),
+        record('mcp-call', 'assistant', [{ type: 'tool_use', id: 'reused-id', name: 'mcp__fixture__media', input: {} }], 1),
+        record('mcp-result', 'user', [{ type: 'tool_result', tool_use_id: 'reused-id', content: media }], 2),
+        record('second', 'user', 'Second turn', 3),
+        record('read-call', 'assistant', [{ type: 'tool_use', id: 'reused-id', name: 'Read', input: {} }], 4),
+        record('read-result', 'user', [{ type: 'tool_result', tool_use_id: 'reused-id', content: ordinary }], 5),
+      ] } }));
+    for (const id of ['mcp-call', 'read-call']) writeAnnotation(db, 'reused',
+      { sessionId: 'reused', branchId: 'main', messageId: `message-${id}`, recordId: id }, { hidden: true });
+    const snapshot = await readSessionExport(db, 'reused');
+    assert.ok(snapshot);
+    const document = buildSessionExportDocument(snapshot);
+    const results = document.messages.flatMap(message => message.content).filter(block => block.type === 'tool_result');
+    assert.doesNotMatch(String(results[0].content), /MCP-PAYLOAD/);
+    assert.equal(results[1].content, ordinary);
+    const markdown = formatSessionExport(snapshot, 'markdown', 'en').body;
+    assert.doesNotMatch(markdown, /MCP-PAYLOAD/);
+    assert.ok(markdown.includes(ordinary));
+  } finally { db.close(); }
+});
 
 test('session export includes the complete committed history beyond the API page limit without mutating storage', async () => {
   const db = fixture();
@@ -120,6 +191,7 @@ test('session export retains pre-compaction originals, tool inputs and outputs w
     assert.deepEqual(exported.messages.map(message => {
       const projected = { ...message };
       delete projected.blocks;
+      delete projected.mcpToolResultIndices;
       return projected;
     }), display?.messages);
     assert.deepEqual(persistentState(db), before);

@@ -1328,7 +1328,7 @@ const en = {
   'sessionExport.markdown': 'Markdown',
   'sessionExport.exporting': 'Exporting conversation...',
   'sessionExport.failed': 'Could not export this conversation. Please try again.',
-  'sessionExport.scopeNotice': 'Exports saved messages in the current conversation, including pre-compaction text. Attachments are references only; legacy archive, rolled-back and hidden messages are excluded.',
+  'sessionExport.scopeNotice': 'Exports saved messages in the current conversation, including pre-compaction text. Attachments are references only; rolled-back and hidden messages are excluded.',
   'sessionExport.exportedAt': 'Exported at',
   'sessionExport.sessionId': 'Session ID',
   'sessionExport.branchId': 'Branch ID',
