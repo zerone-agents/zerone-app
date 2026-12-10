@@ -76,23 +76,40 @@ function isCompactCommand(message: Message): boolean {
 /** A grouped projection supersedes only records it can identify completely. */
 function reconcileProjections(previous: Message[], incoming: Message[]): { previous: Message[]; incoming: Message[] } {
   const sourceKey = (source: NonNullable<Message['sources']>[number]) => JSON.stringify([
-    source.sessionId, source.branchId, source.messageId, source.recordId,
+    'sdk', source.sessionId, source.branchId, source.messageId, source.recordId,
   ]);
-  const isProjection = (message: Message) => message.role === 'assistant'
-    && !message.id.startsWith('temp-') && Boolean(message.sources?.length);
-  const groupsIn = (messages: Message[]) => messages.filter(message => isProjection(message) && message.sources!.length > 1)
-    .map(message => ({ message, sources: new Set(message.sources!.map(sourceKey)) }));
+  const identityCache = new Map<Message, Set<string>>();
+  const identities = (message: Message): Set<string> => {
+    const cached = identityCache.get(message);
+    if (cached) return cached;
+    if (message.role !== 'assistant' || message.id.startsWith('temp-')) {
+      const empty = new Set<string>();
+      identityCache.set(message, empty);
+      return empty;
+    }
+    // Older caches stored failed compaction as an unsourced event row. Its own
+    // durable ID can still be matched without fabricating an SDK source.
+    const events = message.runtimeEventIds ?? (!message.sources?.length && message.id.startsWith('event:') ? [message.id] : []);
+    const keys = new Set([
+      ...(message.sources ?? []).map(sourceKey),
+      ...events.map(id => JSON.stringify(['runtime', id])),
+    ]);
+    identityCache.set(message, keys);
+    return keys;
+  };
+  const groupsIn = (messages: Message[]) => messages.map(message => ({ message, sources: identities(message) }))
+    .filter(group => group.sources.size > 1);
   const covers = (group: ReturnType<typeof groupsIn>[number], message: Message) =>
     group.message.session_id === message.session_id
-    && message.sources!.every(source => group.sources.has(sourceKey(source)));
+    && identities(message).size > 0
+    && [...identities(message)].every(source => group.sources.has(source));
   const cachedGroups = groupsIn(previous);
   // A late partial page must not reintroduce rows already represented by a
   // larger cached group. Equal coverage still favors the incoming projection.
-  const authoritative = incoming.filter(message => !isProjection(message) || !cachedGroups.some(group =>
-    group.sources.size > new Set(message.sources!.map(sourceKey)).size && covers(group, message)));
+  const authoritative = incoming.filter(message => !cachedGroups.some(group =>
+    group.sources.size > identities(message).size && covers(group, message)));
   const incomingGroups = groupsIn(authoritative);
   const anchored = previous.map(message => {
-    if (!isProjection(message)) return message;
     const replacement = incomingGroups.find(group => covers(group, message));
     // Replacing in place supplies an order anchor even when the newer group ID
     // changed and a partial incoming page contains no other overlapping row.
