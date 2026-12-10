@@ -82,4 +82,4 @@ ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron ./node_modules/tsx/dist/cli.
 
 隔离生产服务的浏览器验收已覆盖：发送、刷新续聊、部分回答停止后刷新；文本附件卡片及用户正文在服务重启后保留；图片上传后的缩略图刷新后实际加载成功；TodoWrite 任务在刷新后悬停可见。附件展示仅隐藏与持久化元数据完全匹配的自动提示前缀，SDK 原始正文不变。模型仍为本机 fixture，不等同于真实云模型或打包桌面验收。
 
-本次接入只迁移已有功能。新增 JSON/Markdown 会话导出由 [#220](https://github.com/zerone-agents/zerone-app/issues/220) 跟踪，Telegram 真实收件由 [#221](https://github.com/zerone-agents/zerone-app/issues/221) 跟踪，两项均已移出本次验收范围。文件回退已决定不再提供：会话回退仅改变对话，SDK 文件快照生成与清理均关闭，已有文件和快照保持原样。
+本次接入只迁移已有功能。后续 [#220](https://github.com/zerone-agents/zerone-app/issues/220) 的 JSON/Markdown 会话导出见[导出范围与验证说明](session-export.md)，不追溯计入本次迁移验收。Telegram 真实收件由 [#221](https://github.com/zerone-agents/zerone-app/issues/221) 跟踪，仍不在本次验收范围。文件回退已决定不再提供：会话回退仅改变对话，SDK 文件快照生成与清理均关闭，已有文件和快照保持原样。
