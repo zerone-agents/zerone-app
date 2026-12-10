@@ -62,6 +62,11 @@ export function projectRecordSnapshot(appId:string,sid:string,bid:string,records
 export async function readAppHistory(db:Database.Database,appId:string,options:{limit?:number;cursor?:string;around?:string}={}) {
   assertSessionStoreReady(db);
   await prepareAppSessionAccess(db, appId);
+  return readAppHistorySnapshot(db, appId, options);
+}
+
+/** Synchronous read seam: callers must complete session admission first. */
+export function readAppHistorySnapshot(db:Database.Database,appId:string,options:{limit?:number;cursor?:string;around?:string}={}) {
   // One read transaction binds revision, grouping, annotations and bodies to
   // the same SQLite snapshot, including writes from another app process.
   return db.transaction(()=>{

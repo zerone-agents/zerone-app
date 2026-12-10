@@ -20,6 +20,7 @@ import { showToast } from '@/hooks/useToast';
 import { WindowControls } from '@/components/layout/WindowControls';
 import { cn } from '@/lib/utils';
 import { updateCachedSessionTitle } from '@/lib/session-cache';
+import { SessionExportMenu } from './SessionExportMenu';
 
 const sessionHasMemory = new Map<string, boolean>();
 
@@ -288,6 +289,8 @@ export function ChatToolbar({ children }: { children?: ReactNode }) {
             </TooltipContent>
           </Tooltip>
         )}
+
+        {sessionId && <SessionExportMenu key={sessionId} sessionId={sessionId} />}
 
         {canShowMemory && (() => {
           return (
