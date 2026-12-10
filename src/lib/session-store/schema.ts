@@ -1,7 +1,7 @@
 import type Database from 'better-sqlite3';
 import { searchTextSql } from './search-text';
 
-/** Additive schema only. Installing it never activates the new writer. */
+/** Installing/upgrading the schema never activates the new writer. */
 export function installSessionStoreSchema(db: Database.Database): void {
   const legacySearch = !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name IN ('sdk_history_search_insert','sdk_history_search_text_insert')").get();
   db.transaction(() => db.exec(`
@@ -137,8 +137,7 @@ export function installSessionStoreSchema(db: Database.Database): void {
     CREATE TABLE IF NOT EXISTS session_runtime_events (
       id TEXT PRIMARY KEY, app_session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
       generation_id TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('error','compact-failed')),
-      content TEXT NOT NULL, created_at TEXT NOT NULL,
-      UNIQUE(app_session_id,generation_id,kind)
+      content TEXT NOT NULL, created_at TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS sdk_background_generations (
       scope_id TEXT NOT NULL, generation_id TEXT NOT NULL,
@@ -182,4 +181,29 @@ export function installSessionStoreSchema(db: Database.Database): void {
       PRIMARY KEY (session_id, branch_id, message_id, record_id, block_id)
     );
   `))();
+  migrateRuntimeEventAttempts(db);
+}
+
+/** Legacy generations stored only their first failed compact attempt. */
+function migrateRuntimeEventAttempts(db: Database.Database): void {
+  db.transaction(() => {
+    const indexes = db.prepare("SELECT name FROM pragma_index_list('session_runtime_events') WHERE origin='u'").all() as { name: string }[];
+    const hasLegacyUnique = indexes.some(index => {
+      const columns = db.prepare('SELECT name FROM pragma_index_info(?) ORDER BY seqno').pluck().all(index.name);
+      return JSON.stringify(columns) === JSON.stringify(['app_session_id', 'generation_id', 'kind']);
+    });
+    if (hasLegacyUnique) {
+      db.exec(`CREATE TABLE session_runtime_events_replacement (
+        id TEXT PRIMARY KEY, app_session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+        generation_id TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('error','compact-failed')),
+        content TEXT NOT NULL, created_at TEXT NOT NULL
+      );
+      INSERT INTO session_runtime_events_replacement (rowid,id,app_session_id,generation_id,kind,content,created_at)
+        SELECT rowid,id,app_session_id,generation_id,kind,content,created_at FROM session_runtime_events;
+      DROP TABLE session_runtime_events;
+      ALTER TABLE session_runtime_events_replacement RENAME TO session_runtime_events;`);
+    }
+    db.exec(`CREATE INDEX IF NOT EXISTS session_runtime_events_generation
+      ON session_runtime_events(app_session_id,generation_id,created_at)`);
+  })();
 }

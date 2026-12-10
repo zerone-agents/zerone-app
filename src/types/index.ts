@@ -315,6 +315,10 @@ export interface Message {
   durationMs?: number;
   /** Exact SDK versions represented by this display unit; absent for runtime events. */
   sources?: import('../lib/session-store/types').MessageIdentity[];
+  /** App runtime events represented by this display unit; never SDK message identities. */
+  runtimeEventIds?: string[];
+  /** Source block offsets after interleaving UI-only runtime events; parallel to sources. */
+  sourceBlockOffsets?: number[];
   /** Last normal SDK message usable for fork. Null disables fork; undefined preserves legacy cache behavior. */
   forkSource?: import('../lib/session-store/types').MessageIdentity | null;
   id: string;

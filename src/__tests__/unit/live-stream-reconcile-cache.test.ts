@@ -267,6 +267,34 @@ describe('generation cache reconciliation', () => {
     assert.equal(getSessionCache('s'), base);
   });
 
+  it('recovers failed compaction into one work group across history and generation cache handoffs', async () => {
+    const user = message('u', 'Continue', 'user');
+    const work: Message = { ...message('work', 'Working'), sources: [{
+      sessionId: 'sdk-session', branchId: 'main', messageId: 'work-message', recordId: 'work-record',
+    }] };
+    const failure = message('event:failure', '[{"type":"compact","phase":"failed","error":"400"}]');
+    // The projection may retain its SDK-derived ID while gaining runtime events.
+    const grouped: Message = { ...work, runtimeEventIds: [failure.id], content: JSON.stringify([
+      { type: 'text', text: 'Working' }, { type: 'compact', phase: 'failed', error: '400' },
+    ]) };
+    const pending = message('temp-next', 'Next question', 'user');
+    const expected = [...JSON.parse(JSON.stringify([user, grouped])) as Message[], pending];
+    setSessionCache('s', { ...base, messages: [user, work, failure, pending] });
+    globalThis.fetch = (async input => Response.json(String(input).includes('generationId=')
+      ? { proof, messages: [grouped] }
+      : { messages: [user, work, failure], hasMore: false })) as typeof fetch;
+    await reconcileGenerationCache(proof, new AbortController().signal);
+    assert.deepEqual(getSessionCache('s')!.messages, expected);
+
+    globalThis.fetch = (async input => Response.json(String(input).includes('generationId=')
+      ? { proof, messages: [work, failure] }
+      : { messages: [user, grouped], hasMore: false })) as typeof fetch;
+    await reconcileGenerationCache(proof, new AbortController().signal);
+    await reconcileGenerationCache(proof, new AbortController().signal);
+    assert.deepEqual(getSessionCache('s')!.messages, expected,
+      'a stale split response must not remove the inline failure or restore its standalone card');
+  });
+
   it('does not consume the next identical question when an older failed generation reconciles late', async () => {
     const old = [message('a-user', '你好', 'user', 1), message('a-error', 'failed', 'error', 2)];
     const next = Object.assign(message('temp-b', '你好', 'user'), { _optimisticBaselineUserIds: ['a-user'] });

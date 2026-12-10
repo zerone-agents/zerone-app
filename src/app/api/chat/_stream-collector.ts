@@ -20,6 +20,7 @@ interface CollectorState {
   reasoningStartTime: number | null;
   tokenUsage: TokenUsage | undefined;
   assistantSdkUuid: string | null;
+  compactFailures: { error: string; createdAt: string }[];
 }
 
 function createState(): CollectorState {
@@ -32,6 +33,7 @@ function createState(): CollectorState {
     reasoningStartTime: null,
     tokenUsage: undefined,
     assistantSdkUuid: null,
+    compactFailures: [],
   };
 }
 
@@ -115,6 +117,10 @@ function handleCompactEvent(state: CollectorState, event: AgentRuntimeEvent): vo
   flushText(state);
   try {
     const compactData = JSON.parse(event.data) as CompactStreamPayload;
+    if (compactData.phase === 'failed') {
+      // Keep occurrence time separate from terminal persistence/retry time.
+      state.compactFailures.push({ error: compactData.error ?? '', createdAt: new Date().toISOString() });
+    }
     const existingIdx = state.contentBlocks.findIndex(
       (b) => b.type === 'compact' && !isTerminalCompactPhase(b.phase)
     );
@@ -260,8 +266,9 @@ async function persistGenerationWithRetry(sessionId: string, state: CollectorSta
     try {
       if (getDb() !== db) return;
       if (!db.prepare('SELECT 1 FROM chat_sessions WHERE id = ?').get(sessionId)) return;
-      const failed=state.contentBlocks.find(block=>block.type==='compact'&&block.phase==='failed');
-      if(failed?.type==='compact') recordCompactFailure(db,sessionId,generationId,failed.error??'');
+      for (const [attempt, failure] of state.compactFailures.entries()) {
+        recordCompactFailure(db,sessionId,generationId,failure.error,{attempt,createdAt:failure.createdAt});
+      }
       await settleStreamGeneration(sessionId,{generationId,terminalObserved:Promise.resolve(terminalSeq)},state.hasError?state.errorMessage:undefined);
       return;
     } catch (error) {

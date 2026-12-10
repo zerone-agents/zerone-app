@@ -77,7 +77,8 @@ export async function readSessionExport(db: Database.Database, appId: string): P
       const source = message.sources?.[0];
       if (source) {
         const record = requireRecord(db, source.sessionId, source.recordId);
-        if (message.sources?.length === 1 && record.kind !== 'summary' && typeof record.message.content === 'string') {
+        if (message.sources?.length === 1 && !message.runtimeEventIds?.length
+          && record.kind !== 'summary' && typeof record.message.content === 'string') {
           return message;
         }
       } else if (message.role !== 'assistant') {
@@ -89,8 +90,11 @@ export async function readSessionExport(db: Database.Database, appId: string): P
       if (!Array.isArray(blocks)) throw new Error('Invalid structured export message');
       let offset = 0;
       const mcpToolResultIndices: number[] = [];
-      for (const identity of message.sources ?? []) {
+      for (const [sourceIndex, identity] of (message.sources ?? []).entries()) {
         const record = requireRecord(db, identity.sessionId, identity.recordId);
+        // Runtime failures can be interleaved between SDK records. Their
+        // blocks must not shift MCP provenance onto an unrelated block.
+        offset = message.sourceBlockOffsets?.[sourceIndex] ?? offset;
         for (const index of mcpResults.get(identity.recordId) ?? []) mcpToolResultIndices.push(offset + index);
         // This mirrors projectRecordSnapshot: summaries and string content each
         // produce one block; structured records preserve their block positions.

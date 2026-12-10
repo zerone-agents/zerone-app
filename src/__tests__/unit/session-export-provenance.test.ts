@@ -4,10 +4,11 @@ import Database from 'better-sqlite3';
 import { prepareOperation, rebuildRollback, type MessageRecord } from '@zerone-agent/agent-sdk/store';
 import { initDb } from '../../lib/db/migrations';
 import { readSessionExport } from '../../lib/session-store/export';
-import { formatSessionExport } from '../../lib/session-export';
+import { buildSessionExportDocument, formatSessionExport } from '../../lib/session-export';
 import { writeAnnotation } from '../../lib/session-store/annotations';
 import { createTestSessionStore } from './helpers/session-store-fixture';
 import { registerNativeFixtureSessions } from './native-session-fixture';
+import { recordCompactFailure } from '../../lib/session-store/events';
 
 function fixture() {
   const db = new Database(':memory:');
@@ -167,3 +168,61 @@ test('reused IDs bind each result to its preceding call when a Read is followed 
     }
   } finally { db.close(); }
 });
+
+test('inline compact failures do not shift hidden MCP results out of export media filtering', async () => {
+  const db = fixture();
+  try {
+    addSession(db, 'failed-compact');
+    const store = createTestSessionStore(db);
+    const hiddenCall = call('hidden-mcp-before-failure', 'mcp__fixture__image', 1);
+    const records = [record('leading', 'assistant', 'Leading text.', 0), hiddenCall,
+      result('mcp-after-failure', 'MUST-OMIT-AFTER-COMPACT', 2), record('trailing', 'assistant', 'Trailing text.', 3)];
+    await store.commit('failed-compact', prepareOperation('failed-compact', { kind: 'checkpoint', expectedRevision: null,
+      changeSet: { kind: 'checkpoint', branchId: 'main', newRecords: records } }));
+    for (const [ordinal, item] of records.entries()) {
+      db.prepare('INSERT INTO sdk_generation_records VALUES (?,?,?,?,?,?)')
+        .run('failed-compact', 'generation', ordinal, 'failed-compact', 'main', item.recordId);
+    }
+    hide(db, 'failed-compact', 'main', hiddenCall);
+    recordCompactFailure(db, 'failed-compact', 'generation', 'Visible compact failure', {
+      createdAt: '2026-12-10T00:01:30.000Z',
+    });
+    const snapshot = await readSessionExport(db, 'failed-compact');
+    assert.ok(snapshot);
+    assert.equal(snapshot.messages.length, 1);
+    assert.deepEqual(snapshot.messages[0].blocks?.map(block => (block as { type: string }).type),
+      ['text', 'compact', 'tool_result', 'text']);
+    for (const format of ['json', 'markdown'] as const) {
+      const body = formatSessionExport(snapshot, format, 'en').body;
+      assert.doesNotMatch(body, /MUST-OMIT-AFTER-COMPACT|PRIVATE-|sourceBlockOffsets|mcpToolResultIndices/);
+      for (const text of ['Leading text.', 'Visible compact failure', 'Useful text', 'Trailing text.']) assert.ok(body.includes(text));
+    }
+  } finally { db.close(); }
+});
+
+for (const inlineFailure of [false, true]) {
+  test(`single JSON-looking SDK string remains literal when exported (inline failure=${inlineFailure})`, async () => {
+    const db = fixture();
+    try {
+      addSession(db, 'literal');
+      const store = createTestSessionStore(db);
+      const literal = '[{"type":"image","mimeType":"image/png","data":"KEEP-LITERAL-JSON-TEXT"}]';
+      const text = record('literal-answer', 'assistant', literal, 1);
+      await store.commit('literal', prepareOperation('literal', { kind: 'checkpoint', expectedRevision: null,
+        changeSet: { kind: 'checkpoint', branchId: 'main', newRecords: [text] } }));
+      if (inlineFailure) {
+        db.prepare('INSERT INTO sdk_generation_records VALUES (?,?,?,?,?,?)').run('literal', 'generation', 0, 'literal', 'main', text.recordId);
+        recordCompactFailure(db, 'literal', 'generation', 'Failure before answer', { createdAt: '2026-12-10T00:00:00.000Z' });
+      }
+      const snapshot = await readSessionExport(db, 'literal');
+      assert.ok(snapshot);
+      assert.equal(snapshot.messages.length, 1);
+      const document = buildSessionExportDocument(snapshot);
+      assert.deepEqual(document.messages[0].content, [
+        ...(inlineFailure ? [{ type: 'compact', phase: 'failed', error: 'Failure before answer' }] : []),
+        { type: 'text', text: literal },
+      ]);
+      assert.ok(formatSessionExport(snapshot, 'markdown', 'en').body.includes(literal));
+    } finally { db.close(); }
+  });
+}

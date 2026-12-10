@@ -194,3 +194,65 @@ it('persists partial assistant content followed by the original structured runti
   ]);
   assert.deepEqual(getMessages(sessionId).messages,[]);
 });
+
+it('retains every compact failure at its occurrence time across settlement retries', async t => {
+  const occurredAt = Date.parse('2026-12-10T00:00:00.000Z');
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: occurredAt });
+  const db = getDb();
+  const sessionId = crypto.randomUUID();
+  db.prepare('INSERT INTO chat_sessions(id) VALUES (?)').run(sessionId);
+  registerNativeFixtureSessions(db);
+  db.exec("UPDATE sdk_store_control SET cutover_state='active'");
+  const store = new StreamGenerationStore(db);
+  let controller!: ReadableStreamDefaultController<AgentRuntimeEvent>;
+  const { collectorStream, generation } = getStreamRegistry().register(sessionId, (_abort, generationId) =>
+    new ReadableStream<AgentRuntimeEvent>({
+      async start(streamController) {
+        const runtime = await createAppSessionRuntime(sessionId, generationId);
+        try {
+          const sid = runtime.agentOptions.sessionId!;
+          await runtime.run(() => appendSessionMessage(runtime.store, runtime.coordinator,
+            { appSessionId: sessionId, sessionId: sid, rootSessionId: sid },
+            { role: 'assistant', content: 'Working' }, true));
+        } finally { await runtime.close(); }
+        controller = streamController;
+      },
+    }), { sdkSessionId: '', lifecycle: store });
+  while (!controller) await new Promise<void>(resolve => setImmediate(resolve));
+  let unavailable = true;
+  const prepare = db.prepare;
+  t.mock.method(db, 'prepare', function(sql: string) {
+    if (unavailable && sql.startsWith('INSERT INTO sdk_generation_records')) {
+      throw Object.assign(new Error('simulated SQLite busy'), { code: 'SQLITE_BUSY' });
+    }
+    return prepare.call(db, sql);
+  });
+  const collecting = collectStreamResponse(collectorStream, sessionId, {}, undefined, generation);
+  const emit = async (data: object) => {
+    controller.enqueue({ type: 'compact', data: JSON.stringify(data) });
+    await new Promise<void>(resolve => setImmediate(resolve));
+  };
+  await emit({ phase: 'start' });
+  await emit({ phase: 'failed', error: 'first failure' });
+  t.mock.timers.tick(1000);
+  await emit({ phase: 'start' });
+  await emit({ phase: 'failed', error: 'second failure' });
+  // Finalization and its retry happen after the compact attempts themselves.
+  t.mock.timers.tick(1000);
+  controller.close();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(store.readPersistedGeneration(sessionId, generation.generationId), null);
+  unavailable = false;
+  t.mock.timers.tick(1000);
+  await collecting;
+  const events = db.prepare(`SELECT id, content, created_at FROM session_runtime_events
+    WHERE app_session_id=? AND kind='compact-failed' ORDER BY created_at,id`).all(sessionId) as
+    { id: string; content: string; created_at: string }[];
+  assert.equal(events.length, 2, 'settlement must retain both attempts, without retry duplicates');
+  assert.equal(new Set(events.map(event => event.id)).size, 2);
+  assert.deepEqual(events.map(event => JSON.parse(event.content)[0].error), ['first failure', 'second failure']);
+  assert.deepEqual(events.map(event => event.created_at), [
+    new Date(occurredAt).toISOString(), new Date(occurredAt + 1000).toISOString(),
+  ]);
+  assert.ok(store.readPersistedGeneration(sessionId, generation.generationId));
+});
