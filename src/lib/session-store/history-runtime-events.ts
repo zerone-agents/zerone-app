@@ -21,7 +21,7 @@ function isUserTurn(record: GenerationRecord): boolean {
 
 /** Bind UI-only failures to exact visible generation sources, never a nearby turn. */
 export function groupRuntimeEvents<T extends Group>(
-  db: Database.Database, appId: string, groups: T[], timestamps: ReadonlyMap<string, string>, events: SessionRuntimeEvent[],
+  db: Database.Database, appId: string, mainSessionId: string, groups: T[], timestamps: ReadonlyMap<string, string>, events: SessionRuntimeEvent[],
 ): { inline: Map<T, Message[]>; standalone: Message[] } {
   const inline = new Map<T, Message[]>();
   const standalone: Message[] = [];
@@ -31,6 +31,8 @@ export function groupRuntimeEvents<T extends Group>(
     if (event.kind === 'compact-failed') {
       let records = generations.get(event.generationId);
       if (!records) {
+        // A Task shares its parent's coordinator/generation, not its conversation.
+        // Exclude child turns before computing manual-command and Steer boundaries.
         records = db.prepare(`SELECT g.session_id,g.branch_id,g.record_id,r.message_id,r.kind,r.created_at,
           json_extract(r.message_json,'$.timestamp') AS timestamp,
           CASE WHEN json_type(r.message_json,'$.content')='array'
@@ -41,7 +43,7 @@ export function groupRuntimeEvents<T extends Group>(
           json_extract(r.message_json,'$.role') AS role FROM sdk_generation_records g
           JOIN sdk_message_records r ON r.record_id=g.record_id
           JOIN sdk_branch_records b ON b.session_id=g.session_id AND b.branch_id=g.branch_id AND b.record_id=g.record_id
-          WHERE g.app_session_id=? AND g.generation_id=? ORDER BY g.ordinal`).all(appId, event.generationId) as GenerationRecord[];
+          WHERE g.app_session_id=? AND g.generation_id=? AND g.session_id=? ORDER BY g.ordinal`).all(appId, event.generationId, mainSessionId) as GenerationRecord[];
         records.sort((a, b) => recordTime(a).localeCompare(recordTime(b)));
         generations.set(event.generationId, records);
       }

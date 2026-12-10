@@ -80,7 +80,7 @@ export function readAppHistorySnapshot(db:Database.Database,appId:string,options
     const revision=state.transcript_revision;
     const {groups,timestamps,inlineSummaryIds}=indexHistoryPage(db,sid,bid);
     type Entry={group:(typeof groups)[number];created_at:string}|{event:Message;created_at:string};
-    const events=groupRuntimeEvents(db,appId,groups,timestamps,readSessionEventEntries(db,appId));
+    const events=groupRuntimeEvents(db,appId,sid,groups,timestamps,readSessionEventEntries(db,appId));
     const entries:Entry[]=groups.map(group=>({group,created_at:[timestamps.get(group.sources[0].recordId)!,...(events.inline.get(group)??[]).map(event=>event.created_at)].sort()[0]}));
     for(const event of events.standalone) {
       const index=entries.findIndex(entry=>entry.created_at>event.created_at);
@@ -138,7 +138,7 @@ export function readGenerationMessages(db:Database.Database,appId:string,generat
       return [row.record_id,record.createdAt];
     }));
     const groups=messages.filter((message):message is ProjectedMessage=>Boolean(message.sources?.length));
-    const events=groupRuntimeEvents(db,appId,groups,timestamps,readSessionEventEntries(db,appId,generationId));
+    const events=groupRuntimeEvents(db,appId,sid,groups,timestamps,readSessionEventEntries(db,appId,generationId));
     const projected=messages.map(message=>{
       const failures=events.inline.get(message as ProjectedMessage)??[];
       if(!failures.length)return message;
