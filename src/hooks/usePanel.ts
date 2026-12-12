@@ -1,10 +1,12 @@
 "use client";
 
 import { createContext, useContext } from "react";
+import type { RightWorkspaceController } from "./useRightWorkspace";
 
 export type PanelContent = "files" | "tasks";
 
 export interface PanelContextValue {
+  rightWorkspace: RightWorkspaceController;
   chatListOpen: boolean;
   setChatListOpen: (open: boolean) => void;
   fileTreeOpen: boolean;

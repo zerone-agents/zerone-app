@@ -3,12 +3,14 @@ import { createRoot } from 'react-dom/client';
 import ChatSessionPage from '../../app/chat/[id]/page';
 import ChatLayout from '../../app/chat/layout';
 import { PanelContext, type PanelContextValue } from '../../hooks/usePanel';
+import { rightWorkspace } from './right-workspace-controller';
 import { I18nContext } from '../../components/layout/I18nProvider';
 import { translate } from '../../i18n';
 import { TooltipProvider } from '../../components/ui/tooltip';
 
 const noop = () => {};
 const defaults: PanelContextValue = {
+  rightWorkspace,
   chatListOpen: false, setChatListOpen: noop, fileTreeOpen: true, setFileTreeOpen: noop,
   previewOpen: false, setPreviewOpen: noop,
   workingDirectory: '', setWorkingDirectory: noop, workspaceDirectory: '', setWorkspaceDirectory: noop,

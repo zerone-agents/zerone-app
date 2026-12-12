@@ -22,6 +22,7 @@ import { navigateToNewChat } from "@/lib/new-chat-navigation";
 import { LAST_ACTIVE_SESSION_KEY } from '@/lib/navigation-state';
 import { persistNavigationSettings } from '@/lib/navigation-state-client';
 import { mayChangePreview } from '@/lib/preview-discard';
+import { useRightWorkspace } from '@/hooks/useRightWorkspace';
 
 
 const getPreviewOpenKey = (sid: string) => `zerone:preview-open:${sid}`;
@@ -35,7 +36,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const setPreviewDiscardGuard = useCallback((guard: (() => boolean) | null) => {
     previewDiscardGuard.current = guard;
   }, []);
-  const confirmPreviewNavigation = useCallback(() => previewDiscardGuard.current?.() ?? true, []);
+  const [sessionId, setSessionId] = useState("");
+  const rightWorkspace = useRightWorkspace(sessionId);
+  const { confirmNavigation } = rightWorkspace;
+  const confirmPreviewNavigation = useCallback(
+    () => (previewDiscardGuard.current?.() ?? true) && confirmNavigation(),
+    [confirmNavigation],
+  );
 
   useEffect(() => {
     const match = pathname.match(/^\/chat\/([^/]+)$/);
@@ -184,7 +191,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const [workingDirectory, setWorkingDirectory] = useState("");
   const [workspaceDirectory, setWorkspaceDirectory] = useState("");
-  const [sessionId, setSessionId] = useState("");
   const [sessionTitle, setSessionTitle] = useState("");
   const [streamingSessionId, setStreamingSessionId] = useState("");
   const [pendingApprovalSessionId, setPendingApprovalSessionId] = useState("");
@@ -297,6 +303,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const panelContextValue = useMemo(
     () => ({
+      rightWorkspace,
       chatListOpen,
       setChatListOpen,
       fileTreeOpen,
@@ -331,7 +338,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setFileTreeOverlayLocked,
       resolveBaseDir,
     }),
-    [chatListOpen, setChatListOpen, fileTreeOpen, setFileTreeOpen, previewOpen, setPreviewOpen, workingDirectory, workspaceDirectory, sessionId, sessionTitle, effectiveStreamingSessionId, pendingApprovalSessionId, previewFile, previewMode, previewRevision, setPreviewFile, setPreviewDiscardGuard, confirmPreviewNavigation, isUserBound, maxPreviewWidth, fileTreeOverlayVisible, fileTreeOverlayLocked, resolveBaseDir]
+    [rightWorkspace, chatListOpen, setChatListOpen, fileTreeOpen, setFileTreeOpen, previewOpen, setPreviewOpen, workingDirectory, workspaceDirectory, sessionId, sessionTitle, effectiveStreamingSessionId, pendingApprovalSessionId, previewFile, previewMode, previewRevision, setPreviewFile, setPreviewDiscardGuard, confirmPreviewNavigation, isUserBound, maxPreviewWidth, fileTreeOverlayVisible, fileTreeOverlayLocked, resolveBaseDir]
   );
 
   const streamingContextValue = useMemo(

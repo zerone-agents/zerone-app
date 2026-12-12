@@ -2,6 +2,7 @@ import { Suspense, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import ChatSessionPage from '../../app/chat/[id]/page';
 import { PanelContext, type PanelContextValue } from '../../hooks/usePanel';
+import { rightWorkspace } from './right-workspace-controller';
 import { I18nContext } from '../../components/layout/I18nProvider';
 import { translate } from '../../i18n';
 import { reconcileGenerationCache } from '../../lib/live-stream/reconcile-cache';
@@ -10,6 +11,7 @@ import { getSessionCache, setSessionCache } from '../../lib/session-cache';
 
 const noop = () => {};
 const panel: PanelContextValue = {
+  rightWorkspace,
   chatListOpen: false, setChatListOpen: noop, fileTreeOpen: false, setFileTreeOpen: noop,
   previewOpen: false, setPreviewOpen: noop,
   workingDirectory: '', setWorkingDirectory: noop, workspaceDirectory: '', setWorkspaceDirectory: noop,
