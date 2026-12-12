@@ -8,6 +8,7 @@ import os from 'os';
 import { randomBytes } from 'crypto';
 import { resolveWebSocketPort } from './server-port';
 import { TerminalManager } from './terminal-manager';
+import { registerMainRendererTerminalCleanup } from './main-renderer-terminal-cleanup';
 import { trySilentAuth, startLogin, handleLogout } from './auth-startup';
 import {
   getAccessToken,
@@ -973,9 +974,7 @@ function createWindow(url?: string) {
     }
   });
 
-  mainWindow.webContents.on('render-process-gone', (_event, details) => {
-    logGpuDiagnostic('main-window-render-process-gone', { details });
-  });
+  registerMainRendererTerminalCleanup(mainWindow.webContents, terminalManager, logGpuDiagnostic);
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url);
