@@ -11,8 +11,6 @@ export interface PanelContextValue {
   setFileTreeOpen: (open: boolean) => void;
   previewOpen: boolean;
   setPreviewOpen: (open: boolean) => void;
-  terminalOpen: boolean;
-  setTerminalOpen: (open: boolean) => void;
   workingDirectory: string;
   setWorkingDirectory: (dir: string) => void;
   workspaceDirectory: string;

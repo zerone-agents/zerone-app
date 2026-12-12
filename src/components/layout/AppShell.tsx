@@ -93,7 +93,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     localStorage.setItem('zerone:file-tree-open', String(open));
   }, []);
   const [previewOpen, setPreviewOpenRaw] = useState(false);
-  const [terminalOpen, setTerminalOpen] = useState(false);
   const [maxPreviewWidth, setMaxPreviewWidth] = useState(800);
   const [sidebarOverlayLocked, setSidebarOverlayLocked] = useState(false);
   const [sidebarOverlayVisible, setSidebarOverlayVisible] = useState(false);
@@ -304,8 +303,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setFileTreeOpen,
       previewOpen,
       setPreviewOpen,
-      terminalOpen,
-      setTerminalOpen,
       workingDirectory,
       setWorkingDirectory,
       workspaceDirectory,
@@ -334,7 +331,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setFileTreeOverlayLocked,
       resolveBaseDir,
     }),
-    [chatListOpen, setChatListOpen, fileTreeOpen, setFileTreeOpen, previewOpen, setPreviewOpen, terminalOpen, workingDirectory, workspaceDirectory, sessionId, sessionTitle, effectiveStreamingSessionId, pendingApprovalSessionId, previewFile, previewMode, previewRevision, setPreviewFile, setPreviewDiscardGuard, confirmPreviewNavigation, isUserBound, maxPreviewWidth, fileTreeOverlayVisible, fileTreeOverlayLocked, resolveBaseDir]
+    [chatListOpen, setChatListOpen, fileTreeOpen, setFileTreeOpen, previewOpen, setPreviewOpen, workingDirectory, workspaceDirectory, sessionId, sessionTitle, effectiveStreamingSessionId, pendingApprovalSessionId, previewFile, previewMode, previewRevision, setPreviewFile, setPreviewDiscardGuard, confirmPreviewNavigation, isUserBound, maxPreviewWidth, fileTreeOverlayVisible, fileTreeOverlayLocked, resolveBaseDir]
   );
 
   const streamingContextValue = useMemo(
