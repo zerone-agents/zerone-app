@@ -1,0 +1,54 @@
+export type WorkspaceTabKind = 'file' | 'browser' | 'terminal';
+export type FilePreviewMode = 'file' | 'diff';
+
+export interface FileTabState {
+  currentPath: string | null;
+  mode: FilePreviewMode;
+  revision: string | null;
+  treeVisible: boolean;
+}
+
+export type WorkspaceTab =
+  | { id: string; kind: 'file'; title: string; state: FileTabState }
+  | { id: string; kind: 'browser' | 'terminal'; title: string; state: Record<string, never> };
+
+export interface WorkspaceState {
+  open: boolean;
+  tabs: WorkspaceTab[];
+  activeTabId: string | null;
+  width: number;
+  fileTreeWidth: number;
+  previewWidth: number;
+}
+
+export interface WorkspaceSnapshot extends WorkspaceState {
+  version: 1;
+}
+
+export interface CreateTabOptions {
+  title?: string;
+  file?: Partial<FileTabState>;
+}
+
+export type WorkspaceAction =
+  | { type: 'workspace/open' }
+  | { type: 'workspace/close' }
+  | { type: 'workspace/toggle' }
+  | { type: 'workspace/restore'; state: WorkspaceState }
+  | { type: 'tab/create'; tab: WorkspaceTab }
+  | { type: 'tab/activate'; tabId: string }
+  | { type: 'tab/close'; tabId: string }
+  | { type: 'file/select'; tabId: string; path: string | null; mode: FilePreviewMode; revision: string | null }
+  | { type: 'file/tree-visible'; tabId: string; visible: boolean }
+  | { type: 'layout/width'; width: number }
+  | { type: 'layout/file-tree-width'; width: number }
+  | { type: 'layout/preview-width'; width: number };
+
+export const WORKSPACE_LIMITS = {
+  defaultWidth: 640,
+  minWidth: 320,
+  defaultFileTreeWidth: 240,
+  minFileTreeWidth: 200,
+  maxFileTreeWidth: 360,
+  minPreviewWidth: 280,
+} as const;
