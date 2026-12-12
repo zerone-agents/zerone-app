@@ -13,8 +13,13 @@ const MIN_HEIGHT = 120;
 const MAX_HEIGHT = 600;
 
 export function TerminalDrawer() {
-  const { terminalOpen, setTerminalOpen } = usePanel();
-  const terminal = useTerminal();
+  const { terminalOpen, setTerminalOpen, workingDirectory, sessionId } = usePanel();
+  const terminal = useTerminal({
+    tabId: "terminal-drawer",
+    sessionId,
+    cwd: workingDirectory,
+    active: terminalOpen,
+  });
   const { t } = useTranslation();
   const [height, setHeight] = useState(DEFAULT_HEIGHT);
 
@@ -66,7 +71,7 @@ export function TerminalDrawer() {
       {/* Terminal body */}
       <div className="h-[calc(100%-2.25rem-0.25rem)] overflow-hidden">
         {terminal.isElectron ? (
-          <TerminalInstance terminal={terminal} />
+          <TerminalInstance terminal={terminal} active={terminalOpen} />
         ) : (
           <div className="flex items-center justify-center h-full text-sm text-muted-foreground">
             {t('terminal.notAvailable')}
