@@ -44,6 +44,8 @@ export function useTerminal({ tabId, sessionId, cwd, active }: UseTerminalOption
   const onDataCallbackRef = useRef<((data: string) => void) | null>(null);
   const connectedRef = useRef(false);
   const creatingRef = useRef(false);
+  const lifecycleGenerationRef = useRef(0);
+  const lastTerminalTimestampRef = useRef(0);
 
   const clearSubscriptions = useCallback(() => {
     unsubDataRef.current?.();
@@ -75,19 +77,25 @@ export function useTerminal({ tabId, sessionId, cwd, active }: UseTerminalOption
     if (!api || !available || !active || !cwd || connectedRef.current || creatingRef.current) return;
 
     creatingRef.current = true;
+    const generation = lifecycleGenerationRef.current;
+    let id: string | null = null;
     try {
       if (terminalIdRef.current) await api.kill(terminalIdRef.current);
+      if (generation !== lifecycleGenerationRef.current) return;
+
       clearSubscriptions();
-      const id = `term-${sessionId}-${tabId}-${Date.now()}`;
+      const timestamp = Math.max(Date.now(), lastTerminalTimestampRef.current + 1);
+      lastTerminalTimestampRef.current = timestamp;
+      id = `term-${sessionId}-${tabId}-${timestamp}`;
       terminalIdRef.current = id;
       setError(null);
       setExited(false);
 
       unsubDataRef.current = api.onData((data) => {
-        if (data.id === id) onDataCallbackRef.current?.(data.data);
+        if (data.id === id && terminalIdRef.current === id) onDataCallbackRef.current?.(data.data);
       });
       unsubExitRef.current = api.onExit((data) => {
-        if (data.id === id) {
+        if (data.id === id && terminalIdRef.current === id) {
           connectedRef.current = false;
           setConnected(false);
           setExited(true);
@@ -95,10 +103,15 @@ export function useTerminal({ tabId, sessionId, cwd, active }: UseTerminalOption
       });
 
       await api.create({ id, cwd, cols, rows });
+      if (generation !== lifecycleGenerationRef.current || terminalIdRef.current !== id) {
+        await api.kill(id).catch(() => {});
+        return;
+      }
       connectedRef.current = true;
       creatingRef.current = false;
       setConnected(true);
     } catch (cause) {
+      if (generation !== lifecycleGenerationRef.current || terminalIdRef.current !== id) return;
       creatingRef.current = false;
       clearSubscriptions();
       terminalIdRef.current = null;
@@ -124,6 +137,8 @@ export function useTerminal({ tabId, sessionId, cwd, active }: UseTerminalOption
   const kill = useCallback(async () => {
     const api = getTerminalAPI();
     const id = terminalIdRef.current;
+    lifecycleGenerationRef.current++;
+    creatingRef.current = false;
     clearSubscriptions();
     terminalIdRef.current = null;
     connectedRef.current = false;
@@ -142,6 +157,10 @@ export function useTerminal({ tabId, sessionId, cwd, active }: UseTerminalOption
 
   useEffect(() => {
     return () => {
+      // Intentionally invalidate any create() that resolves after this lifecycle ends.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      lifecycleGenerationRef.current++;
+      creatingRef.current = false;
       clearSubscriptions();
       const id = terminalIdRef.current;
       terminalIdRef.current = null;

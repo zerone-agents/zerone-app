@@ -17,7 +17,11 @@ afterEach(async () => {
   else Reflect.deleteProperty(globalThis, 'window');
 });
 
-function installTerminalAPI(options: { available?: boolean; error?: string } = {}) {
+function installTerminalAPI(options: {
+  available?: boolean;
+  error?: string;
+  create?: (opts: { id: string; cwd: string; cols: number; rows: number }) => Promise<void>;
+} = {}) {
   const calls: string[] = [];
   const creates: Array<{ id: string; cwd: string; cols: number; rows: number }> = [];
   const writes: Array<{ id: string; data: string }> = [];
@@ -34,6 +38,7 @@ function installTerminalAPI(options: { available?: boolean; error?: string } = {
     create: async (opts: { id: string; cwd: string; cols: number; rows: number }) => {
       calls.push('create');
       creates.push(opts);
+      await options.create?.(opts);
     },
     write: (id: string, data: string) => {
       calls.push('write');
@@ -89,7 +94,19 @@ async function renderHarness(options: UseTerminalOptions) {
     update: async (next: UseTerminalOptions) => {
       await act(async () => { root.update(createElement(Harness, next)); });
     },
+    unmount: async () => {
+      roots.splice(roots.indexOf(root), 1);
+      await act(async () => { root.unmount(); });
+    },
   };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+  return { promise, resolve };
 }
 
 test('useTerminal creates only while active and kills on unmount', async () => {
@@ -162,6 +179,55 @@ test('useTerminal coalesces concurrent creation attempts', async () => {
     await Promise.all([harness.controller.create(80, 24), harness.controller.create(100, 30)]);
   });
   assert.equal(api.creates.length, 1);
+});
+
+test('useTerminal kills a deferred creation that resolves after unmount', async () => {
+  const creation = deferred<void>();
+  const api = installTerminalAPI({ create: () => creation.promise });
+  const harness = await renderHarness({ tabId: 'tab', sessionId: 'session', cwd: '/tmp', active: true });
+  let pending!: Promise<void>;
+
+  await act(async () => {
+    pending = harness.controller.create(80, 24);
+    await Promise.resolve();
+  });
+  assert.equal(api.creates.length, 1);
+  const id = api.creates[0].id;
+  assert.deepEqual(api.kills, []);
+
+  await harness.unmount();
+  assert.deepEqual(api.kills, [id]);
+
+  await act(async () => {
+    creation.resolve();
+    await pending;
+  });
+  assert.deepEqual(api.kills, [id, id]);
+  assert.equal(harness.controller.connected, false);
+});
+
+test('useTerminal keeps an explicit kill effective when deferred creation resolves', async () => {
+  const creation = deferred<void>();
+  const api = installTerminalAPI({ create: () => creation.promise });
+  const harness = await renderHarness({ tabId: 'tab', sessionId: 'session', cwd: '/tmp', active: true });
+  let pending!: Promise<void>;
+
+  await act(async () => {
+    pending = harness.controller.create(80, 24);
+    await Promise.resolve();
+  });
+  const id = api.creates[0].id;
+
+  await act(async () => { await harness.controller.kill(); });
+  assert.deepEqual(api.kills, [id]);
+  assert.equal(harness.controller.connected, false);
+
+  await act(async () => {
+    creation.resolve();
+    await pending;
+  });
+  assert.deepEqual(api.kills, [id, id]);
+  assert.equal(harness.controller.connected, false);
 });
 
 test('useTerminal owns its session-scoped PTY and routes only its events', async () => {
