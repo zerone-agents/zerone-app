@@ -1,4 +1,10 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'child_process';
+import {
+  createNodePtyFactory,
+  readTerminalCapabilities,
+  type PtyFactory,
+  type PtyProcess,
+  type TerminalCapabilities,
+} from './pty-loader';
 
 export interface TerminalCreateOptions {
   cwd: string;
@@ -8,33 +14,65 @@ export interface TerminalCreateOptions {
 }
 
 interface TerminalInstance {
-  process: ChildProcessWithoutNullStreams;
+  process: PtyProcess;
   cwd: string;
+  dataSubscription: { dispose: () => void };
+  exitSubscription: { dispose: () => void };
 }
 
-// TerminalManager — manages terminal processes.
-//
-// KNOWN LIMITATION: Uses child_process.spawn with stdio: 'pipe' instead of
-// a real PTY. This means:
-//  - resize() is a no-op (COLUMNS/LINES env vars are set at creation only)
-//  - Full-screen programs (vim, htop) won't render correctly
-//  - readline line-editing may behave differently
-//
-// TODO: Upgrade to a real PTY library for full support.
+// TerminalManager — manages real PTY processes and their subscriptions.
 export class TerminalManager {
   private terminals = new Map<string, TerminalInstance>();
   private onData: ((id: string, data: string) => void) | null = null;
   private onExit: ((id: string, code: number) => void) | null = null;
+  private readonly loadFactory: () => PtyFactory;
+  private factory: PtyFactory | null = null;
+  private capabilities: TerminalCapabilities | null = null;
 
-  setOnData(handler: (id: string, data: string) => void) {
-    this.onData = handler;
+  constructor(factory?: () => PtyFactory) {
+    this.loadFactory = factory ?? (() => {
+      const capabilities = readTerminalCapabilities();
+      if (!capabilities.available) {
+        throw new Error(capabilities.error ?? 'PTY unavailable');
+      }
+      return createNodePtyFactory();
+    });
   }
 
-  setOnExit(handler: (id: string, code: number) => void) {
+  getCapabilities(): TerminalCapabilities {
+    if (this.capabilities) return this.capabilities;
+    try {
+      this.factory = this.loadFactory();
+      this.capabilities = { available: true };
+    } catch (error) {
+      this.capabilities = {
+        available: false,
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
+    return this.capabilities;
+  }
+
+  setOnData(handler: (id: string, data: string) => void): () => void {
+    this.onData = handler;
+    return () => {
+      if (this.onData === handler) this.onData = null;
+    };
+  }
+
+  setOnExit(handler: (id: string, code: number) => void): () => void {
     this.onExit = handler;
+    return () => {
+      if (this.onExit === handler) this.onExit = null;
+    };
   }
 
   create(id: string, opts: TerminalCreateOptions): void {
+    const capabilities = this.getCapabilities();
+    if (!capabilities.available || !this.factory) {
+      throw new Error(capabilities.error ?? 'PTY unavailable');
+    }
+
     if (this.terminals.has(id)) {
       this.kill(id);
     }
@@ -53,59 +91,62 @@ export class TerminalManager {
     // Allow launching Zerone inside the terminal
     delete env.ZERONE;
 
-    const child = spawn(shell, shellArgs, {
+    const child = this.factory(shell, shellArgs, {
+      name: 'xterm-256color',
+      cols: opts.cols,
+      rows: opts.rows,
       cwd: opts.cwd,
       env,
-      stdio: ['pipe', 'pipe', 'pipe'],
+      useConpty: process.platform === 'win32',
     });
 
-    child.stdout.on('data', (data: Buffer) => {
-      this.onData?.(id, data.toString());
+    const dataSubscription = child.onData((data) => {
+      this.onData?.(id, data);
     });
 
-    child.stderr.on('data', (data: Buffer) => {
-      this.onData?.(id, data.toString());
-    });
-
-    child.on('exit', (code) => {
+    const exitSubscription = child.onExit(({ exitCode }) => {
+      if (this.terminals.get(id)?.process !== child) return;
       this.terminals.delete(id);
-      this.onExit?.(id, code ?? 0);
+      dataSubscription.dispose();
+      exitSubscription.dispose();
+      this.onExit?.(id, exitCode);
     });
 
-    child.on('error', (err) => {
-      console.error(`[terminal:${id}] error:`, err);
-      this.terminals.delete(id);
-      this.onExit?.(id, 1);
+    this.terminals.set(id, {
+      process: child,
+      cwd: opts.cwd,
+      dataSubscription,
+      exitSubscription,
     });
-
-    this.terminals.set(id, { process: child, cwd: opts.cwd });
   }
 
   write(id: string, data: string): void {
     const terminal = this.terminals.get(id);
     if (!terminal) return;
-    terminal.process.stdin.write(data);
+    terminal.process.write(data);
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  resize(id: string, _cols: number, _rows: number): void {
-    // With spawn (non-PTY), resize is a no-op.
-    // Would use pty.resize() with a real PTY library.
+  resize(id: string, cols: number, rows: number): void {
+    const terminal = this.terminals.get(id);
+    if (!terminal) return;
+    terminal.process.resize(cols, rows);
   }
 
   kill(id: string): void {
     const terminal = this.terminals.get(id);
     if (!terminal) return;
+    this.terminals.delete(id);
+    terminal.dataSubscription.dispose();
+    terminal.exitSubscription.dispose();
     try {
       terminal.process.kill();
     } catch {
       // already dead
     }
-    this.terminals.delete(id);
   }
 
   killAll(): void {
-    for (const [id] of this.terminals) {
+    for (const [id] of [...this.terminals]) {
       this.kill(id);
     }
   }

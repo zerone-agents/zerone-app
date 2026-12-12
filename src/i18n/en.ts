@@ -1086,6 +1086,8 @@ const en = {
   'terminal.title': 'Terminal',
   'terminal.close': 'Close terminal',
   'terminal.notAvailable': 'Terminal is only available in the desktop app',
+  'terminal.createFailed': 'Unable to start the terminal',
+  'terminal.retry': 'Retry',
 
   // Chat empty state
   'chat.empty.noDirectory': 'Select a project directory to get started',

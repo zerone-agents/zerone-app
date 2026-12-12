@@ -3,6 +3,8 @@
  * Exposed via contextBridge.exposeInMainWorld('electronAPI', ...) in electron/preload.ts.
  */
 
+import type { TerminalCapabilities } from '../../electron/pty-loader';
+
 interface ElectronInstallAPI {
   checkPrerequisites: () => Promise<{
     platform?: string;
@@ -46,6 +48,7 @@ interface ElectronTerminalAPI {
   write: (id: string, data: string) => void;
   resize: (id: string, cols: number, rows: number) => Promise<void>;
   kill: (id: string) => Promise<void>;
+  getCapabilities: () => Promise<TerminalCapabilities>;
   onData: (callback: (data: { id: string; data: string }) => void) => () => void;
   onExit: (callback: (data: { id: string; code: number }) => void) => () => void;
 }

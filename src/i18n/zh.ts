@@ -1083,6 +1083,8 @@ const zh: Record<TranslationKey, string> = {
   'terminal.title': '终端',
   'terminal.close': '关闭终端',
   'terminal.notAvailable': '终端仅在桌面应用中可用',
+  'terminal.createFailed': '无法启动终端',
+  'terminal.retry': '重试',
 
   // Chat empty state
   'chat.empty.noDirectory': '选择一个项目目录以开始',

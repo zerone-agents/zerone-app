@@ -27,6 +27,10 @@ extraResources:
     to: node_modules/sharp/
     filter:
       - "**/*"
+  - from: node_modules/node-pty/
+    to: node_modules/node-pty/
+    filter:
+      - "**/*"
   - from: node_modules/@img/
     to: node_modules/@img/
     filter:
@@ -83,6 +87,7 @@ extraResources:
       - "icon-template.*"
       - "icon-template@2x.*"
       - "icon-tray.*"
+afterPack: scripts/after-pack.mjs
 afterSign: scripts/after-sign.js
 afterAllArtifactBuild: scripts/sign-dmg.js
 asarUnpack:
@@ -91,6 +96,7 @@ asarUnpack:
   - "**/better-sqlite3/**"
   - "**/sharp/**"
   - "**/@img/**"
+  - "**/node-pty/**"
 mac:
   icon: build/icon.icon
   category: public.app-category.developer-tools

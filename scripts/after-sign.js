@@ -11,7 +11,7 @@
  * code signature.
  *
  * Ad-hoc signing order (inside-out):
- *   1. All native binaries (.node, .dylib, .so)
+ *   1. All native binaries (.node, .dylib, .so) and node-pty spawn-helper executables
  *   2. All Frameworks (*.framework)
  *   3. All Helper apps (*.app inside Frameworks/)
  *   4. The main .app bundle
@@ -75,9 +75,9 @@ function codesign(targetPath, identity = '-', options = {}) {
 }
 
 /**
- * Recursively collect all files matching the given extensions.
+ * Recursively collect files matching the given extensions or exact filenames.
  */
-function collectFiles(dir, extensions) {
+function collectFiles(dir, extensions, filenames = []) {
   const results = [];
   if (!fs.existsSync(dir)) return results;
 
@@ -89,10 +89,10 @@ function collectFiles(dir, extensions) {
       if (entry.name.endsWith('.app') || entry.name.endsWith('.framework')) {
         continue;
       }
-      results.push(...collectFiles(fullPath, extensions));
+      results.push(...collectFiles(fullPath, extensions, filenames));
     } else if (entry.isFile()) {
       const ext = path.extname(entry.name);
-      if (extensions.includes(ext)) {
+      if (extensions.includes(ext) || filenames.includes(entry.name)) {
         results.push(fullPath);
       }
     }
@@ -171,13 +171,13 @@ module.exports = async function afterSign(context) {
     signed++;
   };
 
-  // Step 1: Sign all native binaries (.node, .dylib, .so)
-  const nativeBinaries = collectFiles(contentsPath, ['.node', '.dylib', '.so']);
+  // Step 1: Sign all native binaries and extensionless node-pty spawn helpers.
+  const nativeBinaries = collectFiles(contentsPath, ['.node', '.dylib', '.so'], ['spawn-helper']);
   for (const bin of nativeBinaries) {
     doSign(bin);
   }
   if (nativeBinaries.length > 0) {
-    console.log(`[afterSign]   Signed ${nativeBinaries.length} native binaries (.node/.dylib/.so)`);
+    console.log(`[afterSign]   Signed ${nativeBinaries.length} native binaries (.node/.dylib/.so/spawn-helper)`);
   }
 
   // Step 2: Special case — ShipIt (must sign before Squirrel.framework)
