@@ -314,6 +314,17 @@ export function PreviewPanel({
     fileSearch.setOpen(true);
   }, [fileSearch]);
   useFileSearchShortcut(canSearchFile && active, openFileSearch, isWorkspaceMemory);
+  useEffect(() => {
+    if (!active) return;
+    document.body.dataset.searchSurface = 'file';
+    return () => {
+      // Only release the marker while this Tab still owns it; a marker claimed by
+      // another surface (e.g. ChatView sets 'chat') must be left untouched.
+      if (document.body.dataset.searchSurface === 'file') {
+        delete document.body.dataset.searchSurface;
+      }
+    };
+  }, [active]);
   return (
     <div
       className={`flex h-full shrink-0 overflow-hidden ${resizing ? '' : 'transition-[width] duration-200'}`}
