@@ -254,6 +254,26 @@ test('useTerminal resets ownership when tab or session identity changes', async 
   assert.match(api.creates[2].id, /^term-session-b-tab-b-\d+$/);
 });
 
+test('useTerminal keeps capability errors when ownership identity changes', async () => {
+  installTerminalAPI({ available: false, error: 'binding missing' });
+  const harness = await renderHarness({ tabId: 'tab-a', sessionId: 'session-a', cwd: '/repo', active: true });
+  await harness.update({ tabId: 'tab-b', sessionId: 'session-b', cwd: '/repo', active: true });
+  assert.equal(harness.controller.error, 'binding missing');
+});
+
+test('useTerminal distinguishes ownership identities that a joined key would collide', async () => {
+  const api = installTerminalAPI();
+  const harness = await renderHarness({ tabId: 'c', sessionId: 'a:b', cwd: '/repo', active: true });
+  await act(async () => { await harness.controller.create(80, 24); });
+  const firstId = api.creates[0].id;
+
+  await harness.update({ tabId: 'b:c', sessionId: 'a', cwd: '/repo', active: true });
+  assert.deepEqual(api.kills, [firstId]);
+  assert.equal(harness.controller.connected, false);
+  await act(async () => { await harness.controller.create(80, 24); });
+  assert.match(api.creates[1].id, /^term-a-b:c-\d+$/);
+});
+
 test('useTerminal owns its session-scoped PTY and routes only its events', async () => {
   const api = installTerminalAPI();
   const harness = await renderHarness({ tabId: 'tab', sessionId: 'session', cwd: '/project', active: true });

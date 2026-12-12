@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TerminalManager } from '../../../electron/terminal-manager';
-import type { PtyFactory, PtyProcess } from '../../../electron/pty-loader';
+import type { PtyProcess } from '../../../electron/pty-loader';
 
 interface FakePty {
   process: PtyProcess;
@@ -10,12 +10,20 @@ interface FakePty {
   dataDisposals: number;
   exitDisposals: number;
   kills: number;
+  writes: string[];
+  resizes: Array<[number, number]>;
 }
 
 function createFakePty(pid: number): FakePty {
   let dataHandler: ((data: string) => void) | null = null;
   let exitHandler: ((event: { exitCode: number; signal?: number }) => void) | null = null;
-  const state = { dataDisposals: 0, exitDisposals: 0, kills: 0 };
+  const state = {
+    dataDisposals: 0,
+    exitDisposals: 0,
+    kills: 0,
+    writes: [] as string[],
+    resizes: [] as Array<[number, number]>,
+  };
   const process: PtyProcess = {
     pid,
     onData: (callback) => {
@@ -24,10 +32,10 @@ function createFakePty(pid: number): FakePty {
     },
     onExit: (callback) => {
       exitHandler = callback;
-      return { dispose: () => { state.exitDisposals++; exitHandler = null; } };
+      return { dispose: () => { state.exitDisposals++; } };
     },
-    write: () => {},
-    resize: () => {},
+    write: (data) => { state.writes.push(data); },
+    resize: (cols, rows) => { state.resizes.push([cols, rows]); },
     kill: () => { state.kills++; },
   };
   return {
@@ -37,26 +45,21 @@ function createFakePty(pid: number): FakePty {
     get dataDisposals() { return state.dataDisposals; },
     get exitDisposals() { return state.exitDisposals; },
     get kills() { return state.kills; },
+    get writes() { return state.writes; },
+    get resizes() { return state.resizes; },
   };
 }
 
 test('TerminalManager writes, resizes, and kills the PTY instance', () => {
-  const calls: string[] = [];
-  const pty: PtyProcess = {
-    pid: 42,
-    onData: () => ({ dispose() {} }),
-    onExit: () => ({ dispose() {} }),
-    write: data => calls.push(`write:${data}`),
-    resize: (cols, rows) => calls.push(`resize:${cols}x${rows}`),
-    kill: () => calls.push('kill'),
-  };
-  const factory: PtyFactory = () => pty;
-  const manager = new TerminalManager(() => factory);
+  const fake = createFakePty(42);
+  const manager = new TerminalManager(() => () => fake.process);
   manager.create('one', { cwd: process.cwd(), cols: 80, rows: 24 });
   manager.write('one', 'pwd\n');
   manager.resize('one', 120, 40);
   manager.kill('one');
-  assert.deepEqual(calls, ['write:pwd\n', 'resize:120x40', 'kill']);
+  assert.deepEqual(fake.writes, ['pwd\n']);
+  assert.deepEqual(fake.resizes, [[120, 40]]);
+  assert.equal(fake.kills, 1);
 });
 
 test('TerminalManager reports unavailable when the factory throws', () => {
@@ -80,6 +83,7 @@ test('TerminalManager routes data and exit events and disposes on natural exit',
   assert.equal(fake.dataDisposals, 1);
   assert.equal(fake.exitDisposals, 1);
   manager.write('one', 'ignored');
+  assert.deepEqual(fake.writes, []);
 });
 
 test('TerminalManager kill disposes subscriptions and ignores late exit', () => {

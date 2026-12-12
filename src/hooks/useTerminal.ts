@@ -46,7 +46,7 @@ export function useTerminal({ tabId, sessionId, cwd, active }: UseTerminalOption
   const creatingRef = useRef(false);
   const lifecycleGenerationRef = useRef(0);
   const lastTerminalTimestampRef = useRef(0);
-  const identityRef = useRef(`${sessionId}:${tabId}`);
+  const ownershipIdentityRef = useRef({ sessionId, tabId });
 
   const clearSubscriptions = useCallback(() => {
     unsubDataRef.current?.();
@@ -75,6 +75,20 @@ export function useTerminal({ tabId, sessionId, cwd, active }: UseTerminalOption
 
   const create = useCallback(async (cols: number, rows: number) => {
     const api = getTerminalAPI();
+    const identityChanged = ownershipIdentityRef.current.sessionId !== sessionId
+      || ownershipIdentityRef.current.tabId !== tabId;
+    if (identityChanged) {
+      const previousId = terminalIdRef.current;
+      ownershipIdentityRef.current = { sessionId, tabId };
+      lifecycleGenerationRef.current++;
+      creatingRef.current = false;
+      clearSubscriptions();
+      terminalIdRef.current = null;
+      connectedRef.current = false;
+      setConnected(false);
+      setExited(false);
+      if (api && previousId) void api.kill(previousId).catch(() => {});
+    }
     if (!api || !available || !active || !cwd || connectedRef.current || creatingRef.current) return;
 
     creatingRef.current = true;
@@ -153,11 +167,10 @@ export function useTerminal({ tabId, sessionId, cwd, active }: UseTerminalOption
   }, [clearSubscriptions]);
 
   useEffect(() => {
-    const nextIdentity = `${sessionId}:${tabId}`;
-    if (identityRef.current === nextIdentity) return;
-    identityRef.current = nextIdentity;
+    if (ownershipIdentityRef.current.sessionId === sessionId
+      && ownershipIdentityRef.current.tabId === tabId) return;
+    ownershipIdentityRef.current = { sessionId, tabId };
     setExited(false);
-    setError(null);
     void kill();
   }, [kill, sessionId, tabId]);
 
