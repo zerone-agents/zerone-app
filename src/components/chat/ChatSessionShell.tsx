@@ -15,18 +15,44 @@ import { cn } from '@/lib/utils';
 
 const CONVERSATION_MIN_WIDTH = 320;
 const PREVIEW_MIN_WIDTH = 280;
+const PREVIEW_WIDTH_KEY = 'zerone:preview-width';
+const PREVIEW_DEFAULT_WIDTH = 480;
 
 /** The /chat layout survives changes to [id], keeping directory panels mounted. */
 export function ChatSessionShell({ children }: { children: ReactNode }) {
   const segment = useSelectedLayoutSegment();
   const isSession = segment !== null;
-  const { fileTreeOpen, previewOpen, previewFile, setPreviewFile, setMaxPreviewWidth,
+  const { fileTreeOpen, previewOpen, previewFile, previewMode, previewRevision, setPreviewFile,
+    setPreviewDiscardGuard, setMaxPreviewWidth,
     fileTreeOverlayVisible, setFileTreeOverlayVisible, fileTreeOverlayLocked, setFileTreeOverlayLocked,
-    workingDirectory, workspaceDirectory, resolveBaseDir } = usePanel();
+    workingDirectory, workspaceDirectory, sessionId, resolveBaseDir } = usePanel();
   const { t } = useTranslation();
   const [fileTreeCurrentWidth, setFileTreeCurrentWidth] = useState(() => {
     try { return parseInt(localStorage.getItem('zerone:file-tree-width') || '240', 10); } catch { return 240; }
   });
+  const [previewWidth, setPreviewWidth] = useState(() => {
+    if (typeof window === 'undefined') return PREVIEW_DEFAULT_WIDTH;
+    try {
+      const saved = localStorage.getItem(PREVIEW_WIDTH_KEY);
+      if (saved) return Math.max(PREVIEW_MIN_WIDTH, parseInt(saved, 10));
+    } catch {}
+    return PREVIEW_DEFAULT_WIDTH;
+  });
+  const handlePreviewWidthChange = useCallback((next: number) => {
+    const clamped = Math.max(PREVIEW_MIN_WIDTH, Math.min(800, next));
+    setPreviewWidth(clamped);
+    try { localStorage.setItem(PREVIEW_WIDTH_KEY, String(clamped)); } catch {}
+  }, []);
+  const handlePreviewOpenExternal = useCallback(() => {
+    if (!previewFile || !window.electronAPI?.preview?.open) return;
+    window.electronAPI.preview.open(previewFile, resolveBaseDir(previewFile), previewMode, sessionId || undefined);
+  }, [previewFile, previewMode, resolveBaseDir, sessionId]);
+  const handlePreviewOpenFile = useCallback((path: string) => { setPreviewFile(path); }, [setPreviewFile]);
+  const handlePreviewClose = useCallback(() => { setPreviewFile(null); }, [setPreviewFile]);
+  const handlePreviewDiscardGuard = useCallback(
+    (_tabId: string, guard: (() => boolean) | null) => setPreviewDiscardGuard(guard),
+    [setPreviewDiscardGuard],
+  );
   const [viewportWidth, setViewportWidth] = useState<number | null>(null);
   const [fileTreeOverlayFading, setFileTreeOverlayFading] = useState(false);
 
@@ -99,7 +125,23 @@ export function ChatSessionShell({ children }: { children: ReactNode }) {
       style={{ gridTemplateColumns: 'minmax(320px, 1fr) auto', gridTemplateRows: 'auto minmax(0, 1fr)' }}>
       {children}
       <div className="col-start-2 row-start-2 flex min-h-0 overflow-hidden">
-        <PreviewPanel open={previewOpen && !!previewFile} maxWidth={maxPreviewWidth} />
+        <PreviewPanel
+          tabId="legacy-preview"
+          sessionId={sessionId}
+          filePath={previewFile}
+          mode={previewMode}
+          revision={previewRevision}
+          baseDir={previewFile ? resolveBaseDir(previewFile) : undefined}
+          active={previewOpen && !!previewFile}
+          open={previewOpen && !!previewFile}
+          maxWidth={maxPreviewWidth}
+          width={previewWidth}
+          onWidthChange={handlePreviewWidthChange}
+          onOpenExternal={handlePreviewOpenExternal}
+          onOpenFile={handlePreviewOpenFile}
+          onClose={handlePreviewClose}
+          registerDiscardGuard={handlePreviewDiscardGuard}
+        />
         <ChatFilePanel open={fileTreeOpen} />
       </div>
       {(!fileTreeOpen || fileTreeOverlayVisible) && (

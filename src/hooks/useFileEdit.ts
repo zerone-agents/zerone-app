@@ -193,17 +193,19 @@ export function useFileEdit({ filePath, workingDirectory, secureMode = false, se
   }, [conflictVersion, saveWithVersion]);
 
   const handleExternalChange = useCallback(async () => {
-    if (!secureMode || saveInFlight.current) return;
+    if (saveInFlight.current) return;
     const sequence = ++externalSequence.current;
     const generation = editorGeneration.current;
     const targetPath = filePath;
     const targetSession = sessionId;
-    const current = () => sequence === externalSequence.current && generation === editorGeneration.current &&
-      targetPath === filePathRef.current && targetSession === sessionIdRef.current;
+    const current = () => sequence === externalSequence.current
+      && generation === editorGeneration.current
+      && targetPath === filePathRef.current
+      && targetSession === sessionIdRef.current;
     try {
       const result = await fetchContent(largeEditApprovedRef.current, false, current);
       if (!current()) return;
-      if (result.version === versionRef.current) return;
+      if (secureMode && result.version === versionRef.current) return;
       if (editContentRef.current !== editOriginalRef.current) {
         setConflictVersion(result.version ?? null);
         return;

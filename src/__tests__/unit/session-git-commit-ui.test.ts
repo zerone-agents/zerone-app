@@ -10,7 +10,7 @@ test('commit rows expand files and open revision diffs', () => {
   assert.match(panel, /expandedCommit/);
   assert.match(panel, /\/api\/git\/commit-files\?/);
   assert.match(panel, /setPreviewFile\(absPath, 'diff', commit\.hash\)/);
-  assert.match(preview, /searchParams\.set\('commit', previewRevision\)/);
-  assert.match(preview, /\[filePath, baseDir, previewMode, previewRevision, sessionId\]/);
+  assert.match(preview, /searchParams\.set\('commit', revision\)/);
+  assert.match(preview, /\[filePath, baseDir, mode, revision, sessionId\]/);
   assert.match(context, /previewRevision:\s*string \| null/);
 });

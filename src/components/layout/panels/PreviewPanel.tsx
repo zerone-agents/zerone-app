@@ -26,37 +26,62 @@ import { openLocalPath, parentLocalPath, relativeLocalPath } from '@/lib/open-lo
 import { previewCopyContent } from '@/lib/preview-copy-content';
 import { usePreviewSourceState } from '@/hooks/usePreviewSourceState';
 import { usePreviewOperationIdentity } from '@/hooks/usePreviewOperationIdentity';
+import type { FilePreviewMode } from '@/lib/workspace/types';
 const UNIFIED_PREVIEW = process.env.NEXT_PUBLIC_UNIFIED_PREVIEW === '1'; const PREVIEW_MIN_WIDTH = 280;
-const PREVIEW_WIDTH_KEY = "zerone:preview-width";
-const PREVIEW_DEFAULT_WIDTH = 480;
 const MD_RENDER_LINE_LIMIT = 2000;
-export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: number }) {
+
+export interface FileTabPreviewProps {
+  tabId: string;
+  sessionId: string;
+  filePath: string | null;
+  mode: FilePreviewMode;
+  revision: string | null;
+  baseDir?: string;
+  active: boolean;
+  open: boolean;
+  maxWidth: number;
+  width: number;
+  onWidthChange: (width: number) => void;
+  onOpenExternal: () => void;
+  onOpenFile: (path: string) => void;
+  onClose: () => void;
+  registerDiscardGuard: (tabId: string, guard: (() => boolean) | null) => void;
+}
+
+export function PreviewPanel({
+  tabId,
+  sessionId,
+  filePath: filePathProp,
+  mode,
+  revision,
+  baseDir,
+  active,
+  open,
+  maxWidth,
+  width,
+  onWidthChange,
+  onOpenExternal,
+  onOpenFile,
+  onClose,
+  registerDiscardGuard,
+}: FileTabPreviewProps) {
   const { resolvedTheme } = useTheme();
-  const { workingDirectory, sessionId, resolveBaseDir, previewFile, previewMode, previewRevision, setPreviewFile, setPreviewDiscardGuard } = usePanel();
+  const { workingDirectory } = usePanel();
   const { t } = useTranslation();
-  const isDark = resolvedTheme === "dark"; const isDiff = previewMode === "diff";
+  const isDark = resolvedTheme === "dark"; const isDiff = mode === "diff";
   const [preview, setPreview] = useState<FilePreviewType | null>(null);
   const [diffResponse, setDiffResponse] = useState<GitFileDiffResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false); const [sourceRevision, setSourceRevision] = useState(0);
-  const [width, setWidthRaw] = useState(() => {
-    if (typeof window === "undefined") return PREVIEW_DEFAULT_WIDTH;
-    try {
-      const saved = localStorage.getItem(PREVIEW_WIDTH_KEY);
-      if (saved) return Math.max(PREVIEW_MIN_WIDTH, parseInt(saved, 10));
-    } catch {}
-    return PREVIEW_DEFAULT_WIDTH;
-  });
   const [resizing, setResizing] = useState(false);
   const [renderedViewMode, setRenderedViewMode] = useState<'preview' | 'source'>('preview');
   const [mdAutoSource, setMdAutoSource] = useState(false); // banner visible?
   const [isWorkspaceMemoryEditing, setIsWorkspaceMemoryEditing] = useState(false);
-  const filePath = previewFile || "";
+  const filePath = filePathProp || "";
   const sourceState = usePreviewSourceState(sessionId, filePath, sourceRevision);
   const isWorkspaceMemory = /[\\/]\.zerone[\\/]memories[\\/]\.workspaces[\\/]/.test(filePath) && filePath.endsWith('.md');
-  const baseDir = resolveBaseDir(filePath);
-  const capturePreviewOperation = usePreviewOperationIdentity(JSON.stringify([sessionId, filePath, baseDir, previewMode, previewRevision]));
+  const capturePreviewOperation = usePreviewOperationIdentity(JSON.stringify([tabId, sessionId, filePath, baseDir, mode, revision]));
   const previewLoadSequence = useRef(0);
   const {
     editMode,
@@ -104,24 +129,12 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     return () => clearTimeout(timer);
   }, [open]);
 
-  const effectiveMax = Math.max(PREVIEW_MIN_WIDTH, maxWidth ?? 800);
-
-  useEffect(() => {
-    setWidthRaw((w) => Math.min(w, effectiveMax));
-  }, [effectiveMax]);
-
-  const setWidth = useCallback((next: number | ((prev: number) => number)) => {
-    setWidthRaw((prev) => {
-      const w = typeof next === "function" ? next(prev) : next;
-      const clamped = Math.max(PREVIEW_MIN_WIDTH, Math.min(800, w));
-      try { localStorage.setItem(PREVIEW_WIDTH_KEY, String(clamped)); } catch {}
-      return clamped;
-    });
-  }, []);
+  const effectiveMax = Math.max(PREVIEW_MIN_WIDTH, maxWidth);
+  const visibleWidth = Math.max(PREVIEW_MIN_WIDTH, Math.min(width, effectiveMax));
 
   const handleResize = useCallback((delta: number) => {
-    setWidth((w) => Math.min(effectiveMax, Math.max(PREVIEW_MIN_WIDTH, w - delta)));
-  }, [effectiveMax, setWidth]);
+    onWidthChange(Math.min(effectiveMax, Math.max(PREVIEW_MIN_WIDTH, visibleWidth - delta)));
+  }, [effectiveMax, onWidthChange, visibleWidth]);
 
   const handleResizeStart = useCallback(() => {
     setResizing(true);
@@ -147,7 +160,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
         const resolvedPath = path.resolve(base, filePath);
         const relPath = path.relative(base, resolvedPath);
         const searchParams = new URLSearchParams({ dir: base, path: relPath });
-        if (previewRevision) searchParams.set('commit', previewRevision);
+        if (revision) searchParams.set('commit', revision);
         const res = await fetch(`/api/git/diff?${searchParams.toString()}`);
         if (!isCurrent()) { await res.body?.cancel().catch(() => {}); return; }
         if (!res.ok) {
@@ -173,16 +186,16 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     } finally {
       if (isCurrent()) setLoading(false);
     }
-  }, [filePath, baseDir, isDiff, previewRevision, capturePreviewOperation]);
+  }, [filePath, baseDir, isDiff, revision, capturePreviewOperation]);
 
   useFileWatcher({
     filePath,
     baseDir,
     onChange: () => {
-      if (UNIFIED_PREVIEW && editMode) { void handleExternalChange(); return; }
+      if (editMode) { void handleExternalChange(); return; }
       setSourceRevision(value => value + 1); void loadPreview();
     },
-    enabled: !!filePath && !isDiff && (!editMode || UNIFIED_PREVIEW),
+    enabled: !!filePath && !isDiff,
   });
 
   useEffect(() => {
@@ -211,7 +224,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     resetEditState();
     loadPreview();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filePath, baseDir, previewMode, previewRevision, sessionId]);
+  }, [filePath, baseDir, mode, revision, sessionId]);
 
   useEffect(() => {
     if (UNIFIED_PREVIEW || isWorkspaceMemory || !preview || preview.type !== 'text') return;
@@ -234,9 +247,9 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
   const mayDiscard = useCallback(() => confirmPreviewDiscard(dirty, () => window.confirm(t('preview.discardChanges'))), [dirty, t]);
 
   useEffect(() => {
-    setPreviewDiscardGuard(mayDiscard);
-    return () => setPreviewDiscardGuard(null);
-  }, [mayDiscard, setPreviewDiscardGuard]);
+    registerDiscardGuard(tabId, mayDiscard);
+    return () => registerDiscardGuard(tabId, null);
+  }, [mayDiscard, registerDiscardGuard, tabId]);
 
   const handleSaveWrapper = async () => {
     const isCurrent = capturePreviewOperation();
@@ -261,10 +274,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
 
   const handleOpenInFileManager = () => openLocalPath(parentLocalPath(filePath));
   const handleOpenInNewWindow = () => {
-    if (window.electronAPI?.preview?.open) {
-      if (!setPreviewFile(null)) return;
-      window.electronAPI.preview.open(filePath, baseDir, previewMode, sessionId || undefined);
-    }
+    onOpenExternal();
   };
 
   const isRenderableFile = UNIFIED_PREVIEW ? sourceState.editable : preview?.type === 'text' && isRenderable(filePath);
@@ -303,17 +313,17 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     }
     fileSearch.setOpen(true);
   }, [fileSearch]);
-  useFileSearchShortcut(canSearchFile, openFileSearch, isWorkspaceMemory);
+  useFileSearchShortcut(canSearchFile && active, openFileSearch, isWorkspaceMemory);
   return (
     <div
       className={`flex h-full shrink-0 overflow-hidden ${resizing ? '' : 'transition-[width] duration-200'}`}
-      style={{ width: expanded ? width : 0 }}
+      style={{ width: expanded ? visibleWidth : 0 }}
     >
       {open && <ResizeHandle side="left" onResize={handleResize} onResizeStart={handleResizeStart} onResizeEnd={handleResizeEnd} />}
       <div
         className="relative flex h-full flex-1 flex-col overflow-hidden border-l border-border/40 bg-background transition-opacity duration-200"
-        style={{ width, minWidth: width, opacity: contentOpacity }}
-        onPointerDown={() => { document.body.dataset.searchSurface = 'file'; }}
+        style={{ width: visibleWidth, minWidth: visibleWidth, opacity: contentOpacity }}
+        onPointerDown={() => { if (active) document.body.dataset.searchSurface = 'file'; }}
       >
         {/* Header */}
         <div className="flex shrink-0 items-center gap-1 pl-3 pr-2 py-1.5">
@@ -448,7 +458,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
             </PopoverContent>
           </Popover>}
 
-          <Button variant="ghost" size="icon-sm" className="h-7 w-7" onClick={() => { setPreviewFile(null); }}>
+          <Button variant="ghost" size="icon-sm" className="h-7 w-7" onClick={onClose}>
             <X size={14} />
             <span className="sr-only">{t('preview.closePreview')}</span>
           </Button>
@@ -501,7 +511,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
           ) : fileSearch.open && canSearchFile ? (
             <EditView key={`${filePath}-search`} content={searchableText} language={UNIFIED_PREVIEW ? sourceState.language : preview?.language} isDark={isDark} onChange={() => {}} readOnly searchRanges={fileSearch.ranges} activeSearchIndex={fileSearch.index} />
           ) : UNIFIED_PREVIEW && !isDiff ? (
-            <SecureFilePreview sessionId={sessionId} filePath={filePath} revision={sourceRevision} onOpenInDefault={handleOpenInDefault} onOpenInFileManager={handleOpenInFileManager} onEditableChange={sourceState.onEditableChange} onTextChange={sourceState.onTextChange} onLanguageChange={sourceState.onLanguageChange} onOpenFile={target => { setPreviewFile(target); }} />
+            <SecureFilePreview sessionId={sessionId} filePath={filePath} revision={sourceRevision} onOpenInDefault={handleOpenInDefault} onOpenInFileManager={handleOpenInFileManager} onEditableChange={sourceState.onEditableChange} onTextChange={sourceState.onTextChange} onLanguageChange={sourceState.onLanguageChange} onOpenFile={onOpenFile} />
           ) : editLoading ? (
             <div className="flex items-center justify-center py-12">
               <SpinnerGap size={20} className="animate-spin text-muted-foreground" />
