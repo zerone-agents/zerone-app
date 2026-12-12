@@ -1647,7 +1647,15 @@ app.whenReady().then(async () => {
     mainWindow?.webContents.send('terminal:exit', { id, code });
   });
 
+  ipcMain.handle('terminal:capabilities', async () => terminalManager.getCapabilities());
+
   ipcMain.handle('terminal:create', async (_event, opts: { id: string; cwd: string; cols: number; rows: number }) => {
+    if (typeof opts.id !== 'string' || !opts.id || typeof opts.cwd !== 'string' || !opts.cwd) {
+      throw new Error('Invalid terminal identity or working directory');
+    }
+    if (!Number.isInteger(opts.cols) || !Number.isInteger(opts.rows) || opts.cols <= 0 || opts.rows <= 0) {
+      throw new Error('Invalid terminal dimensions');
+    }
     terminalManager.create(opts.id, {
       cwd: opts.cwd,
       cols: opts.cols,
@@ -1661,6 +1669,12 @@ app.whenReady().then(async () => {
   });
 
   ipcMain.handle('terminal:resize', async (_event, data: { id: string; cols: number; rows: number }) => {
+    if (typeof data.id !== 'string' || !data.id) {
+      throw new Error('Invalid terminal identity');
+    }
+    if (!Number.isInteger(data.cols) || !Number.isInteger(data.rows) || data.cols <= 0 || data.rows <= 0) {
+      throw new Error('Invalid terminal dimensions');
+    }
     terminalManager.resize(data.id, data.cols, data.rows);
   });
 

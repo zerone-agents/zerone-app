@@ -80,6 +80,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('terminal:resize', { id, cols, rows }),
     kill: (id: string) =>
       ipcRenderer.invoke('terminal:kill', id),
+    getCapabilities: () => ipcRenderer.invoke('terminal:capabilities'),
     onData: (callback: (data: { id: string; data: string }) => void) => {
       const listener = (_event: unknown, data: { id: string; data: string }) => callback(data);
       ipcRenderer.on('terminal:data', listener);
