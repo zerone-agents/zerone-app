@@ -87,6 +87,7 @@ extraResources:
       - "icon-template.*"
       - "icon-template@2x.*"
       - "icon-tray.*"
+afterPack: scripts/after-pack.mjs
 afterSign: scripts/after-sign.js
 afterAllArtifactBuild: scripts/sign-dmg.js
 asarUnpack:

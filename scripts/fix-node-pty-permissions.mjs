@@ -12,10 +12,9 @@ function makeExecutable(helperPath) {
   return 1;
 }
 
-export function fixNodePtyPermissions(nodeModulesDir, platform = process.platform) {
+export function fixNodePtyPermissions(packageDir, platform = process.platform) {
   if (platform !== 'darwin') return 0;
 
-  const packageDir = path.join(nodeModulesDir, 'node-pty');
   let repaired = 0;
 
   const prebuildsDir = path.join(packageDir, 'prebuilds');
@@ -32,8 +31,8 @@ export function fixNodePtyPermissions(nodeModulesDir, platform = process.platfor
 
 const invokedPath = process.argv[1] ? pathToFileURL(path.resolve(process.argv[1])).href : null;
 if (invokedPath === import.meta.url) {
-  const nodeModulesDir = fileURLToPath(new URL('../node_modules', import.meta.url));
-  const repaired = fixNodePtyPermissions(nodeModulesDir);
+  const packageDir = fileURLToPath(new URL('../node_modules/node-pty', import.meta.url));
+  const repaired = fixNodePtyPermissions(packageDir);
   if (repaired > 0) {
     console.log(`[node-pty] Repaired execute permissions on ${repaired} spawn-helper file(s)`);
   }

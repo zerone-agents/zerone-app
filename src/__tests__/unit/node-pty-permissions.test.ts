@@ -6,19 +6,19 @@ import test from 'node:test';
 
 import { fixNodePtyPermissions } from '../../../scripts/fix-node-pty-permissions.mjs';
 
-function withNodeModulesFixture(run: (nodeModulesDir: string) => void): void {
+function withNodePtyFixture(run: (packageDir: string) => void): void {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-node-pty-permissions-'));
-  const nodeModulesDir = path.join(tempRoot, 'node_modules');
+  const packageDir = path.join(tempRoot, 'node-pty');
 
   try {
-    run(nodeModulesDir);
+    run(packageDir);
   } finally {
     fs.rmSync(tempRoot, { recursive: true, force: true });
   }
 }
 
-function writeHelper(relativePath: string, nodeModulesDir: string): string {
-  const helperPath = path.join(nodeModulesDir, 'node-pty', relativePath);
+function writeHelper(relativePath: string, packageDir: string): string {
+  const helperPath = path.join(packageDir, relativePath);
   fs.mkdirSync(path.dirname(helperPath), { recursive: true });
   fs.writeFileSync(helperPath, 'spawn-helper');
   fs.chmodSync(helperPath, 0o644);
@@ -26,20 +26,20 @@ function writeHelper(relativePath: string, nodeModulesDir: string): string {
 }
 
 test('node-pty permission repair makes prebuild and release helpers executable idempotently', () => {
-  withNodeModulesFixture((nodeModulesDir) => {
+  withNodePtyFixture((packageDir) => {
     const helpers = [
-      writeHelper(path.join('prebuilds', 'darwin-arm64', 'spawn-helper'), nodeModulesDir),
-      writeHelper(path.join('prebuilds', 'darwin-x64', 'spawn-helper'), nodeModulesDir),
-      writeHelper(path.join('build', 'Release', 'spawn-helper'), nodeModulesDir),
+      writeHelper(path.join('prebuilds', 'darwin-arm64', 'spawn-helper'), packageDir),
+      writeHelper(path.join('prebuilds', 'darwin-x64', 'spawn-helper'), packageDir),
+      writeHelper(path.join('build', 'Release', 'spawn-helper'), packageDir),
     ];
 
-    fixNodePtyPermissions(nodeModulesDir, 'darwin');
+    fixNodePtyPermissions(packageDir, 'darwin');
 
     for (const helperPath of helpers) {
       assert.equal(fs.statSync(helperPath).mode & 0o777, 0o755);
     }
 
-    fixNodePtyPermissions(nodeModulesDir, 'darwin');
+    fixNodePtyPermissions(packageDir, 'darwin');
 
     for (const helperPath of helpers) {
       assert.equal(fs.statSync(helperPath).mode & 0o777, 0o755);
@@ -48,24 +48,24 @@ test('node-pty permission repair makes prebuild and release helpers executable i
 });
 
 test('node-pty permission repair tolerates missing packages and helpers', () => {
-  withNodeModulesFixture((nodeModulesDir) => {
-    assert.doesNotThrow(() => fixNodePtyPermissions(nodeModulesDir, 'darwin'));
+  withNodePtyFixture((packageDir) => {
+    assert.doesNotThrow(() => fixNodePtyPermissions(packageDir, 'darwin'));
 
-    fs.mkdirSync(path.join(nodeModulesDir, 'node-pty', 'prebuilds', 'darwin-arm64'), {
+    fs.mkdirSync(path.join(packageDir, 'prebuilds', 'darwin-arm64'), {
       recursive: true,
     });
-    assert.doesNotThrow(() => fixNodePtyPermissions(nodeModulesDir, 'darwin'));
+    assert.doesNotThrow(() => fixNodePtyPermissions(packageDir, 'darwin'));
   });
 });
 
 test('node-pty permission repair is a no-op outside macOS', () => {
-  withNodeModulesFixture((nodeModulesDir) => {
+  withNodePtyFixture((packageDir) => {
     const helperPath = writeHelper(
       path.join('prebuilds', 'linux-x64', 'spawn-helper'),
-      nodeModulesDir,
+      packageDir,
     );
 
-    fixNodePtyPermissions(nodeModulesDir, 'linux');
+    fixNodePtyPermissions(packageDir, 'linux');
 
     assert.equal(fs.statSync(helperPath).mode & 0o777, 0o644);
   });
