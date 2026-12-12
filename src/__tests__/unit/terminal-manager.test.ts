@@ -6,7 +6,7 @@ import type { PtyProcess } from '../../../electron/pty-loader';
 interface FakePty {
   process: PtyProcess;
   emitData: (data: string) => void;
-  emitExit: (exitCode: number) => void;
+  emitExit: (exitCode: number) => boolean;
   dataDisposals: number;
   exitDisposals: number;
   kills: number;
@@ -41,7 +41,11 @@ function createFakePty(pid: number): FakePty {
   return {
     process,
     emitData: (data) => dataHandler?.(data),
-    emitExit: (exitCode) => exitHandler?.({ exitCode }),
+    emitExit: (exitCode) => {
+      if (!exitHandler) return false;
+      exitHandler({ exitCode });
+      return true;
+    },
     get dataDisposals() { return state.dataDisposals; },
     get exitDisposals() { return state.exitDisposals; },
     get kills() { return state.kills; },
@@ -93,7 +97,7 @@ test('TerminalManager kill disposes subscriptions and ignores late exit', () => 
   manager.setOnExit((_, code) => exits.push(code));
   manager.create('one', { cwd: process.cwd(), cols: 80, rows: 24 });
   manager.kill('one');
-  fake.emitExit(1);
+  assert.equal(fake.emitExit(1), true);
   assert.equal(fake.dataDisposals, 1);
   assert.equal(fake.exitDisposals, 1);
   assert.deepEqual(exits, []);
@@ -109,9 +113,9 @@ test('TerminalManager replacement ignores a stale exit from the previous process
   manager.setOnExit((_, code) => exits.push(code));
   manager.create('one', { cwd: process.cwd(), cols: 80, rows: 24 });
   manager.create('one', { cwd: process.cwd(), cols: 80, rows: 24 });
-  first.emitExit(1);
+  assert.equal(first.emitExit(1), true);
   assert.deepEqual(exits, []);
-  second.emitExit(0);
+  assert.equal(second.emitExit(0), true);
   assert.deepEqual(exits, [0]);
 });
 
