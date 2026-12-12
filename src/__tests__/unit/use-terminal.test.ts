@@ -230,6 +230,30 @@ test('useTerminal keeps an explicit kill effective when deferred creation resolv
   assert.equal(harness.controller.connected, false);
 });
 
+test('useTerminal resets ownership when tab or session identity changes', async () => {
+  const api = installTerminalAPI();
+  const harness = await renderHarness({ tabId: 'tab-a', sessionId: 'session-a', cwd: '/repo', active: true });
+  await act(async () => { await harness.controller.create(80, 24); });
+  const firstId = api.creates[0].id;
+
+  await harness.update({ tabId: 'tab-a', sessionId: 'session-b', cwd: '/repo', active: true });
+  assert.deepEqual(api.kills, [firstId]);
+  assert.equal(harness.controller.connected, false);
+  assert.equal(harness.controller.exited, false);
+
+  await act(async () => { await harness.controller.create(80, 24); });
+  const secondId = api.creates[1].id;
+  assert.match(secondId, /^term-session-b-tab-a-\d+$/);
+
+  await harness.update({ tabId: 'tab-b', sessionId: 'session-b', cwd: '/repo', active: true });
+  assert.deepEqual(api.kills, [firstId, secondId]);
+  assert.equal(harness.controller.connected, false);
+  assert.equal(harness.controller.exited, false);
+
+  await act(async () => { await harness.controller.create(80, 24); });
+  assert.match(api.creates[2].id, /^term-session-b-tab-b-\d+$/);
+});
+
 test('useTerminal owns its session-scoped PTY and routes only its events', async () => {
   const api = installTerminalAPI();
   const harness = await renderHarness({ tabId: 'tab', sessionId: 'session', cwd: '/project', active: true });

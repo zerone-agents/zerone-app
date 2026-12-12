@@ -46,6 +46,7 @@ export function useTerminal({ tabId, sessionId, cwd, active }: UseTerminalOption
   const creatingRef = useRef(false);
   const lifecycleGenerationRef = useRef(0);
   const lastTerminalTimestampRef = useRef(0);
+  const identityRef = useRef(`${sessionId}:${tabId}`);
 
   const clearSubscriptions = useCallback(() => {
     unsubDataRef.current?.();
@@ -150,6 +151,15 @@ export function useTerminal({ tabId, sessionId, cwd, active }: UseTerminalOption
       // The process may already have exited; local ownership is still released.
     }
   }, [clearSubscriptions]);
+
+  useEffect(() => {
+    const nextIdentity = `${sessionId}:${tabId}`;
+    if (identityRef.current === nextIdentity) return;
+    identityRef.current = nextIdentity;
+    setExited(false);
+    setError(null);
+    void kill();
+  }, [kill, sessionId, tabId]);
 
   const setOnData = useCallback((callback: (data: string) => void) => {
     onDataCallbackRef.current = callback;

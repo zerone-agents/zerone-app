@@ -3,6 +3,43 @@ import assert from 'node:assert/strict';
 import { TerminalManager } from '../../../electron/terminal-manager';
 import type { PtyFactory, PtyProcess } from '../../../electron/pty-loader';
 
+interface FakePty {
+  process: PtyProcess;
+  emitData: (data: string) => void;
+  emitExit: (exitCode: number) => void;
+  dataDisposals: number;
+  exitDisposals: number;
+  kills: number;
+}
+
+function createFakePty(pid: number): FakePty {
+  let dataHandler: ((data: string) => void) | null = null;
+  let exitHandler: ((event: { exitCode: number; signal?: number }) => void) | null = null;
+  const state = { dataDisposals: 0, exitDisposals: 0, kills: 0 };
+  const process: PtyProcess = {
+    pid,
+    onData: (callback) => {
+      dataHandler = callback;
+      return { dispose: () => { state.dataDisposals++; dataHandler = null; } };
+    },
+    onExit: (callback) => {
+      exitHandler = callback;
+      return { dispose: () => { state.exitDisposals++; exitHandler = null; } };
+    },
+    write: () => {},
+    resize: () => {},
+    kill: () => { state.kills++; },
+  };
+  return {
+    process,
+    emitData: (data) => dataHandler?.(data),
+    emitExit: (exitCode) => exitHandler?.({ exitCode }),
+    get dataDisposals() { return state.dataDisposals; },
+    get exitDisposals() { return state.exitDisposals; },
+    get kills() { return state.kills; },
+  };
+}
+
 test('TerminalManager writes, resizes, and kills the PTY instance', () => {
   const calls: string[] = [];
   const pty: PtyProcess = {
@@ -26,4 +63,63 @@ test('TerminalManager reports unavailable when the factory throws', () => {
   const manager = new TerminalManager(() => { throw new Error('binding missing'); });
   assert.deepEqual(manager.getCapabilities(), { available: false, error: 'binding missing' });
   assert.throws(() => manager.create('one', { cwd: process.cwd(), cols: 80, rows: 24 }), /binding missing/);
+});
+
+test('TerminalManager routes data and exit events and disposes on natural exit', () => {
+  const fake = createFakePty(1);
+  const manager = new TerminalManager(() => () => fake.process);
+  const data: Array<[string, string]> = [];
+  const exits: Array<[string, number]> = [];
+  manager.setOnData((id, value) => data.push([id, value]));
+  manager.setOnExit((id, code) => exits.push([id, code]));
+  manager.create('one', { cwd: process.cwd(), cols: 80, rows: 24 });
+  fake.emitData('output');
+  fake.emitExit(0);
+  assert.deepEqual(data, [['one', 'output']]);
+  assert.deepEqual(exits, [['one', 0]]);
+  assert.equal(fake.dataDisposals, 1);
+  assert.equal(fake.exitDisposals, 1);
+  manager.write('one', 'ignored');
+});
+
+test('TerminalManager kill disposes subscriptions and ignores late exit', () => {
+  const fake = createFakePty(1);
+  const manager = new TerminalManager(() => () => fake.process);
+  const exits: number[] = [];
+  manager.setOnExit((_, code) => exits.push(code));
+  manager.create('one', { cwd: process.cwd(), cols: 80, rows: 24 });
+  manager.kill('one');
+  fake.emitExit(1);
+  assert.equal(fake.dataDisposals, 1);
+  assert.equal(fake.exitDisposals, 1);
+  assert.deepEqual(exits, []);
+});
+
+test('TerminalManager replacement ignores a stale exit from the previous process', () => {
+  const first = createFakePty(1);
+  const second = createFakePty(2);
+  const processes = [first, second];
+  let index = 0;
+  const manager = new TerminalManager(() => () => processes[index++].process);
+  const exits: number[] = [];
+  manager.setOnExit((_, code) => exits.push(code));
+  manager.create('one', { cwd: process.cwd(), cols: 80, rows: 24 });
+  manager.create('one', { cwd: process.cwd(), cols: 80, rows: 24 });
+  first.emitExit(1);
+  assert.deepEqual(exits, []);
+  second.emitExit(0);
+  assert.deepEqual(exits, [0]);
+});
+
+test('TerminalManager killAll kills every terminal from a copied iteration', () => {
+  const first = createFakePty(1);
+  const second = createFakePty(2);
+  const processes = [first, second];
+  let index = 0;
+  const manager = new TerminalManager(() => () => processes[index++].process);
+  manager.create('one', { cwd: process.cwd(), cols: 80, rows: 24 });
+  manager.create('two', { cwd: process.cwd(), cols: 80, rows: 24 });
+  manager.killAll();
+  assert.equal(first.kills, 1);
+  assert.equal(second.kills, 1);
 });

@@ -12,16 +12,19 @@ test('terminal capability IPC is wired through preload and types', () => {
   assert.match(types, /getCapabilities: \(\) => Promise<TerminalCapabilities>/);
 });
 
-test('terminal create validates identity and dimensions', () => {
-  assert.match(main, /Number\.isInteger\(opts\.cols\)/);
-  assert.match(main, /Number\.isInteger\(opts\.rows\)/);
-  assert.match(main, /typeof opts\.id !== 'string'/);
+test('terminal create delegates identity and dimensions to the validator', () => {
+  assert.match(main, /ipcMain\.handle\('terminal:create'/);
+  assert.match(main, /parseTerminalCreatePayload\(value\)/);
 });
 
-test('terminal resize validates identity and dimensions', () => {
-  assert.match(main, /typeof data\.id !== 'string'/);
-  assert.match(main, /Number\.isInteger\(data\.cols\)/);
-  assert.match(main, /Number\.isInteger\(data\.rows\)/);
-  assert.match(main, /data\.cols <= 0/);
-  assert.match(main, /data\.rows <= 0/);
+test('terminal write and resize use validated payloads', () => {
+  assert.match(main, /ipcMain\.on\('terminal:write'/);
+  assert.match(main, /parseTerminalWritePayload\(value\)/);
+  assert.match(main, /ipcMain\.handle\('terminal:resize'/);
+  assert.match(main, /parseTerminalResizePayload\(value\)/);
+});
+
+test('terminal kill validates its identity', () => {
+  assert.match(main, /ipcMain\.handle\('terminal:kill'/);
+  assert.match(main, /parseTerminalId\(value\)/);
 });

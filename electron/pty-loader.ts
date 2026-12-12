@@ -43,8 +43,6 @@ export interface TerminalCapabilities {
   error?: string;
 }
 
-let cachedFactory: PtyFactory | null = null;
-
 function defaultNodePtyLoader(): NodePtyModule {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -62,7 +60,6 @@ export function createNodePtyFactory(loader: () => NodePtyModule = defaultNodePt
 
 export function readTerminalCapabilities(loader: () => NodePtyModule = defaultNodePtyLoader): TerminalCapabilities {
   try {
-    if (!cachedFactory) cachedFactory = createNodePtyFactory(loader);
     loader();
     return { available: true };
   } catch (error) {
