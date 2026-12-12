@@ -50,6 +50,10 @@
 - 记忆入口优先激活已有记忆文件 Tag；不存在时新建一个文件 Tag，不覆盖当前文件。
 - 首次进入会话且没有快照时，右侧默认收起；点击工具栏工作区开关后进入空白启动面板。
 - 关闭最后一个 Tag 后收起右侧工作区，但工具栏入口始终可见，可重新打开。
+- 移除文件树和记忆按钮现有的 hover overlay 预览；工作区开关只响应点击。
+- PTY/xterm 前置能力尚未可用，或主进程原生模块加载失败时，隐藏终端入口。
+- 显式打开外部预览窗口后，当前文件 Tag 保留原文件，外部窗口只是副本。
+- 不迁移旧文件树和旧预览的 `localStorage` 状态；升级后一次性移除旧 key。
 
 ## 方案选择
 
@@ -147,7 +151,7 @@ interface TerminalRuntimeState {
 - Tag 顺序即数组顺序。
 - `file` Tag 必须保存 `mode` 和 `revision`，以支持 Git diff 恢复。
 - `browser` 和 `terminal` 的持久化 state 为空对象。
-- 文件 Tag 标题优先显示当前文件名，没有文件时显示“文件”。
+- 文件 Tag 标题优先显示当前文件名，没有文件时显示“文件”；diff 模式显示文件名和 diff 标识，便于与普通预览区分。
 - 浏览器和终端标题使用自动编号，例如“浏览器 1”“终端 1”，保证多个同类 Tag 可区分。
 - 首版不实现 Tag 重命名。
 
@@ -204,7 +208,7 @@ interface TerminalRuntimeState {
 - Tag 切换到后台时保持 PTY、xterm 状态和输出 buffer。
 - Tag 关闭或会话卸载时销毁 PTY 并释放 xterm 实例。
 - 创建失败时提供重试。
-- 只在激活时创建 PTY、初始化 xterm 尺寸并获取输入焦点。
+- 只在右侧工作区展开且 `activeTabId` 为该终端时创建 PTY、初始化 xterm 尺寸并获取输入焦点。
 
 ## Tag 生命周期
 
@@ -222,10 +226,10 @@ interface TerminalRuntimeState {
 - 新 Tag 创建后立即挂载并激活。
 - 所有已创建 Tag 始终保持挂载。
 - 非激活 Tag 使用隐藏方式渲染，不销毁组件状态。
-- 非激活终端不创建 PTY、不初始化新的 xterm 会话、不抢焦点、不响应输入。
+- 非激活终端或工作区收起时不创建 PTY、不初始化新的 xterm 会话、不抢焦点、不响应输入；已存在的 PTY 保持运行并继续累积输出。
 - 非激活文件 Tab 不启用 `⌘F` 文件搜索。
 - 激活文件 Tag 时恢复其滚动位置、搜索状态和编辑状态。
-- 激活终端 Tag 时，如果 PTY 尚未创建则创建并初始化 xterm；如果已存在则只恢复尺寸和焦点。
+- 工作区展开并激活终端 Tag 时，如果 PTY 尚未创建则创建并初始化 xterm；如果已存在则只恢复尺寸和焦点。
 
 ### 切换
 
@@ -263,6 +267,7 @@ interface TerminalRuntimeState {
 ```ts
 interface FileTabPreviewProps {
   tabId: string;
+  sessionId: string;
   filePath: string | null;
   mode: FilePreviewMode;
   revision: string | null;
@@ -281,11 +286,14 @@ interface FileTabPreviewProps {
 - `PreviewPanel` 不再读取全局 `previewFile / previewMode / previewRevision`。
 - 每个文件 Tab 独立持有 `currentPath / mode / revision`。
 - 每个文件 Tab 独立持有编辑内容、dirty、文件搜索、滚动和视图模式。
+- `sessionId` 是安全预览、编辑冲突和请求身份守卫的必需维度；Tab-scoped 预览必须显式接收，不能依赖旧全局单例。
+- 每个文件 Tab 保留独立的 `usePreviewOperationIdentity`，防止旧加载、保存或冲突响应覆盖新状态。
 - discard guard 按 `tabId` 注册到工作区 registry。
 - 关闭指定 Tag 时只检查该 Tag 的 guard。
-- 切换会话时检查当前会话所有文件 Tab 的 guard。
+- 切换会话时汇总检查当前会话所有文件 Tab 的 guard；任一 guard 返回 false 即取消导航。首版可顺序提示，但不得静默丢弃未保存内容。
 - `setPreviewFile` 的旧全局自动跳转逻辑不再用于文件树、Git diff 或记忆入口。
 - 外部预览窗口只通过用户显式点击“在新窗口打开”触发。
+- 打开外部预览窗口不清空当前文件 Tag，也不改变当前 Tag 的编辑状态。
 
 ### 文件树
 
@@ -295,6 +303,9 @@ interface FileTabPreviewProps {
 - 文件树可收起；收起后当前文件预览仍保持显示。
 - 点击文件树中的文件会替换当前 Tag 的 `currentPath`，不会新建 Tag。
 - 新建多个 `file` Tag 时，每个 Tag 独立维护自己的当前文件和文件树状态。
+- 除记忆入口外，不强制按文件路径去重，多个文件 Tag 可以打开同一路径。
+- 所有已挂载文件 Tag 的 watcher 保持工作；非激活且未 dirty 的 Tab 可刷新预览，但不得抢焦点。
+- 同一路径的某个 Tab 保存后，其他未 dirty Tab 通过 watcher 刷新；其他 dirty Tab 保留本地 buffer，并按 `FileEditConflict` 语义标记冲突，不能被外部变更静默覆盖。
 - 文件被删除或路径失效时，Tag 保留，内容区显示不可用状态；用户可以重新从文件树选择文件。
 
 ### Git diff
@@ -318,9 +329,9 @@ interface FileTabPreviewProps {
 ## 终端 Tag
 
 - `terminal` Tag 是终端能力首次进入会话页的入口。
-- 真实 PTY 与 xterm 终端仿真前置任务完成前，终端入口不可用或隐藏，不能展示一个必然失败的 Tag。
+- 真实 PTY 与 xterm 终端仿真前置任务未完成，或主进程原生模块加载失败时，隐藏终端入口，不展示必然失败的 Tag。
 - 每个终端 Tag 使用独立 terminal ID。
-- 终端激活时创建 PTY；已经创建的终端在 Tag 切到后台时保持连接和输出。
+- 只有工作区展开且终端 Tag 激活时创建 PTY；已经创建的终端在 Tag 切到后台或工作区收起时保持连接并继续累积输出。
 - 关闭 Tag 时调用 Electron terminal kill。
 - 会话卸载时销毁该会话创建的所有终端。
 - 非 Electron 环境显示终端不可用状态。
@@ -338,7 +349,8 @@ interface FileTabPreviewProps {
 | Git diff | 当前激活 `file` Tag | 保存 `mode` 和 `revision` |
 | Todo | 工作区底部共享面板 | 仅激活 `file` Tag 时显示 |
 | 记忆按钮 / `⌘M` | 文件 Tag | 去重激活，不存在则新建 |
-| 外部预览窗口 | 文件 Tab 内显式按钮 | 不再自动跳转 |
+| 外部预览窗口 | 文件 Tab 内显式按钮 | 不再自动跳转，也不清空当前 Tag |
+| 文件树 / 记忆 hover overlay | 移除 | 工作区开关只响应点击 |
 | 终端 | `terminal` Tag | PTY 与 xterm 前置完成后启用 |
 | 浏览器 | `browser` Tag | 首版空状态 |
 
@@ -355,7 +367,7 @@ interface FileTabPreviewProps {
 记忆按钮和 `⌘M` 使用同一流程：
 
 1. 计算当前工作区记忆文件路径。
-2. 查找已有 `currentPath === memoryPath` 的文件 Tag。
+2. 查找已有文件 Tag，按规范化后的绝对路径比较 `currentPath === memoryPath`；统一分隔符，避免 `/` 与 `\` 混用导致重复创建。
 3. 如果存在，激活该 Tag。
 4. 如果不存在，新建一个 `file` Tag 并加载记忆文件。
 5. 确保右侧工作区展开。
@@ -368,6 +380,7 @@ interface FileTabPreviewProps {
 - 会话工具栏保持现有结构。
 - 搜索和记忆按钮位于右侧操作区。
 - 原文件树按钮改为工作区开关，用于展开或收起右侧区域。
+- 工作区开关只响应点击，不再触发 hover overlay；记忆按钮也不再触发 hover overlay。
 
 右侧工作区展开时：
 
@@ -422,7 +435,7 @@ interface FileTabPreviewProps {
 
 ## 持久化
 
-- 快照按会话 ID 隔离，使用 `localStorage` 保存。
+- 快照按会话 ID 隔离，使用 `localStorage` 的 `zerone:right-workspace:<sessionId>` key 保存。
 - 快照版本为 `version: 1`。
 - 保存内容包括：
   - 工作区展开状态
@@ -442,6 +455,7 @@ interface FileTabPreviewProps {
   - 文件 `mode` 只接受 `file` 或 `diff`。
   - 所有宽度必须为有限数值，并限制在允许范围内。
 - 数据损坏、版本不支持、结构不合法或反序列化失败时，回退到默认空白状态，不影响聊天页面。
+- 首次使用新工作区快照时，不迁移旧文件树和旧预览状态，并一次性移除旧 key：`zerone:file-tree-open`、`zerone:file-tree-width`、`zerone:preview-width`、`zerone:preview-open:<sessionId>`、`zerone:preview-file:<sessionId>`。
 - `localStorage` 写失败或配额不足时，保留当前内存状态并静默失败，不阻塞 UI。
 - 会话永久删除成功后，删除该会话的工作区快照 key；删除失败时保留 key。
 
@@ -484,6 +498,7 @@ interface FileTabPreviewProps {
 - 文件路径失效：保留 Tag，显示不可用状态，不自动关闭。
 - 未保存修改：切换文件、关闭对应 Tab 或离开会话前沿用对应 guard。
 - 终端创建失败：显示错误和重试按钮，不留下半连接状态。
+- PTY/xterm 前置能力不可用或主进程原生模块加载失败：隐藏终端入口，不创建终端 Tag。
 - 终端退出：保留 Tag，显示退出状态，允许用户关闭或重新创建。
 - 持久化损坏：静默回退到默认空白状态。
 - 持久化写失败：保留内存状态，不阻塞 UI。
@@ -512,6 +527,7 @@ interface FileTabPreviewProps {
 - 文件 `mode` 和 `revision` 正确持久化。
 - 宽度校验、全屏正常宽度保存和恢复。
 - 持久化写失败不改变内存状态。
+- 旧文件树和旧预览 key 被一次性移除，不迁移到新快照。
 
 ### 组件测试
 
@@ -521,16 +537,21 @@ interface FileTabPreviewProps {
 - 文件树收起和展开状态按 Tab 独立保存。
 - 非激活文件 Tab 的未保存内容和滚动位置保留。
 - 非激活文件 Tab 不响应 `⌘F`。
+- 同一路径的多个文件 Tab 各自保留状态；保存后未 dirty Tab 刷新，dirty Tab 进入冲突状态。
 - 关闭非激活 dirty Tab 时只检查该 Tab 的 guard。
 - 切换会话时检查所有 dirty Tab。
 - Git diff 更新当前文件 Tab 的 `mode` 和 `revision`。
 - 记忆入口去重激活已有 Tab，不存在时新建 Tab。
 - 右侧工作区展开时搜索和记忆按钮移动到左侧。
+- 文件树和记忆按钮不再触发 hover overlay，工作区开关只响应点击。
+- 外部预览窗口打开后，当前文件 Tag 和编辑状态保持不变。
+- PTY/xterm 能力不可用或原生模块加载失败时，终端入口隐藏。
 - Git/Todo 只在激活文件 Tab 时显示，且只挂载一次。
 
 ### Electron 手工验证
 
 - 多个终端 Tag 同时存在且输入互不串扰。
+- 工作区收起时，未创建的终端不创建 PTY；已创建的终端保持运行并继续累积输出。
 - Tab 切换后终端进程和输出保留。
 - 关闭终端 Tag 后 PTY 被销毁。
 - 刷新页面后恢复终端 Tag 并重新建立 PTY。
@@ -547,18 +568,19 @@ interface FileTabPreviewProps {
 - 全局搜索 `⌘K`。
 - 文件预览、编辑、保存和回滚。
 - Git 状态、提交 diff 和 Todo。
+- 旧文件树 hover overlay 已移除，不再出现重复侧边预览。
 - 窗口控制与 macOS 拖拽区域。
 
 ## 实施顺序
 
 1. 完成真实 PTY 与 xterm 终端仿真前置升级并验证。
-2. 建立工作区状态模型、快照校验和会话切换生命周期。
-3. 重构 `PreviewPanel` 为 Tab-scoped 组件，建立 guard registry。
+2. 建立工作区状态模型、快照校验、旧 key 清理和会话切换生命周期。
+3. 重构 `PreviewPanel` 为 Tab-scoped 组件，保留 `sessionId`、operation identity 和 guard registry。
 4. 实现 `RightWorkspacePanel`、Tag 栏、空白面板和全挂载隐藏机制。
-5. 实现文件、浏览器、终端 Tag。
+5. 实现文件、浏览器、终端 Tag，并按终端能力可用性隐藏入口。
 6. 迁移 Git/Todo 共享面板和 Git diff。
-7. 迁移记忆入口和顶部工具栏布局。
-8. 删除未使用的旧终端入口和旧全局预览状态。
+7. 迁移记忆入口和顶部工具栏布局，移除文件树/记忆 hover overlay。
+8. 删除未使用的旧终端入口、旧 overlay 状态和旧全局预览状态。
 9. 补齐国际化、无障碍和测试。
 
 ## 实施边界
@@ -569,8 +591,10 @@ interface FileTabPreviewProps {
 - 新增 `RightWorkspacePanel` 及三类 Tag 组件。
 - 调整 `ChatSessionShell` 的右侧布局。
 - 调整 `ChatToolbar` 的按钮位置和快捷键说明。
+- 移除文件树和记忆按钮的 hover overlay，以及 `ChatSessionShell` 中对应的旧 overlay 渲染。
 - 重构 `PreviewPanel` 和相关预览状态。
 - 迁移 `SessionGitPanel`、`SessionTodoPanel`、记忆入口和 Git diff。
+- 删除旧终端入口、旧 overlay 状态、旧全局预览状态和旧 `localStorage` key。
 - 升级 Electron terminal manager 为真实 PTY，并将终端渲染升级为 xterm.js。
 - 更新中英文文案和对应测试。
 
