@@ -153,6 +153,7 @@ interface TerminalRuntimeState {
 - `browser` 和 `terminal` 的持久化 state 为空对象。
 - 文件 Tag 标题优先显示当前文件名，没有文件时显示“文件”；diff 模式显示文件名和 diff 标识，便于与普通预览区分。
 - 浏览器和终端标题使用自动编号，例如“浏览器 1”“终端 1”，保证多个同类 Tag 可区分。
+- 新建同类 Tag 时取当前现存同类标题中的最大序号加一；恢复快照后不会复用已删除序号。
 - 首版不实现 Tag 重命名。
 
 ## 状态所有权
@@ -226,8 +227,9 @@ interface TerminalRuntimeState {
 - 新 Tag 创建后立即挂载并激活。
 - 所有已创建 Tag 始终保持挂载。
 - 非激活 Tag 使用隐藏方式渲染，不销毁组件状态。
+- 工作区整体收起同样只隐藏容器，不卸载 Tag 内容组件。
 - 非激活终端或工作区收起时不创建 PTY、不初始化新的 xterm 会话、不抢焦点、不响应输入；已存在的 PTY 保持运行并继续累积输出。
-- 非激活文件 Tab 不启用 `⌘F` 文件搜索。
+- 非激活或工作区收起时，文件 Tab 不启用 `⌘F` 文件搜索。
 - 激活文件 Tag 时恢复其滚动位置、搜索状态和编辑状态。
 - 工作区展开并激活终端 Tag 时，如果 PTY 尚未创建则创建并初始化 xterm；如果已存在则只恢复尺寸和焦点。
 
@@ -304,7 +306,7 @@ interface FileTabPreviewProps {
 - 点击文件树中的文件会替换当前 Tag 的 `currentPath`，不会新建 Tag。
 - 新建多个 `file` Tag 时，每个 Tag 独立维护自己的当前文件和文件树状态。
 - 除记忆入口外，不强制按文件路径去重，多个文件 Tag 可以打开同一路径。
-- 所有已挂载文件 Tag 的 watcher 保持工作；非激活且未 dirty 的 Tab 可刷新预览，但不得抢焦点。
+- 非 diff 文件 Tag 的 watcher 保持工作；非激活且未 dirty 的 Tab 可刷新预览，但不得抢焦点。
 - 同一路径的某个 Tab 保存后，其他未 dirty Tab 通过 watcher 刷新；其他 dirty Tab 保留本地 buffer，并按 `FileEditConflict` 语义标记冲突，不能被外部变更静默覆盖。
 - 文件被删除或路径失效时，Tag 保留，内容区显示不可用状态；用户可以重新从文件树选择文件。
 
@@ -408,8 +410,8 @@ interface FileTabPreviewProps {
 - 工作区展开且有 Tag 时，再次按下快捷键收起工作区，但不关闭 Tag。
 - 首版不为文件、浏览器、终端分别分配新快捷键。
 - 现有 `⌘B`、`⌘E`、`⌘F`、`⌘M`、`⌘K` 保持不变。
-- 文件搜索 `⌘F` 只对当前激活且可搜索的 `file` Tag 生效。
-- 非激活文件 Tab 必须禁用 `useFileSearchShortcut`，即使其组件仍保持挂载。
+- 文件搜索 `⌘F` 只对当前激活、工作区展开且可搜索的 `file` Tag 生效。
+- 非激活或工作区收起的文件 Tab 必须禁用 `useFileSearchShortcut`，即使其组件仍保持挂载。
 
 ## 尺寸与响应式
 
@@ -455,7 +457,7 @@ interface FileTabPreviewProps {
   - 文件 `mode` 只接受 `file` 或 `diff`。
   - 所有宽度必须为有限数值，并限制在允许范围内。
 - 数据损坏、版本不支持、结构不合法或反序列化失败时，回退到默认空白状态，不影响聊天页面。
-- 首次使用新工作区快照时，不迁移旧文件树和旧预览状态，并一次性移除旧 key：`zerone:file-tree-open`、`zerone:file-tree-width`、`zerone:preview-width`、`zerone:preview-open:<sessionId>`、`zerone:preview-file:<sessionId>`。
+- 首次使用新工作区快照时，不迁移旧文件树和旧预览状态，并一次性移除旧 key：`zerone:file-tree-open`、`zerone:file-tree-width`、`zerone:preview-width`、全局 `zerone:preview-file`，以及按前缀枚举出的所有 `zerone:preview-open:*`、`zerone:preview-file:*`。
 - `localStorage` 写失败或配额不足时，保留当前内存状态并静默失败，不阻塞 UI。
 - 会话永久删除成功后，删除该会话的工作区快照 key；删除失败时保留 key。
 
@@ -482,8 +484,11 @@ interface FileTabPreviewProps {
 - 浏览器空状态说明
 - 终端不可用
 - 终端创建失败
+- 终端已退出
+- 重新创建终端
 - 重试
 - 文件不可用
+- diff 标识
 - 收起文件树
 - 展开文件树
 - 关闭 Tag
@@ -499,7 +504,7 @@ interface FileTabPreviewProps {
 - 未保存修改：切换文件、关闭对应 Tab 或离开会话前沿用对应 guard。
 - 终端创建失败：显示错误和重试按钮，不留下半连接状态。
 - PTY/xterm 前置能力不可用或主进程原生模块加载失败：隐藏终端入口，不创建终端 Tag。
-- 终端退出：保留 Tag，显示退出状态，允许用户关闭或重新创建。
+- 终端退出：保留同一 Tag 和标题，显示退出状态；用户可重新创建时重置该 Tab 的运行时 registry 并生成新的 terminal ID。
 - 持久化损坏：静默回退到默认空白状态。
 - 持久化写失败：保留内存状态，不阻塞 UI。
 - 非 Electron 终端：显示不可用说明，不尝试调用 IPC。
@@ -528,6 +533,7 @@ interface FileTabPreviewProps {
 - 宽度校验、全屏正常宽度保存和恢复。
 - 持久化写失败不改变内存状态。
 - 旧文件树和旧预览 key 被一次性移除，不迁移到新快照。
+- 恢复快照后，新建同类 Tag 使用现存最大序号加一，不复用已删除序号。
 
 ### 组件测试
 
