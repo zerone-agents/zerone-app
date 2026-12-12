@@ -14,6 +14,7 @@
   "description": "A native desktop AI agent client built on open-agent-sdk",
   "main": "dist-electron/main.js",
   "scripts": {
+    "postinstall": "node scripts/fix-node-pty-permissions.mjs",
     "predev": "node scripts/prepare-pdf-assets.mjs",
     "dev": "cross-env ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron ./node_modules/next/dist/bin/next dev",
     "prebuild": "node scripts/prepare-pdf-assets.mjs",
@@ -22,6 +23,7 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test:unit": "cross-env ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron ./node_modules/tsx/dist/cli.mjs --test --import ./src/__tests__/unit/setup.ts src/__tests__/unit/*.test.ts",
+    "test:terminal-native": "cross-env ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron ./node_modules/tsx/dist/cli.mjs --test --import ./src/__tests__/unit/setup.ts src/__tests__/unit/terminal-manager.native.ts",
     "test:smoke": "npx playwright test --grep @smoke",
     "test:e2e": "npx playwright test",
     "test:session-store:e2e": "node scripts/run-session-store-e2e.mjs",
