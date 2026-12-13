@@ -26,7 +26,7 @@ export function FileWorkspaceTab(props: {
     resolveBaseDir,
   } = usePanel();
   const { t } = useTranslation();
-  const narrow = maxWidth < 560;
+  const narrow = maxWidth < 560 || maxWidth - controller.state.fileTreeWidth < 280;
   const treeVisible = tab.state.treeVisible;
   const directory = resolveSessionDirectory(workingDirectory, workspaceDirectory);
 

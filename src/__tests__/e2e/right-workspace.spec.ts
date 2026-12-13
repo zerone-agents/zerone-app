@@ -4,18 +4,18 @@ import { waitForPageReady } from '../helpers';
 const SESSION_ID = 'test-session';
 const WORKSPACE_KEY = `zerone:right-workspace:${SESSION_ID}`;
 
-async function seedWorkspace(page: Page) {
-  await page.addInitScript(({ key }) => {
+async function seedWorkspace(page: Page, layout: { width?: number; fileTreeWidth?: number } = {}) {
+  await page.addInitScript(({ key, width, fileTreeWidth }) => {
     localStorage.setItem(key, JSON.stringify({
       version: 1,
       open: true,
       tabs: [],
       activeTabId: null,
-      width: 640,
-      fileTreeWidth: 240,
+      width,
+      fileTreeWidth,
       previewWidth: 400,
     }));
-  }, { key: WORKSPACE_KEY });
+  }, { key: WORKSPACE_KEY, width: layout.width ?? 640, fileTreeWidth: layout.fileTreeWidth ?? 240 });
 
   await page.route('**/api/settings/app', route => route.fulfill({
     json: { settings: { locale: 'en', show_todo_capsule: 'false' } },
@@ -192,5 +192,21 @@ test.describe('Right workspace @workspace', () => {
 
     await page.getByRole('tab').nth(0).click();
     await expect(page.locator('[data-workspace-shared-panels]')).toBeVisible();
+  });
+});
+
+test.describe('Right workspace responsive file tree @workspace', () => {
+  test('overlays a wide tree that leaves less than the 280px preview minimum', async ({ page }) => {
+    await seedWorkspace(page, { width: 600, fileTreeWidth: 360 });
+    await createFileTab(page);
+    await expect(page.locator('aside[aria-label="Right Workspace"]')).toHaveCSS('width', '600px');
+    await expect(page.locator('[role="tabpanel"]:visible [data-file-tree]')).toHaveAttribute('data-tree-overlay', 'true');
+  });
+
+  test('keeps a narrow tree inline when 280px remains for the preview', async ({ page }) => {
+    await seedWorkspace(page, { width: 600, fileTreeWidth: 240 });
+    await createFileTab(page);
+    await expect(page.locator('aside[aria-label="Right Workspace"]')).toHaveCSS('width', '600px');
+    await expect(page.locator('[role="tabpanel"]:visible [data-file-tree]')).toHaveAttribute('data-tree-overlay', 'false');
   });
 });
