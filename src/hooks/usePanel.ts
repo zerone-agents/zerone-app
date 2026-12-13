@@ -9,10 +9,6 @@ export interface PanelContextValue {
   rightWorkspace: RightWorkspaceController;
   chatListOpen: boolean;
   setChatListOpen: (open: boolean) => void;
-  fileTreeOpen: boolean;
-  setFileTreeOpen: (open: boolean) => void;
-  previewOpen: boolean;
-  setPreviewOpen: (open: boolean) => void;
   workingDirectory: string;
   setWorkingDirectory: (dir: string) => void;
   workspaceDirectory: string;
@@ -25,20 +21,9 @@ export interface PanelContextValue {
   setStreamingSessionId: (id: string) => void;
   pendingApprovalSessionId: string;
   setPendingApprovalSessionId: (id: string) => void;
-  previewFile: string | null;
-  previewMode: "file" | "diff";
-  previewRevision: string | null;
-  setPreviewFile: (path: string | null, mode?: "file" | "diff", revision?: string | null) => boolean;
-  setPreviewDiscardGuard: (guard: (() => boolean) | null) => void;
   confirmPreviewNavigation: () => boolean;
   isUserBound: boolean;
   setIsUserBound: (bound: boolean) => void;
-  maxPreviewWidth: number;
-  setMaxPreviewWidth: (width: number) => void;
-  fileTreeOverlayVisible: boolean;
-  setFileTreeOverlayVisible: (v: boolean) => void;
-  fileTreeOverlayLocked: boolean;
-  setFileTreeOverlayLocked: (v: boolean) => void;
   resolveBaseDir: (filePath: string) => string | undefined;
 }
 

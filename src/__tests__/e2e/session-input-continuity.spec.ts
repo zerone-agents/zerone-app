@@ -17,7 +17,7 @@ test.beforeAll(async () => {
     define: { 'process.env.NODE_ENV': '"production"', 'process.env': '{}' }, loader: { '.css': 'empty' },
     plugins: [{ name: 'isolate-session-input-shell', setup(builder) {
       // Keep the real page, ChatView, MessageInput and their lifecycle/state hooks.
-      builder.onResolve({ filter: /^(?:next\/navigation|@\/components\/(?:chat\/(?:ChatFilePanel|SessionTodoPanel|SessionGitPanel|LegacyArchivePanel)|project\/FileTree|layout\/panels\/PreviewPanel)|\.\/(?:MessageList|FolderPicker|PermissionPrompt|UserQuestionPanel|SessionTodoCapsule)|.*live-stream\/browser-runtime|@\/lib\/runtime-websocket-client)$/ }, args => ({ path: args.path, namespace: 'input-shell' }));
+      builder.onResolve({ filter: /^(?:next\/navigation|@\/components\/(?:chat\/(?:SessionTodoPanel|SessionGitPanel|LegacyArchivePanel)|project\/FileTree|layout\/panels\/PreviewPanel)|\.\/(?:MessageList|FolderPicker|PermissionPrompt|UserQuestionPanel|SessionTodoCapsule)|.*live-stream\/browser-runtime|@\/lib\/runtime-websocket-client)$/ }, args => ({ path: args.path, namespace: 'input-shell' }));
       builder.onLoad({ filter: /.*/, namespace: 'input-shell' }, () => ({ contents: `
         const params = new URLSearchParams(window.location.search);
         const router = { push() {}, replace(href) {
@@ -29,7 +29,6 @@ test.beforeAll(async () => {
         } };
         export const useSearchParams = () => params; export const useRouter = () => router;
         export const useSelectedLayoutSegment = () => Reflect.get(window, 'fixtureSessionId');
-        export const ChatFilePanel = () => null;
         export const SessionTodoPanel = () => null; export const SessionGitPanel = () => null;
         export const FileTree = () => null; export const PreviewPanel = () => null;
         export const LegacyArchivePanel = ({ renderHeader }) => renderHeader(null); export const FolderPicker = () => null;

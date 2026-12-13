@@ -13,9 +13,9 @@ test.beforeAll(async () => {
     define: { 'process.env.NODE_ENV': '"production"', 'process.env': '{}' }, loader: { '.css': 'empty' },
     plugins: [{ name: 'isolate-history-navigation', setup(builder) {
       builder.onResolve({ filter: /^@\/components\/chat\/ChatView$/ }, () => ({ path: resolve('src/__tests__/fixtures/pending-input-navigation-view.tsx') }));
-      builder.onResolve({ filter: /^(?:@\/components\/(?:chat\/(?:ChatToolbar|ChatFilePanel|SessionTodoPanel|SessionGitPanel|LegacyArchivePanel)|project\/FileTree|layout\/panels\/PreviewPanel)|.*live-stream\/browser-runtime)$/ }, args => ({ path: args.path, namespace: 'fixture-stub' }));
+      builder.onResolve({ filter: /^(?:@\/components\/(?:chat\/(?:ChatToolbar|SessionTodoPanel|SessionGitPanel|LegacyArchivePanel)|project\/FileTree|layout\/panels\/PreviewPanel)|.*live-stream\/browser-runtime)$/ }, args => ({ path: args.path, namespace: 'fixture-stub' }));
       builder.onLoad({ filter: /.*/, namespace: 'fixture-stub' }, () => ({ contents: `
-        export const ChatToolbar = () => null; export const ChatFilePanel = () => null;
+        export const ChatToolbar = () => null;
         export const SessionTodoPanel = () => null; export const SessionGitPanel = () => null;
         export const FileTree = () => null; export const PreviewPanel = () => null;
         export const LegacyArchivePanel = () => null;

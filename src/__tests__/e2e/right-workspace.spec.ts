@@ -4,18 +4,22 @@ import { waitForPageReady } from '../helpers';
 const SESSION_ID = 'test-session';
 const WORKSPACE_KEY = `zerone:right-workspace:${SESSION_ID}`;
 
-async function seedWorkspace(page: Page, layout: { width?: number; fileTreeWidth?: number } = {}) {
-  await page.addInitScript(({ key, width, fileTreeWidth }) => {
+async function seedWorkspace(
+  page: Page,
+  layout: { width?: number; fileTreeWidth?: number; open?: boolean } = {},
+) {
+  const open = layout.open ?? true;
+  await page.addInitScript(({ key, width, fileTreeWidth, open }) => {
     localStorage.setItem(key, JSON.stringify({
       version: 1,
-      open: true,
+      open,
       tabs: [],
       activeTabId: null,
       width,
       fileTreeWidth,
       previewWidth: 400,
     }));
-  }, { key: WORKSPACE_KEY, width: layout.width ?? 640, fileTreeWidth: layout.fileTreeWidth ?? 240 });
+  }, { key: WORKSPACE_KEY, width: layout.width ?? 640, fileTreeWidth: layout.fileTreeWidth ?? 240, open });
 
   await page.route('**/api/settings/app', route => route.fulfill({
     json: { settings: { locale: 'en', show_todo_capsule: 'false' } },
@@ -103,7 +107,7 @@ async function seedWorkspace(page: Page, layout: { width?: number; fileTreeWidth
 
   await page.goto(`/chat/${SESSION_ID}`);
   await waitForPageReady(page);
-  await expect(page.locator(`aside[aria-label="Right Workspace"]`)).toBeVisible();
+  if (open) await expect(page.locator(`aside[aria-label="Right Workspace"]`)).toBeVisible();
 }
 
 async function createFileTab(page: Page) {
@@ -192,6 +196,23 @@ test.describe('Right workspace @workspace', () => {
 
     await page.getByRole('tab').nth(0).click();
     await expect(page.locator('[data-workspace-shared-panels]')).toBeVisible();
+  });
+});
+
+test.describe('Right workspace launcher shortcut @workspace', () => {
+  test('⌘T opens the blank launcher and toggles it closed', async ({ page }) => {
+    await seedWorkspace(page, { open: false });
+    const workspace = page.locator('aside[aria-label="Right Workspace"]');
+    const shortcut = process.platform === 'darwin' ? 'Meta+t' : 'Control+t';
+
+    await expect(workspace).toBeHidden();
+    await page.keyboard.press(shortcut);
+    await expect(workspace).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Files', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Browser', exact: true })).toBeVisible();
+
+    await page.keyboard.press(shortcut);
+    await expect(workspace).toBeHidden();
   });
 });
 

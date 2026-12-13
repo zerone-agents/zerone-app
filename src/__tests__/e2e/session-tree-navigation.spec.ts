@@ -10,7 +10,7 @@ test.beforeAll(async () => {
     platform: 'browser', format: 'iife', jsx: 'automatic', write: false,
     define: { 'process.env.NODE_ENV': '"production"', 'process.env': '{}' }, loader: { '.css': 'empty' },
     plugins: [{ name: 'isolate-session-tree-navigation', setup(builder) {
-      // Real page, ChatFilePanel, FileTree and DirectoryGroupContent; only unrelated panels and transport are stubs.
+      // Real page, FileTree and DirectoryGroupContent; only unrelated panels and transport are stubs.
       builder.onResolve({ filter: /^(?:next\/navigation|@\/components\/(?:chat\/(?:ChatView|ChatToolbar|SessionTodoPanel|SessionGitPanel|LegacyArchivePanel)|layout\/panels\/PreviewPanel)|@\/lib\/runtime-websocket-client)$/ }, args => ({ path: args.path, namespace: 'tree-shell' }));
       builder.onLoad({ filter: /.*/, namespace: 'tree-shell' }, () => ({ contents: `
         export const ChatView = ({ sessionId, historyReady }) => <div data-testid="loaded-chat" data-session={sessionId} data-ready={historyReady !== false} />;

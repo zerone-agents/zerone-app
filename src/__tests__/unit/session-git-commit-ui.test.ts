@@ -12,5 +12,5 @@ test('commit rows expand files and open revision diffs', () => {
   assert.match(panel, /onOpenFile\(absPath, 'diff', commit\.hash\)/);
   assert.match(preview, /searchParams\.set\('commit', revision\)/);
   assert.match(preview, /\[filePath, baseDir, mode, revision, sessionId\]/);
-  assert.match(context, /previewRevision:\s*string \| null/);
+  assert.match(context, /rightWorkspace:\s*RightWorkspaceController/);
 });

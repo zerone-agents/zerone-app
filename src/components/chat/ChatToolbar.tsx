@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import {
-  TreeStructure,
+  SidebarSimple,
   PencilSimple,
   Brain,
   MagnifyingGlass,
@@ -20,6 +20,7 @@ import { showToast } from '@/hooks/useToast';
 import { WindowControls } from '@/components/layout/WindowControls';
 import { cn } from '@/lib/utils';
 import { updateCachedSessionTitle } from '@/lib/session-cache';
+import { normalizeWorkspacePath } from '@/lib/workspace/path';
 import { SessionExportMenu } from './SessionExportMenu';
 
 const sessionHasMemory = new Map<string, boolean>();
@@ -30,17 +31,8 @@ export function ChatToolbar({ children }: { children?: ReactNode }) {
     setSessionTitle,
     sessionId,
     workingDirectory,
-    fileTreeOpen,
-    setFileTreeOpen,
+    rightWorkspace,
     chatListOpen,
-    previewOpen,
-    setPreviewOpen,
-    previewFile,
-    setPreviewFile,
-    fileTreeOverlayVisible,
-    setFileTreeOverlayVisible,
-    fileTreeOverlayLocked,
-    setFileTreeOverlayLocked,
   } = usePanel();
   const { t } = useTranslation();
 
@@ -76,36 +68,39 @@ export function ChatToolbar({ children }: { children?: ReactNode }) {
     return has;
   }, [workingDirectory, isAutoWorkspace, sessionId]);
 
-  const isMemoryPreviewOpen = previewOpen && !!previewFile
-    && /[\\/]\.zerone[\\/]memories[\\/]\.workspaces[\\/]/.test(previewFile);
+  const workspaceOpen = rightWorkspace.state.open;
+  const isMemoryPreviewOpen = workspaceOpen && rightWorkspace.state.tabs.some(tab => (
+    tab.id === rightWorkspace.state.activeTabId
+    && tab.kind === 'file'
+    && !!tab.state.currentPath
+    && /[\\/]\.zerone[\\/]memories[\\/]\.workspaces[\\/]/.test(normalizeWorkspacePath(tab.state.currentPath))
+  ));
+
+  const openWorkspaceMemoryFile = useCallback((memoryPath: string) => {
+    const normalizedMemoryPath = normalizeWorkspacePath(memoryPath);
+    const existingTab = rightWorkspace.state.tabs.find(tab => (
+      tab.kind === 'file'
+      && !!tab.state.currentPath
+      && normalizeWorkspacePath(tab.state.currentPath) === normalizedMemoryPath
+    ));
+    if (existingTab) {
+      rightWorkspace.activateTab(existingTab.id);
+    } else {
+      rightWorkspace.createTab('file', { file: { currentPath: memoryPath } });
+    }
+    rightWorkspace.openWorkspace();
+  }, [rightWorkspace]);
 
   const handleToggleWorkspaceMemory = useCallback(async () => {
     if (!workingDirectory) return;
-    if (isMemoryPreviewOpen) {
-      setPreviewOpen(false);
-      return;
-    }
-    if (fileTreeOverlayVisible) {
-      setFileTreeOverlayVisible(false);
-      setFileTreeOverlayLocked(false);
-    }
     try {
       const res = await fetch(`/api/memory/projection?workingDirectory=${encodeURIComponent(workingDirectory)}`);
       const data = await res.json();
       if (res.ok && data.workspacePath) {
-        setPreviewFile(data.workspacePath);
-        setPreviewOpen(true);
+        openWorkspaceMemoryFile(data.workspacePath);
       }
     } catch { /* silent */ }
-  }, [
-    fileTreeOverlayVisible,
-    isMemoryPreviewOpen,
-    setFileTreeOverlayLocked,
-    setFileTreeOverlayVisible,
-    setPreviewFile,
-    setPreviewOpen,
-    workingDirectory,
-  ]);
+  }, [openWorkspaceMemoryFile, workingDirectory]);
 
   const handleStartEditTitle = useCallback(() => {
     setEditTitle(sessionTitle || t('chat.newConversation'));
@@ -173,11 +168,53 @@ export function ChatToolbar({ children }: { children?: ReactNode }) {
 
   const projectName = workingDirectory ? workingDirectory.split(/[\\/]/).filter(Boolean).pop() || '' : '';
 
+  const searchControl = sessionId ? (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          variant={isSessionSearchOpen ? 'secondary' : 'ghost'}
+          size="icon-sm"
+          className={isSessionSearchOpen ? '' : 'text-muted-foreground hover:text-foreground'}
+          onClick={() => window.dispatchEvent(new CustomEvent('open-session-search', {
+            detail: { toggle: true },
+          }))}
+          aria-label={t('search.inSession')}
+        >
+          <MagnifyingGlass size={16} />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side="bottom" className="flex items-center gap-2">
+        <span>{t('search.inSession')}</span>
+        <span className="text-muted-foreground">{isMac ? '⌘F' : 'Ctrl+F'}</span>
+      </TooltipContent>
+    </Tooltip>
+  ) : null;
+
+  const memoryControl = canShowMemory ? (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          variant={isMemoryPreviewOpen ? 'secondary' : 'ghost'}
+          size="icon-sm"
+          className={isMemoryPreviewOpen ? '' : 'text-muted-foreground hover:text-foreground'}
+          onClick={() => { void handleToggleWorkspaceMemory(); }}
+          aria-label={t('fileTree.workspaceMemory')}
+        >
+          <Brain size={16} />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side="bottom" className="flex items-center gap-2">
+        <span>{t('fileTree.workspaceMemory')}</span>
+        <span className="text-muted-foreground">{isMac ? '⌘M' : 'Ctrl+M'}</span>
+      </TooltipContent>
+    </Tooltip>
+  ) : null;
+
     return (<>
     <div
       className={cn(
         "flex h-11 shrink-0 items-center gap-2 bg-background px-2 border-b",
-        (fileTreeOpen || previewOpen) ? "border-border/40" : "border-transparent",
+        workspaceOpen ? "border-border/40" : "border-transparent",
       )}
       style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
     >
@@ -262,89 +299,50 @@ export function ChatToolbar({ children }: { children?: ReactNode }) {
         {children}
       </div>
 
+      {workspaceOpen && (
+        <div
+          className="flex items-center gap-2"
+          style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+        >
+          {searchControl}
+          {memoryControl}
+        </div>
+      )}
+
       <div className="flex-1" />
 
       <div
         className="relative z-50 flex items-center gap-2"
         style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
       >
-        {sessionId && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant={isSessionSearchOpen ? 'secondary' : 'ghost'}
-                size="icon-sm"
-                className={isSessionSearchOpen ? '' : 'text-muted-foreground hover:text-foreground'}
-                onClick={() => window.dispatchEvent(new CustomEvent('open-session-search', {
-                  detail: { toggle: true },
-                }))}
-                aria-label={t('search.inSession')}
-              >
-                <MagnifyingGlass size={16} />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom" className="flex items-center gap-2">
-              <span>{t('search.inSession')}</span>
-              <span className="text-muted-foreground">{isMac ? '⌘F' : 'Ctrl+F'}</span>
-            </TooltipContent>
-          </Tooltip>
+        {!workspaceOpen && (
+          <>
+            {searchControl}
+            {memoryControl}
+          </>
         )}
 
         {sessionId && <SessionExportMenu key={sessionId} sessionId={sessionId} />}
 
-        {canShowMemory && (() => {
-          return (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant={isMemoryPreviewOpen ? 'secondary' : 'ghost'}
-                  size="icon-sm"
-                  className={isMemoryPreviewOpen ? '' : 'text-muted-foreground hover:text-foreground'}
-                  onMouseEnter={() => { if (!fileTreeOpen && !fileTreeOverlayLocked) setFileTreeOverlayVisible(true); }}
-                  onClick={() => { void handleToggleWorkspaceMemory(); }}
-                >
-                  <Brain size={16} />
-                  <span className="sr-only">{t('fileTree.workspaceMemory')}</span>
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom" className="flex items-center gap-2">
-                <span>{t('fileTree.workspaceMemory')}</span>
-                <span className="text-muted-foreground">{isMac ? '⌘M' : 'Ctrl+M'}</span>
-              </TooltipContent>
-            </Tooltip>
-          );
-        })()}
-
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
-              variant={fileTreeOpen ? 'secondary' : 'ghost'}
+              variant={workspaceOpen ? 'secondary' : 'ghost'}
               size="icon-sm"
-              className={fileTreeOpen ? '' : 'text-muted-foreground hover:text-foreground'}
-              onMouseEnter={() => { if (!fileTreeOpen && !fileTreeOverlayLocked) setFileTreeOverlayVisible(true); }}
-              onClick={() => {
-                if (fileTreeOverlayVisible && !fileTreeOpen) {
-                  setFileTreeOpen(true);
-                } else {
-                  if (!fileTreeOpen) {
-                    setFileTreeOverlayVisible(false);
-                    setFileTreeOverlayLocked(false);
-                  }
-                  setFileTreeOpen(!fileTreeOpen);
-                }
-              }}
+              className={workspaceOpen ? '' : 'text-muted-foreground hover:text-foreground'}
+              onClick={() => { rightWorkspace.toggleWorkspace(); }}
+              aria-label={t('workspace.title')}
             >
-              <TreeStructure size={16} />
-              <span className="sr-only">{t('topBar.fileTree')}</span>
+              <SidebarSimple size={16} />
             </Button>
           </TooltipTrigger>
           <TooltipContent side="bottom" className="flex items-center gap-2">
-            <span>{t('topBar.fileTree')}</span>
+            <span>{t('workspace.title')}</span>
             <span className="text-muted-foreground">{isMac ? '⌘T' : 'Ctrl+T'}</span>
           </TooltipContent>
         </Tooltip>
 
-        <WindowControls />
+        {!workspaceOpen && <WindowControls />}
       </div>
     </div>
     </>

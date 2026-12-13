@@ -14,15 +14,12 @@ import { notifySessionReconciled } from '../../lib/session-stream-store';
 const noop = () => {};
 const panel: PanelContextValue = {
   rightWorkspace,
-  chatListOpen: false, setChatListOpen: noop, fileTreeOpen: false, setFileTreeOpen: noop,
-  previewOpen: false, setPreviewOpen: noop,
+  chatListOpen: false, setChatListOpen: noop,
   workingDirectory: '', setWorkingDirectory: noop, workspaceDirectory: '', setWorkspaceDirectory: noop,
   sessionId: '', setSessionId: noop, sessionTitle: '', setSessionTitle: noop,
   streamingSessionId: '', setStreamingSessionId: noop, pendingApprovalSessionId: '', setPendingApprovalSessionId: noop,
-  previewFile: null, previewMode: 'file', previewRevision: null, setPreviewFile: () => true,
-  setPreviewDiscardGuard: noop, confirmPreviewNavigation: () => true, isUserBound: false, setIsUserBound: noop,
-  maxPreviewWidth: 600, setMaxPreviewWidth: noop, fileTreeOverlayVisible: false, setFileTreeOverlayVisible: noop,
-  fileTreeOverlayLocked: false, setFileTreeOverlayLocked: noop, resolveBaseDir: () => undefined,
+  confirmPreviewNavigation: () => true, isUserBound: false, setIsUserBound: noop,
+  resolveBaseDir: () => undefined,
 };
 const i18n = { locale: 'en' as const, setLocale: noop, t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) => translate('en', key, params) };
 const params = { A: Promise.resolve({ id: 'A' }), B: Promise.resolve({ id: 'B' }) };
