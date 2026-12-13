@@ -96,8 +96,20 @@ function installWindow() {
   } as unknown as Window & typeof globalThis;
 }
 
-async function renderToolbar(options: { tabs?: WorkspaceTab[]; open?: boolean; activeTabId?: string | null } = {}) {
-  installWindow();
+const i18n = {
+  locale: 'en' as const,
+  setLocale: () => {},
+  t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) => translate('en', key, params),
+};
+
+interface ToolbarOptions {
+  tabs?: WorkspaceTab[];
+  open?: boolean;
+  activeTabId?: string | null;
+  sessionId?: string;
+}
+
+function buildPanel(options: ToolbarOptions) {
   const tabs = options.tabs ?? [];
   const state = {
     ...initialState,
@@ -134,7 +146,7 @@ async function renderToolbar(options: { tabs?: WorkspaceTab[]; open?: boolean; a
     setWorkingDirectory: () => {},
     workspaceDirectory: '',
     setWorkspaceDirectory: () => {},
-    sessionId: 'session',
+    sessionId: options.sessionId ?? 'session',
     setSessionId: () => {},
     sessionTitle: 'Fixture session',
     setSessionTitle: () => {},
@@ -147,24 +159,48 @@ async function renderToolbar(options: { tabs?: WorkspaceTab[]; open?: boolean; a
     setIsUserBound: () => {},
     resolveBaseDir: () => undefined,
   } as unknown as PanelContextValue;
-  const i18n = {
-    locale: 'en' as const,
-    setLocale: () => {},
-    t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) => translate('en', key, params),
-  };
-  let root!: ReactTestRenderer;
-  await act(async () => {
-    root = create(createElement(I18nContext.Provider, { value: i18n },
-      createElement(PanelContext.Provider, { value: panel }, createElement(ChatToolbar))));
-  });
-  roots.push(root);
-  return { root, calls };
+  return { panel, calls };
 }
 
-async function clickWorkspaceMemory(root: ReactTestRenderer) {
+function wrap(panel: PanelContextValue) {
+  return createElement(I18nContext.Provider, { value: i18n },
+    createElement(PanelContext.Provider, { value: panel }, createElement(ChatToolbar)));
+}
+
+async function renderToolbar(options: ToolbarOptions = {}) {
+  installWindow();
+  const first = buildPanel(options);
+  let root!: ReactTestRenderer;
+  await act(async () => {
+    root = create(wrap(first.panel));
+  });
+  roots.push(root);
+  const rerender = async (nextOptions: ToolbarOptions) => {
+    const next = buildPanel(nextOptions);
+    await act(async () => { root.update(wrap(next.panel)); });
+    return next;
+  };
+  return { root, calls: first.calls, rerender };
+}
+
+function deferredFetch() {
+  let resolve!: (value: Response) => void;
+  const promise = new Promise<Response>(res => { resolve = res; });
+  globalThis.fetch = (() => promise) as typeof fetch;
+  return {
+    resolve: (payload: unknown) => resolve(Response.json(payload)),
+  };
+}
+
+function getMemoryButton(root: ReactTestRenderer) {
   const button = root.root.findAll(node => node.type === 'button'
     && node.props['aria-label'] === translate('en', 'fileTree.workspaceMemory'))[0];
   assert.ok(button, 'workspace memory button is rendered');
+  return button;
+}
+
+async function clickWorkspaceMemory(root: ReactTestRenderer) {
+  const button = getMemoryButton(root);
   await act(async () => { button.props.onClick(); });
 }
 
@@ -205,4 +241,34 @@ test('workspace memory marks the active memory file Tab as open', async () => {
     && node.props['aria-label'] === translate('en', 'fileTree.workspaceMemory'))[0];
   assert.ok(button, 'workspace memory button is rendered');
   assert.equal(button.props['data-variant'], 'secondary');
+});
+
+test('workspace memory coalesces two rapid clicks into a single create', async () => {
+  const workspacePath = '/repo/.zerone/memories/.workspaces/new.md';
+  const deferred = deferredFetch();
+  const { root, calls } = await renderToolbar({ tabs: [], open: false });
+  const button = getMemoryButton(root);
+
+  await act(async () => { button.props.onClick(); });
+  await act(async () => { button.props.onClick(); });
+  await act(async () => { deferred.resolve({ workspacePath }); });
+
+  assert.deepEqual(calls, [
+    { type: 'create', kind: 'file', options: { file: { currentPath: workspacePath } } },
+    { type: 'open' },
+  ]);
+});
+
+test('workspace memory discards a pending open when the active session changes', async () => {
+  const workspacePath = '/repo/.zerone/memories/.workspaces/session-a.md';
+  const deferred = deferredFetch();
+  const { root, calls: sessionACalls, rerender } = await renderToolbar({ sessionId: 'session-a', tabs: [], open: false });
+  const button = getMemoryButton(root);
+
+  await act(async () => { button.props.onClick(); });
+  const sessionB = await rerender({ sessionId: 'session-b', tabs: [], open: false });
+  await act(async () => { deferred.resolve({ workspacePath }); });
+
+  assert.deepEqual(sessionACalls, [], 'session A must not create a Tab after navigation');
+  assert.deepEqual(sessionB.calls, [], 'session B must not receive session A\'s memory Tab');
 });

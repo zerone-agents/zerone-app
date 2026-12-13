@@ -15,6 +15,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { usePanel } from '@/hooks/usePanel';
+import type { RightWorkspaceController } from '@/hooks/useRightWorkspace';
 import { useTranslation } from '@/hooks/useTranslation';
 import { showToast } from '@/hooks/useToast';
 import { WindowControls } from '@/components/layout/WindowControls';
@@ -24,6 +25,21 @@ import { normalizeWorkspacePath } from '@/lib/workspace/path';
 import { SessionExportMenu } from './SessionExportMenu';
 
 const sessionHasMemory = new Map<string, boolean>();
+
+function openMemoryInController(rightWorkspace: RightWorkspaceController, memoryPath: string) {
+  const normalizedMemoryPath = normalizeWorkspacePath(memoryPath);
+  const existingTab = rightWorkspace.state.tabs.find(tab => (
+    tab.kind === 'file'
+    && !!tab.state.currentPath
+    && normalizeWorkspacePath(tab.state.currentPath) === normalizedMemoryPath
+  ));
+  if (existingTab) {
+    rightWorkspace.activateTab(existingTab.id);
+  } else {
+    rightWorkspace.createTab('file', { file: { currentPath: memoryPath } });
+  }
+  rightWorkspace.openWorkspace();
+}
 
 export function ChatToolbar({ children }: { children?: ReactNode }) {
   const {
@@ -46,6 +62,14 @@ export function ChatToolbar({ children }: { children?: ReactNode }) {
   const [sessionSearchState, setSessionSearchState] = useState({ sessionId: '', open: false });
   const isSessionSearchOpen = sessionSearchState.sessionId === sessionId && sessionSearchState.open;
   const titleInputRef = useRef<HTMLInputElement>(null);
+  const rightWorkspaceRef = useRef(rightWorkspace);
+  const sessionIdRef = useRef(sessionId);
+  const memoryOpenInFlightRef = useRef(false);
+
+  useEffect(() => {
+    rightWorkspaceRef.current = rightWorkspace;
+    sessionIdRef.current = sessionId;
+  }, [rightWorkspace, sessionId]);
 
   useEffect(() => {
     const handleSearchState = (event: Event) => {
@@ -76,31 +100,22 @@ export function ChatToolbar({ children }: { children?: ReactNode }) {
     && /[\\/]\.zerone[\\/]memories[\\/]\.workspaces[\\/]/.test(normalizeWorkspacePath(tab.state.currentPath))
   ));
 
-  const openWorkspaceMemoryFile = useCallback((memoryPath: string) => {
-    const normalizedMemoryPath = normalizeWorkspacePath(memoryPath);
-    const existingTab = rightWorkspace.state.tabs.find(tab => (
-      tab.kind === 'file'
-      && !!tab.state.currentPath
-      && normalizeWorkspacePath(tab.state.currentPath) === normalizedMemoryPath
-    ));
-    if (existingTab) {
-      rightWorkspace.activateTab(existingTab.id);
-    } else {
-      rightWorkspace.createTab('file', { file: { currentPath: memoryPath } });
-    }
-    rightWorkspace.openWorkspace();
-  }, [rightWorkspace]);
-
   const handleToggleWorkspaceMemory = useCallback(async () => {
     if (!workingDirectory) return;
+    if (memoryOpenInFlightRef.current) return;
+    memoryOpenInFlightRef.current = true;
+    const originSessionId = sessionIdRef.current;
     try {
       const res = await fetch(`/api/memory/projection?workingDirectory=${encodeURIComponent(workingDirectory)}`);
       const data = await res.json();
+      if (sessionIdRef.current !== originSessionId) return;
       if (res.ok && data.workspacePath) {
-        openWorkspaceMemoryFile(data.workspacePath);
+        openMemoryInController(rightWorkspaceRef.current, data.workspacePath);
       }
-    } catch { /* silent */ }
-  }, [openWorkspaceMemoryFile, workingDirectory]);
+    } catch { /* silent */ } finally {
+      memoryOpenInFlightRef.current = false;
+    }
+  }, [workingDirectory]);
 
   const handleStartEditTitle = useCallback(() => {
     setEditTitle(sessionTitle || t('chat.newConversation'));
