@@ -1079,6 +1079,27 @@ const zh: Record<TranslationKey, string> = {
   'topBar.collapseChatList': '收起',
   'topBar.expandChatList': '展开',
 
+  // ── Right Workspace ────────────────────────────────────────────
+  'workspace.title': '右侧工作区',
+  'workspace.newTab': '新建标签页',
+  'workspace.files': '文件',
+  'workspace.filesDescription': '浏览项目文件，并在独立的标签页中预览',
+  'workspace.browser': '浏览器',
+  'workspace.browserDescription': '为后续网页预览与 Agent 浏览预留的入口',
+  'workspace.terminal': '终端',
+  'workspace.terminalDescription': '在当前会话中打开终端',
+  'workspace.browserNumbered': '浏览器 {n}',
+  'workspace.terminalNumbered': '终端 {n}',
+  'workspace.diffTitle': '{name}（差异）',
+  'workspace.launcherHint': '选择要打开的工作区',
+  'workspace.browserEmptyTitle': '新标签页',
+  'workspace.browserEmptyDescription': '浏览器预览与 Agent 辅助浏览将在后续版本中提供。',
+  'workspace.closeTab': '关闭 {title}',
+  'workspace.fullscreen': '全屏',
+  'workspace.restore': '还原',
+  'workspace.collapse': '收起工作区',
+  'workspace.resize': '调整工作区宽度',
+
   // ── Terminal ──────────────────────────────────────────────────
   'terminal.title': '终端',
   'terminal.close': '关闭终端',

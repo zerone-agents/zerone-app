@@ -1,0 +1,267 @@
+import { afterEach, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createElement } from 'react';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { WorkspaceTabBar } from '../../components/workspace/WorkspaceTabBar';
+import { WorkspaceLauncher } from '../../components/workspace/WorkspaceLauncher';
+import { BrowserWorkspaceTab } from '../../components/workspace/BrowserWorkspaceTab';
+import { RightWorkspacePanel } from '../../components/workspace/RightWorkspacePanel';
+import { I18nContext } from '../../components/layout/I18nProvider';
+import { PanelContext, type PanelContextValue } from '../../hooks/usePanel';
+import type { RightWorkspaceController } from '../../hooks/useRightWorkspace';
+import { initialState } from '../../lib/workspace/reducer';
+import type { WorkspaceState, WorkspaceTab } from '../../lib/workspace/types';
+import { translate, type TranslationKey } from '../../i18n';
+
+Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true });
+
+const roots: ReactTestRenderer[] = [];
+const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+
+afterEach(async () => {
+  for (const root of roots.splice(0)) await act(async () => { root.unmount(); });
+  if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+  else Reflect.deleteProperty(globalThis, 'window');
+});
+
+function browserTab(id: string, title: string): WorkspaceTab {
+  return { id, kind: 'browser', title, state: {} };
+}
+
+function fileTab(id = 'file', mode: 'file' | 'diff' = 'file'): WorkspaceTab {
+  return {
+    id,
+    kind: 'file',
+    title: 'a.ts',
+    state: { currentPath: '/repo/a.ts', mode, revision: null, treeVisible: true },
+  };
+}
+
+function terminalTab(id = 'terminal'): WorkspaceTab {
+  return { id, kind: 'terminal', title: 'terminal:1', state: {} };
+}
+
+function controllerFor(state: WorkspaceState, overrides: Partial<RightWorkspaceController> = {}): RightWorkspaceController {
+  return {
+    state,
+    terminalAvailable: true,
+    openWorkspace: () => {},
+    closeWorkspace: () => {},
+    toggleWorkspace: () => {},
+    createTab: () => 'created',
+    activateTab: () => {},
+    requestCloseTab: () => true,
+    selectFile: () => true,
+    setTreeVisible: () => {},
+    setWidth: () => {},
+    setFileTreeWidth: () => {},
+    setPreviewWidth: () => {},
+    registerDiscardGuard: () => {},
+    confirmNavigation: () => true,
+    ...overrides,
+  };
+}
+
+async function render(element: ReturnType<typeof createElement>) {
+  let root!: ReactTestRenderer;
+  await act(async () => { root = create(element); });
+  roots.push(root);
+  return root;
+}
+
+function installWindow(innerWidth: number) {
+  globalThis.window = {
+    innerWidth,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  } as unknown as Window & typeof globalThis;
+}
+
+async function renderPanel(state: WorkspaceState, overrides: Partial<RightWorkspaceController> = {}, chatListOpen = true, viewportWidth = 1400) {
+  installWindow(viewportWidth);
+  const controller = controllerFor(state, overrides);
+  const panelContext = { rightWorkspace: controller, chatListOpen } as unknown as PanelContextValue;
+  const root = await render(createElement(PanelContext.Provider, { value: panelContext }, createElement(RightWorkspacePanel)));
+  return { root, controller };
+}
+
+function textOf(root: ReactTestRenderer): string {
+  return JSON.stringify(root.toJSON());
+}
+
+test('Tab bar exposes tab semantics and closes only the requested Tab', async () => {
+  const calls: string[] = [];
+  const controller = {
+    state: {
+      ...initialState,
+      open: true,
+      tabs: [{ id: 'one', kind: 'browser', title: 'browser:1', state: {} }],
+      activeTabId: 'one',
+    },
+    activateTab: (id: string) => calls.push(`activate:${id}`),
+    requestCloseTab: (id: string) => { calls.push(`close:${id}`); return true; },
+  } as unknown as Parameters<typeof WorkspaceTabBar>[0]['controller'];
+  const root = await render(createElement(WorkspaceTabBar, { controller }));
+  const tablist = root.root.findByProps({ role: 'tablist' });
+  assert.ok(tablist);
+  const close = root.root.findByProps({ 'aria-label': '关闭 浏览器 1' });
+  await act(async () => close.props.onClick({ stopPropagation() {} }));
+  assert.deepEqual(calls, ['close:one']);
+});
+
+test('Tab bar renders translated peer labels and keyboard navigation targets', async () => {
+  const calls: string[] = [];
+  const controller = controllerFor({
+    ...initialState,
+    open: true,
+    tabs: [browserTab('one', 'browser:1'), terminalTab(), fileTab('file', 'diff')],
+    activeTabId: 'one',
+  }, {
+    activateTab: id => calls.push(id),
+  });
+  const root = await render(createElement(WorkspaceTabBar, { controller }));
+  const tabs = root.root.findAll(node => node.props.role === 'tab');
+  assert.equal(tabs.length, 3);
+  assert.equal(tabs[0].props['aria-selected'], true);
+  assert.equal(tabs[0].props.tabIndex, 0);
+  assert.equal(tabs[1].props['aria-selected'], false);
+  assert.equal(tabs[1].props.tabIndex, -1);
+  assert.ok(tabs[0].props.id);
+  assert.ok(tabs[0].props['aria-controls']);
+  assert.ok(root.root.findByProps({ 'aria-label': '关闭 终端 1' }));
+  assert.ok(root.root.findByProps({ 'aria-label': '关闭 a.ts（差异）' }));
+
+  const key = async (value: string) => {
+    let prevented = false;
+    await act(async () => tabs[0].props.onKeyDown({
+      key: value,
+      preventDefault() { prevented = true; },
+    }));
+    assert.equal(prevented, true);
+  };
+  await key('ArrowRight');
+  await key('ArrowLeft');
+  await key('Home');
+  await key('End');
+  assert.deepEqual(calls, ['terminal', 'file', 'one', 'file']);
+});
+
+test('Tab bar plus menu is the only file creation entry and hides unavailable terminals', async () => {
+  const calls: string[] = [];
+  const controller = controllerFor({ ...initialState, open: true }, {
+    terminalAvailable: false,
+    createTab: kind => { calls.push(kind); return 'created'; },
+  });
+  const root = await render(createElement(WorkspaceTabBar, { controller }));
+  const plus = root.root.findByProps({ 'aria-label': '新建标签页' });
+  await act(async () => plus.props.onClick());
+  const menu = root.root.findByProps({ role: 'menu' });
+  assert.ok(menu);
+  const items = root.root.findAll(node => node.props.role === 'menuitem');
+  assert.equal(items.length, 2);
+  await act(async () => items[0].props.onClick());
+  assert.deepEqual(calls, ['file']);
+});
+
+test('launcher creates supported peer Tabs and conditionally exposes terminal', async () => {
+  const calls: string[] = [];
+  const controller = controllerFor(initialState, {
+    createTab: kind => { calls.push(kind); return 'created'; },
+  });
+  const unavailable = await render(createElement(WorkspaceLauncher, { controller, terminalAvailable: false }));
+  assert.equal(unavailable.root.findAll(node => node.type === 'button').length, 2);
+  await act(async () => unavailable.root.findByProps({ 'aria-label': '浏览器' }).props.onClick());
+  assert.deepEqual(calls, ['browser']);
+
+  const available = await render(createElement(WorkspaceLauncher, { controller, terminalAvailable: true }));
+  assert.equal(available.root.findAll(node => node.type === 'button').length, 3);
+  await act(async () => available.root.findByProps({ 'aria-label': '终端' }).props.onClick());
+  assert.deepEqual(calls, ['browser', 'terminal']);
+});
+
+test('browser Tab shows the approved empty state without loading remote content', async () => {
+  const root = await render(createElement(BrowserWorkspaceTab));
+  assert.match(textOf(root), /新标签页/);
+  assert.match(textOf(root), /浏览器预览与 Agent 辅助浏览将在后续版本中提供/);
+  assert.equal(root.root.findAll(node => node.type === 'iframe').length, 0);
+});
+
+test('workspace keeps inactive Tabs mounted but hidden and closes access to collapsed content', async () => {
+  const state: WorkspaceState = {
+    ...initialState,
+    open: true,
+    tabs: [browserTab('one', 'browser:1'), browserTab('two', 'browser:2')],
+    activeTabId: 'one',
+  };
+  const { root } = await renderPanel(state);
+  const panels = root.root.findAll(node => node.props.role === 'tabpanel');
+  assert.equal(panels.length, 2);
+  assert.equal(panels[0].props.hidden, false);
+  assert.equal(panels[0].props['aria-hidden'], false);
+  assert.equal(panels[1].props.hidden, true);
+  assert.equal(panels[1].props['aria-hidden'], true);
+
+  const closed = await renderPanel({ ...state, open: false });
+  const aside = closed.root.root.findByType('aside');
+  assert.equal(aside.props.hidden, true);
+  assert.equal(closed.root.root.findAll(node => node.props.role === 'tabpanel').length, 2);
+});
+
+test('empty workspace renders launcher and file Tab exposes the shared-panel extension slot', async () => {
+  const empty = await renderPanel({ ...initialState, open: true });
+  assert.match(textOf(empty.root), /选择要打开的工作区/);
+
+  const withFile = await renderPanel({
+    ...initialState,
+    open: true,
+    tabs: [fileTab()],
+    activeTabId: 'file',
+  });
+  assert.equal(withFile.root.root.findAll(node => node.props['data-workspace-shared-panels-slot'] === true).length, 1);
+  assert.match(textOf(withFile.root), /文件/);
+});
+
+test('workspace width respects the actual sidebar and switches to an overlay when chat cannot fit', async () => {
+  const wide = await renderPanel({ ...initialState, open: true, width: 640 }, {}, true, 1200);
+  const wideAside = wide.root.root.findByType('aside');
+  assert.equal(wideAside.props.style.width, 616);
+  assert.notEqual(wideAside.props.style.position, 'fixed');
+
+  const collapsedSidebar = await renderPanel({ ...initialState, open: true, width: 640 }, {}, false, 1000);
+  assert.equal(collapsedSidebar.root.root.findByType('aside').props.style.width, 640);
+
+  const narrow = await renderPanel({ ...initialState, open: true, width: 640 }, {}, true, 600);
+  const narrowAside = narrow.root.root.findByType('aside');
+  assert.equal(narrowAside.props.style.position, 'fixed');
+  assert.equal(narrowAside.props.style.maxWidth, 'calc(100vw - 24px)');
+});
+
+test('fullscreen changes display width only, restore preserves normal width, and resize persists a new width', async () => {
+  const widths: number[] = [];
+  const { root, controller } = await renderPanel({ ...initialState, open: true, width: 640 }, {
+    setWidth: width => widths.push(width),
+  });
+  await act(async () => root.root.findByProps({ 'aria-label': '全屏' }).props.onClick());
+  assert.equal(root.root.findByType('aside').props.style.width, 816);
+  assert.equal(controller.state.width, 640);
+  assert.deepEqual(widths, []);
+
+  await act(async () => root.root.findByProps({ 'aria-label': '还原' }).props.onClick());
+  assert.equal(root.root.findByType('aside').props.style.width, 640);
+  assert.equal(controller.state.width, 640);
+
+  const separator = root.root.findByProps({ role: 'separator' });
+  await act(async () => separator.props.onKeyDown({ key: 'ArrowLeft', preventDefault() {} }));
+  assert.deepEqual(widths, [656]);
+});
+
+test('workspace labels use the active locale', async () => {
+  const controller = controllerFor({ ...initialState, open: true, tabs: [browserTab('one', 'browser:1')], activeTabId: 'one' });
+  const context = {
+    locale: 'en' as const,
+    setLocale: () => {},
+    t: (key: TranslationKey, params?: Record<string, string | number>) => translate('en', key, params),
+  };
+  const root = await render(createElement(I18nContext.Provider, { value: context }, createElement(WorkspaceTabBar, { controller })));
+  assert.ok(root.root.findByProps({ 'aria-label': 'Close Browser 1' }));
+});

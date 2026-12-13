@@ -1082,6 +1082,27 @@ const en = {
   'topBar.collapseChatList': 'Collapse',
   'topBar.expandChatList': 'Expand',
 
+  // ── Right Workspace ────────────────────────────────────────────
+  'workspace.title': 'Right Workspace',
+  'workspace.newTab': 'New Tab',
+  'workspace.files': 'Files',
+  'workspace.filesDescription': 'Browse project files and preview them in a separate Tab',
+  'workspace.browser': 'Browser',
+  'workspace.browserDescription': 'A placeholder for future web preview and Agent browsing',
+  'workspace.terminal': 'Terminal',
+  'workspace.terminalDescription': 'Open a terminal in this session',
+  'workspace.browserNumbered': 'Browser {n}',
+  'workspace.terminalNumbered': 'Terminal {n}',
+  'workspace.diffTitle': '{name} (diff)',
+  'workspace.launcherHint': 'Choose a workspace to open',
+  'workspace.browserEmptyTitle': 'New Tab',
+  'workspace.browserEmptyDescription': 'Browser preview and Agent-assisted browsing will be available in a future version.',
+  'workspace.closeTab': 'Close {title}',
+  'workspace.fullscreen': 'Fullscreen',
+  'workspace.restore': 'Restore',
+  'workspace.collapse': 'Collapse workspace',
+  'workspace.resize': 'Resize workspace',
+
   // ── Terminal ──────────────────────────────────────────────────
   'terminal.title': 'Terminal',
   'terminal.close': 'Close terminal',
