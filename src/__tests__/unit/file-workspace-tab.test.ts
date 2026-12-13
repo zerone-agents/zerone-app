@@ -1,0 +1,41 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const source = readFileSync('src/components/workspace/FileWorkspaceTab.tsx', 'utf8');
+
+test('file Tab passes its own identity and preview state to PreviewPanel', () => {
+  assert.match(source, /tabId=\{tab\.id\}/);
+  assert.match(source, /filePath=\{tab\.state\.currentPath\}/);
+  assert.match(source, /mode=\{tab\.state\.mode\}/);
+  assert.match(source, /revision=\{tab\.state\.revision\}/);
+  assert.match(source, /instanceId=\{tab\.id\}/);
+});
+
+test('file tree selection calls selectFile for the current Tab only', () => {
+  assert.match(source, /controller\.selectFile\(tab\.id/);
+  assert.doesNotMatch(source, /setPreviewFile/);
+});
+
+test('file Tab uses a narrow internal tree overlay and shared layout widths', () => {
+  assert.match(source, /maxWidth < 560/);
+  assert.match(source, /controller\.state\.fileTreeWidth/);
+  assert.match(source, /controller\.state\.previewWidth/);
+  assert.match(source, /controller\.setTreeVisible\(tab\.id, false\)/);
+});
+
+test('file Tab shared panels receive the active file state only', () => {
+  const shared = readFileSync('src/components/workspace/WorkspaceSharedPanels.tsx', 'utf8');
+  assert.match(shared, /active\.kind !== 'file'/);
+  assert.match(shared, /currentPath=\{active\.state\.currentPath\}/);
+  assert.match(shared, /mode=\{active\.state\.mode\}/);
+  assert.match(shared, /revision=\{active\.state\.revision\}/);
+  assert.match(shared, /controller\.selectFile\(active\.id/);
+  assert.match(shared, /<SessionTodoPanel \/>/);
+});
+
+test('file Tab shell replaces the legacy panel and overlay state', () => {
+  const shell = readFileSync('src/components/chat/ChatSessionShell.tsx', 'utf8');
+  assert.match(shell, /<RightWorkspacePanel \/>/);
+  assert.doesNotMatch(shell, /ChatFilePanel|fileTreeOverlay|file-tree-resized|zerone:file-tree-width|zerone:preview-width/);
+});

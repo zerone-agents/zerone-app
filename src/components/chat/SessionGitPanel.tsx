@@ -15,6 +15,14 @@ import {
   resolveSessionDirectory,
 } from '@/lib/session-directory';
 import type { GitChangedFile, GitCommit, GitCommitFilesResponse, GitStatusResponse } from '@/types';
+import type { FilePreviewMode } from '@/lib/workspace/types';
+
+export interface SessionGitPanelProps {
+  currentPath: string | null;
+  mode: FilePreviewMode;
+  revision: string | null;
+  onOpenFile: (path: string, mode: 'diff', revision?: string | null) => boolean;
+}
 
 const COLLAPSED_KEY = 'zerone:git-panel-collapsed';
 const COLLAPSED_EVENT = 'git-panel-collapse-change';
@@ -43,8 +51,8 @@ function setCollapsed(value: boolean) {
   window.dispatchEvent(new CustomEvent(COLLAPSED_EVENT));
 }
 
-export function SessionGitPanel() {
-  const { workingDirectory, workspaceDirectory, previewFile, previewMode, previewRevision, setPreviewFile } = usePanel();
+export function SessionGitPanel({ onOpenFile }: SessionGitPanelProps) {
+  const { workingDirectory, workspaceDirectory } = usePanel();
   const { t } = useTranslation();
   const directory = resolveSessionDirectory(workingDirectory, workspaceDirectory);
   const requestGuardRef = useRef(createDirectoryRequestGuard(directory));
@@ -109,11 +117,7 @@ export function SessionGitPanel() {
   const handleFileClick = (filePath: string) => {
     if (!directory) return;
     const absPath = path.join(directory, filePath).replace(/\\/g, '/');
-    if (previewFile === absPath && previewMode === 'diff') {
-      setPreviewFile(null);
-    } else {
-      setPreviewFile(absPath, 'diff');
-    }
+    onOpenFile(absPath, 'diff');
   };
 
   const commitCacheKey = (hash: string) => `${directory}:${hash}`;
@@ -163,11 +167,7 @@ export function SessionGitPanel() {
   const handleCommitFileClick = (commit: GitCommit, filePath: string) => {
     if (!directory) return;
     const absPath = path.join(directory, filePath).replace(/\\/g, '/');
-    if (previewFile === absPath && previewMode === 'diff' && previewRevision === commit.hash) {
-      setPreviewFile(null);
-    } else {
-      setPreviewFile(absPath, 'diff', commit.hash);
-    }
+    onOpenFile(absPath, 'diff', commit.hash);
   };
 
   const visibleStatus = statusState.directory === directory ? statusState.status : null;

@@ -1,17 +1,42 @@
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
+import { createRequire } from 'node:module';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { WorkspaceTabBar } from '../../components/workspace/WorkspaceTabBar';
 import { WorkspaceLauncher } from '../../components/workspace/WorkspaceLauncher';
 import { BrowserWorkspaceTab } from '../../components/workspace/BrowserWorkspaceTab';
-import { RightWorkspacePanel } from '../../components/workspace/RightWorkspacePanel';
 import { I18nContext } from '../../components/layout/I18nProvider';
 import { PanelContext, type PanelContextValue } from '../../hooks/usePanel';
 import type { RightWorkspaceController } from '../../hooks/useRightWorkspace';
 import { initialState } from '../../lib/workspace/reducer';
 import type { WorkspaceState, WorkspaceTab } from '../../lib/workspace/types';
 import { translate, type TranslationKey } from '../../i18n';
+
+type ModuleLoader = {
+  _load: (request: string, parent: unknown, isMain: boolean) => unknown;
+};
+
+const nodeRequire = createRequire(import.meta.url);
+const moduleLoader = nodeRequire('node:module') as ModuleLoader;
+const originalLoad = moduleLoader._load;
+moduleLoader._load = (request, parent, isMain) => {
+  if (request === '@/components/layout/panels/PreviewPanel') {
+    return { PreviewPanel: ({ tabId }: { tabId: string }) => createElement('div', { 'data-preview-tab': tabId }) };
+  }
+  if (request === '@/components/chat/SessionGitPanel') return { SessionGitPanel: () => null };
+  if (request === '@/components/chat/SessionTodoPanel') return { SessionTodoPanel: () => null };
+  if (request === '@/components/project/FileTree') {
+    return { FileTree: ({ instanceId }: { instanceId: string }) => createElement('div', { instanceId }) };
+  }
+  return originalLoad.call(moduleLoader, request, parent, isMain);
+};
+let RightWorkspacePanel: typeof import('../../components/workspace/RightWorkspacePanel').RightWorkspacePanel;
+try {
+  ({ RightWorkspacePanel } = nodeRequire('../../components/workspace/RightWorkspacePanel') as typeof import('../../components/workspace/RightWorkspacePanel'));
+} finally {
+  moduleLoader._load = originalLoad;
+}
 
 Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true });
 
@@ -80,7 +105,14 @@ function installWindow(innerWidth: number) {
 async function renderPanel(state: WorkspaceState, overrides: Partial<RightWorkspaceController> = {}, chatListOpen = true, viewportWidth = 1400) {
   installWindow(viewportWidth);
   const controller = controllerFor(state, overrides);
-  const panelContext = { rightWorkspace: controller, chatListOpen } as unknown as PanelContextValue;
+  const panelContext = {
+    rightWorkspace: controller,
+    chatListOpen,
+    workingDirectory: '/repo',
+    workspaceDirectory: '',
+    sessionId: 'session',
+    resolveBaseDir: () => '/repo',
+  } as unknown as PanelContextValue;
   const root = await render(createElement(PanelContext.Provider, { value: panelContext }, createElement(RightWorkspacePanel)));
   return { root, controller };
 }
@@ -207,7 +239,7 @@ test('workspace keeps inactive Tabs mounted but hidden and closes access to coll
   assert.equal(closed.root.root.findAll(node => node.props.role === 'tabpanel').length, 2);
 });
 
-test('empty workspace renders launcher and file Tab exposes the shared-panel extension slot', async () => {
+test('empty workspace renders launcher and file Tab mounts preview and shared panels', async () => {
   const empty = await renderPanel({ ...initialState, open: true });
   assert.match(textOf(empty.root), /选择要打开的工作区/);
 
@@ -217,8 +249,10 @@ test('empty workspace renders launcher and file Tab exposes the shared-panel ext
     tabs: [fileTab()],
     activeTabId: 'file',
   });
-  assert.equal(withFile.root.root.findAll(node => node.props['data-workspace-shared-panels-slot'] === true).length, 1);
-  assert.match(textOf(withFile.root), /文件/);
+  assert.equal(withFile.root.root.findAll(node => node.props['data-workspace-shared-panels'] === true).length, 1);
+  assert.ok(withFile.root.root.findByProps({ 'data-preview-tab': 'file' }));
+  assert.ok(withFile.root.root.findByProps({ instanceId: 'file' }));
+  assert.ok(withFile.root.root.findByProps({ 'data-workspace-file-tab': 'file' }));
 });
 
 test('workspace width respects the actual sidebar and switches to an overlay when chat cannot fit', async () => {

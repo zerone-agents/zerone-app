@@ -66,12 +66,13 @@ test('conversation content fades into the TodoList and composer area', () => {
   assert.match(conversation, /pointer-events-none/);
 });
 
-test('file tree overlay renders above the chat composer', () => {
+test('file tree overlay stays inside the file workspace', () => {
   const chatShell = readFileSync('src/components/chat/ChatSessionShell.tsx', 'utf8');
+  const fileTab = readFileSync('src/components/workspace/FileWorkspaceTab.tsx', 'utf8');
   const composer = readFileSync('src/components/chat/MessageInput.tsx', 'utf8');
 
-  assert.match(chatShell, /['"]z-60 pointer-events-auto bg-background['"]/);
-  assert.match(chatShell, /['"]fixed top-11 right-0 bottom-0/);
-  assert.doesNotMatch(chatShell, /<div className="h-11 shrink-0" \/>/);
+  assert.doesNotMatch(chatShell, /fileTreeOverlay|fixed top-11 right-0 bottom-0/);
+  assert.match(fileTab, /absolute inset-y-0 left-0 z-20 border-r border-border\/40 shadow-lg/);
+  assert.match(fileTab, /data-tree-overlay=\{narrow\}/);
   assert.match(composer, /data-chat-composer className="relative z-50/);
 });

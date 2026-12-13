@@ -1099,6 +1099,8 @@ const zh: Record<TranslationKey, string> = {
   'workspace.restore': '还原',
   'workspace.collapse': '收起工作区',
   'workspace.resize': '调整工作区宽度',
+  'workspace.showFileTree': '显示文件树',
+  'workspace.hideFileTree': '收起文件树',
 
   // ── Terminal ──────────────────────────────────────────────────
   'terminal.title': '终端',

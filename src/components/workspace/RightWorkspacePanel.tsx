@@ -1,16 +1,18 @@
 'use client';
 
 import { useEffect, useState, type KeyboardEvent } from 'react';
-import { File, Terminal } from '@/components/ui/icon';
+import { Terminal } from '@/components/ui/icon';
 import { WindowControls } from '@/components/layout/WindowControls';
 import { ResizeHandle } from '@/components/layout/ResizeHandle';
 import { WorkspaceTabBar } from './WorkspaceTabBar';
 import { WorkspaceLauncher } from './WorkspaceLauncher';
 import { BrowserWorkspaceTab } from './BrowserWorkspaceTab';
+import { FileWorkspaceTab } from './FileWorkspaceTab';
+import { WorkspaceSharedPanels } from './WorkspaceSharedPanels';
 import { useTranslation } from '@/hooks/useTranslation';
 import { usePanel } from '@/hooks/usePanel';
 import { translate, type TranslationKey } from '@/i18n';
-import { WORKSPACE_LIMITS, type WorkspaceTabKind } from '@/lib/workspace/types';
+import { WORKSPACE_LIMITS } from '@/lib/workspace/types';
 import { cn } from '@/lib/utils';
 
 const CONVERSATION_MIN_WIDTH = 320;
@@ -18,18 +20,17 @@ const WORKSPACE_GAP = 24;
 const LEFT_SIDEBAR_WIDTH = 240;
 const KEYBOARD_RESIZE_STEP = 16;
 
-function WorkspaceTabPlaceholder({ kind }: { kind: Exclude<WorkspaceTabKind, 'browser'> }) {
+function WorkspaceTabPlaceholder({ kind }: { kind: 'terminal' }) {
   const { locale } = useTranslation();
   const t = (key: TranslationKey) => translate(locale, key);
-  const Icon = kind === 'file' ? File : Terminal;
 
   return (
     <section
-      aria-label={t(kind === 'file' ? 'workspace.files' : 'workspace.terminal')}
+      aria-label={t('workspace.terminal')}
       data-workspace-tab-placeholder={kind}
       className="flex h-full min-h-0 flex-1 items-center justify-center p-6"
     >
-      <Icon size={24} className="text-muted-foreground/50" aria-hidden="true" />
+      <Terminal size={24} className="text-muted-foreground/50" aria-hidden="true" />
     </section>
   );
 }
@@ -56,7 +57,6 @@ export function RightWorkspacePanel() {
   const normalWidth = Math.min(controller.state.width, availableWidth);
   const displayWidth = fullscreen ? availableWidth : normalWidth;
   const { open, tabs, activeTabId } = controller.state;
-  const activeTab = tabs.find(tab => tab.id === activeTabId);
 
   const setClampedWidth = (width: number) => {
     controller.setWidth(Math.min(maxWidth, Math.max(WORKSPACE_LIMITS.minWidth, width)));
@@ -118,6 +118,13 @@ export function RightWorkspacePanel() {
               >
                 {tab.kind === 'browser' ? (
                   <BrowserWorkspaceTab />
+                ) : tab.kind === 'file' ? (
+                  <FileWorkspaceTab
+                    tab={tab}
+                    controller={controller}
+                    active={active && open}
+                    maxWidth={displayWidth}
+                  />
                 ) : (
                   <WorkspaceTabPlaceholder kind={tab.kind} />
                 )}
@@ -126,8 +133,7 @@ export function RightWorkspacePanel() {
           })}
         </div>
 
-        {/* Task 6 extension slot: mount WorkspaceSharedPanels here for the active file Tab. */}
-        {activeTab?.kind === 'file' ? <div data-workspace-shared-panels-slot={true} className="shrink-0" /> : null}
+        <WorkspaceSharedPanels controller={controller} />
       </div>
 
       <div

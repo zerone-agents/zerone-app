@@ -1102,6 +1102,8 @@ const en = {
   'workspace.restore': 'Restore',
   'workspace.collapse': 'Collapse workspace',
   'workspace.resize': 'Resize workspace',
+  'workspace.showFileTree': 'Show file tree',
+  'workspace.hideFileTree': 'Hide file tree',
 
   // ── Terminal ──────────────────────────────────────────────────
   'terminal.title': 'Terminal',
