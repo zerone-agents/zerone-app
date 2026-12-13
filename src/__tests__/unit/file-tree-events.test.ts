@@ -30,6 +30,7 @@ describe('file-tree event', () => {
     const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
     const originalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
     const originalFetch = globalThis.fetch;
+    const originalActEnvironment = Object.getOwnPropertyDescriptor(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
     const roots: ReactTestRenderer[] = [];
     const requests: string[] = [];
     const values = new Map<string, string>();
@@ -82,6 +83,8 @@ describe('file-tree event', () => {
       else Reflect.deleteProperty(globalThis, 'window');
       if (originalStorage) Object.defineProperty(globalThis, 'localStorage', originalStorage);
       else Reflect.deleteProperty(globalThis, 'localStorage');
+      if (originalActEnvironment) Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', originalActEnvironment);
+      else Reflect.deleteProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
     }
   });
 });

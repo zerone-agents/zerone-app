@@ -11,6 +11,8 @@ interface UseFileEditOptions {
   sessionId?: string;
 }
 
+export type FileEditConflictKind = 'changed' | 'unavailable' | null;
+
 interface UseFileEditReturn {
   editMode: boolean;
   editContent: string;
@@ -18,6 +20,7 @@ interface UseFileEditReturn {
   editSaving: boolean;
   dirty: boolean;
   conflictVersion: string | null | undefined;
+  conflictKind: FileEditConflictKind;
   handleEnterEdit: () => Promise<void>;
   handleSave: () => Promise<void>;
   handleConflictOverwrite: () => Promise<void>;
@@ -40,6 +43,7 @@ export function useFileEdit({ filePath, workingDirectory, secureMode = false, se
   const [editSaving, setEditSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [conflictVersion, setConflictVersion] = useState<string | null | undefined>(undefined);
+  const [conflictKind, setConflictKind] = useState<FileEditConflictKind>(null);
   const versionRef = useRef<string | undefined>(undefined);
   const largeEditApprovedRef = useRef(false);
   const loadGuard = useRef(new FileEditRefreshGuard());
@@ -117,6 +121,7 @@ export function useFileEdit({ filePath, workingDirectory, secureMode = false, se
       setEditContent(result.content);
       setDirty(false);
       setConflictVersion(undefined);
+      setConflictKind(null);
       setEditMode(true);
     } catch (err) {
       if (stale()) throw new DOMException('Preview changed', 'AbortError');
@@ -156,7 +161,9 @@ export function useFileEdit({ filePath, workingDirectory, secureMode = false, se
         const result = await res.json();
         if (generation === editorGeneration.current && targetPath === filePathRef.current && targetSession === sessionIdRef.current) {
           const current = result.currentVersion;
-          setConflictVersion(typeof current === 'string' && /^[0-9a-f]{64}$/.test(current) ? current : null);
+          const nextVersion = typeof current === 'string' && /^[0-9a-f]{64}$/.test(current) ? current : null;
+          setConflictVersion(nextVersion);
+          setConflictKind(nextVersion ? 'changed' : 'unavailable');
         }
         return;
       }
@@ -177,6 +184,7 @@ export function useFileEdit({ filePath, workingDirectory, secureMode = false, se
         editOriginalRef.current = savedContent;
         setDirty(editContentRef.current !== savedContent);
         setConflictVersion(undefined);
+        setConflictKind(null);
       }
     } catch (err) {
       throw err;
@@ -188,9 +196,14 @@ export function useFileEdit({ filePath, workingDirectory, secureMode = false, se
 
   const handleSave = useCallback(() => saveWithVersion(), [saveWithVersion]);
   const handleConflictOverwrite = useCallback(async () => {
-    if (!conflictVersion) return;
-    await saveWithVersion(conflictVersion);
-  }, [conflictVersion, saveWithVersion]);
+    if (conflictKind !== 'changed') return;
+    if (secureMode) {
+      if (!conflictVersion) return;
+      await saveWithVersion(conflictVersion);
+      return;
+    }
+    await saveWithVersion();
+  }, [conflictKind, conflictVersion, saveWithVersion, secureMode]);
 
   const handleExternalChange = useCallback(async () => {
     if (saveInFlight.current) return;
@@ -208,6 +221,7 @@ export function useFileEdit({ filePath, workingDirectory, secureMode = false, se
       if (secureMode && result.version === versionRef.current) return;
       if (editContentRef.current !== editOriginalRef.current) {
         setConflictVersion(result.version ?? null);
+        setConflictKind('changed');
         return;
       }
       versionRef.current = result.version;
@@ -216,8 +230,12 @@ export function useFileEdit({ filePath, workingDirectory, secureMode = false, se
       setEditContent(result.content);
       setDirty(false);
       setConflictVersion(undefined);
+      setConflictKind(null);
     } catch {
-      if (current()) setConflictVersion(null);
+      if (current()) {
+        setConflictVersion(null);
+        setConflictKind('unavailable');
+      }
     }
   }, [secureMode, fetchContent, filePath, sessionId]);
 
@@ -242,6 +260,7 @@ export function useFileEdit({ filePath, workingDirectory, secureMode = false, se
     setEditContent('');
     setDirty(false);
     setConflictVersion(undefined);
+    setConflictKind(null);
   }, []);
 
   return {
@@ -251,6 +270,7 @@ export function useFileEdit({ filePath, workingDirectory, secureMode = false, se
     editSaving,
     dirty,
     conflictVersion,
+    conflictKind,
     handleEnterEdit,
     handleSave,
     handleConflictOverwrite,

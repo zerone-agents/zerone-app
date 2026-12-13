@@ -24,14 +24,18 @@ test('file Tab uses a narrow internal tree overlay and shared layout widths', ()
   assert.match(source, /controller\.setTreeVisible\(tab\.id, false\)/);
 });
 
-test('file Tab shared panels receive the active file state only', () => {
+test('file Tab shared panels stay mounted and receive the active file state only', () => {
   const shared = readFileSync('src/components/workspace/WorkspaceSharedPanels.tsx', 'utf8');
-  assert.match(shared, /active\.kind !== 'file'/);
-  assert.match(shared, /currentPath=\{active\.state\.currentPath\}/);
-  assert.match(shared, /mode=\{active\.state\.mode\}/);
-  assert.match(shared, /revision=\{active\.state\.revision\}/);
-  assert.match(shared, /controller\.selectFile\(active\.id/);
+  assert.match(shared, /activeFile = active\?\.kind === 'file' \? active : null/);
+  assert.match(shared, /hidden=\{!visible\}/);
+  assert.match(shared, /aria-hidden=\{!visible\}/);
+  assert.match(shared, /inert=\{!visible\}/);
+  assert.match(shared, /currentPath=\{activeFile\?\.state\.currentPath \?\? null\}/);
+  assert.match(shared, /mode=\{activeFile\?\.state\.mode \?\? 'file'\}/);
+  assert.match(shared, /revision=\{activeFile\?\.state\.revision \?\? null\}/);
+  assert.match(shared, /controller\.selectFile\(activeFile\.id/);
   assert.match(shared, /<SessionTodoPanel \/>/);
+  assert.doesNotMatch(shared, /return null/);
 });
 
 test('file Tab shell replaces the legacy panel and overlay state', () => {

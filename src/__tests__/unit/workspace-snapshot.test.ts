@@ -97,7 +97,6 @@ describe('workspace snapshots', () => {
       [],
       { ...validSnapshot, open: 'true' },
       { ...validSnapshot, tabs: {} },
-      { ...validSnapshot, activeTabId: 'missing' },
       { ...validSnapshot, activeTabId: 1 },
       { ...validSnapshot, width: '640' },
       { ...validSnapshot, fileTreeWidth: null },
@@ -113,6 +112,46 @@ describe('workspace snapshots', () => {
     for (const raw of [undefined, null, '', '{', '{"version":1,"open":true,"tabs":[],"activeTabId":null,"width":1e400,"fileTreeWidth":240,"previewWidth":400}']) {
       assert.equal(parseWorkspaceSnapshot(raw), undefined);
     }
+  });
+
+  it('clamps widths to workspace limits and normalizes the active Tab', () => {
+    const parsed = parseWorkspaceSnapshot(JSON.stringify({
+      ...validSnapshot,
+      activeTabId: null,
+      width: -100,
+      fileTreeWidth: 99_999,
+      previewWidth: 1,
+    }));
+    assert.ok(parsed);
+    assert.equal(parsed.width, 320);
+    assert.equal(parsed.fileTreeWidth, 360);
+    assert.equal(parsed.previewWidth, 280);
+    assert.equal(parsed.activeTabId, 'file');
+
+    const missingActive = parseWorkspaceSnapshot(JSON.stringify({ ...validSnapshot, activeTabId: 'missing' }));
+    assert.ok(missingActive);
+    assert.equal(missingActive.activeTabId, 'file');
+
+    const empty = parseWorkspaceSnapshot(JSON.stringify({ ...validSnapshot, tabs: [], activeTabId: 'file' }));
+    assert.ok(empty);
+    assert.equal(empty.activeTabId, null);
+  });
+
+  it('accepts width boundaries and clamps values beyond them', () => {
+    const boundaries = parseWorkspaceSnapshot(JSON.stringify({
+      ...validSnapshot,
+      width: 320,
+      fileTreeWidth: 200,
+      previewWidth: 280,
+    }));
+    assert.ok(boundaries);
+    assert.equal(boundaries.width, 320);
+    assert.equal(boundaries.fileTreeWidth, 200);
+    assert.equal(boundaries.previewWidth, 280);
+
+    const upperTree = parseWorkspaceSnapshot(JSON.stringify({ ...validSnapshot, fileTreeWidth: 360 }));
+    assert.ok(upperTree);
+    assert.equal(upperTree.fileTreeWidth, 360);
   });
 
   it('rejects incomplete or invalid file state', () => {
@@ -164,6 +203,7 @@ describe('workspace snapshots', () => {
       'zerone:file-tree-open',
       'zerone:file-tree-width',
       'zerone:preview-width',
+      'zerone:preview-file',
       'zerone:preview-open:one',
       'zerone:preview-file:one',
       'zerone:preview-open:two',

@@ -1,10 +1,11 @@
-import type { WorkspaceSnapshot, WorkspaceState, WorkspaceTab } from './types';
+import { WORKSPACE_LIMITS, type WorkspaceSnapshot, type WorkspaceState, type WorkspaceTab } from './types';
 
 const LEGACY_CLEARED_KEY = 'zerone:right-workspace:legacy-cleared';
 const LEGACY_KEYS = [
   'zerone:file-tree-open',
   'zerone:file-tree-width',
   'zerone:preview-width',
+  'zerone:preview-file',
 ] as const;
 const LEGACY_SESSION_PREFIXES = [
   'zerone:preview-open:',
@@ -83,20 +84,37 @@ export function parseWorkspaceSnapshot(raw: string | null | undefined): Workspac
       ids.add(tab.id);
       tabs.push(tab);
     }
-    if (value.activeTabId !== null && !ids.has(value.activeTabId)) return undefined;
+    const activeTabId = value.activeTabId !== null && ids.has(value.activeTabId)
+      ? value.activeTabId
+      : tabs[0]?.id ?? null;
 
     return {
       version: 1,
       open: value.open,
       tabs,
-      activeTabId: value.activeTabId,
-      width: value.width,
-      fileTreeWidth: value.fileTreeWidth,
-      previewWidth: value.previewWidth,
+      activeTabId,
+      width: Math.max(WORKSPACE_LIMITS.minWidth, value.width),
+      fileTreeWidth: Math.min(
+        WORKSPACE_LIMITS.maxFileTreeWidth,
+        Math.max(WORKSPACE_LIMITS.minFileTreeWidth, value.fileTreeWidth),
+      ),
+      previewWidth: Math.max(WORKSPACE_LIMITS.minPreviewWidth, value.previewWidth),
     };
   } catch {
     return undefined;
   }
+}
+
+export function removeWorkspaceSnapshot(sessionId: string): void {
+  try {
+    localStorage.removeItem(workspaceStorageKey(sessionId));
+  } catch {
+    // Storage can be unavailable in non-browser contexts or blocked by the browser.
+  }
+}
+
+export function removeWorkspaceSnapshots(sessionIds: Iterable<string>): void {
+  for (const sessionId of sessionIds) removeWorkspaceSnapshot(sessionId);
 }
 
 export function serializeWorkspaceSnapshot(state: WorkspaceState): string {

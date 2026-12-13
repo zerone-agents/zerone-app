@@ -6,6 +6,7 @@ import { initialState, workspaceReducer } from '../lib/workspace/reducer';
 import {
   clearLegacyWorkspaceStorage,
   parseWorkspaceSnapshot,
+  removeWorkspaceSnapshot,
   serializeWorkspaceSnapshot,
   workspaceStorageKey,
 } from '../lib/workspace/snapshot';
@@ -18,6 +19,14 @@ import type {
   WorkspaceTabKind,
 } from '../lib/workspace/types';
 import { useTerminalCapabilities } from './useTerminalCapabilities';
+
+export const RIGHT_WORKSPACE_SESSION_DELETED_EVENT = 'zerone:right-workspace:session-deleted';
+
+export function evictRightWorkspaceSession(sessionId: string): void {
+  removeWorkspaceSnapshot(sessionId);
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent(RIGHT_WORKSPACE_SESSION_DELETED_EVENT, { detail: sessionId }));
+}
 
 export interface RightWorkspaceController {
   state: WorkspaceState;
@@ -59,6 +68,7 @@ export function useRightWorkspace(sessionId: string): RightWorkspaceController {
   const terminalAvailable = useTerminalCapabilities();
   const [cache] = useState(() => new Map<string, WorkspaceState>());
   const [guards] = useState(() => new Map<string, () => boolean>());
+  const deletedSessionsRef = useRef(new Set<string>());
   const [controller, replaceController] = useReducer(
     controllerReducer,
     sessionId,
@@ -90,6 +100,22 @@ export function useRightWorkspace(sessionId: string): RightWorkspaceController {
   }, [activeSessionId, state]);
 
   useEffect(() => {
+    const handleSessionDeleted = (event: Event) => {
+      const sessionId = (event as CustomEvent<string>).detail;
+      if (typeof sessionId !== 'string') return;
+      deletedSessionsRef.current.add(sessionId);
+      cache.delete(sessionId);
+      if (activeSessionId !== sessionId) return;
+      guards.clear();
+      stateRef.current = initialState;
+      replaceController({ sessionId, state: initialState });
+    };
+    window.addEventListener(RIGHT_WORKSPACE_SESSION_DELETED_EVENT, handleSessionDeleted);
+    return () => window.removeEventListener(RIGHT_WORKSPACE_SESSION_DELETED_EVENT, handleSessionDeleted);
+  }, [activeSessionId, cache, guards]);
+
+  useEffect(() => {
+    if (deletedSessionsRef.current.has(activeSessionId)) return;
     cache.set(activeSessionId, state);
     try {
       localStorage.setItem(workspaceStorageKey(activeSessionId), serializeWorkspaceSnapshot(state));

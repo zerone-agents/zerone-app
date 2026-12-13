@@ -22,6 +22,7 @@ import { navigateToNewChat } from "@/lib/new-chat-navigation";
 import { LAST_ACTIVE_SESSION_KEY } from '@/lib/navigation-state';
 import { persistNavigationSettings } from '@/lib/navigation-state-client';
 import { useRightWorkspace } from '@/hooks/useRightWorkspace';
+import { useWorkspaceNavigationGuard } from '@/hooks/useWorkspaceNavigationGuard';
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -29,7 +30,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { t } = useTranslation();
   const [sessionId, setSessionId] = useState("");
   const rightWorkspace = useRightWorkspace(sessionId);
-  const confirmPreviewNavigation = rightWorkspace.confirmNavigation;
+  const { toggleWorkspace, confirmNavigation } = rightWorkspace;
+  const confirmPreviewNavigation = useCallback(() => confirmNavigation(), [confirmNavigation]);
+  useWorkspaceNavigationGuard(confirmPreviewNavigation);
 
   useEffect(() => {
     const match = pathname.match(/^\/chat\/([^/]+)$/);
@@ -102,13 +105,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       if (key === 't' && isSpecificChatPage) {
         event.preventDefault();
-        rightWorkspace.toggleWorkspace();
+        toggleWorkspace();
       }
     };
 
     window.addEventListener('keydown', handleShortcut, true);
     return () => window.removeEventListener('keydown', handleShortcut, true);
-  }, [chatListOpen, isSpecificChatPage, pathname, router, setChatListOpen, confirmPreviewNavigation, rightWorkspace]);
+  }, [chatListOpen, isSpecificChatPage, pathname, router, setChatListOpen, confirmPreviewNavigation, toggleWorkspace]);
 
   useEffect(() => {
     if (chatListOpen) {

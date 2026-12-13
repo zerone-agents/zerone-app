@@ -306,10 +306,14 @@ test.describe('Right workspace @workspace', () => {
 
     await page.getByRole('button', { name: 'New Tab', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Browser', exact: true }).click();
-    await expect(page.locator('[data-workspace-shared-panels]')).toHaveCount(0);
+    await expect(page.locator('[data-workspace-shared-panels]')).toHaveCount(1);
+    await expect(page.locator('[data-workspace-shared-panels]')).toBeHidden();
+    await expect(page.locator('[data-workspace-shared-panels]')).toHaveAttribute('aria-hidden', 'true');
+    expect(await page.locator('[data-workspace-shared-panels]').evaluate(element => (element as HTMLElement).inert)).toBe(true);
 
     await page.getByRole('tab').nth(0).click();
     await expect(page.locator('[data-workspace-shared-panels]')).toBeVisible();
+    await expect(page.locator('[data-workspace-shared-panels]')).toHaveCount(1);
   });
 });
 
@@ -551,18 +555,65 @@ test.describe('Right workspace file Tab regressions @workspace', () => {
     await expect(panel.locator('.cm-content')).toBeVisible();
   });
 
-  test('workspace snapshot restores after reload', async ({ page }) => {
-    await seedWorkspace(page, {
-      tabs: [browserTab('browser', 'Browser 1'), fileTab('file', '/repo/alpha.txt')],
-      activeTabId: 'file',
-    });
-    await expect(page.getByRole('tab')).toHaveCount(2);
+  test('workspace snapshot serializes live state and restores it after reload', async ({ page }) => {
+    await seedWorkspace(page);
+    await createFileTab(page);
+    await page.getByRole('treeitem', { name: /alpha\.txt/ }).click();
+    await createTab(page, 'Browser');
+    await page.getByRole('tab').filter({ hasText: 'alpha.txt' }).click();
+
+    await expect.poll(async () => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? 'null'), WORKSPACE_KEY))
+      .toMatchObject({
+        version: 1,
+        open: true,
+        activeTabId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        tabs: [
+          { kind: 'file', state: { currentPath: '/repo/alpha.txt' } },
+          { kind: 'browser' },
+        ],
+      });
+
     await page.reload();
     await waitForPageReady(page);
     await expect(page.locator('aside[aria-label="Right Workspace"]')).toBeVisible();
     await expect(page.getByRole('tab')).toHaveCount(2);
     await expect(page.getByRole('tab', { selected: true })).toContainText('alpha.txt');
     await expect(visiblePanel(page).locator('[data-workspace-file-tab]')).toBeVisible();
+  });
+
+  test('browser Back is cancelled when a file Tab has unsaved changes', async ({ page }) => {
+    await seedWorkspace(page);
+    await page.evaluate(({ key, snapshot }) => {
+      localStorage.setItem(key, JSON.stringify(snapshot));
+    }, {
+      key: WORKSPACE_KEY,
+      snapshot: {
+        version: 1,
+        open: true,
+        tabs: [fileTab('file', '/repo/alpha.txt')],
+        activeTabId: 'file',
+        width: 640,
+        fileTreeWidth: 240,
+        previewWidth: 400,
+      },
+    });
+    await page.reload();
+    await waitForPageReady(page);
+    await page.evaluate(({ sessionId }) => {
+      const state = window.history.state;
+      window.history.pushState(state, '', `/chat/${sessionId}-previous`);
+      window.history.pushState(state, '', `/chat/${sessionId}`);
+    }, { sessionId: SESSION_ID });
+    const panel = visiblePanel(page);
+    await openSourceEditor(panel);
+    const editor = panel.locator('.cm-content');
+    await replaceEditorText(editor, 'must not be discarded');
+
+    page.once('dialog', dialog => dialog.dismiss());
+    await page.goBack();
+    await expect(page).toHaveURL(new RegExp(`/chat/${SESSION_ID}$`));
+    await expect(editor).toHaveText('must not be discarded');
+    await expect(panel.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
   });
 
   test('corrupt snapshot falls back to the closed launcher state', async ({ page }) => {

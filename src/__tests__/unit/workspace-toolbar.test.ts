@@ -11,9 +11,11 @@ test('workspace toolbar toggles the new controller', () => {
   assert.doesNotMatch(toolbar, /fileTreeOpen|setFileTreeOpen/);
 });
 
-test('workspace toolbar shortcut toggles the new controller', () => {
-  assert.match(shell, /rightWorkspace\.toggleWorkspace\(\)/);
+test('workspace toolbar shortcut depends on stable controller callbacks', () => {
+  assert.match(shell, /toggleWorkspace\(\)/);
   assert.doesNotMatch(shell, /setFileTreeOpen\(!fileTreeOpen\)/);
+  assert.match(shell, /\}, \[[^\]]*confirmPreviewNavigation[^\]]*toggleWorkspace[^\]]*\]\);/);
+  assert.doesNotMatch(shell, /\}, \[[^\]]*rightWorkspace[^\]]*\]\);/);
 });
 
 test('workspace toolbar no longer uses hover overlays or global preview state', () => {

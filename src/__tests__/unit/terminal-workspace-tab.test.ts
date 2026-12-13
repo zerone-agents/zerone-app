@@ -227,10 +227,20 @@ test('terminal Tab remounts xterm before asynchronous recreate cleanup finishes'
   await act(async () => { await renderedTerminal!.create(80, 24); });
   const firstId = api.creates[0].id;
   await act(async () => { api.emitExit(firstId, 0); });
+  const previousController = renderedTerminal;
+  const mountsBeforeRecreate = instanceMounts;
 
   await act(async () => { root.root.findByProps({ 'aria-label': '重新创建终端' }).props.onClick(); });
   assert.equal(instanceUnmounts, 1);
+  assert.equal(instanceMounts, mountsBeforeRecreate + 1);
   assert.deepEqual(api.kills, [firstId]);
+  const replacement = renderedTerminal;
+  assert.ok(replacement);
+  assert.notEqual(replacement, previousController);
+  await act(async () => { await replacement.create(80, 24); });
+  assert.equal(api.creates.length, 2);
+  assert.notEqual(api.creates[1].id, firstId);
+  assert.equal(renderedTerminal!.connected, true);
   await act(async () => { resolveKill(); await pendingKill; });
 });
 

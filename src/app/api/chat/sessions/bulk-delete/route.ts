@@ -10,11 +10,14 @@ export async function POST(request: NextRequest) {
     );
     const sessions = getArchivedSessions().filter((session) => !excluded.has(session.id));
     const results = await Promise.allSettled(sessions.map((session) => purgeArchivedSession(session)));
-    const deletedCount = results.filter((result) => result.status === 'fulfilled').length;
+    const deletedSessionIds = sessions
+      .filter((_, index) => results[index].status === 'fulfilled')
+      .map((session) => session.id);
+    const deletedCount = deletedSessionIds.length;
     if (deletedCount !== sessions.length) {
-      return Response.json({ deletedCount, total: sessions.length }, { status: 500 });
+      return Response.json({ deletedCount, deletedSessionIds, total: sessions.length }, { status: 500 });
     }
-    return Response.json({ deletedCount });
+    return Response.json({ deletedCount, deletedSessionIds });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Failed to delete archived sessions';
     return Response.json({ error: message }, { status: 500 });

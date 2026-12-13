@@ -90,6 +90,7 @@ export function PreviewPanel({
     editSaving,
     dirty,
     conflictVersion,
+    conflictKind,
     handleEnterEdit,
     handleSave,
     handleConflictReload,
@@ -500,8 +501,15 @@ export function PreviewPanel({
           </div>
         )}
 
-        {UNIFIED_PREVIEW && editMode && conflictVersion !== undefined && (
-          <FileEditConflict currentVersion={conflictVersion} busy={editLoading || editSaving} onReload={async () => { if (mayDiscard()) await handleConflictReload(); }} onOverwrite={handleConflictOverwrite} />
+        {editMode && conflictKind !== null && (
+          <FileEditConflict
+            currentVersion={conflictVersion ?? null}
+            unavailable={conflictKind === 'unavailable'}
+            canOverwrite={conflictKind === 'changed'}
+            busy={editLoading || editSaving}
+            onReload={async () => { if (mayDiscard()) await handleConflictReload(); }}
+            onOverwrite={handleConflictOverwrite}
+          />
         )}
         {UNIFIED_PREVIEW && error && <p className="px-3 py-2 text-xs text-destructive">{[t('preview.editSaveNoSpace'), t('preview.editSaveBusy'), t('preview.editSaveTooLarge'), t('preview.editSaveStreams'), t('preview.secureSaveFailed')].includes(error) ? error : t('preview.secureSourceUnavailable')}</p>}
         {/* Content */}

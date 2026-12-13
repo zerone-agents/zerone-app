@@ -2,7 +2,7 @@ import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement, useEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-import { useRightWorkspace } from '../../hooks/useRightWorkspace';
+import { evictRightWorkspaceSession, useRightWorkspace } from '../../hooks/useRightWorkspace';
 import { workspaceStorageKey } from '../../lib/workspace/snapshot';
 
 Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true });
@@ -30,7 +30,7 @@ afterEach(async () => {
 });
 
 async function renderHarness(initialSessionId = 'session-a', storage = new MemoryStorage()) {
-  globalThis.window = {} as Window & typeof globalThis;
+  globalThis.window = new EventTarget() as Window & typeof globalThis;
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage });
   let controller!: ReturnType<typeof useRightWorkspace>;
   function Harness({ sessionId }: { sessionId: string }) {
@@ -144,6 +144,20 @@ test('controller caches sessions and clears guards when switching sessions', asy
   await act(async () => {
     assert.equal(harness.controller.requestCloseTab(id), true);
   });
+});
+
+test('deleting a session evicts its controller cache and does not recreate the snapshot', async () => {
+  const harness = await renderHarness();
+  await act(async () => { harness.controller.createTab('browser'); });
+  assert.ok(harness.storage.getItem(workspaceStorageKey('session-a')));
+
+  await act(async () => { evictRightWorkspaceSession('session-a'); });
+  assert.equal(harness.controller.state.tabs.length, 0);
+  assert.equal(harness.storage.getItem(workspaceStorageKey('session-a')), null);
+
+  await act(async () => { harness.controller.openWorkspace(); });
+  assert.equal(harness.controller.state.open, true);
+  assert.equal(harness.storage.getItem(workspaceStorageKey('session-a')), null);
 });
 
 test('controller keeps method identities stable across renders', async () => {

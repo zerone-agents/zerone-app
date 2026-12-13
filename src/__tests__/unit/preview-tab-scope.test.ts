@@ -26,3 +26,8 @@ test('external preview does not clear the current Tab', () => {
   assert.match(source, /onOpenExternal\(\)/);
   assert.doesNotMatch(source, /if \(!setPreviewFile\(null\)\) return;/);
 });
+
+test('conflict warnings render independently of the secure preview mode', () => {
+  assert.match(source, /editMode && conflictKind !== null/);
+  assert.doesNotMatch(source, /UNIFIED_PREVIEW && editMode && conflictVersion !== undefined/);
+});

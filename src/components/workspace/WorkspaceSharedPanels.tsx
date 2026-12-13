@@ -6,21 +6,29 @@ import type { RightWorkspaceController } from '@/hooks/useRightWorkspace';
 
 export function WorkspaceSharedPanels({ controller }: { controller: RightWorkspaceController }) {
   const active = controller.state.tabs.find(tab => tab.id === controller.state.activeTabId);
-  if (!active || active.kind !== 'file') return null;
+  const activeFile = active?.kind === 'file' ? active : null;
+  const visible = activeFile !== null;
 
   return (
-    <div data-workspace-shared-panels className="shrink-0 border-t border-border/40">
+    <div
+      data-workspace-shared-panels
+      hidden={!visible}
+      aria-hidden={!visible}
+      inert={!visible}
+      className="shrink-0 border-t border-border/40"
+    >
       <SessionGitPanel
-        currentPath={active.state.currentPath}
-        mode={active.state.mode}
-        revision={active.state.revision}
+        currentPath={activeFile?.state.currentPath ?? null}
+        mode={activeFile?.state.mode ?? 'file'}
+        revision={activeFile?.state.revision ?? null}
         onOpenFile={(path, mode, revision = null) => {
-          const sameDiff = active.state.currentPath === path
-            && active.state.mode === mode
-            && active.state.revision === revision;
+          if (!activeFile) return false;
+          const sameDiff = activeFile.state.currentPath === path
+            && activeFile.state.mode === mode
+            && activeFile.state.revision === revision;
           return sameDiff
-            ? controller.selectFile(active.id, null)
-            : controller.selectFile(active.id, path, mode, revision);
+            ? controller.selectFile(activeFile.id, null)
+            : controller.selectFile(activeFile.id, path, mode, revision);
         }}
       />
       <SessionTodoPanel />
