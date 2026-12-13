@@ -11,6 +11,7 @@ import { DirectoryGroupContent } from "./DirectoryGroupContent";
 export { mergeChildren, findNode, loadExpandedCascade } from "./file-tree-utils";
 
 interface FileTreeProps {
+  instanceId: string;
   workingDirectory: string;
   workspaceDirectory?: string;
   onFileSelect: (path: string) => void;
@@ -20,11 +21,12 @@ interface FileTreeProps {
 const dirLabel = (p: string) => p.replace(/\\/g, '/').split('/').pop() || p;
 
 interface DirectoryGroupHeaderProps {
+  instanceId: string;
   directory: string;
   label: string;
 }
 
-function DirectoryGroupHeader({ directory, label }: DirectoryGroupHeaderProps) {
+function DirectoryGroupHeader({ instanceId, directory, label }: DirectoryGroupHeaderProps) {
   const { t } = useTranslation();
 
   return (
@@ -63,7 +65,7 @@ function DirectoryGroupHeader({ directory, label }: DirectoryGroupHeaderProps) {
               variant="ghost"
               size="icon-sm"
               className="h-5 w-5 text-muted-foreground hover:text-foreground hover:bg-transparent"
-              onClick={(e) => { e.stopPropagation(); window.dispatchEvent(new Event('collapse-file-tree')); }}
+              onClick={(e) => { e.stopPropagation(); window.dispatchEvent(new CustomEvent('collapse-file-tree', { detail: { instanceId } })); }}
               aria-label={t('fileTree.collapseAll')}
             >
               <ArrowsInSimple size={12} />
@@ -77,7 +79,7 @@ function DirectoryGroupHeader({ directory, label }: DirectoryGroupHeaderProps) {
               variant="ghost"
               size="icon-sm"
               className="h-5 w-5 text-muted-foreground hover:text-foreground hover:bg-transparent"
-              onClick={(e) => { e.stopPropagation(); window.dispatchEvent(new Event('refresh-file-tree')); }}
+              onClick={(e) => { e.stopPropagation(); window.dispatchEvent(new CustomEvent('refresh-file-tree', { detail: { instanceId } })); }}
               aria-label={t('fileTree.refresh')}
             >
               <ArrowsClockwise size={12} />
@@ -90,7 +92,7 @@ function DirectoryGroupHeader({ directory, label }: DirectoryGroupHeaderProps) {
   );
 }
 
-export const FileTree = memo(function FileTree({ workingDirectory, workspaceDirectory, onFileSelect, onFileAdd }: FileTreeProps) {
+export const FileTree = memo(function FileTree({ instanceId, workingDirectory, workspaceDirectory, onFileSelect, onFileAdd }: FileTreeProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const { t } = useTranslation();
 
@@ -119,11 +121,13 @@ export const FileTree = memo(function FileTree({ workingDirectory, workspaceDire
         {activeDirectory ? (
           <div className="flex flex-col min-h-0 overflow-hidden flex-1">
             <DirectoryGroupHeader
+              instanceId={instanceId}
               directory={activeDirectory}
               label={activeLabel}
             />
             <DirectoryGroupContent
               key={activeDirectory}
+              instanceId={instanceId}
               directory={activeDirectory}
               searchQuery={searchQuery}
               onFileSelect={onFileSelect}

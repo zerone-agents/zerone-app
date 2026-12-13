@@ -152,6 +152,7 @@ export function ChatSessionShell({ children }: { children: ReactNode }) {
           <div className="flex h-full flex-1 flex-col bg-background overflow-hidden">
             <div className="flex-1 min-h-0">
               {fileTreeOverlayVisible && <FileTree key={resolveSessionDirectory(workingDirectory, workspaceDirectory)}
+                instanceId="legacy-chat-session-shell-overlay"
                 workingDirectory={workingDirectory} workspaceDirectory={workspaceDirectory}
                 onFileSelect={handleOverlayFileSelect} onFileAdd={handleOverlayFileAdd} />}
             </div>
