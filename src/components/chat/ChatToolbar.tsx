@@ -64,7 +64,7 @@ export function ChatToolbar({ children }: { children?: ReactNode }) {
   const titleInputRef = useRef<HTMLInputElement>(null);
   const rightWorkspaceRef = useRef(rightWorkspace);
   const sessionIdRef = useRef(sessionId);
-  const memoryOpenInFlightRef = useRef(false);
+  const memoryOpenInFlightRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     rightWorkspaceRef.current = rightWorkspace;
@@ -102,9 +102,12 @@ export function ChatToolbar({ children }: { children?: ReactNode }) {
 
   const handleToggleWorkspaceMemory = useCallback(async () => {
     if (!workingDirectory) return;
-    if (memoryOpenInFlightRef.current) return;
-    memoryOpenInFlightRef.current = true;
     const originSessionId = sessionIdRef.current;
+    // Coalesce only requests for the same session; a pending request in another
+    // session must not block this session's memory click.
+    const inFlight = memoryOpenInFlightRef.current;
+    if (inFlight.has(originSessionId)) return;
+    inFlight.add(originSessionId);
     try {
       const res = await fetch(`/api/memory/projection?workingDirectory=${encodeURIComponent(workingDirectory)}`);
       const data = await res.json();
@@ -113,7 +116,9 @@ export function ChatToolbar({ children }: { children?: ReactNode }) {
         openMemoryInController(rightWorkspaceRef.current, data.workspacePath);
       }
     } catch { /* silent */ } finally {
-      memoryOpenInFlightRef.current = false;
+      // Clear only this session's slot so a late resolve in session A cannot
+      // clear an in-flight guard belonging to session B.
+      inFlight.delete(originSessionId);
     }
   }, [workingDirectory]);
 

@@ -192,6 +192,17 @@ function deferredFetch() {
   };
 }
 
+function deferredFetchQueue() {
+  const deferreds: Array<{ resolve: (payload: unknown) => void }> = [];
+  globalThis.fetch = (() => {
+    let resolve!: (value: Response) => void;
+    const promise = new Promise<Response>(res => { resolve = res; });
+    deferreds.push({ resolve: payload => resolve(Response.json(payload)) });
+    return promise;
+  }) as typeof fetch;
+  return deferreds;
+}
+
 function getMemoryButton(root: ReactTestRenderer) {
   const button = root.root.findAll(node => node.type === 'button'
     && node.props['aria-label'] === translate('en', 'fileTree.workspaceMemory'))[0];
@@ -271,4 +282,36 @@ test('workspace memory discards a pending open when the active session changes',
 
   assert.deepEqual(sessionACalls, [], 'session A must not create a Tab after navigation');
   assert.deepEqual(sessionB.calls, [], 'session B must not receive session A\'s memory Tab');
+});
+
+test('workspace memory in session A does not block a memory click in session B', async () => {
+  const sessionAPath = '/repo/.zerone/memories/.workspaces/session-a.md';
+  const sessionBPath = '/repo/.zerone/memories/.workspaces/session-b.md';
+  const deferreds = deferredFetchQueue();
+  const { root, calls: sessionACalls, rerender } = await renderToolbar({ sessionId: 'session-a', tabs: [], open: false });
+
+  // Start A but leave its projection request pending.
+  await act(async () => { getMemoryButton(root).props.onClick(); });
+  assert.equal(deferreds.length, 1, 'session A issued its projection request');
+
+  const sessionB = await rerender({ sessionId: 'session-b', tabs: [], open: false });
+
+  // A pending request in A must not block a memory click in B.
+  await act(async () => { getMemoryButton(root).props.onClick(); });
+  assert.equal(deferreds.length, 2, 'session B issued its own projection request');
+
+  // Resolve B first: it must create and open its own memory Tab.
+  await act(async () => { deferreds[1].resolve({ workspacePath: sessionBPath }); });
+  assert.deepEqual(sessionB.calls, [
+    { type: 'create', kind: 'file', options: { file: { currentPath: sessionBPath } } },
+    { type: 'open' },
+  ], 'session B opens its own memory Tab');
+
+  // A resolving afterwards must not touch A and must leave B's result unchanged.
+  await act(async () => { deferreds[0].resolve({ workspacePath: sessionAPath }); });
+  assert.deepEqual(sessionACalls, [], 'session A performs no create/open/activate after navigation');
+  assert.deepEqual(sessionB.calls, [
+    { type: 'create', kind: 'file', options: { file: { currentPath: sessionBPath } } },
+    { type: 'open' },
+  ], 'session B result is unchanged by session A resolving later');
 });
