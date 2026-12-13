@@ -10,7 +10,8 @@ export interface FileTabState {
 
 export type WorkspaceTab =
   | { id: string; kind: 'file'; title: string; state: FileTabState }
-  | { id: string; kind: 'browser' | 'terminal'; title: string; state: Record<string, never> };
+  | { id: string; kind: 'browser'; title: string; state: Record<string, never> }
+  | { id: string; kind: 'terminal'; title: string; state: Record<string, never> };
 
 export interface WorkspaceState {
   open: boolean;

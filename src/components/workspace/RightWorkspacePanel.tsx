@@ -1,17 +1,18 @@
 'use client';
 
 import { useEffect, useState, type KeyboardEvent } from 'react';
-import { Terminal } from '@/components/ui/icon';
 import { WindowControls } from '@/components/layout/WindowControls';
 import { ResizeHandle } from '@/components/layout/ResizeHandle';
 import { WorkspaceTabBar } from './WorkspaceTabBar';
 import { WorkspaceLauncher } from './WorkspaceLauncher';
 import { BrowserWorkspaceTab } from './BrowserWorkspaceTab';
 import { FileWorkspaceTab } from './FileWorkspaceTab';
+import { TerminalWorkspaceTab } from './TerminalWorkspaceTab';
 import { WorkspaceSharedPanels } from './WorkspaceSharedPanels';
 import { useTranslation } from '@/hooks/useTranslation';
 import { usePanel } from '@/hooks/usePanel';
 import { translate, type TranslationKey } from '@/i18n';
+import { resolveSessionDirectory } from '@/lib/session-directory';
 import { WORKSPACE_LIMITS } from '@/lib/workspace/types';
 import { cn } from '@/lib/utils';
 
@@ -20,23 +21,14 @@ const WORKSPACE_GAP = 24;
 const LEFT_SIDEBAR_WIDTH = 240;
 const KEYBOARD_RESIZE_STEP = 16;
 
-function WorkspaceTabPlaceholder({ kind }: { kind: 'terminal' }) {
-  const { locale } = useTranslation();
-  const t = (key: TranslationKey) => translate(locale, key);
-
-  return (
-    <section
-      aria-label={t('workspace.terminal')}
-      data-workspace-tab-placeholder={kind}
-      className="flex h-full min-h-0 flex-1 items-center justify-center p-6"
-    >
-      <Terminal size={24} className="text-muted-foreground/50" aria-hidden="true" />
-    </section>
-  );
-}
-
 export function RightWorkspacePanel() {
-  const { rightWorkspace: controller, chatListOpen } = usePanel();
+  const {
+    rightWorkspace: controller,
+    chatListOpen,
+    workingDirectory,
+    workspaceDirectory,
+    sessionId,
+  } = usePanel();
   const { locale } = useTranslation();
   const t = (key: TranslationKey) => translate(locale, key);
   const [viewportWidth, setViewportWidth] = useState<number | null>(null);
@@ -57,6 +49,7 @@ export function RightWorkspacePanel() {
   const normalWidth = Math.min(controller.state.width, availableWidth);
   const displayWidth = fullscreen ? availableWidth : normalWidth;
   const { open, tabs, activeTabId } = controller.state;
+  const directory = resolveSessionDirectory(workingDirectory, workspaceDirectory);
 
   const setClampedWidth = (width: number) => {
     controller.setWidth(Math.min(maxWidth, Math.max(WORKSPACE_LIMITS.minWidth, width)));
@@ -126,7 +119,13 @@ export function RightWorkspacePanel() {
                     maxWidth={displayWidth}
                   />
                 ) : (
-                  <WorkspaceTabPlaceholder kind={tab.kind} />
+                  <TerminalWorkspaceTab
+                    tab={tab}
+                    active={active && open}
+                    workspaceOpen={open}
+                    cwd={directory}
+                    sessionId={sessionId}
+                  />
                 )}
               </div>
             );

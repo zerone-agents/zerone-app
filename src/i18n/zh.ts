@@ -1108,6 +1108,9 @@ const zh: Record<TranslationKey, string> = {
   'terminal.notAvailable': '终端仅在桌面应用中可用',
   'terminal.createFailed': '无法启动终端',
   'terminal.retry': '重试',
+  'terminal.exited': '终端已退出',
+  'terminal.recreate': '重新创建终端',
+  'terminal.chooseWorkingDirectory': '请先选择工作目录，再打开终端',
 
   // Chat empty state
   'chat.empty.noDirectory': '选择一个项目目录以开始',

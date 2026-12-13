@@ -20,7 +20,11 @@ type ModuleLoader = {
 const nodeRequire = createRequire(import.meta.url);
 const moduleLoader = nodeRequire('node:module') as ModuleLoader;
 const originalLoad = moduleLoader._load;
+const terminalWorkspaceTab = (props: { active: boolean; workspaceOpen: boolean; cwd: string; sessionId: string }) => (
+  createElement('terminal-workspace-tab', props)
+);
 moduleLoader._load = (request, parent, isMain) => {
+  if (request === './TerminalWorkspaceTab') return { TerminalWorkspaceTab: terminalWorkspaceTab };
   if (request === '@/components/layout/panels/PreviewPanel') {
     return { PreviewPanel: ({ tabId }: { tabId: string }) => createElement('div', { 'data-preview-tab': tabId }) };
   }
@@ -102,7 +106,7 @@ function installWindow(innerWidth: number) {
   } as unknown as Window & typeof globalThis;
 }
 
-async function renderPanel(state: WorkspaceState, overrides: Partial<RightWorkspaceController> = {}, chatListOpen = true, viewportWidth = 1400) {
+async function renderPanel(state: WorkspaceState, overrides: Partial<RightWorkspaceController> = {}, chatListOpen = true, viewportWidth = 1400, panelOverrides: Partial<PanelContextValue> = {}) {
   installWindow(viewportWidth);
   const controller = controllerFor(state, overrides);
   const panelContext = {
@@ -112,6 +116,7 @@ async function renderPanel(state: WorkspaceState, overrides: Partial<RightWorksp
     workspaceDirectory: '',
     sessionId: 'session',
     resolveBaseDir: () => '/repo',
+    ...panelOverrides,
   } as unknown as PanelContextValue;
   const root = await render(createElement(PanelContext.Provider, { value: panelContext }, createElement(RightWorkspacePanel)));
   return { root, controller };
@@ -253,6 +258,40 @@ test('empty workspace renders launcher and file Tab mounts preview and shared pa
   assert.ok(withFile.root.root.findByProps({ 'data-preview-tab': 'file' }));
   assert.ok(withFile.root.root.findByProps({ instanceId: 'file' }));
   assert.ok(withFile.root.root.findByProps({ 'data-workspace-file-tab': 'file' }));
+});
+
+test('terminal Tab receives the active session, resolved cwd, and workspace visibility', async () => {
+  const open = await renderPanel({
+    ...initialState,
+    open: true,
+    tabs: [terminalTab()],
+    activeTabId: 'terminal',
+  });
+  const terminal = open.root.root.findByType(terminalWorkspaceTab);
+  assert.equal(terminal.props.active, true);
+  assert.equal(terminal.props.workspaceOpen, true);
+  assert.equal(terminal.props.cwd, '/repo');
+  assert.equal(terminal.props.sessionId, 'session');
+  assert.equal(open.root.root.findAll(node => node.props['data-workspace-tab-placeholder']).length, 0);
+
+  const fallback = await renderPanel({
+    ...initialState,
+    open: true,
+    tabs: [terminalTab()],
+    activeTabId: 'terminal',
+  }, {}, true, 1400, { workingDirectory: '', workspaceDirectory: '/workspace' });
+  assert.equal(fallback.root.root.findByType(terminalWorkspaceTab).props.cwd, '/workspace');
+
+  const collapsed = await renderPanel({
+    ...initialState,
+    open: false,
+    tabs: [terminalTab()],
+    activeTabId: 'terminal',
+  });
+  const collapsedTerminal = collapsed.root.root.findByType(terminalWorkspaceTab);
+  assert.equal(collapsedTerminal.props.active, false);
+  assert.equal(collapsedTerminal.props.workspaceOpen, false);
+  assert.equal(collapsed.root.root.findByType('aside').props.hidden, true);
 });
 
 test('workspace width respects the actual sidebar and switches to an overlay when chat cannot fit', async () => {
