@@ -44,6 +44,7 @@ export function WorkspaceLauncher({ controller, terminalAvailable }: WorkspaceLa
                 key={option.kind}
                 type="button"
                 aria-label={t(option.label)}
+                aria-describedby={`workspace-launcher-${option.kind}-description`}
                 onClick={() => controller.createTab(option.kind)}
                 className="flex items-center gap-3 rounded-lg border border-border/60 bg-background px-4 py-3 text-left outline-none transition-colors hover:border-border hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring/50"
               >
@@ -52,7 +53,12 @@ export function WorkspaceLauncher({ controller, terminalAvailable }: WorkspaceLa
                 </span>
                 <span className="min-w-0">
                   <span className="block text-sm font-medium text-foreground">{t(option.label)}</span>
-                  <span className="mt-0.5 block text-xs text-muted-foreground">{t(option.description)}</span>
+                  <span
+                    id={`workspace-launcher-${option.kind}-description`}
+                    className="mt-0.5 block text-xs text-muted-foreground"
+                  >
+                    {t(option.description)}
+                  </span>
                 </span>
               </button>
             );

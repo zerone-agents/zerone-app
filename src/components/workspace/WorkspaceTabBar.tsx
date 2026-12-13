@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { ArrowsInSimple, File, Globe, Plus, SidebarSimple, Terminal, X } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -29,7 +29,15 @@ export function WorkspaceTabBar({
   const [internalFullscreen, setInternalFullscreen] = useState(false);
   const isFullscreen = fullscreen ?? internalFullscreen;
   const tabRefs = useRef(new Map<string, HTMLDivElement>());
+  const plusButtonRef = useRef<HTMLButtonElement>(null);
+  const focusAfterActivationRef = useRef(false);
   const { tabs, activeTabId } = controller.state;
+
+  useEffect(() => {
+    if (!focusAfterActivationRef.current) return;
+    focusAfterActivationRef.current = false;
+    if (activeTabId) tabRefs.current.get(activeTabId)?.focus();
+  }, [activeTabId]);
 
   const labels = tabs.map(tab => workspaceTabLabel(tab, {
     file: t('workspace.files'),
@@ -70,6 +78,16 @@ export function WorkspaceTabBar({
   const createTab = (kind: WorkspaceTabKind) => {
     controller.createTab(kind);
     setMenuOpen(false);
+  };
+
+  const closeTab = (tabId: string) => {
+    if (tabId === activeTabId) focusAfterActivationRef.current = true;
+    if (!controller.requestCloseTab(tabId)) focusAfterActivationRef.current = false;
+  };
+
+  const closeMenuAndFocusTrigger = () => {
+    setMenuOpen(false);
+    plusButtonRef.current?.focus();
   };
 
   const toggleFullscreen = () => {
@@ -114,7 +132,7 @@ export function WorkspaceTabBar({
                 aria-label={t('workspace.closeTab', { title: label })}
                 onClick={event => {
                   event.stopPropagation();
-                  controller.requestCloseTab(tab.id);
+                  closeTab(tab.id);
                 }}
                 className="ml-0.5 flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground opacity-0 outline-none hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50 group-hover:opacity-100 group-focus-within:opacity-100"
               >
@@ -127,6 +145,7 @@ export function WorkspaceTabBar({
 
       <div className="relative flex shrink-0 items-center gap-0.5">
         <Button
+          ref={plusButtonRef}
           type="button"
           variant="ghost"
           size="icon-sm"
@@ -135,7 +154,7 @@ export function WorkspaceTabBar({
           aria-expanded={menuOpen}
           onClick={() => setMenuOpen(value => !value)}
           onKeyDown={event => {
-            if (event.key === 'Escape') setMenuOpen(false);
+            if (event.key === 'Escape') closeMenuAndFocusTrigger();
           }}
         >
           <Plus size={16} />
@@ -146,7 +165,7 @@ export function WorkspaceTabBar({
             aria-label={t('workspace.newTab')}
             className="absolute right-0 top-9 z-50 w-44 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md"
             onKeyDown={event => {
-              if (event.key === 'Escape') setMenuOpen(false);
+              if (event.key === 'Escape') closeMenuAndFocusTrigger();
             }}
           >
             <button type="button" role="menuitem" onClick={() => createTab('file')} className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-left text-xs hover:bg-accent">

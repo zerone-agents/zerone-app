@@ -1101,6 +1101,8 @@ const en = {
   'workspace.fullscreen': 'Fullscreen',
   'workspace.restore': 'Restore',
   'workspace.collapse': 'Collapse workspace',
+  'workspace.fileUnavailable': 'This file is unavailable',
+  'workspace.terminalUnavailable': 'Terminal is unavailable',
   'workspace.resize': 'Resize workspace',
   'workspace.showFileTree': 'Show file tree',
   'workspace.hideFileTree': 'Hide file tree',

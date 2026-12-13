@@ -107,6 +107,7 @@ export function RightWorkspacePanel() {
                 aria-labelledby={`workspace-tab-${tab.id}`}
                 hidden={!active}
                 aria-hidden={!active}
+                inert={!active}
                 className={cn('min-h-0 flex-1 flex-col', active ? 'flex' : 'hidden')}
               >
                 {tab.kind === 'browser' ? (
