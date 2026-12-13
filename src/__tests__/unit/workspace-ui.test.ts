@@ -236,6 +236,16 @@ test('workspace width respects the actual sidebar and switches to an overlay whe
   assert.equal(narrowAside.props.style.maxWidth, 'calc(100vw - 24px)');
 });
 
+test('workspace resize separator provides a full-height pointer hit area', async () => {
+  const { root } = await renderPanel({ ...initialState, open: true });
+  const aside = root.root.findByType('aside');
+  const separator = root.root.findByProps({ role: 'separator' });
+
+  assert.match(aside.props.className, /(?:^| )relative(?: |$)/);
+  assert.equal(separator.props.className, 'absolute inset-y-0 left-0 flex');
+  assert.equal(separator.findAll(node => node.type === 'div' && typeof node.props.onPointerDown === 'function').length, 1);
+});
+
 test('fullscreen changes display width only, restore preserves normal width, and resize persists a new width', async () => {
   const widths: number[] = [];
   const { root, controller } = await renderPanel({ ...initialState, open: true, width: 640 }, {

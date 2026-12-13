@@ -79,7 +79,7 @@ export function RightWorkspacePanel() {
       aria-label={t('workspace.title')}
       hidden={!open}
       className={cn(
-        'flex h-full min-h-0 shrink-0 flex-col overflow-hidden border-l border-border/40 bg-background',
+        'relative flex h-full min-h-0 shrink-0 flex-col overflow-hidden border-l border-border/40 bg-background',
         overlay && 'inset-y-0 right-0 z-40 shadow-xl',
       )}
       style={{
@@ -138,6 +138,7 @@ export function RightWorkspacePanel() {
         aria-valuemax={Math.round(maxWidth)}
         aria-valuenow={Math.round(normalWidth)}
         tabIndex={open && !fullscreen && !overlay ? 0 : -1}
+        className="absolute inset-y-0 left-0 flex"
         onKeyDown={handleResizeKeyDown}
         hidden={fullscreen || overlay}
       >
