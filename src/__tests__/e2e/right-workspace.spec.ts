@@ -211,10 +211,7 @@ async function replaceEditorText(editor: Locator, text: string) {
 }
 
 async function openSourceEditor(panel: Locator) {
-  const header = panel.getByRole('button', { name: 'Save', exact: true }).locator('..');
-  const iconButtons = header.locator('button').filter({ has: panel.page().locator('svg') });
-  await expect(iconButtons).toHaveCount(6);
-  await iconButtons.nth(0).click();
+  await panel.getByRole('button', { name: 'Source', exact: true }).click();
   await expect(panel.locator('.cm-content')).toBeVisible();
 }
 
@@ -243,6 +240,281 @@ test.describe('Right workspace @workspace', () => {
   test('seeded open workspace shows the launcher', async ({ page }) => {
     await expect(page.getByRole('button', { name: 'Files', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Browser', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Files', exact: true })).toHaveCSS('cursor', 'pointer');
+    await expect(page.getByRole('button', { name: 'Browser', exact: true })).toHaveCSS('cursor', 'pointer');
+  });
+
+  test('opens workspace memory from the launcher alongside Files and Browser', async ({ page }) => {
+    const memory = page.getByRole('button', { name: 'Memory', exact: true });
+    await expect(memory).toBeVisible();
+    await memory.click();
+    await expect(page.getByRole('tab')).toHaveCount(1);
+    await expect(page.getByRole('tab', { selected: true })).toContainText('Memory');
+    await expect(page.locator('[data-preview-actions]')).toHaveCount(0);
+    await expect(page.locator('[data-file-tree]')).toHaveCount(0);
+  });
+
+  test('keeps the new Tab trigger active, uses pointer items, and closes on outside click', async ({ page }) => {
+    await createFileTab(page);
+    const plus = page.locator('aside[aria-label="Right Workspace"] button[aria-label="New Tab"]');
+    await plus.click();
+    await expect(plus).toHaveAttribute('aria-expanded', 'true');
+    await expect(plus).toHaveClass(/bg-secondary/);
+    await expect(page.getByRole('menu')).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Files', exact: true })).toHaveCSS('cursor', 'pointer');
+    await expect(page.getByRole('menuitem', { name: 'Browser', exact: true })).toHaveCSS('cursor', 'pointer');
+
+    await page.mouse.click(300, 300);
+    await expect(page.getByRole('menu')).toBeHidden();
+    await expect(plus).toHaveAttribute('aria-expanded', 'false');
+    await expect(plus).not.toHaveClass(/bg-secondary/);
+  });
+
+  test('keeps the session toolbar in the first grid row', async ({ page }) => {
+    const search = page.getByRole('button', { name: 'Search', exact: true });
+    const input = page.locator('textarea[name="message"]');
+    const [searchBox, inputBox] = await Promise.all([search.boundingBox(), input.boundingBox()]);
+    expect(searchBox).not.toBeNull();
+    expect(inputBox).not.toBeNull();
+    expect(searchBox!.y).toBeLessThan(inputBox!.y);
+  });
+
+  test('keeps search in the right action group and hides the toolbar toggle while open', async ({ page }) => {
+    await createFileTab(page);
+    await expect(page.locator('aside[aria-label="Right Workspace"]')).toHaveCSS('transition-property', /width/);
+    const search = page.getByRole('button', { name: 'Search', exact: true });
+    const exportButton = page.getByRole('button', { name: 'Export conversation', exact: true });
+    const toolbarToggle = page.getByRole('button', { name: 'Right Workspace', exact: true });
+
+    await expect(toolbarToggle).toBeHidden();
+    const [searchBox, exportBox] = await Promise.all([
+      search.boundingBox(),
+      exportButton.boundingBox(),
+    ]);
+    expect(searchBox).not.toBeNull();
+    expect(exportBox).not.toBeNull();
+    expect(searchBox!.x).toBeLessThan(exportBox!.x);
+
+    await page.getByRole('button', { name: 'Collapse workspace', exact: true }).click();
+    await expect(page.locator('aside[aria-label="Right Workspace"]')).toBeHidden();
+    await expect(toolbarToggle).toBeVisible();
+    const toggleBox = await toolbarToggle.boundingBox();
+    expect(toggleBox).not.toBeNull();
+    expect(exportBox!.x).toBeLessThan(toggleBox!.x);
+  });
+
+  test('maximizes over the conversation and restores the normal layout', async ({ page }) => {
+    await createFileTab(page);
+    const workspace = page.locator('aside[aria-label="Right Workspace"]');
+    const conversation = page.locator('textarea[name="message"]');
+    const rect = () => workspace.evaluate(element => {
+      const box = element.getBoundingClientRect();
+      return { width: box.width, right: box.right };
+    });
+    const normalRect = await rect();
+
+    await page.getByRole('button', { name: 'Fullscreen', exact: true }).click();
+    await expect(conversation).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Restore', exact: true })).toBeVisible();
+    const startRect = await rect();
+    await page.waitForTimeout(100);
+    const midRect = await rect();
+    await page.waitForTimeout(200);
+    const settledFullscreenRect = await rect();
+    expect(startRect.width).toBeLessThan(settledFullscreenRect.width - 100);
+    expect(midRect.width).toBeGreaterThanOrEqual(startRect.width - 1);
+    expect(midRect.width).toBeLessThanOrEqual(settledFullscreenRect.width + 1);
+    expect(Math.abs(startRect.right - normalRect.right)).toBeLessThanOrEqual(1);
+    expect(Math.abs(settledFullscreenRect.right - normalRect.right)).toBeLessThanOrEqual(1);
+
+    await page.getByRole('button', { name: 'Restore', exact: true }).click();
+    await expect(conversation).toBeVisible();
+    await expect.poll(async () => (await rect()).width).toBeLessThanOrEqual(normalRect.width + 1);
+
+    await page.getByRole('button', { name: 'Fullscreen', exact: true }).click();
+    await page.getByRole('button', { name: 'Collapse workspace', exact: true }).click();
+    await expect(conversation).toBeVisible();
+    await expect(workspace).toBeHidden();
+  });
+
+  test('keeps fullscreen Tabs clear of collapsed sidebar buttons and covered by the overlay', async ({ page }) => {
+    await page.evaluate(() => localStorage.setItem('zerone:chatlist-open', 'false'));
+    await page.reload();
+    await waitForPageReady(page);
+    await createFileTab(page);
+    await page.getByRole('button', { name: 'Fullscreen', exact: true }).click();
+    await expect(page.locator('textarea[name="message"]')).toBeHidden();
+    const tabBar = page.locator('[data-workspace-tab-bar]');
+    const tab = page.getByRole('tab').first();
+    const immediate = await tab.boundingBox();
+    expect(immediate).not.toBeNull();
+    await page.waitForTimeout(100);
+    const mid = await tab.boundingBox();
+    await page.waitForTimeout(200);
+    const settled = await tab.boundingBox();
+    expect(mid).not.toBeNull();
+    expect(settled).not.toBeNull();
+    expect(mid!.x).toBeLessThan(immediate!.x - 50);
+    expect(mid!.x).toBeGreaterThanOrEqual(settled!.x - 1);
+    expect(settled!.x).toBeLessThan(immediate!.x - 100);
+    await expect.poll(async () => tabBar.evaluate(element => parseFloat(getComputedStyle(element).paddingLeft)))
+      .toBeGreaterThanOrEqual(79);
+
+    const fixedControls = page.locator('[data-sidebar-fixed-controls]');
+    const [before, controlsBox] = await Promise.all([tab.boundingBox(), fixedControls.boundingBox()]);
+    expect(controlsBox).not.toBeNull();
+    expect(before).not.toBeNull();
+    expect(before!.x).toBeGreaterThanOrEqual(controlsBox!.x + controlsBox!.width + 8);
+    await page.mouse.move(4, 200);
+    const overlay = page.locator('[data-sidebar-overlay]');
+    await expect.poll(async () => overlay.evaluate(element => element.getBoundingClientRect().width)).toBe(240);
+    const after = await tab.boundingBox();
+    expect(after).not.toBeNull();
+    expect(after!.x).toBeCloseTo(before!.x, 0);
+
+    const covered = await page.evaluate(({ x, y }) => {
+      const element = document.elementFromPoint(x, y);
+      return Boolean(element?.closest('[data-sidebar-overlay]'));
+    }, { x: before!.x + 24, y: before!.y + 16 });
+    expect(covered).toBe(true);
+    await expect(fixedControls).toHaveCSS('z-index', '52');
+    const fixedButtonBox = await fixedControls.getByRole('button').first().boundingBox();
+    expect(fixedButtonBox).not.toBeNull();
+    const fixedAboveOverlay = await page.evaluate(({ x, y }) => {
+      const element = document.elementFromPoint(x, y);
+      return Boolean(element?.closest('[data-sidebar-fixed-controls]'));
+    }, { x: fixedButtonBox!.x + fixedButtonBox!.width / 2, y: fixedButtonBox!.y + fixedButtonBox!.height / 2 });
+    expect(fixedAboveOverlay).toBe(true);
+  });
+
+  test('keeps preview actions fixed while resizing the workspace', async ({ page }) => {
+    await createFileTab(page);
+    await page.getByRole('treeitem', { name: /alpha\.txt/ }).click();
+    await page.getByRole('button', { name: 'Hide file tree', exact: true }).click();
+
+    const actions = page.locator('[role="tabpanel"]:visible [data-preview-actions]');
+    const previewPanel = page.locator('[role="tabpanel"]:visible [data-preview-panel]');
+    const workspace = page.locator('aside[aria-label="Right Workspace"]');
+    const separator = page.getByRole('separator', { name: 'Resize workspace', exact: true });
+    const before = await actions.boundingBox();
+    const separatorBox = await separator.boundingBox();
+    expect(before).not.toBeNull();
+    expect(separatorBox).not.toBeNull();
+
+    const y = separatorBox!.y + separatorBox!.height / 2;
+    await page.mouse.move(separatorBox!.x + separatorBox!.width / 2, y);
+    await page.mouse.down();
+    await page.mouse.move(separatorBox!.x - 80, y, { steps: 10 });
+    const during = await actions.boundingBox();
+    expect(during).not.toBeNull();
+    expect(Math.abs((during!.x + during!.width) - (before!.x + before!.width))).toBeLessThanOrEqual(2);
+    expect(await workspace.evaluate(element => getComputedStyle(element).transitionDuration)).toBe('0s');
+    expect(await previewPanel.evaluate(element => getComputedStyle(element).transitionDuration)).toBe('0s');
+    await page.mouse.up();
+
+    const after = await actions.boundingBox();
+    expect(after).not.toBeNull();
+    expect(Math.abs((after!.x + after!.width) - (before!.x + before!.width))).toBeLessThanOrEqual(2);
+  });
+
+  test('keeps Tab close buttons visible with a pointer cursor', async ({ page }) => {
+    await createFileTab(page);
+    const close = page.getByRole('button', { name: 'Close Files', exact: true });
+    await expect(close).toBeVisible();
+    await expect(close).toHaveCSS('cursor', 'pointer');
+  });
+
+  test('uses filename typography for Tab labels and omits the duplicate preview title', async ({ page }) => {
+    await createFileTab(page);
+    const tab = page.getByRole('tab').first();
+    await expect(tab).toHaveCSS('font-size', '14px');
+    await expect(tab).toHaveCSS('font-weight', '500');
+
+    await page.getByRole('treeitem', { name: /alpha\.txt/ }).click();
+    const preview = page.locator('[data-workspace-preview]');
+    await expect(preview.getByText('alpha.txt', { exact: true })).toHaveCount(0);
+    await expect(preview.getByRole('button', { name: 'Save' })).toBeVisible();
+  });
+
+  test('hides the Tab scrollbar and fades overflowing edges', async ({ page }) => {
+    for (let index = 0; index < 8; index += 1) await createTab(page, 'Browser');
+
+    const tablist = page.locator('[role="tablist"]');
+    const metrics = await tablist.evaluate(element => {
+      const style = getComputedStyle(element);
+      return {
+        overflows: element.scrollWidth > element.clientWidth,
+        scrollbarWidth: style.scrollbarWidth,
+        maskImage: style.maskImage,
+      };
+    });
+
+    expect(metrics.overflows).toBe(true);
+    expect(metrics.scrollbarWidth).toBe('none');
+    expect(metrics.maskImage).not.toBe('none');
+  });
+
+  test('spans the preview action row across the workspace and moves file search below it', async ({ page }) => {
+    await createFileTab(page);
+    await page.getByRole('treeitem', { name: /alpha\.txt/ }).click();
+    const fileTab = page.locator('[role="tabpanel"]:visible [data-workspace-file-tab]');
+    const header = page.locator('[role="tabpanel"]:visible [data-preview-header]');
+    const actions = header.locator('[data-preview-actions]');
+    const search = page.getByPlaceholder('Filter files...');
+    const toggle = actions.getByRole('button', { name: 'Hide file tree' });
+    await expect(actions.getByRole('button')).toHaveCount(4);
+    await expect(toggle).toBeVisible();
+
+    const [fileTabBox, headerBox, searchBox, toggleBox, closeBox, saveBox] = await Promise.all([
+      fileTab.boundingBox(),
+      header.boundingBox(),
+      search.boundingBox(),
+      toggle.boundingBox(),
+      actions.getByRole('button', { name: 'Close preview' }).boundingBox(),
+      actions.getByRole('button', { name: 'Save' }).boundingBox(),
+    ]);
+    for (const box of [fileTabBox, headerBox, searchBox, toggleBox, closeBox, saveBox]) expect(box).not.toBeNull();
+    expect(Math.abs(headerBox!.width - fileTabBox!.width)).toBeLessThanOrEqual(2);
+    expect(searchBox!.y).toBeGreaterThanOrEqual(headerBox!.y + headerBox!.height - 1);
+    expect(toggleBox!.y - headerBox!.y).toBeLessThanOrEqual(16);
+    expect(fileTabBox!.x + fileTabBox!.width - (toggleBox!.x + toggleBox!.width)).toBeLessThanOrEqual(16);
+    expect(Math.round(toggleBox!.y)).toBe(Math.round(closeBox!.y));
+    expect(toggleBox!.x).toBeGreaterThan(closeBox!.x);
+    expect(toggleBox!.x - (closeBox!.x + closeBox!.width)).toBeLessThanOrEqual(8);
+    expect(saveBox!.x + saveBox!.width).toBeLessThanOrEqual(toggleBox!.x);
+
+    await toggle.click();
+    const treeColumn = page.locator('[role="tabpanel"]:visible [data-file-tree-column]');
+    await expect(treeColumn).toHaveAttribute('aria-hidden', 'true');
+    await expect(treeColumn).toHaveCSS('width', '0px');
+    await expect(header.getByRole('button', { name: 'Show file tree' })).toBeVisible();
+  });
+
+  test('uses a single border between the conversation and the preview', async ({ page }) => {
+    await createFileTab(page);
+    const workspace = page.locator('aside[aria-label="Right Workspace"]');
+    const surface = page.locator('[role="tabpanel"]:visible [data-preview-surface]');
+    await expect(workspace).toHaveCSS('border-left-width', '1px');
+    await expect(surface).toHaveCSS('border-left-width', '0px');
+  });
+
+  test('shows the project folder in the preview header and opens it', async ({ page }) => {
+    const opened: string[] = [];
+    await page.route('**/api/files/open', route => {
+      opened.push((route.request().postDataJSON() as { path: string }).path);
+      return route.fulfill({ json: { success: true } });
+    });
+    await createFileTab(page);
+    await page.getByRole('treeitem', { name: /alpha\.txt/ }).click();
+
+    const header = page.locator('[role="tabpanel"]:visible [data-preview-header]');
+    const folder = header.getByRole('button', { name: 'repo', exact: true });
+    await expect(folder).toBeVisible();
+    await expect(page.locator('[data-file-tree]').getByText('repo', { exact: true })).toHaveCount(0);
+
+    await folder.click();
+    await expect.poll(() => opened.length).toBe(1);
+    expect(opened[0]).toBe('/repo');
   });
 
   test('creates a file Tab and shows its file tree', async ({ page }) => {
@@ -250,6 +522,14 @@ test.describe('Right workspace @workspace', () => {
     await expect(page.getByRole('tab')).toHaveCount(1);
     await expect(page.getByPlaceholder('Filter files...')).toBeVisible();
     await expect(page.getByRole('treeitem', { name: /alpha\.txt/ })).toBeVisible();
+
+    const emptyState = page.locator('[data-file-empty-state]');
+    await expect(emptyState).toBeVisible();
+    await expect(emptyState.getByText('Open file', { exact: true })).toBeVisible();
+    await expect(emptyState.getByText('Select a file from the workspace tree', { exact: true })).toBeVisible();
+
+    await page.getByRole('treeitem', { name: /alpha\.txt/ }).click();
+    await expect(emptyState).toBeHidden();
   });
 
   test('selecting two files updates one Tab without creating another', async ({ page }) => {
@@ -261,7 +541,7 @@ test.describe('Right workspace @workspace', () => {
     await expect(page.getByRole('tab')).toHaveCount(1);
   });
 
-  test('plus creates a second file Tab and keeps both mounted', async ({ page }) => {
+test('plus creates a second file Tab and keeps both mounted', async ({ page }) => {
     await createFileTab(page);
     await createFileTab(page);
     await expect(page.getByRole('tab')).toHaveCount(2);
@@ -276,16 +556,16 @@ test.describe('Right workspace @workspace', () => {
     const panels = page.locator('[role="tabpanel"]');
 
     await panels.nth(1).getByRole('button', { name: 'Hide file tree' }).click();
-    await expect(panels.nth(1).locator('[data-file-tree]')).toHaveCount(0);
+    await expect(panels.nth(1).locator('[data-file-tree-column]')).toHaveAttribute('aria-hidden', 'true');
 
     await tabs.nth(0).click();
     await expect(panels.nth(0).locator('[data-file-tree]')).toBeVisible();
     await expect(panels.nth(1)).toBeHidden();
 
     await tabs.nth(1).click();
-    await expect(panels.nth(1).locator('[data-file-tree]')).toHaveCount(0);
+    await expect(panels.nth(1).locator('[data-file-tree-column]')).toHaveAttribute('aria-hidden', 'true');
     await expect(panels.nth(0)).toBeHidden();
-    await expect(panels.nth(0).locator('[data-file-tree]')).toHaveCount(1);
+    await expect(panels.nth(0).locator('[data-file-tree-column]')).toHaveAttribute('aria-hidden', 'false');
   });
 
   test('opens a Git diff in the active file Tab', async ({ page }) => {
@@ -306,14 +586,51 @@ test.describe('Right workspace @workspace', () => {
 
     await page.getByRole('button', { name: 'New Tab', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Browser', exact: true }).click();
-    await expect(page.locator('[data-workspace-shared-panels]')).toHaveCount(1);
-    await expect(page.locator('[data-workspace-shared-panels]')).toBeHidden();
-    await expect(page.locator('[data-workspace-shared-panels]')).toHaveAttribute('aria-hidden', 'true');
-    expect(await page.locator('[data-workspace-shared-panels]').evaluate(element => (element as HTMLElement).inert)).toBe(true);
+    await expect(page.locator('[data-workspace-shared-panels]')).toHaveCount(0);
 
     await page.getByRole('tab').nth(0).click();
     await expect(page.locator('[data-workspace-shared-panels]')).toBeVisible();
     await expect(page.locator('[data-workspace-shared-panels]')).toHaveCount(1);
+  });
+
+  test('places the file tree right of the preview and aligns shared panels to it', async ({ page }) => {
+    await createFileTab(page);
+    await page.getByRole('treeitem', { name: /alpha\.txt/ }).click();
+    const tree = page.locator('[role="tabpanel"]:visible [data-file-tree]');
+    const preview = page.locator('[role="tabpanel"]:visible [data-workspace-preview]');
+    const shared = page.locator('[data-workspace-shared-panels]');
+    const [treeBox, previewBox, sharedBox] = await Promise.all([
+      tree.boundingBox(),
+      preview.boundingBox(),
+      shared.boundingBox(),
+    ]);
+    expect(treeBox).not.toBeNull();
+    expect(previewBox).not.toBeNull();
+    expect(sharedBox).not.toBeNull();
+    expect(treeBox!.x).toBeGreaterThan(previewBox!.x);
+    expect(Math.round(sharedBox!.x)).toBe(Math.round(treeBox!.x));
+    expect(Math.round(sharedBox!.width)).toBe(Math.round(treeBox!.width));
+  });
+
+  test('expands the preview to the far right when the file tree is hidden', async ({ page }) => {
+    await createFileTab(page);
+    await page.getByRole('treeitem', { name: /alpha\.txt/ }).click();
+    const wrapper = page.locator('[role="tabpanel"]:visible [data-workspace-preview]');
+    const panel = page.locator('[role="tabpanel"]:visible [data-preview-panel]');
+    await expect(panel.getByRole('button', { name: 'Save' })).toBeVisible();
+    const before = await panel.boundingBox();
+    expect(before).not.toBeNull();
+
+    await wrapper.getByRole('button', { name: 'Hide file tree' }).click();
+    await expect(page.locator('[role="tabpanel"]:visible [data-file-tree-column]')).toHaveAttribute('aria-hidden', 'true');
+    await expect.poll(async () => {
+      const [panelBox, wrapperBox] = await Promise.all([panel.boundingBox(), wrapper.boundingBox()]);
+      return panelBox && wrapperBox ? Math.abs(panelBox.width - wrapperBox.width) : Number.POSITIVE_INFINITY;
+    }).toBeLessThanOrEqual(1);
+
+    const after = await panel.boundingBox();
+    expect(after).not.toBeNull();
+    expect(after!.width).toBeGreaterThan(before!.width);
   });
 });
 
@@ -335,14 +652,22 @@ test.describe('Right workspace launcher shortcut @workspace', () => {
 });
 
 test.describe('Right workspace responsive file tree @workspace', () => {
-  test('overlays a wide tree that leaves less than the 280px preview minimum', async ({ page }) => {
+  test('keeps a wide tree inline and compresses the preview to the remaining width', async ({ page }) => {
     await seedWorkspace(page, { width: 600, fileTreeWidth: 360 });
     await createFileTab(page);
     await expect(page.locator('aside[aria-label="Right Workspace"]')).toHaveCSS('width', '600px');
-    await expect(page.locator('[role="tabpanel"]:visible [data-file-tree]')).toHaveAttribute('data-tree-overlay', 'true');
+    const tree = page.locator('[role="tabpanel"]:visible [data-file-tree]');
+    const preview = page.locator('[role="tabpanel"]:visible [data-workspace-preview]');
+    await expect(tree).toHaveAttribute('data-tree-overlay', 'false');
+    const [treeBox, previewBox] = await Promise.all([tree.boundingBox(), preview.boundingBox()]);
+    expect(treeBox).not.toBeNull();
+    expect(previewBox).not.toBeNull();
+    expect(Math.abs(treeBox!.width - 360)).toBeLessThanOrEqual(1);
+    expect(Math.abs(previewBox!.width - 240)).toBeLessThanOrEqual(1);
+    expect(treeBox!.x).toBeGreaterThan(previewBox!.x);
   });
 
-  test('keeps a narrow tree inline when 280px remains for the preview', async ({ page }) => {
+  test('keeps a narrow tree inline with the remaining preview width', async ({ page }) => {
     await seedWorkspace(page, { width: 600, fileTreeWidth: 240 });
     await createFileTab(page);
     await expect(page.locator('aside[aria-label="Right Workspace"]')).toHaveCSS('width', '600px');
@@ -529,23 +854,28 @@ test.describe('Right workspace file Tab regressions @workspace', () => {
   });
 
   test('memory activates an existing normalized memory Tab without creating a duplicate', async ({ page }) => {
+    const memoryTab = fileTab('memory', MEMORY_PATH);
+    if (memoryTab.kind === 'file') memoryTab.state.treeVisible = true;
     await seedWorkspace(page, {
       open: false,
-      tabs: [browserTab('browser', 'Browser 1'), fileTab('memory', MEMORY_PATH)],
+      tabs: [browserTab('browser', 'Browser 1'), memoryTab],
       activeTabId: 'browser',
     });
-    await page.getByRole('button', { name: 'Workspace Memory', exact: true }).click();
+    await page.getByRole('button', { name: 'Right Workspace', exact: true }).click();
+    await page.getByRole('button', { name: 'New Tab', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Memory', exact: true }).click();
     await expect(page.locator('aside[aria-label="Right Workspace"]')).toBeVisible();
     await expect(page.getByRole('tab')).toHaveCount(2);
-    await expect(page.getByRole('tab', { selected: true })).toContainText('abc.md');
+    await expect(page.getByRole('tab', { selected: true })).toContainText('Memory');
+    await expect(page.locator('[data-preview-actions]')).toHaveCount(0);
+    await expect(page.locator('[data-file-tree]')).toHaveCount(0);
   });
 
   test('external preview preserves the current file Tab', async ({ page }) => {
     await seedWorkspace(page, { tabs: [fileTab('file', '/repo/alpha.txt')], activeTabId: 'file' });
     const panel = visiblePanel(page);
     await openSourceEditor(panel);
-    const header = panel.getByRole('button', { name: 'Save', exact: true }).locator('..');
-    await header.locator('button').filter({ has: page.locator('svg') }).nth(-2).click();
+    await panel.getByRole('button', { name: 'More actions', exact: true }).click();
     await page.getByRole('button', { name: 'Open in New Window', exact: true }).click();
 
     await expect.poll(async () => (await terminalMock(page)).previews.length).toBe(1);

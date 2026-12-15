@@ -1,14 +1,25 @@
 'use client';
 
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { ArrowsInSimple, File, Globe, Plus, SidebarSimple, Terminal, X } from '@/components/ui/icon';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { ArrowsInSimple, ArrowsOutSimple, Brain, File, Globe, Plus, SidebarSimple, Terminal, X } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { usePanel } from '@/hooks/usePanel';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { RightWorkspaceController } from '@/hooks/useRightWorkspace';
 import { translate, type TranslationKey } from '@/i18n';
+import { canOpenWorkspaceMemory, openWorkspaceMemory } from '@/lib/workspace/memory';
 import { workspaceTabLabel } from '@/lib/workspace/path';
 import type { WorkspaceTabKind } from '@/lib/workspace/types';
 import { cn } from '@/lib/utils';
+
+const COLLAPSED_SIDEBAR_CONTROLS_WIDTH = 80;
+const COLLAPSED_SIDEBAR_CONTROLS_WIDTH_MAC = 154;
 
 interface WorkspaceTabBarProps {
   controller: RightWorkspaceController;
@@ -23,15 +34,51 @@ export function WorkspaceTabBar({
   onToggleFullscreen,
   onCollapse,
 }: WorkspaceTabBarProps) {
+  const { workingDirectory, chatListOpen } = usePanel();
+  const [isMac] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return (window as unknown as { electronAPI?: { versions?: { platform?: string } } })
+      .electronAPI?.versions?.platform === 'darwin';
+  });
   const { locale } = useTranslation();
   const t = (key: TranslationKey, params?: Record<string, string | number>) => translate(locale, key, params);
   const [menuOpen, setMenuOpen] = useState(false);
   const [internalFullscreen, setInternalFullscreen] = useState(false);
   const isFullscreen = fullscreen ?? internalFullscreen;
+  const collapsedControlsInset = isFullscreen && !chatListOpen
+    ? isMac ? COLLAPSED_SIDEBAR_CONTROLS_WIDTH_MAC : COLLAPSED_SIDEBAR_CONTROLS_WIDTH
+    : undefined;
   const tabRefs = useRef(new Map<string, HTMLDivElement>());
-  const plusButtonRef = useRef<HTMLButtonElement>(null);
+  const tabListRef = useRef<HTMLDivElement>(null);
+  const [scrollState, setScrollState] = useState({ left: false, right: false });
   const focusAfterActivationRef = useRef(false);
   const { tabs, activeTabId } = controller.state;
+
+  const updateScrollState = useCallback(() => {
+    const element = tabListRef.current;
+    if (!element) return;
+    const left = element.scrollLeft > 1;
+    const right = element.scrollLeft + element.clientWidth < element.scrollWidth - 1;
+    setScrollState(current => (
+      current.left === left && current.right === right ? current : { left, right }
+    ));
+  }, []);
+
+  useEffect(() => {
+    const element = tabListRef.current;
+    if (!element) return;
+    const frame = requestAnimationFrame(updateScrollState);
+    const observer = new ResizeObserver(updateScrollState);
+    observer.observe(element);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [tabs, activeTabId, locale, updateScrollState]);
+
+  const tabMask = scrollState.left || scrollState.right
+    ? `linear-gradient(to right, ${scrollState.left ? 'transparent' : 'black'} 0, black 24px, black calc(100% - 24px), ${scrollState.right ? 'transparent' : 'black'} 100%)`
+    : undefined;
 
   useEffect(() => {
     if (!focusAfterActivationRef.current) return;
@@ -41,6 +88,7 @@ export function WorkspaceTabBar({
 
   const labels = tabs.map(tab => workspaceTabLabel(tab, {
     file: t('workspace.files'),
+    memory: t('workspace.memory'),
     browser: number => t('workspace.browserNumbered', { n: number }),
     terminal: number => t('workspace.terminalNumbered', { n: number }),
     diff: name => t('workspace.diffTitle', { name }),
@@ -77,17 +125,11 @@ export function WorkspaceTabBar({
 
   const createTab = (kind: WorkspaceTabKind) => {
     controller.createTab(kind);
-    setMenuOpen(false);
   };
 
   const closeTab = (tabId: string) => {
     if (tabId === activeTabId) focusAfterActivationRef.current = true;
     if (!controller.requestCloseTab(tabId)) focusAfterActivationRef.current = false;
-  };
-
-  const closeMenuAndFocusTrigger = () => {
-    setMenuOpen(false);
-    plusButtonRef.current?.focus();
   };
 
   const toggleFullscreen = () => {
@@ -96,11 +138,18 @@ export function WorkspaceTabBar({
   };
 
   return (
-    <div className="flex h-11 min-w-0 shrink-0 items-center gap-1 border-b border-border/40 bg-sidebar/40 px-1.5">
+    <div
+      data-workspace-tab-bar
+      className="flex h-11 min-w-0 shrink-0 items-center gap-1 border-b border-border/40 bg-sidebar/40 px-1.5 transition-[padding-left] duration-200 ease-out motion-reduce:transition-none"
+      style={{ paddingLeft: collapsedControlsInset }}
+    >
       <div
+        ref={tabListRef}
         role="tablist"
         aria-label={t('workspace.title')}
-        className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+        onScroll={updateScrollState}
+        className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+        style={{ maskImage: tabMask, WebkitMaskImage: tabMask }}
       >
         {tabs.map((tab, index) => {
           const active = tab.id === activeTabId;
@@ -120,7 +169,7 @@ export function WorkspaceTabBar({
               onClick={() => controller.activateTab(tab.id)}
               onKeyDown={event => handleTabKeyDown(event, index)}
               className={cn(
-                'group flex h-8 min-w-0 max-w-48 shrink-0 cursor-pointer items-center gap-1 rounded-md border px-2 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50',
+                'group flex h-8 min-w-0 max-w-48 shrink-0 cursor-pointer items-center gap-1 rounded-md border px-2 text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50',
                 active
                   ? 'border-border bg-background text-foreground shadow-sm'
                   : 'border-transparent text-muted-foreground hover:bg-muted/60 hover:text-foreground',
@@ -134,7 +183,7 @@ export function WorkspaceTabBar({
                   event.stopPropagation();
                   closeTab(tab.id);
                 }}
-                className="ml-0.5 flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground opacity-0 outline-none hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50 group-hover:opacity-100 group-focus-within:opacity-100"
+                className="ml-0.5 flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
               >
                 <X size={12} />
               </button>
@@ -143,44 +192,40 @@ export function WorkspaceTabBar({
         })}
       </div>
 
-      <div className="relative flex shrink-0 items-center gap-0.5">
-        <Button
-          ref={plusButtonRef}
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={t('workspace.newTab')}
-          aria-haspopup="menu"
-          aria-expanded={menuOpen}
-          onClick={() => setMenuOpen(value => !value)}
-          onKeyDown={event => {
-            if (event.key === 'Escape') closeMenuAndFocusTrigger();
-          }}
-        >
-          <Plus size={16} />
-        </Button>
-        {menuOpen ? (
-          <div
-            role="menu"
-            aria-label={t('workspace.newTab')}
-            className="absolute right-0 top-9 z-50 w-44 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md"
-            onKeyDown={event => {
-              if (event.key === 'Escape') closeMenuAndFocusTrigger();
-            }}
-          >
-            <button type="button" role="menuitem" onClick={() => createTab('file')} className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-left text-xs hover:bg-accent">
+      <div className="flex shrink-0 items-center gap-0.5">
+        <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              variant={menuOpen ? 'secondary' : 'ghost'}
+              size="icon-sm"
+              aria-label={t('workspace.newTab')}
+            >
+              <Plus size={16} />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-44">
+            <DropdownMenuItem className="cursor-pointer" onSelect={() => createTab('file')}>
               <File size={14} /> {t('workspace.files')}
-            </button>
-            <button type="button" role="menuitem" onClick={() => createTab('browser')} className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-left text-xs hover:bg-accent">
+            </DropdownMenuItem>
+            <DropdownMenuItem className="cursor-pointer" onSelect={() => createTab('browser')}>
               <Globe size={14} /> {t('workspace.browser')}
-            </button>
-            {controller.terminalAvailable ? (
-              <button type="button" role="menuitem" onClick={() => createTab('terminal')} className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-left text-xs hover:bg-accent">
-                <Terminal size={14} /> {t('workspace.terminal')}
-              </button>
+            </DropdownMenuItem>
+            {canOpenWorkspaceMemory(workingDirectory) ? (
+              <DropdownMenuItem
+                className="cursor-pointer"
+                onSelect={() => { void openWorkspaceMemory(controller, workingDirectory); }}
+              >
+                <Brain size={14} /> {t('workspace.memory')}
+              </DropdownMenuItem>
             ) : null}
-          </div>
-        ) : null}
+            {controller.terminalAvailable ? (
+              <DropdownMenuItem className="cursor-pointer" onSelect={() => createTab('terminal')}>
+                <Terminal size={14} /> {t('workspace.terminal')}
+              </DropdownMenuItem>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
         <Button
           type="button"
           variant="ghost"
@@ -188,7 +233,7 @@ export function WorkspaceTabBar({
           aria-label={t(isFullscreen ? 'workspace.restore' : 'workspace.fullscreen')}
           onClick={toggleFullscreen}
         >
-          <ArrowsInSimple size={16} />
+          {fullscreen ? <ArrowsInSimple size={16} /> : <ArrowsOutSimple size={16} />}
         </Button>
         <Button
           type="button"

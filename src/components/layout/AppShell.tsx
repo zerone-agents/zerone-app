@@ -281,7 +281,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           {chatListOpen && !sidebarOverlayVisible ? (
             <div
-              className="fixed top-[6px] z-50 flex items-center"
+              className="fixed top-[6px] z-[52] flex items-center"
               style={{ left: isMac ? 82 : 8, WebkitAppRegion: 'no-drag' } as React.CSSProperties}
             >
               <Tooltip>
@@ -306,7 +306,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {!chatListOpen && (
             <>
               <div
-                className="pointer-events-none fixed top-[6px] z-50 flex items-center"
+                data-sidebar-fixed-controls
+                className="pointer-events-none fixed top-[6px] z-[52] flex items-center"
                 style={{ left: isMac ? 82 : 8, WebkitAppRegion: 'no-drag' } as React.CSSProperties}
                 onMouseEnter={() => { if (!sidebarOverlayLocked) setSidebarOverlayVisible(true); }}
               >
@@ -356,6 +357,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           )}
           {(!chatListOpen || sidebarOverlayVisible) && (
             <div
+              data-sidebar-overlay
               className={cn(
                 "fixed top-0 left-0 h-screen flex overflow-hidden rounded-r-lg",
                 "transition-[width,opacity] duration-200",

@@ -114,6 +114,7 @@ export {
   GraduationCap,
   GlobeHemisphereWest,
   ArrowsInSimple,
+  ArrowsOutSimple,
   ArrowsInLineVertical,
   Headset,
   Lightbulb,

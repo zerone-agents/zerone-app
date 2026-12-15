@@ -249,7 +249,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
 
   return (
     <div className="contents">
-      <div className="col-span-2 min-w-0">
+      <div className="col-start-1 row-start-1 min-w-0">
         <LegacyArchivePanel
           key={id}
           sessionId={id}

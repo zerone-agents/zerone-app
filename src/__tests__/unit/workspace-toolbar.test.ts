@@ -22,14 +22,33 @@ test('workspace toolbar no longer uses hover overlays or global preview state', 
   assert.doesNotMatch(toolbar, /fileTreeOverlayVisible|fileTreeOverlayLocked/);
   assert.doesNotMatch(toolbar, /setPreviewFile|setPreviewOpen|previewOpen|previewFile/);
   assert.doesNotMatch(toolbar, /onMouseEnter/);
-  assert.match(toolbar, /normalizeWorkspacePath/);
-  assert.match(toolbar, /rightWorkspace\.createTab\('file'/);
+  assert.match(toolbar, /openWorkspaceMemory/);
+  assert.doesNotMatch(toolbar, /memoryControl|fileTree\.workspaceMemory/);
 });
 
-test('workspace toolbar places search and memory beside the title while open and hides duplicate window controls', () => {
-  assert.match(toolbar, /const workspaceOpen = rightWorkspace\.state\.open/);
-  assert.match(toolbar, /workspaceOpen\s*\?/);
+test('workspace toolbar keeps search in the right action group and hides duplicate window controls', () => {
+  assert.equal((toolbar.match(/\{searchControl\}/g) ?? []).length, 1);
+  assert.equal((toolbar.match(/\{memoryControl\}/g) ?? []).length, 0);
+  assert.match(toolbar, /!workspaceOpen\s*&&\s*\(/);
   assert.match(toolbar, /!workspaceOpen\s*&&\s*<WindowControls\s*\/>/);
+});
+
+test('fullscreen and restore use directional arrows', () => {
+  const tabBar = readFileSync('src/components/workspace/WorkspaceTabBar.tsx', 'utf8');
+  assert.match(tabBar, /fullscreen \? <ArrowsInSimple/);
+  assert.match(tabBar, /: <ArrowsOutSimple/);
+});
+
+test('memory entry lives in the launcher and the new Tab menu', () => {
+  const launcher = readFileSync('src/components/workspace/WorkspaceLauncher.tsx', 'utf8');
+  const tabBar = readFileSync('src/components/workspace/WorkspaceTabBar.tsx', 'utf8');
+  assert.match(launcher, /workspace\.memory/);
+  assert.match(launcher, /openWorkspaceMemory/);
+  assert.match(launcher, /cursor-pointer/);
+  assert.match(tabBar, /workspace\.memory/);
+  assert.match(tabBar, /openWorkspaceMemory/);
+  assert.match(tabBar, /DropdownMenuContent/);
+  assert.match(tabBar, /onOpenChange=\{setMenuOpen\}/);
 });
 
 test('workspace toolbar panel context removes legacy preview and file-tree state', () => {

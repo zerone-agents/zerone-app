@@ -1,9 +1,11 @@
 'use client';
 
-import { File, Globe, Terminal } from '@/components/ui/icon';
+import { Brain, File, Globe, Terminal } from '@/components/ui/icon';
+import { usePanel } from '@/hooks/usePanel';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { RightWorkspaceController } from '@/hooks/useRightWorkspace';
 import { translate, type TranslationKey } from '@/i18n';
+import { canOpenWorkspaceMemory, openWorkspaceMemory } from '@/lib/workspace/memory';
 import type { WorkspaceTabKind } from '@/lib/workspace/types';
 
 interface WorkspaceLauncherProps {
@@ -12,21 +14,50 @@ interface WorkspaceLauncherProps {
 }
 
 interface LauncherOption {
-  kind: WorkspaceTabKind;
+  key: WorkspaceTabKind | 'memory';
   label: TranslationKey;
   description: TranslationKey;
   icon: typeof File;
+  onSelect: () => void;
 }
 
 export function WorkspaceLauncher({ controller, terminalAvailable }: WorkspaceLauncherProps) {
+  const { workingDirectory } = usePanel();
   const { locale } = useTranslation();
   const t = (key: TranslationKey, params?: Record<string, string | number>) => translate(locale, key, params);
   const options: LauncherOption[] = [
-    { kind: 'file', label: 'workspace.files', description: 'workspace.filesDescription', icon: File },
-    { kind: 'browser', label: 'workspace.browser', description: 'workspace.browserDescription', icon: Globe },
+    {
+      key: 'file',
+      label: 'workspace.files',
+      description: 'workspace.filesDescription',
+      icon: File,
+      onSelect: () => controller.createTab('file'),
+    },
+    {
+      key: 'browser',
+      label: 'workspace.browser',
+      description: 'workspace.browserDescription',
+      icon: Globe,
+      onSelect: () => controller.createTab('browser'),
+    },
   ];
+  if (canOpenWorkspaceMemory(workingDirectory)) {
+    options.push({
+      key: 'memory',
+      label: 'workspace.memory',
+      description: 'workspace.memoryDescription',
+      icon: Brain,
+      onSelect: () => { void openWorkspaceMemory(controller, workingDirectory); },
+    });
+  }
   if (terminalAvailable) {
-    options.push({ kind: 'terminal', label: 'workspace.terminal', description: 'workspace.terminalDescription', icon: Terminal });
+    options.push({
+      key: 'terminal',
+      label: 'workspace.terminal',
+      description: 'workspace.terminalDescription',
+      icon: Terminal,
+      onSelect: () => controller.createTab('terminal'),
+    });
   }
 
   return (
@@ -41,12 +72,12 @@ export function WorkspaceLauncher({ controller, terminalAvailable }: WorkspaceLa
             const Icon = option.icon;
             return (
               <button
-                key={option.kind}
+                key={option.key}
                 type="button"
                 aria-label={t(option.label)}
-                aria-describedby={`workspace-launcher-${option.kind}-description`}
-                onClick={() => controller.createTab(option.kind)}
-                className="flex items-center gap-3 rounded-lg border border-border/60 bg-background px-4 py-3 text-left outline-none transition-colors hover:border-border hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring/50"
+                aria-describedby={`workspace-launcher-${option.key}-description`}
+                onClick={option.onSelect}
+                className="flex cursor-pointer items-center gap-3 rounded-lg border border-border/60 bg-background px-4 py-3 text-left outline-none transition-colors hover:border-border hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring/50"
               >
                 <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
                   <Icon size={18} />
@@ -54,7 +85,7 @@ export function WorkspaceLauncher({ controller, terminalAvailable }: WorkspaceLa
                 <span className="min-w-0">
                   <span className="block text-sm font-medium text-foreground">{t(option.label)}</span>
                   <span
-                    id={`workspace-launcher-${option.kind}-description`}
+                    id={`workspace-launcher-${option.key}-description`}
                     className="mt-0.5 block text-xs text-muted-foreground"
                   >
                     {t(option.description)}

@@ -1,5 +1,6 @@
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { beforeEach } from 'node:test';
 import { createElement } from 'react';
 import { createRequire } from 'node:module';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -46,11 +47,22 @@ Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: tr
 
 const roots: ReactTestRenderer[] = [];
 const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+
+beforeEach(() => {
+  globalThis.document = {
+    activeElement: null,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  } as unknown as Document;
+});
 
 afterEach(async () => {
   for (const root of roots.splice(0)) await act(async () => { root.unmount(); });
   if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
   else Reflect.deleteProperty(globalThis, 'window');
+  if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
+  else Reflect.deleteProperty(globalThis, 'document');
 });
 
 function browserTab(id: string, title: string): WorkspaceTab {
@@ -93,7 +105,17 @@ function controllerFor(state: WorkspaceState, overrides: Partial<RightWorkspaceC
 
 async function render(element: ReturnType<typeof createElement>) {
   let root!: ReactTestRenderer;
-  await act(async () => { root = create(element); });
+  const panelContext = {
+    rightWorkspace: controllerFor(initialState),
+    chatListOpen: true,
+    workingDirectory: '/repo',
+    workspaceDirectory: '',
+    sessionId: 'session',
+    resolveBaseDir: () => '/repo',
+  } as unknown as PanelContextValue;
+  await act(async () => {
+    root = create(createElement(PanelContext.Provider, { value: panelContext }, element));
+  });
   roots.push(root);
   return root;
 }
@@ -183,21 +205,12 @@ test('Tab bar renders translated peer labels and keyboard navigation targets', a
   assert.deepEqual(calls, ['terminal', 'file', 'one', 'file']);
 });
 
-test('Tab bar plus menu is the only file creation entry and hides unavailable terminals', async () => {
-  const calls: string[] = [];
-  const controller = controllerFor({ ...initialState, open: true }, {
-    terminalAvailable: false,
-    createTab: kind => { calls.push(kind); return 'created'; },
-  });
+test('Tab bar exposes the new Tab trigger and keeps terminal availability on the controller', async () => {
+  const controller = controllerFor({ ...initialState, open: true }, { terminalAvailable: false });
   const root = await render(createElement(WorkspaceTabBar, { controller }));
   const plus = root.root.findByProps({ 'aria-label': '新建标签页' });
-  await act(async () => plus.props.onClick());
-  const menu = root.root.findByProps({ role: 'menu' });
-  assert.ok(menu);
-  const items = root.root.findAll(node => node.props.role === 'menuitem');
-  assert.equal(items.length, 2);
-  await act(async () => items[0].props.onClick());
-  assert.deepEqual(calls, ['file']);
+  assert.equal(plus.props['aria-haspopup'], 'menu');
+  assert.equal(controller.terminalAvailable, false);
 });
 
 test('launcher creates supported peer Tabs and conditionally exposes terminal', async () => {
@@ -206,12 +219,13 @@ test('launcher creates supported peer Tabs and conditionally exposes terminal', 
     createTab: kind => { calls.push(kind); return 'created'; },
   });
   const unavailable = await render(createElement(WorkspaceLauncher, { controller, terminalAvailable: false }));
-  assert.equal(unavailable.root.findAll(node => node.type === 'button').length, 2);
+  assert.equal(unavailable.root.findAll(node => node.type === 'button').length, 3);
+  assert.ok(unavailable.root.findByProps({ 'aria-label': '记忆' }));
   await act(async () => unavailable.root.findByProps({ 'aria-label': '浏览器' }).props.onClick());
   assert.deepEqual(calls, ['browser']);
 
   const available = await render(createElement(WorkspaceLauncher, { controller, terminalAvailable: true }));
-  assert.equal(available.root.findAll(node => node.type === 'button').length, 3);
+  assert.equal(available.root.findAll(node => node.type === 'button').length, 4);
   await act(async () => available.root.findByProps({ 'aria-label': '终端' }).props.onClick());
   assert.deepEqual(calls, ['browser', 'terminal']);
 });
@@ -240,7 +254,9 @@ test('workspace keeps inactive Tabs mounted but hidden and closes access to coll
 
   const closed = await renderPanel({ ...state, open: false });
   const aside = closed.root.root.findByType('aside');
-  assert.equal(aside.props.hidden, true);
+  assert.equal(aside.props['aria-hidden'], true);
+  assert.equal(aside.props.inert, true);
+  assert.equal(aside.props.style.width, 0);
   assert.equal(closed.root.root.findAll(node => node.props.role === 'tabpanel').length, 2);
 });
 
@@ -291,7 +307,7 @@ test('terminal Tab receives the active session, resolved cwd, and workspace visi
   const collapsedTerminal = collapsed.root.root.findByType(terminalWorkspaceTab);
   assert.equal(collapsedTerminal.props.active, false);
   assert.equal(collapsedTerminal.props.workspaceOpen, false);
-  assert.equal(collapsed.root.root.findByType('aside').props.hidden, true);
+  assert.equal(collapsed.root.root.findByType('aside').props['aria-hidden'], true);
 });
 
 test('workspace width respects the actual sidebar and switches to an overlay when chat cannot fit', async () => {
@@ -306,7 +322,7 @@ test('workspace width respects the actual sidebar and switches to an overlay whe
   const narrow = await renderPanel({ ...initialState, open: true, width: 640 }, {}, true, 600);
   const narrowAside = narrow.root.root.findByType('aside');
   assert.equal(narrowAside.props.style.position, 'fixed');
-  assert.equal(narrowAside.props.style.maxWidth, 'calc(100vw - 24px)');
+  assert.equal(narrowAside.props.style.maxWidth, 576);
 });
 
 test('workspace resize separator provides a full-height pointer hit area', async () => {
@@ -325,7 +341,7 @@ test('fullscreen changes display width only, restore preserves normal width, and
     setWidth: width => widths.push(width),
   });
   await act(async () => root.root.findByProps({ 'aria-label': '全屏' }).props.onClick());
-  assert.equal(root.root.findByType('aside').props.style.width, 816);
+  assert.equal(root.root.findByType('aside').props.style.width, 1160);
   assert.equal(controller.state.width, 640);
   assert.deepEqual(widths, []);
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, type ReactNode } from "react";
 import path from "path";
 import { useTheme } from "@/components/layout/ThemeProvider";
 import { X, SpinnerGap, FloppyDisk, Code, Eye, DotsThree, ArrowSquareOut, Copy, Check, File, FolderOpen, Brain, PencilSimple } from "@/components/ui/icon";
@@ -26,6 +26,7 @@ import { openLocalPath, parentLocalPath, relativeLocalPath } from '@/lib/open-lo
 import { previewCopyContent } from '@/lib/preview-copy-content';
 import { usePreviewSourceState } from '@/hooks/usePreviewSourceState';
 import { usePreviewOperationIdentity } from '@/hooks/usePreviewOperationIdentity';
+import { isWorkspaceMemoryPath } from '@/lib/workspace/path';
 import type { FilePreviewMode } from '@/lib/workspace/types';
 const UNIFIED_PREVIEW = process.env.NEXT_PUBLIC_UNIFIED_PREVIEW === '1'; const PREVIEW_MIN_WIDTH = 280;
 const MD_RENDER_LINE_LIMIT = 2000;
@@ -41,6 +42,13 @@ export interface FileTabPreviewProps {
   open: boolean;
   maxWidth: number;
   width: number;
+  headerAction?: ReactNode;
+  headerSpansWorkspace?: boolean;
+  directoryLabel?: string;
+  directoryPath?: string;
+  onOpenDirectory?: () => void;
+  externalResizing?: boolean;
+  resizable?: boolean;
   onWidthChange: (width: number) => void;
   onOpenExternal: () => void;
   onOpenFile: (path: string) => void;
@@ -59,6 +67,13 @@ export function PreviewPanel({
   open,
   maxWidth,
   width,
+  headerAction,
+  headerSpansWorkspace = false,
+  directoryLabel,
+  directoryPath,
+  onOpenDirectory,
+  externalResizing = false,
+  resizable = true,
   onWidthChange,
   onOpenExternal,
   onOpenFile,
@@ -75,12 +90,13 @@ export function PreviewPanel({
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false); const [sourceRevision, setSourceRevision] = useState(0);
   const [resizing, setResizing] = useState(false);
+  const widthResizing = resizing || externalResizing;
   const [renderedViewMode, setRenderedViewMode] = useState<'preview' | 'source'>('preview');
   const [mdAutoSource, setMdAutoSource] = useState(false); // banner visible?
   const [isWorkspaceMemoryEditing, setIsWorkspaceMemoryEditing] = useState(false);
   const filePath = filePathProp || "";
   const sourceState = usePreviewSourceState(sessionId, filePath, sourceRevision);
-  const isWorkspaceMemory = /[\\/]\.zerone[\\/]memories[\\/]\.workspaces[\\/]/.test(filePath) && filePath.endsWith('.md');
+  const isWorkspaceMemory = isWorkspaceMemoryPath(filePath);
   const capturePreviewOperation = usePreviewOperationIdentity(JSON.stringify([tabId, sessionId, filePath, baseDir, mode, revision]));
   const previewLoadSequence = useRef(0);
   const {
@@ -130,8 +146,8 @@ export function PreviewPanel({
     return () => clearTimeout(timer);
   }, [open]);
 
-  const effectiveMax = Math.max(PREVIEW_MIN_WIDTH, maxWidth);
-  const visibleWidth = Math.max(PREVIEW_MIN_WIDTH, Math.min(width, effectiveMax));
+  const effectiveMax = Math.max(0, maxWidth);
+  const visibleWidth = Math.max(0, Math.min(width, effectiveMax));
 
   const handleResize = useCallback((delta: number) => {
     onWidthChange(Math.min(effectiveMax, Math.max(PREVIEW_MIN_WIDTH, visibleWidth - delta)));
@@ -303,9 +319,7 @@ export function PreviewPanel({
     }
   }, [isWorkspaceMemory, renderedViewMode, handleEnterEdit, resetEditState, loadPreview, mayDiscard]);
 
-  const fileName = isWorkspaceMemory
-    ? t('fileTree.workspaceMemory')
-    : (filePath.split(/[\\/]/).pop() || filePath);
+  
 
   const openFileSearch = useCallback(() => {
     if (fileSearch.open) {
@@ -328,37 +342,53 @@ export function PreviewPanel({
   }, [active]);
   return (
     <div
-      className={`flex h-full shrink-0 overflow-hidden ${resizing ? '' : 'transition-[width] duration-200'}`}
+      data-preview-panel={tabId}
+      className={`flex h-full shrink-0 ${headerSpansWorkspace ? 'overflow-visible' : 'overflow-hidden'} ${widthResizing ? '' : 'transition-[width] duration-200'}`}
       style={{ width: expanded ? visibleWidth : 0 }}
     >
-      {open && <ResizeHandle side="left" onResize={handleResize} onResizeStart={handleResizeStart} onResizeEnd={handleResizeEnd} />}
+      {open && resizable && <ResizeHandle side="left" onResize={handleResize} onResizeStart={handleResizeStart} onResizeEnd={handleResizeEnd} />}
       <div
-        className="relative flex h-full flex-1 flex-col overflow-hidden border-l border-border/40 bg-background transition-opacity duration-200"
+        data-preview-surface={tabId}
+        className={`flex h-full flex-1 flex-col bg-background transition-opacity duration-200 ${headerSpansWorkspace ? 'static overflow-visible pt-11' : 'relative overflow-hidden'}`}
         style={{ width: visibleWidth, minWidth: visibleWidth, opacity: contentOpacity }}
         onPointerDown={() => { if (active) document.body.dataset.searchSurface = 'file'; }}
       >
         {/* Header */}
-        <div className="flex shrink-0 items-center gap-1 pl-3 pr-2 py-1.5">
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium flex items-center gap-1.5">
-              {isWorkspaceMemory && <Brain size={14} className="shrink-0 text-muted-foreground" />}
-              {fileName}
-              {dirty && !isWorkspaceMemory && <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded bg-status-warning" />}
-            </p>
+        {!isWorkspaceMemory && <div
+          data-preview-header
+          className={headerSpansWorkspace
+            ? 'absolute inset-x-0 top-0 z-30 flex h-11 shrink-0 items-center gap-1 border-b border-border/40 bg-background pl-3 pr-2'
+            : 'flex shrink-0 items-center gap-1 pl-3 pr-2 py-1.5'}
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            {onOpenDirectory && directoryLabel ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={onOpenDirectory}
+                title={directoryPath}
+                className="h-auto min-w-0 max-w-64 justify-start gap-1.5 px-1 py-0.5 text-[13px] font-medium text-primary/80 hover:bg-primary/5"
+              >
+                <FolderOpen size={14} className="shrink-0" />
+                <span className="truncate font-mono">{directoryLabel}</span>
+              </Button>
+            ) : null}
+            {dirty && !isWorkspaceMemory && <span className="inline-block h-1.5 w-1.5 rounded bg-status-warning" />}
+            {isDiff && diffResponse && (
+              <span className="flex items-center gap-2 text-xs tabular-nums">
+                {diffResponse.additions > 0 && <span className="text-status-success-foreground">+{diffResponse.additions}</span>}
+                {diffResponse.deletions > 0 && <span className="text-status-error-foreground">-{diffResponse.deletions}</span>}
+              </span>
+            )}
           </div>
-
-          {isDiff && diffResponse && (
-            <span className="flex items-center gap-2 text-xs tabular-nums">
-              {diffResponse.additions > 0 && <span className="text-status-success-foreground">+{diffResponse.additions}</span>}
-              {diffResponse.deletions > 0 && <span className="text-status-error-foreground">-{diffResponse.deletions}</span>}
-            </span>
-          )}
 
           {isRenderableFile && !isWorkspaceMemory && (
             <div className="flex items-center rounded-lg bg-muted/50 p-0.5">
               <Button
                 variant="ghost"
                 size="sm"
+                aria-label={t('preview.viewSource')}
                 className={`h-auto px-2 py-1 ${editMode || renderedViewMode === 'source' ? 'bg-primary/10 text-primary' : ''}`}
                 onClick={() => handleRenderedViewModeChange('source')}
               >
@@ -367,6 +397,7 @@ export function PreviewPanel({
               <Button
                 variant="ghost"
                 size="sm"
+                aria-label={t('preview.viewRendered')}
                 className={`h-auto px-2 py-1 ${!editMode && renderedViewMode === 'preview' ? 'bg-primary/10 text-primary' : ''}`}
                 onClick={() => handleRenderedViewModeChange('preview')}
               >
@@ -388,6 +419,7 @@ export function PreviewPanel({
           {canSearchFile && (
             <FileSearchButton active={fileSearch.open} onClick={openFileSearch} />
           )}
+          <div data-preview-actions className="flex items-center gap-1">
           {!isDiff && !isWorkspaceMemory && (
             <Button variant="ghost" size="icon-sm" className="h-7 w-7" onClick={handleSaveWrapper} disabled={!dirty || editSaving}>
               <FloppyDisk size={14} />
@@ -396,7 +428,7 @@ export function PreviewPanel({
           )}
           {!isWorkspaceMemory && <Popover>
             <PopoverTrigger asChild>
-              <Button variant="ghost" size="icon-sm" className="h-7 w-7">
+              <Button variant="ghost" size="icon-sm" className="h-7 w-7" aria-label={t('preview.moreActions')}>
                 <DotsThree size={14} />
               </Button>
             </PopoverTrigger>
@@ -474,9 +506,11 @@ export function PreviewPanel({
             <X size={14} />
             <span className="sr-only">{t('preview.closePreview')}</span>
           </Button>
-        </div>
+          {open && headerAction}
+          </div>
+        </div>}
 
-        {!fileSearch.open && <div className="shrink-0 border-b border-border/40" />}
+        {!fileSearch.open && !headerSpansWorkspace && !isWorkspaceMemory && <div className="shrink-0 border-b border-border/40" />}
 
         {fileSearch.open && (
           <SearchFindBar

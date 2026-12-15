@@ -1,24 +1,28 @@
 'use client';
 
-import { SidebarSimple } from '@/components/ui/icon';
+import { useState } from 'react';
+import { Copy, SidebarSimple } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import { FileTree } from '@/components/project/FileTree';
 import { PreviewPanel } from '@/components/layout/panels/PreviewPanel';
 import { ResizeHandle } from '@/components/layout/ResizeHandle';
+import { WorkspaceSharedPanels } from './WorkspaceSharedPanels';
 import { usePanel } from '@/hooks/usePanel';
 import type { RightWorkspaceController } from '@/hooks/useRightWorkspace';
 import { useTranslation } from '@/hooks/useTranslation';
 import { resolveSessionDirectory } from '@/lib/session-directory';
+import { isWorkspaceMemoryPath } from '@/lib/workspace/path';
 import type { WorkspaceTab } from '@/lib/workspace/types';
-import { cn } from '@/lib/utils';
 
 export function FileWorkspaceTab(props: {
   tab: Extract<WorkspaceTab, { kind: 'file' }>;
   controller: RightWorkspaceController;
   active: boolean;
   maxWidth: number;
+  resizing?: boolean;
 }) {
-  const { tab, controller, active, maxWidth } = props;
+  const { tab, controller, active, maxWidth, resizing = false } = props;
+  const [treeResizing, setTreeResizing] = useState(false);
   const {
     workingDirectory,
     workspaceDirectory,
@@ -26,13 +30,31 @@ export function FileWorkspaceTab(props: {
     resolveBaseDir,
   } = usePanel();
   const { t } = useTranslation();
-  const narrow = maxWidth < 560 || maxWidth - controller.state.fileTreeWidth < 280;
   const treeVisible = tab.state.treeVisible;
+  const isMemory = isWorkspaceMemoryPath(tab.state.currentPath);
+  const treeEnabled = !isMemory;
+  const treeOpen = treeEnabled && treeVisible;
+  const spanHeader = Boolean(tab.state.currentPath) && !isMemory;
+  const previewWidth = Math.max(0, maxWidth - (treeOpen ? controller.state.fileTreeWidth : 0));
   const directory = resolveSessionDirectory(workingDirectory, workspaceDirectory);
+  const directoryLabel = workingDirectory
+    ? directory.replace(/\\/g, '/').split('/').filter(Boolean).pop() || ''
+    : t('fileTree.workspace');
+  const handleOpenDirectory = () => {
+    if (!directory) return;
+    if (window.electronAPI?.shell?.openPath) {
+      window.electronAPI.shell.openPath(directory);
+    } else {
+      fetch('/api/files/open', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: directory }),
+      }).catch(() => {});
+    }
+  };
 
   const handleFileSelect = (path: string) => {
-    const selected = controller.selectFile(tab.id, path);
-    if (selected && narrow) controller.setTreeVisible(tab.id, false);
+    controller.selectFile(tab.id, path);
   };
 
   const handleFileAdd = (path: string) => {
@@ -52,56 +74,31 @@ export function FileWorkspaceTab(props: {
     );
   };
 
+  const treeToggle = (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      aria-label={t(treeVisible ? 'workspace.hideFileTree' : 'workspace.showFileTree')}
+      aria-expanded={treeVisible}
+      onClick={() => controller.setTreeVisible(tab.id, !treeVisible)}
+      className="h-7 w-7"
+    >
+      <SidebarSimple size={15} />
+    </Button>
+  );
+
   return (
     <section
       aria-label={t('workspace.files')}
       data-workspace-file-tab={tab.id}
       className="flex h-full min-h-0 flex-1 flex-col"
     >
-      <div className="flex h-9 shrink-0 items-center border-b border-border/40 px-1.5">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={t(treeVisible ? 'workspace.hideFileTree' : 'workspace.showFileTree')}
-          aria-expanded={treeVisible}
-          onClick={() => controller.setTreeVisible(tab.id, !treeVisible)}
-        >
-          <SidebarSimple size={15} />
-        </Button>
-      </div>
-
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
-        {treeVisible ? (
-          <div
-            data-file-tree={tab.id}
-            data-tree-overlay={narrow}
-            className={cn(
-              'flex h-full min-h-0 shrink-0 bg-background',
-              narrow ? 'absolute inset-y-0 left-0 z-20 border-r border-border/40 shadow-lg' : 'relative border-r border-border/40',
-            )}
-            style={{ width: Math.min(controller.state.fileTreeWidth, Math.max(0, maxWidth)) }}
-          >
-            <div className="min-w-0 flex-1 overflow-hidden">
-              <FileTree
-                key={directory}
-                instanceId={tab.id}
-                workingDirectory={workingDirectory}
-                workspaceDirectory={workspaceDirectory}
-                onFileSelect={handleFileSelect}
-                onFileAdd={handleFileAdd}
-              />
-            </div>
-            {!narrow ? (
-              <ResizeHandle
-                side="right"
-                onResize={delta => controller.setFileTreeWidth(controller.state.fileTreeWidth + delta)}
-              />
-            ) : null}
-          </div>
-        ) : null}
-
-        <div className="flex min-w-0 flex-1 overflow-hidden">
+        <div
+          data-workspace-preview={tab.id}
+          className={`flex min-w-0 flex-1 overflow-hidden ${spanHeader ? 'static overflow-visible' : 'relative'}`}
+        >
           <PreviewPanel
             tabId={tab.id}
             sessionId={sessionId}
@@ -111,15 +108,72 @@ export function FileWorkspaceTab(props: {
             baseDir={tab.state.currentPath ? resolveBaseDir(tab.state.currentPath) : undefined}
             active={active}
             open={Boolean(tab.state.currentPath)}
-            maxWidth={Math.max(0, maxWidth - (!narrow && treeVisible ? controller.state.fileTreeWidth : 0))}
-            width={controller.state.previewWidth}
+            maxWidth={previewWidth}
+            width={previewWidth}
             onWidthChange={controller.setPreviewWidth}
+            resizable={false}
+            externalResizing={resizing || treeResizing}
+            headerSpansWorkspace={spanHeader}
+            directoryLabel={directory ? directoryLabel : undefined}
+            directoryPath={directory || undefined}
+            onOpenDirectory={directory ? handleOpenDirectory : undefined}
             onOpenExternal={handleOpenExternal}
             onOpenFile={path => { controller.selectFile(tab.id, path); }}
             onClose={() => { controller.selectFile(tab.id, null); }}
             registerDiscardGuard={controller.registerDiscardGuard}
+            headerAction={treeToggle}
           />
+          {!tab.state.currentPath ? (
+            <div
+              data-file-empty-state
+              className="absolute inset-0 flex flex-col items-center justify-center px-6 text-center"
+            >
+              <Copy size={42} strokeWidth={1.5} className="text-muted-foreground/70" aria-hidden="true" />
+              <p className="mt-4 text-base font-medium text-foreground">{t('workspace.openFile')}</p>
+              <p className="mt-1.5 text-sm text-muted-foreground">{t('workspace.selectFileHint')}</p>
+            </div>
+          ) : null}
+          {!tab.state.currentPath ? (
+            <div className="absolute right-2 top-1.5 z-30">{treeToggle}</div>
+          ) : null}
         </div>
+
+        {treeEnabled ? (
+          <div
+            data-file-tree-column={tab.id}
+            aria-hidden={!treeVisible}
+            inert={!treeVisible}
+            className={`flex h-full min-h-0 shrink-0 flex-col overflow-hidden bg-background ${treeVisible ? 'border-l border-border/40' : ''} ${spanHeader ? 'pt-11' : ''} ${!resizing && !treeResizing ? 'transition-[width,opacity] duration-200 ease-out motion-reduce:transition-none' : ''}`}
+            style={{
+              width: treeVisible ? Math.min(controller.state.fileTreeWidth, Math.max(0, maxWidth)) : 0,
+              opacity: treeVisible ? 1 : 0,
+            }}
+          >
+            <div
+              data-file-tree={tab.id}
+              data-tree-overlay={false}
+              className="relative flex min-h-0 flex-1 overflow-hidden"
+            >
+              <div className="min-w-0 flex-1 overflow-hidden">
+                <FileTree
+                  key={directory}
+                  instanceId={tab.id}
+                  workingDirectory={workingDirectory}
+                  workspaceDirectory={workspaceDirectory}
+                  onFileSelect={handleFileSelect}
+                  onFileAdd={handleFileAdd}
+                />
+              </div>
+              <ResizeHandle
+                side="left"
+                onResize={delta => controller.setFileTreeWidth(controller.state.fileTreeWidth - delta)}
+                onResizeStart={() => setTreeResizing(true)}
+                onResizeEnd={() => setTreeResizing(false)}
+              />
+            </div>
+            {active ? <WorkspaceSharedPanels controller={controller} /> : null}
+          </div>
+        ) : null}
       </div>
     </section>
   );

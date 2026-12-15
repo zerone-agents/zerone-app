@@ -8,7 +8,6 @@ import { WorkspaceLauncher } from './WorkspaceLauncher';
 import { BrowserWorkspaceTab } from './BrowserWorkspaceTab';
 import { FileWorkspaceTab } from './FileWorkspaceTab';
 import { TerminalWorkspaceTab } from './TerminalWorkspaceTab';
-import { WorkspaceSharedPanels } from './WorkspaceSharedPanels';
 import { useTranslation } from '@/hooks/useTranslation';
 import { usePanel } from '@/hooks/usePanel';
 import { translate, type TranslationKey } from '@/i18n';
@@ -21,7 +20,12 @@ const WORKSPACE_GAP = 24;
 const LEFT_SIDEBAR_WIDTH = 240;
 const KEYBOARD_RESIZE_STEP = 16;
 
-export function RightWorkspacePanel() {
+interface RightWorkspacePanelProps {
+  fullscreen?: boolean;
+  onFullscreenChange?: (fullscreen: boolean) => void;
+}
+
+export function RightWorkspacePanel({ fullscreen, onFullscreenChange }: RightWorkspacePanelProps) {
   const {
     rightWorkspace: controller,
     chatListOpen,
@@ -31,8 +35,15 @@ export function RightWorkspacePanel() {
   } = usePanel();
   const { locale } = useTranslation();
   const t = (key: TranslationKey) => translate(locale, key);
+  const { open, tabs, activeTabId } = controller.state;
   const [viewportWidth, setViewportWidth] = useState<number | null>(null);
-  const [fullscreen, setFullscreen] = useState(false);
+  const [internalFullscreen, setInternalFullscreen] = useState(false);
+  const [resizing, setResizing] = useState(false);
+  const isFullscreen = fullscreen ?? internalFullscreen;
+  const setFullscreen = (value: boolean) => {
+    if (onFullscreenChange) onFullscreenChange(value);
+    else setInternalFullscreen(value);
+  };
 
   useEffect(() => {
     const update = () => setViewportWidth(window.innerWidth);
@@ -41,14 +52,22 @@ export function RightWorkspacePanel() {
     return () => window.removeEventListener('resize', update);
   }, []);
 
+  useEffect(() => {
+    if (!open && isFullscreen) onFullscreenChange?.(false);
+  }, [open, isFullscreen, onFullscreenChange]);
+
   const resolvedViewportWidth = viewportWidth ?? (typeof window === 'undefined' ? 1024 : window.innerWidth);
   const actualLeftSidebarWidth = chatListOpen ? LEFT_SIDEBAR_WIDTH : 0;
-  const maxWidth = Math.max(0, resolvedViewportWidth - actualLeftSidebarWidth - CONVERSATION_MIN_WIDTH - WORKSPACE_GAP);
-  const overlay = maxWidth < WORKSPACE_LIMITS.minWidth;
-  const availableWidth = overlay ? Math.max(0, resolvedViewportWidth - WORKSPACE_GAP) : maxWidth;
+  const fullscreenWidth = Math.max(0, resolvedViewportWidth - actualLeftSidebarWidth);
+  const maxWidth = isFullscreen
+    ? fullscreenWidth
+    : Math.max(0, resolvedViewportWidth - actualLeftSidebarWidth - CONVERSATION_MIN_WIDTH - WORKSPACE_GAP);
+  const overlay = !isFullscreen && maxWidth < WORKSPACE_LIMITS.minWidth;
+  const availableWidth = isFullscreen
+    ? fullscreenWidth
+    : overlay ? Math.max(0, resolvedViewportWidth - WORKSPACE_GAP) : maxWidth;
   const normalWidth = Math.min(controller.state.width, availableWidth);
-  const displayWidth = fullscreen ? availableWidth : normalWidth;
-  const { open, tabs, activeTabId } = controller.state;
+  const displayWidth = isFullscreen ? availableWidth : normalWidth;
   const directory = resolveSessionDirectory(workingDirectory, workspaceDirectory);
 
   const setClampedWidth = (width: number) => {
@@ -60,7 +79,7 @@ export function RightWorkspacePanel() {
   };
 
   const handleResizeKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (fullscreen || overlay) return;
+    if (isFullscreen || overlay) return;
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     event.preventDefault();
     const direction = event.key === 'ArrowLeft' ? 1 : -1;
@@ -70,14 +89,18 @@ export function RightWorkspacePanel() {
   return (
     <aside
       aria-label={t('workspace.title')}
-      hidden={!open}
+      aria-hidden={!open}
+      inert={!open}
       className={cn(
-        'relative flex h-full min-h-0 shrink-0 flex-col overflow-hidden border-l border-border/40 bg-background',
+        'relative flex h-full min-h-0 shrink-0 flex-col overflow-hidden bg-background',
+        !resizing && 'transition-[width,opacity] duration-200 ease-out motion-reduce:transition-none',
+        open && 'border-l border-border/40',
         overlay && 'inset-y-0 right-0 z-40 shadow-xl',
       )}
       style={{
         width: open ? displayWidth : 0,
-        maxWidth: overlay ? 'calc(100vw - 24px)' : maxWidth,
+        opacity: open ? 1 : 0,
+        maxWidth: availableWidth,
         position: overlay ? 'fixed' : undefined,
       }}
     >
@@ -85,9 +108,12 @@ export function RightWorkspacePanel() {
         <div className="min-w-0 flex-1">
           <WorkspaceTabBar
             controller={controller}
-            fullscreen={fullscreen}
-            onToggleFullscreen={() => setFullscreen(value => !value)}
-            onCollapse={controller.closeWorkspace}
+            fullscreen={isFullscreen}
+            onToggleFullscreen={() => setFullscreen(!isFullscreen)}
+            onCollapse={() => {
+              setFullscreen(false);
+              controller.closeWorkspace();
+            }}
           />
         </div>
         {open ? <WindowControls /> : null}
@@ -118,6 +144,7 @@ export function RightWorkspacePanel() {
                     controller={controller}
                     active={active && open}
                     maxWidth={displayWidth}
+                    resizing={resizing}
                   />
                 ) : (
                   <TerminalWorkspaceTab
@@ -132,8 +159,6 @@ export function RightWorkspacePanel() {
             );
           })}
         </div>
-
-        <WorkspaceSharedPanels controller={controller} />
       </div>
 
       <div
@@ -143,12 +168,17 @@ export function RightWorkspacePanel() {
         aria-valuemin={WORKSPACE_LIMITS.minWidth}
         aria-valuemax={Math.round(maxWidth)}
         aria-valuenow={Math.round(normalWidth)}
-        tabIndex={open && !fullscreen && !overlay ? 0 : -1}
+        tabIndex={open && !isFullscreen && !overlay ? 0 : -1}
         className="absolute inset-y-0 left-0 flex"
         onKeyDown={handleResizeKeyDown}
-        hidden={fullscreen || overlay}
+        hidden={isFullscreen || overlay}
       >
-        <ResizeHandle side="left" onResize={handleResize} />
+        <ResizeHandle
+          side="left"
+          onResize={handleResize}
+          onResizeStart={() => setResizing(true)}
+          onResizeEnd={() => setResizing(false)}
+        />
       </div>
     </aside>
   );

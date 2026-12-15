@@ -34,6 +34,7 @@ describe('workspace path helpers', () => {
   it('localizes labels without changing the stored titles', () => {
     const labels = {
       file: '文件',
+      memory: '记忆',
       browser: (number: number) => `浏览器 ${number}`,
       terminal: (number: number) => `终端 ${number}`,
       diff: (name: string) => `${name} 的差异`,
@@ -47,6 +48,12 @@ describe('workspace path helpers', () => {
     assert.equal(workspaceTabLabel({
       kind: 'file', title: 'a.ts', state: { currentPath: '/repo/a.ts', mode: 'diff' },
     }, labels), 'a.ts 的差异');
+    assert.equal(workspaceTabLabel({
+      kind: 'file', title: 'abc.md', state: { currentPath: '/repo/.zerone/memories/.workspaces/abc.md', mode: 'file' },
+    }, labels), '记忆');
+    assert.equal(workspaceTabLabel({
+      kind: 'file', title: 'abc.md', state: { currentPath: '/tmp/custom-memories/.workspaces/abc.md', mode: 'file' },
+    }, labels), '记忆');
     assert.equal(workspaceTabLabel({ kind: 'browser', title: 'browser:2', state: {} }, labels), '浏览器 2');
     assert.equal(workspaceTabLabel({ kind: 'terminal', title: 'terminal:3', state: {} }, labels), '终端 3');
     assert.equal(workspaceTabLabel({ kind: 'terminal', title: 'custom', state: {} }, labels), 'custom');
