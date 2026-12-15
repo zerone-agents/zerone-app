@@ -8,6 +8,7 @@ import { WorkspaceLauncher } from './WorkspaceLauncher';
 import { BrowserWorkspaceTab } from './BrowserWorkspaceTab';
 import { FileWorkspaceTab } from './FileWorkspaceTab';
 import { TerminalWorkspaceTab } from './TerminalWorkspaceTab';
+import { WorkspaceSharedPanels } from './WorkspaceSharedPanels';
 import { useTranslation } from '@/hooks/useTranslation';
 import { usePanel } from '@/hooks/usePanel';
 import { translate, type TranslationKey } from '@/i18n';
@@ -160,6 +161,8 @@ export function RightWorkspacePanel({ fullscreen, onFullscreenChange }: RightWor
           })}
         </div>
       </div>
+
+      <WorkspaceSharedPanels controller={controller} />
 
       <div
         role="separator"

@@ -19,7 +19,6 @@ export interface WorkspaceState {
   activeTabId: string | null;
   width: number;
   fileTreeWidth: number;
-  previewWidth: number;
 }
 
 export interface WorkspaceSnapshot extends WorkspaceState {
@@ -42,8 +41,7 @@ export type WorkspaceAction =
   | { type: 'file/select'; tabId: string; path: string | null; mode: FilePreviewMode; revision: string | null }
   | { type: 'file/tree-visible'; tabId: string; visible: boolean }
   | { type: 'layout/width'; width: number }
-  | { type: 'layout/file-tree-width'; width: number }
-  | { type: 'layout/preview-width'; width: number };
+  | { type: 'layout/file-tree-width'; width: number };
 
 export const WORKSPACE_LIMITS = {
   defaultWidth: 640,
@@ -51,5 +49,4 @@ export const WORKSPACE_LIMITS = {
   defaultFileTreeWidth: 240,
   minFileTreeWidth: 200,
   maxFileTreeWidth: 360,
-  minPreviewWidth: 280,
 } as const;

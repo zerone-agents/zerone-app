@@ -24,18 +24,10 @@ test('file Tab keeps the tree inline and compresses the preview', () => {
   assert.doesNotMatch(source, /absolute inset-y-0|shadow-lg|setTreeVisible\(tab\.id, false\)/);
 });
 
-test('file Tab shared panels stay mounted and receive the active file state only', () => {
-  const shared = readFileSync('src/components/workspace/WorkspaceSharedPanels.tsx', 'utf8');
-  assert.match(shared, /activeFile = active\?\.kind === 'file' \? active : null/);
-  assert.match(shared, /hidden=\{!visible\}/);
-  assert.match(shared, /aria-hidden=\{!visible\}/);
-  assert.match(shared, /inert=\{!visible\}/);
-  assert.match(shared, /currentPath=\{activeFile\?\.state\.currentPath \?\? null\}/);
-  assert.match(shared, /mode=\{activeFile\?\.state\.mode \?\? 'file'\}/);
-  assert.match(shared, /revision=\{activeFile\?\.state\.revision \?\? null\}/);
-  assert.match(shared, /controller\.selectFile\(activeFile\.id/);
-  assert.match(shared, /<SessionTodoPanel \/>/);
-  assert.doesNotMatch(shared, /return null/);
+test('file Tab leaves shared panels to the workspace shell', () => {
+  const shell = readFileSync('src/components/workspace/RightWorkspacePanel.tsx', 'utf8');
+  assert.doesNotMatch(source, /WorkspaceSharedPanels/);
+  assert.match(shell, /<WorkspaceSharedPanels controller=\{controller\} \/>/);
 });
 
 test('file Tab spans the preview header across the inline tree', () => {

@@ -80,7 +80,7 @@ export function ChatToolbar({ children }: { children?: ReactNode }) {
       if (key === 'm' && canOpenWorkspaceMemory(workingDirectory)) {
         event.preventDefault();
         event.stopPropagation();
-        void openWorkspaceMemory(rightWorkspaceRef.current, workingDirectory);
+        void openWorkspaceMemory(rightWorkspaceRef.current, sessionId, workingDirectory);
       }
     };
 

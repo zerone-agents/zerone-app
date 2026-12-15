@@ -34,7 +34,7 @@ export function WorkspaceTabBar({
   onToggleFullscreen,
   onCollapse,
 }: WorkspaceTabBarProps) {
-  const { workingDirectory, chatListOpen } = usePanel();
+  const { sessionId, workingDirectory, chatListOpen } = usePanel();
   const [isMac] = useState(() => {
     if (typeof window === 'undefined') return false;
     return (window as unknown as { electronAPI?: { versions?: { platform?: string } } })
@@ -214,7 +214,7 @@ export function WorkspaceTabBar({
             {canOpenWorkspaceMemory(workingDirectory) ? (
               <DropdownMenuItem
                 className="cursor-pointer"
-                onSelect={() => { void openWorkspaceMemory(controller, workingDirectory); }}
+                onSelect={() => { void openWorkspaceMemory(controller, sessionId, workingDirectory); }}
               >
                 <Brain size={14} /> {t('workspace.memory')}
               </DropdownMenuItem>

@@ -29,6 +29,8 @@ export function evictRightWorkspaceSession(sessionId: string): void {
 }
 
 export interface RightWorkspaceController {
+  /** Live session identity; async callers can reject stale completions. */
+  readonly sessionId: string;
   state: WorkspaceState;
   terminalAvailable: boolean;
   openWorkspace: () => void;
@@ -41,7 +43,6 @@ export interface RightWorkspaceController {
   setTreeVisible: (tabId: string, visible: boolean) => void;
   setWidth: (width: number) => void;
   setFileTreeWidth: (width: number) => void;
-  setPreviewWidth: (width: number) => void;
   registerDiscardGuard: (tabId: string, guard: (() => boolean) | null) => void;
   confirmNavigation: () => boolean;
 }
@@ -187,9 +188,6 @@ export function useRightWorkspace(sessionId: string): RightWorkspaceController {
   const setFileTreeWidth = useCallback((width: number) => {
     dispatch({ type: 'layout/file-tree-width', width });
   }, [dispatch]);
-  const setPreviewWidth = useCallback((width: number) => {
-    dispatch({ type: 'layout/preview-width', width });
-  }, [dispatch]);
   const registerDiscardGuard = useCallback((tabId: string, guard: (() => boolean) | null) => {
     if (guard) guards.set(tabId, guard);
     else guards.delete(tabId);
@@ -202,6 +200,7 @@ export function useRightWorkspace(sessionId: string): RightWorkspaceController {
   }, [guards]);
 
   return {
+    get sessionId() { return sessionRef.current; },
     state,
     terminalAvailable,
     openWorkspace,
@@ -214,7 +213,6 @@ export function useRightWorkspace(sessionId: string): RightWorkspaceController {
     setTreeVisible,
     setWidth,
     setFileTreeWidth,
-    setPreviewWidth,
     registerDiscardGuard,
     confirmNavigation,
   };

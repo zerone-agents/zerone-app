@@ -49,7 +49,7 @@ export interface FileTabPreviewProps {
   onOpenDirectory?: () => void;
   externalResizing?: boolean;
   resizable?: boolean;
-  onWidthChange: (width: number) => void;
+  onWidthChange?: (width: number) => void;
   onOpenExternal: () => void;
   onOpenFile: (path: string) => void;
   onClose: () => void;
@@ -150,7 +150,7 @@ export function PreviewPanel({
   const visibleWidth = Math.max(0, Math.min(width, effectiveMax));
 
   const handleResize = useCallback((delta: number) => {
-    onWidthChange(Math.min(effectiveMax, Math.max(PREVIEW_MIN_WIDTH, visibleWidth - delta)));
+    onWidthChange?.(Math.min(effectiveMax, Math.max(PREVIEW_MIN_WIDTH, visibleWidth - delta)));
   }, [effectiveMax, onWidthChange, visibleWidth]);
 
   const handleResizeStart = useCallback(() => {

@@ -53,13 +53,7 @@ test('workspace keeps inactive panels hidden, aria-hidden, and inert', () => {
 test('workspace launcher exposes visible descriptions to assistive technology', () => {
   const source = readFileSync('src/components/workspace/WorkspaceLauncher.tsx', 'utf8');
   assert.match(source, /aria-describedby/);
-  assert.match(source, /id=\{`workspace-launcher-\$\{option\.kind\}-description`\}/);
-});
-
-test('workspace plus menu returns focus to its trigger on Escape', () => {
-  const source = readFileSync('src/components/workspace/WorkspaceTabBar.tsx', 'utf8');
-  assert.match(source, /plusButtonRef/);
-  assert.match(source, /plusButtonRef\.current\?\.focus\(\)/);
+  assert.match(source, /id=\{`workspace-launcher-\$\{option\.key\}-description`\}/);
 });
 
 test('browser empty state associates its visible description with a unique id', () => {

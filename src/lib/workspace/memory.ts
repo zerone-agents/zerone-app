@@ -12,14 +12,18 @@ export function canOpenWorkspaceMemory(workingDirectory: string | null | undefin
 /** Open the projected memory file in a File Tab, reusing an existing normalized path. */
 export async function openWorkspaceMemory(
   controller: RightWorkspaceController,
+  sessionId: string | null | undefined,
   workingDirectory: string | null | undefined,
 ): Promise<boolean> {
-  if (!canOpenWorkspaceMemory(workingDirectory) || inFlight.has(workingDirectory)) return false;
-  inFlight.add(workingDirectory);
+  if (!sessionId || !canOpenWorkspaceMemory(workingDirectory)) return false;
+  const requestKey = `${sessionId}\u0000${workingDirectory}`;
+  if (inFlight.has(requestKey)) return false;
+  inFlight.add(requestKey);
   try {
     const response = await fetch(`/api/memory/projection?workingDirectory=${encodeURIComponent(workingDirectory)}`);
     const data = await response.json() as { workspacePath?: unknown };
     if (!response.ok || typeof data.workspacePath !== 'string' || !data.workspacePath) return false;
+    if (controller.sessionId !== sessionId) return false;
     const memoryPath = data.workspacePath;
     const normalizedMemoryPath = normalizeWorkspacePath(memoryPath);
     const existing = controller.state.tabs.find(tab => (
@@ -34,6 +38,6 @@ export async function openWorkspaceMemory(
   } catch {
     return false;
   } finally {
-    inFlight.delete(workingDirectory);
+    inFlight.delete(requestKey);
   }
 }

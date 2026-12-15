@@ -71,7 +71,6 @@ export function parseWorkspaceSnapshot(raw: string | null | undefined): Workspac
       || !(value.activeTabId === null || typeof value.activeTabId === 'string')
       || !isFiniteNumber(value.width)
       || !isFiniteNumber(value.fileTreeWidth)
-      || !isFiniteNumber(value.previewWidth)
     ) {
       return undefined;
     }
@@ -98,7 +97,6 @@ export function parseWorkspaceSnapshot(raw: string | null | undefined): Workspac
         WORKSPACE_LIMITS.maxFileTreeWidth,
         Math.max(WORKSPACE_LIMITS.minFileTreeWidth, value.fileTreeWidth),
       ),
-      previewWidth: Math.max(WORKSPACE_LIMITS.minPreviewWidth, value.previewWidth),
     };
   } catch {
     return undefined;
@@ -138,7 +136,6 @@ export function serializeWorkspaceSnapshot(state: WorkspaceState): string {
     activeTabId: state.activeTabId,
     width: state.width,
     fileTreeWidth: state.fileTreeWidth,
-    previewWidth: state.previewWidth,
   };
   return JSON.stringify(snapshot);
 }

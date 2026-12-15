@@ -84,6 +84,7 @@ function terminalTab(id = 'terminal'): WorkspaceTab {
 
 function controllerFor(state: WorkspaceState, overrides: Partial<RightWorkspaceController> = {}): RightWorkspaceController {
   return {
+    sessionId: 'session',
     state,
     terminalAvailable: true,
     openWorkspace: () => {},
@@ -96,7 +97,6 @@ function controllerFor(state: WorkspaceState, overrides: Partial<RightWorkspaceC
     setTreeVisible: () => {},
     setWidth: () => {},
     setFileTreeWidth: () => {},
-    setPreviewWidth: () => {},
     registerDiscardGuard: () => {},
     confirmNavigation: () => true,
     ...overrides,
@@ -274,6 +274,20 @@ test('empty workspace renders launcher and file Tab mounts preview and shared pa
   assert.ok(withFile.root.root.findByProps({ 'data-preview-tab': 'file' }));
   assert.ok(withFile.root.root.findByProps({ instanceId: 'file' }));
   assert.ok(withFile.root.root.findByProps({ 'data-workspace-file-tab': 'file' }));
+});
+
+test('shared Git and Todo mount once and hide while a Browser Tab is active', async () => {
+  const { root } = await renderPanel({
+    ...initialState,
+    open: true,
+    tabs: [fileTab(), browserTab('browser', 'Browser 1')],
+    activeTabId: 'browser',
+  });
+  const shared = root.root.findAll(node => node.props['data-workspace-shared-panels'] === true);
+  assert.equal(shared.length, 1);
+  assert.equal(shared[0].props.hidden, true);
+  assert.equal(shared[0].props['aria-hidden'], true);
+  assert.equal(shared[0].props.inert, true);
 });
 
 test('terminal Tab receives the active session, resolved cwd, and workspace visibility', async () => {

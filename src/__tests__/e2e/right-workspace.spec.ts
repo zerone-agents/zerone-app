@@ -33,7 +33,6 @@ async function seedWorkspace(page: Page, options: SeedOptions = {}) {
     activeTabId: options.activeTabId === undefined ? (tabs[0]?.id ?? null) : options.activeTabId,
     width: options.width ?? 640,
     fileTreeWidth: options.fileTreeWidth ?? 240,
-    previewWidth: 400,
   };
   await page.addInitScript(({ key, snapshot, rawSnapshot, terminalAvailable }) => {
     if (localStorage.getItem(key) === null) {
@@ -592,30 +591,34 @@ test('plus creates a second file Tab and keeps both mounted', async ({ page }) =
 
     await page.getByRole('button', { name: 'New Tab', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Browser', exact: true }).click();
-    await expect(page.locator('[data-workspace-shared-panels]')).toHaveCount(0);
+    await expect(page.locator('[data-workspace-shared-panels]')).toHaveCount(1);
+    await expect(page.locator('[data-workspace-shared-panels]')).toBeHidden();
 
     await page.getByRole('tab').nth(0).click();
     await expect(page.locator('[data-workspace-shared-panels]')).toBeVisible();
     await expect(page.locator('[data-workspace-shared-panels]')).toHaveCount(1);
   });
 
-  test('places the file tree right of the preview and aligns shared panels to it', async ({ page }) => {
+  test('keeps shared Git and Todo at the workspace bottom across the full width', async ({ page }) => {
     await createFileTab(page);
     await page.getByRole('treeitem', { name: /alpha\.txt/ }).click();
     const tree = page.locator('[role="tabpanel"]:visible [data-file-tree]');
     const preview = page.locator('[role="tabpanel"]:visible [data-workspace-preview]');
     const shared = page.locator('[data-workspace-shared-panels]');
-    const [treeBox, previewBox, sharedBox] = await Promise.all([
+    const workspace = page.locator('aside[aria-label="Right Workspace"]');
+    const [treeBox, previewBox, sharedBox, workspaceBox] = await Promise.all([
       tree.boundingBox(),
       preview.boundingBox(),
       shared.boundingBox(),
+      workspace.boundingBox(),
     ]);
     expect(treeBox).not.toBeNull();
     expect(previewBox).not.toBeNull();
     expect(sharedBox).not.toBeNull();
+    expect(workspaceBox).not.toBeNull();
     expect(treeBox!.x).toBeGreaterThan(previewBox!.x);
-    expect(Math.round(sharedBox!.x)).toBe(Math.round(treeBox!.x));
-    expect(Math.round(sharedBox!.width)).toBe(Math.round(treeBox!.width));
+    expect(Math.abs(sharedBox!.x - workspaceBox!.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(sharedBox!.width - workspaceBox!.width)).toBeLessThanOrEqual(1);
   });
 
   test('expands the preview to the far right when the file tree is hidden', async ({ page }) => {
@@ -875,6 +878,8 @@ test.describe('Right workspace file Tab regressions @workspace', () => {
     await expect(page.getByRole('tab', { selected: true })).toContainText('Memory');
     await expect(page.locator('[data-preview-actions]')).toHaveCount(0);
     await expect(page.locator('[data-file-tree]')).toHaveCount(0);
+    await expect(page.locator('[data-workspace-shared-panels]')).toHaveCount(1);
+    await expect(page.locator('[data-workspace-shared-panels]')).toBeHidden();
   });
 
   test('external preview preserves the current file Tab', async ({ page }) => {
@@ -930,7 +935,6 @@ test.describe('Right workspace file Tab regressions @workspace', () => {
         activeTabId: 'file',
         width: 640,
         fileTreeWidth: 240,
-        previewWidth: 400,
       },
     });
     await page.reload();
@@ -946,10 +950,48 @@ test.describe('Right workspace file Tab regressions @workspace', () => {
     await replaceEditorText(editor, 'must not be discarded');
 
     page.once('dialog', dialog => dialog.dismiss());
-    await page.goBack();
+    await page.evaluate(() => window.history.back());
     await expect(page).toHaveURL(new RegExp(`/chat/${SESSION_ID}$`));
     await expect(editor).toHaveText('must not be discarded');
     await expect(panel.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
+  });
+
+  test('Next Router push is cancelled without a route error when a file Tab is dirty', async ({ page }) => {
+    await seedWorkspace(page);
+    await page.evaluate(({ key, snapshot }) => {
+      localStorage.setItem(key, JSON.stringify(snapshot));
+    }, {
+      key: WORKSPACE_KEY,
+      snapshot: {
+        version: 1,
+        open: true,
+        tabs: [fileTab('file', '/repo/alpha.txt')],
+        activeTabId: 'file',
+        width: 640,
+        fileTreeWidth: 240,
+      },
+    });
+    await page.reload();
+    await waitForPageReady(page);
+    const panel = visiblePanel(page);
+    await openSourceEditor(panel);
+    const editor = panel.locator('.cm-content');
+    await replaceEditorText(editor, 'must survive Next Router cancellation');
+
+    const pageErrors: string[] = [];
+    page.on('pageerror', error => pageErrors.push(error.message));
+    page.once('dialog', dialog => dialog.dismiss());
+    await page.evaluate(() => {
+      const router = (window as unknown as {
+        next?: { router?: { push: (href: string) => void } };
+      }).next?.router;
+      router?.push('/chat/next-session');
+    });
+    await page.waitForTimeout(500);
+
+    expect(pageErrors).toEqual([]);
+    await expect(page).toHaveURL(new RegExp(`/chat/${SESSION_ID}$`));
+    await expect(editor).toHaveText('must survive Next Router cancellation');
   });
 
   test('corrupt snapshot falls back to the closed launcher state', async ({ page }) => {

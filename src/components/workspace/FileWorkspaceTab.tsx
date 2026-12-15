@@ -6,7 +6,6 @@ import { Button } from '@/components/ui/button';
 import { FileTree } from '@/components/project/FileTree';
 import { PreviewPanel } from '@/components/layout/panels/PreviewPanel';
 import { ResizeHandle } from '@/components/layout/ResizeHandle';
-import { WorkspaceSharedPanels } from './WorkspaceSharedPanels';
 import { usePanel } from '@/hooks/usePanel';
 import type { RightWorkspaceController } from '@/hooks/useRightWorkspace';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -132,7 +131,6 @@ export function FileWorkspaceTab(props: {
             open={Boolean(tab.state.currentPath)}
             maxWidth={previewWidth}
             width={previewWidth}
-            onWidthChange={controller.setPreviewWidth}
             resizable={false}
             externalResizing={resizing || treeResizing}
             headerSpansWorkspace={spanHeader}
@@ -190,7 +188,6 @@ export function FileWorkspaceTab(props: {
                 onResizeEnd={() => setTreeResizing(false)}
               />
             </div>
-            {active ? <WorkspaceSharedPanels controller={controller} /> : null}
           </div>
         ) : null}
       </div>

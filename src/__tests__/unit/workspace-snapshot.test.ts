@@ -63,7 +63,6 @@ const validSnapshot = {
   activeTabId: 'file',
   width: 640,
   fileTreeWidth: 240,
-  previewWidth: 400,
 };
 
 describe('workspace snapshots', () => {
@@ -100,7 +99,6 @@ describe('workspace snapshots', () => {
       { ...validSnapshot, activeTabId: 1 },
       { ...validSnapshot, width: '640' },
       { ...validSnapshot, fileTreeWidth: null },
-      { ...validSnapshot, previewWidth: 1e400 },
       { ...validSnapshot, tabs: [{ ...validSnapshot.tabs[0], id: '' }] },
       { ...validSnapshot, tabs: [{ ...validSnapshot.tabs[0], title: 1 }] },
       { ...validSnapshot, tabs: [{ ...validSnapshot.tabs[0], kind: 'unknown' }] },
@@ -109,7 +107,7 @@ describe('workspace snapshots', () => {
     for (const value of invalid) {
       assert.equal(parseWorkspaceSnapshot(JSON.stringify(value)), undefined, JSON.stringify(value));
     }
-    for (const raw of [undefined, null, '', '{', '{"version":1,"open":true,"tabs":[],"activeTabId":null,"width":1e400,"fileTreeWidth":240,"previewWidth":400}']) {
+    for (const raw of [undefined, null, '', '{', '{"version":1,"open":true,"tabs":[],"activeTabId":null,"width":1e400,"fileTreeWidth":240}']) {
       assert.equal(parseWorkspaceSnapshot(raw), undefined);
     }
   });
@@ -120,12 +118,10 @@ describe('workspace snapshots', () => {
       activeTabId: null,
       width: -100,
       fileTreeWidth: 99_999,
-      previewWidth: 1,
     }));
     assert.ok(parsed);
     assert.equal(parsed.width, 320);
     assert.equal(parsed.fileTreeWidth, 360);
-    assert.equal(parsed.previewWidth, 280);
     assert.equal(parsed.activeTabId, 'file');
 
     const missingActive = parseWorkspaceSnapshot(JSON.stringify({ ...validSnapshot, activeTabId: 'missing' }));
@@ -142,12 +138,10 @@ describe('workspace snapshots', () => {
       ...validSnapshot,
       width: 320,
       fileTreeWidth: 200,
-      previewWidth: 280,
     }));
     assert.ok(boundaries);
     assert.equal(boundaries.width, 320);
     assert.equal(boundaries.fileTreeWidth, 200);
-    assert.equal(boundaries.previewWidth, 280);
 
     const upperTree = parseWorkspaceSnapshot(JSON.stringify({ ...validSnapshot, fileTreeWidth: 360 }));
     assert.ok(upperTree);

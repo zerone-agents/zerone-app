@@ -22,7 +22,7 @@ interface LauncherOption {
 }
 
 export function WorkspaceLauncher({ controller, terminalAvailable }: WorkspaceLauncherProps) {
-  const { workingDirectory } = usePanel();
+  const { sessionId, workingDirectory } = usePanel();
   const { locale } = useTranslation();
   const t = (key: TranslationKey, params?: Record<string, string | number>) => translate(locale, key, params);
   const options: LauncherOption[] = [
@@ -47,7 +47,7 @@ export function WorkspaceLauncher({ controller, terminalAvailable }: WorkspaceLa
       label: 'workspace.memory',
       description: 'workspace.memoryDescription',
       icon: Brain,
-      onSelect: () => { void openWorkspaceMemory(controller, workingDirectory); },
+      onSelect: () => { void openWorkspaceMemory(controller, sessionId, workingDirectory); },
     });
   }
   if (terminalAvailable) {

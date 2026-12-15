@@ -20,7 +20,6 @@ describe('workspace reducer', () => {
       activeTabId: null,
       width: 640,
       fileTreeWidth: 240,
-      previewWidth: 400,
     });
   });
 
@@ -36,7 +35,6 @@ describe('workspace reducer', () => {
       open: true,
       tabs: [{ id: 'browser', kind: 'browser', title: 'browser:1', state: {} }],
       activeTabId: 'browser',
-      previewWidth: 480,
     };
     assert.deepEqual(workspaceReducer(initialState, { type: 'workspace/restore', state: restored }), restored);
   });
@@ -167,10 +165,5 @@ describe('workspace reducer', () => {
     assert.equal(state.fileTreeWidth, 360);
     state = workspaceReducer(state, { type: 'layout/file-tree-width', width: 280 });
     assert.equal(state.fileTreeWidth, 280);
-
-    state = workspaceReducer(state, { type: 'layout/preview-width', width: 100 });
-    assert.equal(state.previewWidth, 280);
-    state = workspaceReducer(state, { type: 'layout/preview-width', width: 500 });
-    assert.equal(state.previewWidth, 500);
   });
 });

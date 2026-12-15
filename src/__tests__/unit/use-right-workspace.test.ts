@@ -76,7 +76,6 @@ test('controller restores the snapshot for the active session', async () => {
     activeTabId: 'browser',
     width: 700,
     fileTreeWidth: 260,
-    previewWidth: 440,
   }));
   const harness = await renderHarness('session-b', storage);
   assert.equal(harness.controller.state.open, true);
@@ -98,7 +97,6 @@ test('controller starts closed without a snapshot and persists locale-neutral Ta
     harness.controller.setTreeVisible(browser, false);
     harness.controller.setWidth(700);
     harness.controller.setFileTreeWidth(280);
-    harness.controller.setPreviewWidth(460);
   });
   assert.equal(harness.controller.state.tabs[0].title, 'browser:1');
   assert.equal(harness.controller.state.tabs[1].title, 'terminal:1');
@@ -108,7 +106,6 @@ test('controller starts closed without a snapshot and persists locale-neutral Ta
   assert.equal(saved.version, 1);
   assert.equal(saved.width, 700);
   assert.equal(saved.fileTreeWidth, 280);
-  assert.equal(saved.previewWidth, 460);
 });
 
 test('controller guards file selection and checks every navigation guard until one refuses', async () => {
@@ -173,7 +170,6 @@ test('controller keeps method identities stable across renders', async () => {
     harness.controller.setTreeVisible,
     harness.controller.setWidth,
     harness.controller.setFileTreeWidth,
-    harness.controller.setPreviewWidth,
     harness.controller.registerDiscardGuard,
     harness.controller.confirmNavigation,
   ];
@@ -189,7 +185,6 @@ test('controller keeps method identities stable across renders', async () => {
     harness.controller.setTreeVisible,
     harness.controller.setWidth,
     harness.controller.setFileTreeWidth,
-    harness.controller.setPreviewWidth,
     harness.controller.registerDiscardGuard,
     harness.controller.confirmNavigation,
   ];

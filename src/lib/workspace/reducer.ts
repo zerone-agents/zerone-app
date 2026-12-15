@@ -7,7 +7,6 @@ export const initialState: WorkspaceState = {
   activeTabId: null,
   width: WORKSPACE_LIMITS.defaultWidth,
   fileTreeWidth: WORKSPACE_LIMITS.defaultFileTreeWidth,
-  previewWidth: 400,
 };
 
 type FileWorkspaceTab = Extract<WorkspaceTab, { kind: 'file' }>;
@@ -80,7 +79,6 @@ export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction)
           Math.max(WORKSPACE_LIMITS.minFileTreeWidth, action.width),
         ),
       };
-    case 'layout/preview-width':
-      return { ...state, previewWidth: Math.max(WORKSPACE_LIMITS.minPreviewWidth, action.width) };
+
   }
 }

@@ -46,7 +46,7 @@
 - 终端先完成真实 PTY 与 xterm 终端仿真升级，再实现终端 Tag。
 - 所有 Tag 保持挂载，非激活项隐藏。
 - 文件树、Git diff、记忆入口始终更新应用内文件 Tag；只有用户显式点击“在新窗口打开”时才打开外部预览窗口。
-- Git 和 Todo 位于 `file` Tag 文件树列的底部，宽度跟随文件树宽度，只在激活 `file` Tag 时显示。
+- Git 和 Todo 作为右侧工作区底部的共享面板只挂载一次，横跨工作区全宽；仅激活普通 `file` Tag 时显示，激活浏览器、终端或记忆 Tag 时隐藏但不销毁。
 - 记忆入口优先激活已有记忆文件 Tag；不存在时新建一个文件 Tag，不覆盖当前文件。
 - 首次进入会话且没有快照时，右侧默认收起；点击工具栏工作区开关后进入空白启动面板。
 - 关闭最后一个 Tag 后收起右侧工作区；工具栏入口在收起时可见，展开时隐藏。
@@ -129,7 +129,6 @@ interface WorkspaceSnapshot {
   activeTabId: string | null;
   width: number;
   fileTreeWidth: number;
-  previewWidth: number;
 }
 ```
 
@@ -181,7 +180,7 @@ interface TerminalRuntimeState {
 - 全屏/还原与收起控制。
 - 保持所有 Tab 内容组件挂载，通过隐藏非激活项控制显示。
 - 维护 Tab-scoped guard registry。
-- 文件 Tag 渲染共享 Git/Todo 面板，放在文件树列底部，宽度跟随文件树。
+- 渲染唯一的 Git/Todo 共享面板：位于右侧工作区底部，横跨工作区全宽；仅在激活普通 `file` Tag 时显示，其他情况下隐藏但不销毁。
 
 ### FileWorkspaceTab
 
@@ -276,7 +275,7 @@ interface FileTabPreviewProps {
   baseDir?: string;
   maxWidth: number;
   width: number;
-  onWidthChange: (width: number) => void;
+  onWidthChange?: (width: number) => void;
   onOpenExternal: () => void;
   onClose: () => void;
   registerDiscardGuard: (tabId: string, guard: (() => boolean) | null) => void;
@@ -440,8 +439,8 @@ interface FileTabPreviewProps {
 - 文件树可见时，预览操作行横跨预览与文件树两列，操作按钮停在最右侧；文件树搜索和内容下移到下一行。
 - 文件树隐藏时，预览已填满整列，操作行回到预览列内。
 - 记忆 Tab 标题显示“记忆”，不渲染预览操作行、文件树或共享面板。
-- 文件预览最小宽度 `280px`。
-- `fileTreeWidth` 和 `previewWidth` 是会话级共享布局偏好，不按 Tab 独立保存。
+- 预览宽度由工作区可用宽度减去展开中的文件树宽度派生，不作为独立持久化状态。
+- `fileTreeWidth` 是会话级共享布局偏好，不按 Tab 独立保存。
 - 文件树是否可见按 Tag 独立保存。
 - 文件树始终内联展开；工作区宽度不足时压缩左侧预览，不使用覆盖层。
 - 不再因选择文件自动收起文件树。
@@ -454,8 +453,8 @@ interface FileTabPreviewProps {
   - 工作区展开状态
   - Tag 列表和类型
   - 激活 Tag
-  - 工作区正常宽度
-  - 文件树和预览宽度
+- 工作区正常宽度
+- 文件树宽度
   - 文件 `currentPath / mode / revision / treeVisible`
 - `terminalId`、PTY 状态、编辑 buffer、滚动位置和文件搜索状态不进入快照。
 - 会话切换时先保存旧会话快照，再读取新会话快照。
@@ -514,6 +513,8 @@ interface FileTabPreviewProps {
 
 - 文件路径失效：保留 Tag，显示不可用状态，不自动关闭。
 - 未保存修改：切换文件、关闭对应 Tab 或离开会话前沿用对应 guard。
+- 导航守卫在 Next.js 历史 wrapper 之后安装；拒绝 `pushState / replaceState` 时直接不提交历史变更，不向路由层抛出异常。
+- Back/Forward 优先通过 Navigation API 取消；不支持时回退到带索引的 `popstate` 逆转，覆盖守卫安装前创建的历史条目。
 - 终端创建失败：显示错误和重试按钮，不留下半连接状态。
 - PTY/xterm 前置能力不可用或主进程原生模块加载失败：隐藏终端入口，不创建终端 Tag。
 - 终端退出：保留同一 Tag 和标题，显示退出状态；用户可重新创建时重置该 Tab 的运行时 registry 并生成新的 terminal ID。
