@@ -911,8 +911,9 @@ const en = {
   // ── Permission ────────────────────────────────────────────
   'permission.default': 'Default',
   'permission.defaultDesc': 'Auto-approve low and medium-risk actions',
+  'permission.relaxedDesc': 'Ask before sensitive file access or dangerous commands',
+  'permission.relaxedWarning': 'Routine tool calls run automatically and may change or delete files outside the workspace. Zerone asks first when it detects sensitive files, Git control files or dangerous commands. Continue?',
   'permission.relaxed': 'Relaxed',
-  'permission.relaxedDesc': 'Auto-approve built-in tools except high-risk Bash commands',
   'permission.fullAccess': 'Full Access',
   'permission.fullAccessDesc': 'Auto-approve all actions',
   'permission.fullAccessWarning': 'Full Access mode will automatically approve all permission requests without confirmation. This includes file writes, shell commands, and network requests. Only enable this if you fully trust the current task.',

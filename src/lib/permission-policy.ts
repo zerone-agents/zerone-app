@@ -1,10 +1,10 @@
+import { needsConfirmation } from './ask-when-needed';
 import path from 'path';
 import os from 'os';
-import fs from 'fs';
-import { getAllBaseTools, type CanUseToolResult } from '@zerone-agent/agent-sdk';
+import { type CanUseToolResult } from '@zerone-agent/agent-sdk';
 import { registerPendingPermission } from './permission-registry';
 import { createPermissionRequest } from './db';
-import type { PermissionRequestEvent } from '@/types';
+import type { PermissionRequestEvent, PermissionProfile } from '@/types';
 
 export const TOOL_RISK_LEVELS = {
   high: ['Bash', 'Write', 'Task', 'MultiTask', 'CronCreate', 'CronDelete'],
@@ -21,9 +21,6 @@ export const APP_TOOL_RISK_LEVELS = {
 } as const;
 
 export type RiskLevel = 'high' | 'medium' | 'low';
-type PermissionProfile = 'default' | 'relaxed' | 'full_access';
-
-const SDK_BUILT_IN_TOOLS = new Set(getAllBaseTools().map((tool) => tool.name));
 
 const BASH_COMMAND_RISK_MAP: Record<RiskLevel, string[]> = {
   high: [],
@@ -86,54 +83,16 @@ export function isPathInWorkspace(pathStr: string, workingDir: string): boolean 
   return absolutePath.startsWith(absoluteWorkingDir + path.sep) || absolutePath === absoluteWorkingDir;
 }
 
-// Only inspect simple commands whose positional arguments are all filesystem
-// paths. Shell expansion, quoting, operators and unknown commands fail closed.
-export function inspectRelaxedBashPaths(command: string, workingDir: string): { trusted: boolean; outsidePath: string | null } | null {
-  if (!command || /[\s]*[\n\r'"`$*?\[\]{}\\;|&<>]/.test(command)) return null;
-  const tokens = command.trim().split(/\s+/);
-  if (!['ls', 'cat', 'mkdir', 'touch', 'cp', 'mv', 'rm', 'rmdir'].includes(tokens[0])) return null;
-  const operands = tokens.slice(1).filter(token => token !== '--' && !/^-[a-zA-Z]+$/.test(token));
-  if (!operands.length || operands.some(token => token.startsWith('-') || token.startsWith('~') && !token.startsWith('~/'))) return null;
-  const canonical = (value: string): string | null => {
-    let current = path.resolve(value);
-    const suffix: string[] = [];
-    while (!fs.existsSync(current)) {
-      try { if (fs.lstatSync(current).isSymbolicLink()) return null; } catch { /* missing path */ }
-      const parent = path.dirname(current);
-      if (parent === current) return null;
-      suffix.unshift(path.basename(current));
-      current = parent;
-    }
-    try { return path.resolve(fs.realpathSync(current), ...suffix); } catch { return null; }
-  };
-  const roots = [workingDir, path.join(os.homedir(), '.zerone'), path.join(os.homedir(), '.agents'), '/tmp'].map(canonical);
-  if (roots.some(root => !root)) return null;
-  let trusted = false;
-  for (const operand of operands) {
-    const expanded = operand.startsWith('~/') ? path.join(os.homedir(), operand.slice(2)) : operand;
-    const resolved = canonical(path.resolve(workingDir, expanded));
-    if (!resolved) return null;
-    const belongs = (root: string | null) => root !== null && (resolved === root || resolved.startsWith(root + path.sep));
-    if (!roots.some(belongs)) return { trusted: false, outsidePath: operand };
-    if (roots.slice(1).some(belongs)) trusted = true;
-  }
-  return { trusted, outsidePath: null };
-}
-
 export function shouldAutoApproveTool(
   profile: PermissionProfile,
   toolName: string,
-  riskLevel: RiskLevel,
-  pathOutsideWorkspace: boolean,
+  input: Record<string, unknown>,
+  workingDir: string,
 ): boolean {
   if (profile === 'full_access') return true;
-  if (pathOutsideWorkspace) return false;
-
-  if (profile === 'relaxed' && toolName !== 'Bash' && SDK_BUILT_IN_TOOLS.has(toolName)) {
-    return true;
-  }
-
-  return riskLevel === 'low' || riskLevel === 'medium';
+  if (profile === 'relaxed') return !needsConfirmation(toolName, input, workingDir);
+  const target = extractPathFromInput(toolName, input);
+  return (!target || isPathInWorkspace(target, workingDir)) && getRiskLevel(toolName, input) !== 'high';
 }
 
 const GLOBAL_KEY_PREFIX = '__zerone_session_approved__';
@@ -189,31 +148,19 @@ export function createCanUseToolHandler(
 ): (tool: { name: string }, input: unknown) => Promise<CanUseToolResult> {
   return async (tool, input) => {
     const toolName = tool.name;
-    const riskLevel = getRiskLevel(toolName, input);
+    const inp = (input ?? {}) as Record<string, unknown>;
     const profile = options.getPermissionProfile?.() ?? 'default';
 
-    if (options.bypassPermissions) {
-      return { behavior: 'allow', updatedInput: input as Record<string, unknown> };
+    if (options.bypassPermissions || shouldAutoApproveTool(profile, toolName, inp, options.workingDir)) {
+      return { behavior: 'allow', updatedInput: inp };
     }
 
-    const inp = input as Record<string, unknown>;
-    const bashInspection = profile === 'relaxed' && toolName === 'Bash' && typeof inp?.command === 'string' && (!inp.shell || inp.shell === 'bash' || inp.shell === 'sh')
-      ? inspectRelaxedBashPaths(inp.command, options.workingDir) : null;
-    const pathStr = bashInspection?.outsidePath ?? extractPathFromInput(toolName, input);
-    const uncertainException = profile === 'relaxed' && toolName === 'Bash' && !bashInspection && typeof inp?.command === 'string'
-      && (/[\n\r'"`$*?\[\]{}\\;|&<>]/.test(inp.command) || inp.command.includes('/tmp') || inp.command.includes('~/.zerone') || inp.command.includes('~/.agents')
-        || inp.command.includes(path.join(os.homedir(), '.zerone')) || inp.command.includes(path.join(os.homedir(), '.agents')));
-    const pathOutsideWorkspace = Boolean(uncertainException || bashInspection?.outsidePath || (pathStr && !isPathInWorkspace(pathStr, options.workingDir) && !bashInspection?.trusted));
-
-    if (bashInspection?.trusted && !bashInspection.outsidePath) {
-      return { behavior: 'allow', updatedInput: input as Record<string, unknown> };
-    }
-
-    if (shouldAutoApproveTool(profile, toolName, riskLevel, pathOutsideWorkspace)) {
-      return { behavior: 'allow', updatedInput: input as Record<string, unknown> };
-    }
-
-    if (!pathOutsideWorkspace && SessionApprovedRegistry.isApproved(options.sessionId, riskLevel)) {
+    // Protected operations in relaxed mode always require an individual decision.
+    const askWhenNeeded = profile === 'relaxed';
+    const riskLevel = askWhenNeeded ? 'high' : getRiskLevel(toolName, inp);
+    const pathStr = extractPathFromInput(toolName, inp);
+    const pathOutsideWorkspace = !!pathStr && !isPathInWorkspace(pathStr, options.workingDir);
+    if (!askWhenNeeded && !pathOutsideWorkspace && SessionApprovedRegistry.isApproved(options.sessionId, riskLevel)) {
       return { behavior: 'allow', updatedInput: input as Record<string, unknown> };
     }
 
@@ -225,13 +172,13 @@ export function createCanUseToolHandler(
       toolInput: input as Record<string, unknown>,
       riskLevel,
       pathOutside: pathOutsideWorkspace
-        ? { path: pathStr ?? String(inp.command ?? ''), workspace: options.workingDir }
+        ? { path: pathStr, workspace: options.workingDir }
         : undefined,
       suggestions: undefined,
       decisionReason: undefined,
       blockedPath: undefined,
       toolUseId: '',
-      description: (input as Record<string, unknown>).description as string | undefined,
+      description: inp.description as string | undefined,
     };
 
     const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString().replace('T', ' ').split('.')[0];
@@ -264,7 +211,7 @@ export function createCanUseToolHandler(
     options.onPermissionResolved?.(permissionRequestId);
 
     if (result.behavior === 'allow_session') {
-      SessionApprovedRegistry.approve(options.sessionId, riskLevel);
+      if (!askWhenNeeded) SessionApprovedRegistry.approve(options.sessionId, riskLevel);
       return { behavior: 'allow', updatedInput: input as Record<string, unknown> };
     }
 

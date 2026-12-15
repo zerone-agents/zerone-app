@@ -1,13 +1,13 @@
 'use client';
 
-import { useRef, useState, useEffect, useCallback } from 'react';
+import type { PermissionProfile } from '@/types';
+import { useState, useCallback } from 'react';
 import { CaretDown, Lock, LockOpen, LockKey } from '@/components/ui/icon';
 import { cn } from '@/lib/utils';
 import { useTranslation } from '@/hooks/useTranslation';
-import type { TranslationKey } from '@/i18n';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { PromptInputButton } from '@/components/ai-elements/prompt-input';
 import {
-  CommandList,
   CommandListItems,
   CommandListItem,
   CommandListGroup,
@@ -25,11 +25,11 @@ import {
 
 interface PermissionSelectorDropdownProps {
   sessionId?: string;
-  permissionProfile: 'default' | 'relaxed' | 'full_access';
-  onPermissionChange: (profile: 'default' | 'relaxed' | 'full_access') => void;
+  permissionProfile: PermissionProfile;
+  onPermissionChange: (profile: PermissionProfile) => void;
 }
 
-async function persistProfile(sessionId: string | undefined, profile: 'default' | 'relaxed' | 'full_access'): Promise<boolean> {
+async function persistProfile(sessionId: string | undefined, profile: PermissionProfile): Promise<boolean> {
   if (!sessionId) return true;
   try {
     const res = await fetch(`/api/chat/sessions/${sessionId}`, {
@@ -54,27 +54,15 @@ export function PermissionSelectorDropdown({
   onPermissionChange,
 }: PermissionSelectorDropdownProps) {
   const { t } = useTranslation();
-  const menuRef = useRef<HTMLDivElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [showWarning, setShowWarning] = useState(false);
+  const [warningProfile, setWarningProfile] = useState<'full_access' | 'relaxed' | null>(null);
+  const warnFullAccess = warningProfile === 'full_access';
 
   const isFullAccess = permissionProfile === 'full_access';
 
-  // Click outside to close menu
-  useEffect(() => {
-    if (!menuOpen) return;
-    const handler = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, [menuOpen]);
-
-  const handleSelect = useCallback(async (profile: 'default' | 'relaxed' | 'full_access') => {
-    if (profile === 'full_access' && permissionProfile !== 'full_access') {
-      setShowWarning(true);
+  const handleSelect = useCallback(async (profile: PermissionProfile) => {
+    if ((profile === 'full_access' || profile === 'relaxed') && permissionProfile !== profile) {
+      setWarningProfile(profile);
       setMenuOpen(false);
       return;
     }
@@ -83,30 +71,30 @@ export function PermissionSelectorDropdown({
     setMenuOpen(false);
   }, [sessionId, permissionProfile, onPermissionChange]);
 
-  const handleConfirmFullAccess = useCallback(async () => {
-    if (!await persistProfile(sessionId, 'full_access')) return;
-    onPermissionChange('full_access');
-    setShowWarning(false);
-  }, [sessionId, onPermissionChange]);
+  const handleConfirmProfile = useCallback(async () => {
+    if (!warningProfile || !await persistProfile(sessionId, warningProfile)) return;
+    onPermissionChange(warningProfile);
+    setWarningProfile(null);
+  }, [sessionId, onPermissionChange, warningProfile]);
 
   const permissionOptions = [
     {
       value: 'default' as const,
-      label: t('permission.default' as TranslationKey),
+      label: t('permission.default'),
       icon: Lock,
-      description: t('permission.defaultDesc' as TranslationKey),
+      description: t('permission.defaultDesc'),
     },
     {
       value: 'relaxed' as const,
-      label: t('permission.relaxed' as TranslationKey),
+      label: t('permission.relaxed'),
       icon: LockKey,
-      description: t('permission.relaxedDesc' as TranslationKey),
+      description: t('permission.relaxedDesc'),
     },
     {
       value: 'full_access' as const,
-      label: t('permission.fullAccess' as TranslationKey),
+      label: t('permission.fullAccess'),
       icon: LockOpen,
-      description: t('permission.fullAccessDesc' as TranslationKey),
+      description: t('permission.fullAccessDesc'),
     },
   ];
 
@@ -115,76 +103,80 @@ export function PermissionSelectorDropdown({
 
   return (
     <>
-      <div className="relative" ref={menuRef}>
-        <PromptInputButton
-          onClick={() => setMenuOpen((prev) => !prev)}
-          className={cn(
-            "gap-1",
-            isFullAccess && "bg-status-error-muted text-status-error-foreground hover:bg-status-error-muted/80",
-            permissionProfile === 'relaxed' && "bg-status-info-muted text-status-info-foreground hover:bg-status-info-muted/80"
-          )}
+      <Popover open={menuOpen} onOpenChange={setMenuOpen}>
+        <PopoverTrigger asChild>
+          <PromptInputButton
+            className={cn(
+              "gap-1",
+              isFullAccess && "bg-status-error-muted text-status-error-foreground hover:bg-status-error-muted/80",
+              permissionProfile === 'relaxed' && "bg-status-info-muted text-status-info-foreground hover:bg-status-info-muted/80"
+            )}
+          >
+            <Icon size={14} className={cn(isFullAccess && "text-status-error-foreground", permissionProfile === 'relaxed' && "text-status-info-foreground")} />
+            <span className="text-xs">{currentOption.label}</span>
+            <CaretDown size={10} className={cn("transition-transform duration-200", menuOpen && "rotate-180")} />
+          </PromptInputButton>
+        </PopoverTrigger>
+        <PopoverContent
+          side="top"
+          align="start"
+          sideOffset={6}
+          collisionPadding={12}
+          className="w-72 max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-xl shadow-lg"
         >
-          <Icon size={14} className={cn(isFullAccess && "text-status-error-foreground", permissionProfile === 'relaxed' && "text-status-info-foreground")} />
-          <span className="text-xs">{currentOption.label}</span>
-          <CaretDown size={10} className={cn("transition-transform duration-200", menuOpen && "rotate-180")} />
-        </PromptInputButton>
-
-        {menuOpen && (
-          <CommandList className="w-56 mb-1.5">
-            <CommandListItems>
-              <CommandListGroup label={t('permission.sessionPermission' as TranslationKey)}>
-                <div className="py-0.5">
-                  {permissionOptions.map((opt) => {
-                    const OptIcon = opt.icon;
-                    const isActive = opt.value === permissionProfile;
-                    return (
-                      <CommandListItem
-                        key={opt.value}
-                        active={isActive}
-                        onClick={() => handleSelect(opt.value)}
-                        className="justify-between"
-                      >
-                        <span className="text-xs flex items-center gap-2">
-                          <OptIcon
-                            size={14}
-                            className={cn(
-                              opt.value === 'full_access' && "text-status-error-foreground",
-                              opt.value === 'relaxed' && "text-status-info-foreground"
-                            )}
-                          />
-                          <span className="flex flex-col">
-                            <span>{opt.label}</span>
-                            <span className="text-[10px] text-muted-foreground">
-                              {opt.description}
-                            </span>
+          <CommandListItems className="max-h-[var(--radix-popover-content-available-height)] overflow-x-hidden">
+            <CommandListGroup label={t('permission.sessionPermission')}>
+              <div className="py-0.5">
+                {permissionOptions.map((opt) => {
+                  const OptIcon = opt.icon;
+                  const isActive = opt.value === permissionProfile;
+                  return (
+                    <CommandListItem
+                      key={opt.value}
+                      active={isActive}
+                      onClick={() => handleSelect(opt.value)}
+                      className="justify-between whitespace-normal"
+                    >
+                      <span className="flex min-w-0 items-center gap-2 text-xs">
+                        <OptIcon
+                          size={14}
+                          className={cn(
+                            opt.value === 'full_access' && "text-status-error-foreground",
+                            opt.value === 'relaxed' && "text-status-info-foreground"
+                          )}
+                        />
+                        <span className="flex min-w-0 flex-col gap-0.5">
+                          <span>{opt.label}</span>
+                          <span className="text-balance text-[11px] leading-4 text-muted-foreground">
+                            {opt.description}
                           </span>
                         </span>
-                        {isActive && <span className="text-xs">&#10003;</span>}
-                      </CommandListItem>
-                    );
-                  })}
-                </div>
-              </CommandListGroup>
-            </CommandListItems>
-          </CommandList>
-        )}
-      </div>
+                      </span>
+                      <span className="w-3 shrink-0 text-xs">{isActive && '✓'}</span>
+                    </CommandListItem>
+                  );
+                })}
+              </div>
+            </CommandListGroup>
+          </CommandListItems>
+        </PopoverContent>
+      </Popover>
 
-      <AlertDialog open={showWarning} onOpenChange={setShowWarning}>
+      <AlertDialog open={!!warningProfile} onOpenChange={(open) => { if (!open) setWarningProfile(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{t('permission.fullAccess' as TranslationKey)}</AlertDialogTitle>
+            <AlertDialogTitle>{t(warnFullAccess ? 'permission.fullAccess' : 'permission.relaxed')}</AlertDialogTitle>
             <AlertDialogDescription>
-              {t('permission.fullAccessWarning' as TranslationKey)}
+              {t(warnFullAccess ? 'permission.fullAccessWarning' : 'permission.relaxedWarning')}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>{t('common.cancel' as TranslationKey)}</AlertDialogCancel>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction
               className="bg-destructive text-white hover:bg-destructive/90"
-              onClick={handleConfirmFullAccess}
+              onClick={handleConfirmProfile}
             >
-              {t('permission.fullAccess' as TranslationKey)}
+              {t(warnFullAccess ? 'permission.fullAccess' : 'permission.relaxed')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

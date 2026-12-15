@@ -14,7 +14,6 @@ import type { BaseChannelAdapter } from './channel-adapter';
 import { deliver } from './delivery-layer';
 import { insertPermissionLink, getPermissionLink, markPermissionLinkResolved, getSession, getDb } from '../db';
 import { resolvePendingPermission } from '../permission-registry';
-import { SessionApprovedRegistry, getRiskLevel } from '../permission-policy';
 import { escapeHtml } from './adapters/telegram-utils';
 
 const recentPermissionForwards = new Map<string, number>();
@@ -41,9 +40,11 @@ export async function forwardPermissionRequest(options: ForwardPermissionOptions
     suggestions,
     replyToMessageId,
   } = options;
+  let allowSession = true;
   // Check if this session uses full_access permission profile — auto-approve without IM notification
   if (sessionId) {
     const session = getSession(sessionId);
+    allowSession = session?.permission_profile !== 'relaxed';
     if (session?.permission_profile === 'full_access') {
       console.log(`[bridge] Auto-approved permission ${permissionRequestId} (tool=${toolName}) due to full_access profile`);
       resolvePendingPermission(permissionRequestId, { behavior: 'allow' });
@@ -90,7 +91,7 @@ export async function forwardPermissionRequest(options: ForwardPermissionOptions
     textLines.push(
       `Reply with one of:`,
       `/perm allow ${permissionRequestId}`,
-      `/perm allow_session ${permissionRequestId}`,
+      ...(allowSession ? [`/perm allow_session ${permissionRequestId}`] : []),
       `/perm deny ${permissionRequestId}`,
     );
   }
@@ -105,7 +106,7 @@ export async function forwardPermissionRequest(options: ForwardPermissionOptions
       ? [
           [
             { text: 'Allow', callbackData: `perm:allow:${permissionRequestId}` },
-            { text: 'Allow Session', callbackData: `perm:allow_session:${permissionRequestId}` },
+            ...(allowSession ? [{ text: 'Allow Session', callbackData: `perm:allow_session:${permissionRequestId}` }] : []),
             { text: 'Deny', callbackData: `perm:deny:${permissionRequestId}` },
           ],
         ]
@@ -204,21 +205,6 @@ export function handlePermissionCallback(
       break;
 
     case 'allow_session': {
-      const permRequest = getDb().prepare(
-        'SELECT session_id, tool_name, tool_input FROM permission_requests WHERE id = ?'
-      ).get(permissionRequestId) as { session_id: string; tool_name: string; tool_input: string } | undefined;
-      
-      if (permRequest) {
-        const session = getSession(permRequest.session_id);
-        if (session) {
-          let toolInput: unknown;
-          try { toolInput = JSON.parse(permRequest.tool_input); } catch { toolInput = undefined; }
-          const riskLevel = getRiskLevel(permRequest.tool_name, toolInput);
-          SessionApprovedRegistry.approve(permRequest.session_id, riskLevel);
-          console.log('[permission-broker] Session-level approval cached:', permRequest.session_id, riskLevel);
-        }
-      }
-      
       resolved = resolvePendingPermission(permissionRequestId, {
         behavior: 'allow_session',
       });

@@ -8,8 +8,6 @@ import {
   getRiskLevel,
   extractPathFromInput,
   isPathInWorkspace,
-  inspectRelaxedBashPaths,
-  createCanUseToolHandler,
   shouldAutoApproveTool,
   SessionApprovedRegistry,
   TOOL_RISK_LEVELS,
@@ -20,47 +18,6 @@ import {
 } from '../../lib/permission-registry';
 
 describe('permission-policy', () => {
-  describe('relaxed Bash path exceptions', () => {
-    const workspace = process.cwd();
-    it('accepts the requested directories and their descendants', () => {
-      for (const target of ['/tmp', '~/.zerone/test', '~/.agents/test']) {
-        assert.deepEqual(inspectRelaxedBashPaths(`ls ${target}`, workspace), { trusted: true, outsidePath: null });
-      }
-    });
-    it('checks every operand and directory boundaries', () => {
-      assert.equal(inspectRelaxedBashPaths('cp /tmp/a /etc/passwd', workspace)?.outsidePath, '/etc/passwd');
-      assert.equal(inspectRelaxedBashPaths('ls /tmp-other', workspace)?.trusted, false);
-      const homeIsInTmp = fs.realpathSync(os.homedir()).startsWith(fs.realpathSync('/tmp') + path.sep);
-      assert.equal(inspectRelaxedBashPaths('ls ~/.agents-other', workspace)?.trusted, homeIsInTmp);
-    });
-    it('does not grant exceptions to dynamic or complex shell syntax', () => {
-      for (const command of ['ls /tmp/$NAME', 'ls /tmp/a; rm /etc/x', 'cat /tmp/*', 'python /tmp/x.py', 'ls "/tmp/a b"']) {
-        assert.equal(inspectRelaxedBashPaths(command, workspace), null);
-      }
-    });
-    it('rejects symlinks to outside paths and dangling symlinks', () => {
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'permission-symlink-'));
-      try {
-        fs.symlinkSync('/etc', path.join(dir, 'outside'));
-        fs.symlinkSync('/nonexistent-outside-permission-test', path.join(dir, 'dangling'));
-        assert.equal(inspectRelaxedBashPaths(`ls ${dir}/outside/passwd`, workspace)?.trusted, false);
-        assert.equal(inspectRelaxedBashPaths(`ls ${dir}/dangling/file`, workspace), null);
-      } finally {
-        fs.rmSync(dir, { recursive: true, force: true });
-      }
-    });
-    it('integrates with the handler for allowed and mixed paths', async () => {
-      let requests = 0;
-      const sessionId = 'relaxed-path-handler-test';
-      const handler = createCanUseToolHandler({ sessionId, workingDir: workspace, getPermissionProfile: () => 'relaxed', emitPermissionRequest: () => { requests++; } });
-      assert.equal((await handler({ name: 'Bash' }, { command: 'ls /tmp' })).behavior, 'allow');
-      assert.equal(requests, 0);
-      const pending = handler({ name: 'Bash' }, { command: 'cp /tmp/file /etc/file' });
-      assert.equal(requests, 1);
-      rejectPendingPermissionsForSession(sessionId);
-      assert.equal((await pending).behavior, 'deny');
-    });
-  });
   describe('pending permission registry', () => {
     it('rejects only pending permissions belonging to the purged session', async () => {
       assert.equal(typeof rejectPendingPermissionsForSession, 'function');
@@ -148,36 +105,39 @@ describe('permission-policy', () => {
   });
 
   describe('shouldAutoApproveTool', () => {
-    it('gives default the previous relaxed low and medium risk policy', () => {
-      assert.equal(shouldAutoApproveTool('default', 'Read', 'low', false), true);
-      assert.equal(shouldAutoApproveTool('default', 'Edit', 'medium', false), true);
-      assert.equal(shouldAutoApproveTool('default', 'Write', 'high', false), false);
+    const cwd = process.cwd();
+    it('keeps default risk and workspace checks', () => {
+      assert.equal(shouldAutoApproveTool('default', 'Read', {}, cwd), true);
+      assert.equal(shouldAutoApproveTool('default', 'Edit', {}, cwd), true);
+      assert.equal(shouldAutoApproveTool('default', 'Write', {}, cwd), false);
+      assert.equal(shouldAutoApproveTool('default', 'Read', { path: '../docs' }, cwd), false);
     });
 
-    it('auto-approves built-in tools other than Bash in relaxed mode', () => {
-      assert.equal(shouldAutoApproveTool('relaxed', 'Write', 'high', false), true);
-      assert.equal(shouldAutoApproveTool('relaxed', 'Task', 'high', false), true);
+    it('allows routine calls in relaxed mode even outside the workspace', () => {
+      for (const command of ['ls /tmp', 'cat ~/.agents/info', 'cat ~/.zerone/info', 'cp /tmp/a ../b', 'npm test && npm run build']) {
+        assert.equal(shouldAutoApproveTool('relaxed', 'Bash', { command }, cwd), true, command);
+      }
+      for (const tool of ['Task', 'RemoteTrigger', 'Write']) {
+        assert.equal(shouldAutoApproveTool('relaxed', tool, { path: '../docs' }, cwd), true);
+      }
     });
 
-    it('does not treat app-specific tools as SDK built-ins', () => {
-      assert.equal(shouldAutoApproveTool('relaxed', 'RemoteTrigger', 'high', false), false);
-    });
-
-    it('keeps Bash risk handling unchanged in relaxed mode', () => {
-      assert.equal(shouldAutoApproveTool('relaxed', 'Bash', 'low', false), true);
-      assert.equal(shouldAutoApproveTool('relaxed', 'Bash', 'medium', false), true);
-      assert.equal(shouldAutoApproveTool('relaxed', 'Bash', 'high', false), false);
-    });
-
-    it('requires approval for paths outside cwd in default and relaxed modes', () => {
-      assert.equal(shouldAutoApproveTool('default', 'Read', 'low', true), false);
-      assert.equal(shouldAutoApproveTool('relaxed', 'Write', 'high', true), false);
-      assert.equal(shouldAutoApproveTool('relaxed', 'Bash', 'low', true), false);
+    it('asks about sensitive paths even under formerly trusted directories and via symlinks', () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'permission-symlink-'));
+      try {
+        fs.writeFileSync(path.join(dir, '.env'), '');
+        fs.symlinkSync(path.join(dir, '.env'), path.join(dir, 'alias'));
+        assert.equal(shouldAutoApproveTool('relaxed', 'Read', { file_path: 'alias' }, dir), false);
+        assert.equal(shouldAutoApproveTool('relaxed', 'Bash', { command: 'cat /tmp/.env' }, dir), false);
+        assert.equal(shouldAutoApproveTool('relaxed', 'Bash', { command: 'ls /tmp && reboot' }, dir), false);
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
     });
 
     it('keeps full access unrestricted outside cwd', () => {
-      assert.equal(shouldAutoApproveTool('full_access', 'Write', 'high', true), true);
-      assert.equal(shouldAutoApproveTool('full_access', 'Bash', 'high', true), true);
+      assert.equal(shouldAutoApproveTool('full_access', 'Write', { path: '../.env' }, cwd), true);
+      assert.equal(shouldAutoApproveTool('full_access', 'Bash', { command: 'reboot' }, cwd), true);
     });
   });
 

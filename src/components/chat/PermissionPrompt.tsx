@@ -41,12 +41,7 @@ export function PermissionPrompt({
       autoApprovedRef.current === pendingPermission.permissionRequestId
     ) return;
 
-    const isFullAccess = permissionProfile === 'full_access';
-    const isRelaxedAutoApprove = permissionProfile === 'relaxed' &&
-      !pendingPermission.pathOutside &&
-      (pendingPermission.riskLevel === 'low' || pendingPermission.riskLevel === 'medium');
-
-    if (isFullAccess || isRelaxedAutoApprove) {
+    if (permissionProfile === 'full_access') {
       autoApprovedRef.current = pendingPermission.permissionRequestId;
       onPermissionResponse('allow');
     }
