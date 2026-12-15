@@ -416,27 +416,33 @@ describe('cron execution coordination', () => {
     );
   });
 
-  it('aborts executions at the configured timeout and publishes timeout', { timeout: 200 }, async () => {
-    useTemporaryDatabase();
-    let resolveTimedOut!: () => void;
-    const timedOut = new Promise<void>((resolve) => {
-      resolveTimedOut = resolve;
-    });
-    const coordinator = new CronExecutionCoordinator({
-      executor: neverEndingExecutor,
-      executionTimeoutMs: 5,
-      publish: (event) => {
-        if (event.status === 'timeout') resolveTimedOut();
-      },
-    });
+  it('aborts executions at the configured timeout and publishes timeout', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      useTemporaryDatabase();
+      let resolveTimedOut!: () => void;
+      const timedOut = new Promise<void>((resolve) => {
+        resolveTimedOut = resolve;
+      });
+      const coordinator = new CronExecutionCoordinator({
+        executor: neverEndingExecutor,
+        executionTimeoutMs: 5,
+        publish: (event) => {
+          if (event.status === 'timeout') resolveTimedOut();
+        },
+      });
 
-    const result = await coordinator.submit(task, 1000);
-    await timedOut;
+      const result = await coordinator.submit(task, 1000);
+      t.mock.timers.tick(5);
+      await timedOut;
 
-    const execution = getCronExecution(result.executionId);
-    assert.equal(execution?.status, 'timeout');
-    assert.ok(execution?.completed_at);
-    await coordinator.stop({ drainMs: 0 });
+      const execution = getCronExecution(result.executionId);
+      assert.equal(execution?.status, 'timeout');
+      assert.ok(execution?.completed_at);
+      await coordinator.stop({ drainMs: 0 });
+    } finally {
+      t.mock.timers.reset();
+    }
   });
 
   it('starts the executor and succeeds when pending event publication throws', async () => {
