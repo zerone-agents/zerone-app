@@ -59,8 +59,10 @@ function matchesIntent(
   if (!approval.pathPrefix) return false;
   const target = new URL(resolveUrl(targetUrl, currentUrl));
   const prefix = new URL(resolveUrl(approval.pathPrefix, currentUrl));
-  return target.origin === prefix.origin
-    && normalizePathname(target.pathname).startsWith(`${normalizePathname(prefix.pathname)}/`);
+  if (target.origin !== prefix.origin) return false;
+  const normalizedPrefix = normalizePathname(prefix.pathname);
+  if (normalizedPrefix === '/') return true;
+  return normalizePathname(target.pathname).startsWith(`${normalizedPrefix}/`);
 }
 
 /** One-shot, caller-owned approvals that survive async work and match route intent. */

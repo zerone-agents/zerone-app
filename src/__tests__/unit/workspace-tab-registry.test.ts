@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import {
+  createWorkspaceTab,
+  getWorkspaceTabHandler,
+  isWorkspaceTabKind,
+  parseWorkspaceTab,
+  serializeWorkspaceTab,
+  workspaceTabHandlers,
+  workspaceTabLabel,
+  type WorkspaceTabLabels,
+} from '../../lib/workspace/tab-registry';
+import type { WorkspaceTabKind } from '../../lib/workspace/types';
+
+const labels: WorkspaceTabLabels = {
+  file: 'File',
+  memory: 'Memory',
+  diff: name => `${name} diff`,
+  browser: number => `Browser ${number}`,
+  terminal: number => `Terminal ${number}`,
+};
+
+describe('workspace Tab kind registry', () => {
+  it('owns every supported kind and rejects unknown runtime values', () => {
+    const kinds: WorkspaceTabKind[] = ['file', 'browser', 'terminal'];
+    assert.deepEqual(Object.keys(workspaceTabHandlers).sort(), [...kinds].sort());
+    for (const kind of kinds) assert.equal(isWorkspaceTabKind(kind), true);
+    assert.equal(isWorkspaceTabKind('unknown'), false);
+    assert.throws(() => getWorkspaceTabHandler('unknown' as WorkspaceTabKind), /Unsupported workspace tab kind/);
+  });
+
+  it('creates, parses, serializes, and labels each kind through the registry', () => {
+    const file = createWorkspaceTab('file', { id: 'file', tabs: [] }, {
+      file: { currentPath: '/repo/a.ts', mode: 'diff', revision: 'r1', treeVisible: false },
+    });
+    const browser = createWorkspaceTab('browser', { id: 'browser', tabs: [] });
+    const terminal = createWorkspaceTab('terminal', { id: 'terminal', tabs: [] });
+
+    assert.equal(file.title, 'a.ts');
+    assert.equal(browser.title, 'browser:1');
+    assert.equal(terminal.title, 'terminal:1');
+    assert.equal(workspaceTabLabel(file, labels), 'a.ts diff');
+    assert.equal(workspaceTabLabel(browser, labels), 'Browser 1');
+    assert.equal(workspaceTabLabel(terminal, labels), 'Terminal 1');
+
+    for (const tab of [file, browser, terminal]) {
+      assert.deepEqual(parseWorkspaceTab(tab), tab);
+      assert.deepEqual(serializeWorkspaceTab(tab), tab);
+    }
+  });
+
+  it('rejects unknown snapshot kinds and strips runtime fields before serialization', () => {
+    assert.equal(parseWorkspaceTab({ id: 'x', kind: 'unknown', title: 'x', state: {} }), undefined);
+    const terminal = {
+      id: 'terminal',
+      kind: 'terminal',
+      title: 'terminal:1',
+      state: { terminalId: 'runtime-only' },
+      runtimeOnly: true,
+    } as unknown as ReturnType<typeof createWorkspaceTab<'terminal'>>;
+    assert.deepEqual(serializeWorkspaceTab(terminal), {
+      id: 'terminal',
+      kind: 'terminal',
+      title: 'terminal:1',
+      state: {},
+    });
+  });
+});

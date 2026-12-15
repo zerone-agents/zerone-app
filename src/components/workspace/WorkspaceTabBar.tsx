@@ -13,7 +13,7 @@ import { usePanel } from '@/hooks/usePanel';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { RightWorkspaceController } from '@/hooks/useRightWorkspace';
 import { translate, type TranslationKey } from '@/i18n';
-import { workspaceTabLabel } from '@/lib/workspace/path';
+import { workspaceTabLabel } from '@/lib/workspace/tab-registry';
 import { cn } from '@/lib/utils';
 import { buildWorkspaceTabEntries } from './workspace-tab-entries';
 

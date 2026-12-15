@@ -329,6 +329,16 @@ test('terminal Tab receives the active session, resolved cwd, and workspace visi
   assert.equal(collapsed.root.root.findByType('aside').props['aria-hidden'], true);
 });
 
+test('unknown Tab kind fails instead of falling back to a terminal renderer', async () => {
+  const unknown = { id: 'unknown', kind: 'unknown', title: 'terminal:1', state: {} } as unknown as WorkspaceTab;
+  await assert.rejects(() => renderPanel({
+    ...initialState,
+    open: true,
+    tabs: [unknown],
+    activeTabId: 'unknown',
+  }), /Unsupported workspace tab kind/);
+});
+
 test('workspace width respects the actual sidebar and switches to an overlay when chat cannot fit', async () => {
   const wide = await renderPanel({ ...initialState, open: true, width: 640 }, {}, true, 1200);
   const wideAside = wide.root.root.findByType('aside');

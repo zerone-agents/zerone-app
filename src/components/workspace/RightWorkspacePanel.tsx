@@ -5,9 +5,7 @@ import { WindowControls } from '@/components/layout/WindowControls';
 import { ResizeHandle } from '@/components/layout/ResizeHandle';
 import { WorkspaceTabBar } from './WorkspaceTabBar';
 import { WorkspaceLauncher } from './WorkspaceLauncher';
-import { BrowserWorkspaceTab } from './BrowserWorkspaceTab';
-import { FileWorkspaceTab } from './FileWorkspaceTab';
-import { TerminalWorkspaceTab } from './TerminalWorkspaceTab';
+import { WorkspaceTabRenderer } from './WorkspaceTabRenderer';
 import { WorkspaceSharedPanels } from './WorkspaceSharedPanels';
 import { useTranslation } from '@/hooks/useTranslation';
 import { usePanel } from '@/hooks/usePanel';
@@ -136,25 +134,16 @@ export function RightWorkspacePanel({ fullscreen, onFullscreenChange }: RightWor
               inert={!active}
               className={cn('min-h-0 flex-1 flex-col', active ? 'flex' : 'hidden')}
             >
-              {tab.kind === 'browser' ? (
-                <BrowserWorkspaceTab />
-              ) : tab.kind === 'file' ? (
-                <FileWorkspaceTab
-                  tab={tab}
-                  controller={controller}
-                  active={active && open}
-                  maxWidth={displayWidth}
-                  resizing={resizing}
-                />
-              ) : (
-                <TerminalWorkspaceTab
-                  tab={tab}
-                  active={active && open}
-                  workspaceOpen={open}
-                  cwd={directory}
-                  sessionId={sessionId}
-                />
-              )}
+              <WorkspaceTabRenderer
+                tab={tab}
+                controller={controller}
+                active={active && open}
+                workspaceOpen={open}
+                maxWidth={displayWidth}
+                resizing={resizing}
+                cwd={directory}
+                sessionId={sessionId}
+              />
             </div>
           );
         })}

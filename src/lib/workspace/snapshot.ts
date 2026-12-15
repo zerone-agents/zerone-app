@@ -1,4 +1,5 @@
 import { WORKSPACE_LIMITS, type WorkspaceSnapshot, type WorkspaceState, type WorkspaceTab } from './types';
+import { parseWorkspaceTab, serializeWorkspaceTab } from './tab-registry';
 
 const LEGACY_CLEARED_KEY = 'zerone:right-workspace:legacy-cleared';
 const LEGACY_KEYS = [
@@ -18,41 +19,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
-}
-
-function parseTab(value: unknown): WorkspaceTab | undefined {
-  if (!isRecord(value) || typeof value.id !== 'string' || !value.id || typeof value.title !== 'string') {
-    return undefined;
-  }
-  if (!isRecord(value.state)) return undefined;
-
-  if (value.kind === 'file') {
-    const state = value.state;
-    if (
-      !(state.currentPath === null || typeof state.currentPath === 'string')
-      || !(state.mode === 'file' || state.mode === 'diff')
-      || !(state.revision === null || typeof state.revision === 'string')
-      || typeof state.treeVisible !== 'boolean'
-    ) {
-      return undefined;
-    }
-    return {
-      id: value.id,
-      kind: 'file',
-      title: value.title,
-      state: {
-        currentPath: state.currentPath,
-        mode: state.mode,
-        revision: state.revision,
-        treeVisible: state.treeVisible,
-      },
-    };
-  }
-
-  if (value.kind === 'browser' || value.kind === 'terminal') {
-    return { id: value.id, kind: value.kind, title: value.title, state: {} };
-  }
-  return undefined;
 }
 
 export function workspaceStorageKey(sessionId: string): string {
@@ -78,7 +44,7 @@ export function parseWorkspaceSnapshot(raw: string | null | undefined): Workspac
     const ids = new Set<string>();
     const tabs: WorkspaceTab[] = [];
     for (const item of value.tabs) {
-      const tab = parseTab(item);
+      const tab = parseWorkspaceTab(item);
       if (!tab || ids.has(tab.id)) return undefined;
       ids.add(tab.id);
       tabs.push(tab);
@@ -116,19 +82,7 @@ export function removeWorkspaceSnapshots(sessionIds: Iterable<string>): void {
 }
 
 export function serializeWorkspaceSnapshot(state: WorkspaceState): string {
-  const tabs = state.tabs.map((tab): WorkspaceTab => tab.kind === 'file'
-    ? {
-        id: tab.id,
-        kind: 'file',
-        title: tab.title,
-        state: {
-          currentPath: tab.state.currentPath,
-          mode: tab.state.mode,
-          revision: tab.state.revision,
-          treeVisible: tab.state.treeVisible,
-        },
-      }
-    : { id: tab.id, kind: tab.kind, title: tab.title, state: {} });
+  const tabs: WorkspaceTab[] = state.tabs.map(tab => serializeWorkspaceTab(tab));
   const snapshot: WorkspaceSnapshot = {
     version: 1,
     open: state.open,

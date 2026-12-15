@@ -1,4 +1,3 @@
-export type WorkspaceTabKind = 'file' | 'browser' | 'terminal';
 export type FilePreviewMode = 'file' | 'diff';
 
 export interface FileTabState {
@@ -11,10 +10,15 @@ export interface FileTabState {
 /** The identity needed to load, watch, edit, or diff a file preview. */
 export type FileSelection = Pick<FileTabState, 'currentPath' | 'mode' | 'revision'>;
 
-export type WorkspaceTab =
-  | { id: string; kind: 'file'; title: string; state: FileTabState }
-  | { id: string; kind: 'browser'; title: string; state: Record<string, never> }
-  | { id: string; kind: 'terminal'; title: string; state: Record<string, never> };
+export interface WorkspaceTabMap {
+  file: { id: string; kind: 'file'; title: string; state: FileTabState };
+  browser: { id: string; kind: 'browser'; title: string; state: Record<string, never> };
+  terminal: { id: string; kind: 'terminal'; title: string; state: Record<string, never> };
+}
+
+export type WorkspaceTabKind = keyof WorkspaceTabMap;
+export type WorkspaceTab = WorkspaceTabMap[WorkspaceTabKind];
+export type WorkspaceTabFor<K extends WorkspaceTabKind> = WorkspaceTabMap[K] & { kind: K };
 
 export interface WorkspaceState {
   open: boolean;

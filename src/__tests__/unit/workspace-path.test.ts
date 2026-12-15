@@ -4,8 +4,8 @@ import {
   fileTabTitle,
   nextNumberedTabTitle,
   normalizeWorkspacePath,
-  workspaceTabLabel,
 } from '../../lib/workspace/path';
+import { workspaceTabLabel } from '../../lib/workspace/tab-registry';
 import type { WorkspaceTab } from '../../lib/workspace/types';
 
 function fileTab(currentPath: string | null, mode: 'file' | 'diff' = 'file'): WorkspaceTab {
@@ -57,5 +57,18 @@ describe('workspace path helpers', () => {
     assert.equal(workspaceTabLabel({ id: 'browser', kind: 'browser', title: 'browser:2', state: {} }, labels), '浏览器 2');
     assert.equal(workspaceTabLabel({ id: 'terminal', kind: 'terminal', title: 'terminal:3', state: {} }, labels), '终端 3');
     assert.equal(workspaceTabLabel({ id: 'terminal', kind: 'terminal', title: 'custom', state: {} }, labels), 'custom');
+    assert.equal(workspaceTabLabel({ id: 'browser', kind: 'browser', title: 'terminal:3', state: {} }, labels), 'terminal:3');
+  });
+
+  it('rejects unknown Tab kinds instead of treating them as terminal', () => {
+    const labels = {
+      file: '文件',
+      memory: '记忆',
+      browser: (number: number) => `浏览器 ${number}`,
+      terminal: (number: number) => `终端 ${number}`,
+      diff: (name: string) => `${name} 的差异`,
+    };
+    const unknown = { id: 'unknown', kind: 'unknown', title: 'terminal:1', state: {} } as unknown as WorkspaceTab;
+    assert.throws(() => workspaceTabLabel(unknown, labels), /Unsupported workspace tab kind/);
   });
 });

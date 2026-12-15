@@ -1,15 +1,14 @@
 'use client';
 
 import { useCallback } from 'react';
-import { fileTabTitle, nextNumberedTabTitle } from '../lib/workspace/path';
 import { createFileSelection } from '../lib/workspace/file-selection';
+import { createWorkspaceTab } from '../lib/workspace/tab-registry';
 import { workspaceReducer } from '../lib/workspace/reducer';
 import type {
   CreateTabOptions,
   FileSelection,
   WorkspaceAction,
   WorkspaceState,
-  WorkspaceTab,
   WorkspaceTabKind,
 } from '../lib/workspace/types';
 import { useTerminalCapabilities } from './useTerminalCapabilities';
@@ -68,28 +67,7 @@ export function useRightWorkspace(sessionId: string): RightWorkspaceController {
 
   const createTab = useCallback((kind: WorkspaceTabKind, options: CreateTabOptions = {}) => {
     const id = crypto.randomUUID();
-    let tab: WorkspaceTab;
-    if (kind === 'file') {
-      const currentPath = options.file?.currentPath ?? null;
-      tab = {
-        id,
-        kind,
-        title: options.title ?? fileTabTitle(currentPath),
-        state: {
-          currentPath,
-          mode: options.file?.mode ?? 'file',
-          revision: options.file?.revision ?? null,
-          treeVisible: options.file?.treeVisible ?? true,
-        },
-      };
-    } else {
-      tab = {
-        id,
-        kind,
-        title: options.title ?? nextNumberedTabTitle(stateRef.current.tabs, kind),
-        state: {},
-      };
-    }
+    const tab = createWorkspaceTab(kind, { id, tabs: stateRef.current.tabs }, options);
     dispatch({ type: 'tab/create', tab });
     return id;
   }, [dispatch, stateRef]);

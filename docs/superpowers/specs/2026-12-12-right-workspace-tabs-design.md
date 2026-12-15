@@ -523,8 +523,8 @@ interface FileTabPreviewProps {
 - 文件路径失效：保留 Tag，显示不可用状态，不自动关闭。
 - 未保存修改：切换文件、关闭对应 Tab 或离开会话前沿用对应 guard。
 - 应用内路由导航统一经过 `AppRouter` facade；facade 在调用 Next Router 前确认，拒绝时不进入 router commit，不向路由层抛异常，也不读取或修改 `window.next.router` 调试全局。
-- 内部链接统一使用 `AppLink`，与 `router.push / replace` 走同一确认边界；不使用全局 click capture，避免 Link 二次确认。
-- 异步动作（创建会话、归档当前会话）先取得绑定目标 URL/路径前缀与操作类型的 approval record，等待完成后由 facade 消费；record 不按 microtask 过期，URL 匹配允许尾斜杠、查询参数顺序与 hash 等规范化差异。
+- 内部链接统一使用 `AppLink`；程序化内部跳转（如 composer 的 Manage skills）也必须走同一 facade，不使用 `window.location.href` 或全局 click capture，避免 Link 二次确认。
+- 异步动作（fork、创建会话、归档当前会话）先取得绑定目标 URL/路径前缀与操作类型的 approval record，等待完成后由 facade 消费；record 不按 microtask 过期，URL 匹配允许尾斜杠、查询参数顺序与 hash 等规范化差异。根路径前缀 `/` 匹配同源任意路径，非根前缀只匹配同源后代；导航被拒绝或 facade 返回 `false` 时动作状态必须复位。
 - `HistoryUpdater` 阶段的 `pushState / replaceState` 只做历史索引标记与追踪，不再作为确认边界，避免 URL 已提交而 UI 被拒绝造成 desync。
 - Back/Forward 优先通过 Navigation API 取消，并把本次批准索引/URL 传递给后续 `popstate`，避免二次确认。
 - 不支持 Navigation API 时，仅在有可靠索引或方向提示时逆转 `popstate`，覆盖守卫安装前创建的历史条目和程序化 `history.back / forward / go`。
@@ -563,10 +563,14 @@ interface FileTabPreviewProps {
 - 旧文件树和旧预览 key 被一次性移除，不迁移到新快照。
 - 恢复快照后，新建同类 Tag 使用现存最大序号加一，不复用已删除序号。
 - Router facade 拒绝时 Next Router 不被调用；异步 approval 等待后仍只确认一次。
-- approval 绑定目标 URL/操作类型，canonical URL 匹配与错误目标回退确认。
+- fork 在服务端 POST 前取得 approval；确认拒绝时不发请求，facade 拒绝后 loading 状态复位。
+- approval 绑定目标 URL/操作类型，canonical URL 匹配与错误目标回退确认；根路径前缀接受同源任意路径。
 - Navigation API traversal 批准后 `popstate` 不重复确认。
 - 无方向提示的历史 traversal 不调用 `replaceState`，完整 entries 保持不变。
 - HMR 重新安装只保留一代历史 wrapper，旧 cleanup 不影响新代际，最终恢复原 property descriptor。
+- composer Manage skills 通过 facade 导航，不接受整文档跳转；拒绝时保留 popover 和 dirty Tab 状态。
+- Tab kind registry 拥有创建、解析、序列化和标签逻辑；unknown kind 拒绝解析，unknown runtime kind 不进入 renderer。
+- Tab renderer 对 kind 做穷尽分派并使用 `never` 检查；新增 kind 时缺少 handler 或 renderer 会导致编译失败，不得回退到 terminal。
 
 ### 组件测试
 

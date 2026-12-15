@@ -36,6 +36,15 @@ test('path-prefix approval only accepts matching same-origin descendants', () =>
   assert.equal(registry.consume(other, '/settings', 'push', CURRENT), false);
 });
 
+test('root path-prefix approval accepts same-origin paths without generating a double slash', () => {
+  const registry = createNavigationApprovalRegistry();
+  const approval = registry.issue({ operation: 'push', pathPrefix: '/' }, CURRENT);
+
+  assert.equal(registry.consume(approval, '/settings', 'push', CURRENT), true);
+  const other = registry.issue({ operation: 'push', pathPrefix: '/' }, CURRENT);
+  assert.equal(registry.consume(other, 'https://example.com/settings', 'push', CURRENT), false);
+});
+
 test('approvals belong to their registry instance', () => {
   const first = createNavigationApprovalRegistry();
   const second = createNavigationApprovalRegistry();

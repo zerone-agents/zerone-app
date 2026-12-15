@@ -121,6 +121,8 @@ export function ForkButton({
   const [state, setState] = useState<'idle' | 'loading'>('idle');
 
   const handleFork = useCallback(async () => {
+    const approval = router.confirm({ operation: 'push', pathPrefix: '/chat/' });
+    if (!approval) return;
     setState('loading');
     try {
       const res = await fetch('/api/chat/fork', {
@@ -131,7 +133,7 @@ export function ForkButton({
       const data = await res.json();
       if (data.success && data.newSessionId) {
         notifySessionCreated();
-        router.push(`/chat/${data.newSessionId}`);
+        if (!router.push(`/chat/${data.newSessionId}`, { approval })) setState('idle');
       } else {
         setState('idle');
       }
