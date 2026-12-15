@@ -73,3 +73,17 @@ test('re-reads the profile and keeps protected operations out of risk-level gran
     SessionApprovedRegistry.clear(sessionId);
   }
 });
+
+test('literal text is not a file access, but redirections and additional commands still are', () => {
+  for (const command of ['echo .env', 'printf "%s" .env', 'git log --grep=.env', 'git log --grep .env']) {
+    assert.equal(needsConfirmation('Bash', { command }, cwd), false, command);
+  }
+  for (const command of [
+    'echo value > .env', 'echo .env 2>> .env.local', 'echo .env < .env',
+    'git log --grep=.env -- .env', 'git log --grep=.env --output=.env',
+    'echo .env && cat .env', 'echo "$(cat .env)"', 'echo .env | tee .env',
+    'cat .env', 'echo value > .git/config',
+  ]) {
+    assert.equal(needsConfirmation('Bash', { command }, cwd), true, command);
+  }
+});

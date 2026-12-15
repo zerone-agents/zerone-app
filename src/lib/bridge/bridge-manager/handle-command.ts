@@ -210,7 +210,7 @@ export async function handleCommand(
       const callbackData = `perm:${permAction}:${permId}`;
       const handled = broker.handlePermissionCallback(callbackData, msg.address.chatId);
       if (handled) {
-        response = `Permission ${permAction}: recorded.`;
+        response = broker.permissionReceipt(handled);
       } else {
         response = `Permission not found or already resolved.`;
       }

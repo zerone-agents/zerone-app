@@ -1,7 +1,7 @@
 'use client';
 
 import type { PermissionProfile } from '@/types';
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useSyncExternalStore } from 'react';
 import { CaretDown, Lock, LockOpen, LockKey } from '@/components/ui/icon';
 import { cn } from '@/lib/utils';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -22,6 +22,29 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+
+const relaxedNoticeKey = 'zerone:relaxed-permissions:ask-when-needed:v1';
+let acknowledgedInMemory = false;
+
+function subscribeToNotice(refresh: () => void) {
+  window.addEventListener('storage', refresh);
+  window.addEventListener(relaxedNoticeKey, refresh);
+  return () => {
+    window.removeEventListener('storage', refresh);
+    window.removeEventListener(relaxedNoticeKey, refresh);
+  };
+}
+
+function needsRelaxedNotice() {
+  if (acknowledgedInMemory) return false;
+  try { return localStorage.getItem(relaxedNoticeKey) !== '1'; } catch { return true; }
+}
+
+function acknowledgeRelaxedNotice() {
+  acknowledgedInMemory = true;
+  try { localStorage.setItem(relaxedNoticeKey, '1'); } catch { /* Keep the in-memory acknowledgement. */ }
+  window.dispatchEvent(new Event(relaxedNoticeKey));
+}
 
 interface PermissionSelectorDropdownProps {
   sessionId?: string;
@@ -56,6 +79,7 @@ export function PermissionSelectorDropdown({
   const { t } = useTranslation();
   const [menuOpen, setMenuOpen] = useState(false);
   const [warningProfile, setWarningProfile] = useState<'full_access' | 'relaxed' | null>(null);
+  const showUpdate = useSyncExternalStore(subscribeToNotice, needsRelaxedNotice, () => false);
   const warnFullAccess = warningProfile === 'full_access';
 
   const isFullAccess = permissionProfile === 'full_access';
@@ -73,6 +97,7 @@ export function PermissionSelectorDropdown({
 
   const handleConfirmProfile = useCallback(async () => {
     if (!warningProfile || !await persistProfile(sessionId, warningProfile)) return;
+    if (warningProfile === 'relaxed') acknowledgeRelaxedNotice();
     onPermissionChange(warningProfile);
     setWarningProfile(null);
   }, [sessionId, onPermissionChange, warningProfile]);
@@ -161,6 +186,18 @@ export function PermissionSelectorDropdown({
           </CommandListItems>
         </PopoverContent>
       </Popover>
+
+      <AlertDialog open={showUpdate && permissionProfile === 'relaxed'} onOpenChange={(open) => { if (!open) acknowledgeRelaxedNotice(); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('permission.relaxedUpdate')}</AlertDialogTitle>
+            <AlertDialogDescription>{t('permission.relaxedWarning')}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogAction>{t('permission.acknowledge')}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={!!warningProfile} onOpenChange={(open) => { if (!open) setWarningProfile(null); }}>
         <AlertDialogContent>

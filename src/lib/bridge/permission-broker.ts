@@ -12,8 +12,9 @@
 import type { ChannelAddress, OutboundMessage } from './types';
 import type { BaseChannelAdapter } from './channel-adapter';
 import { deliver } from './delivery-layer';
-import { insertPermissionLink, getPermissionLink, markPermissionLinkResolved, getSession, getDb } from '../db';
-import { resolvePendingPermission } from '../permission-registry';
+import { insertPermissionLink, getPermissionLink, markPermissionLinkResolved, getSession, getDb, getSetting } from '../db';
+import { canGrantForSession, resolvePendingPermission, resolvePermissionDecision, type InternalPermissionBehavior } from '../permission-registry';
+import { translate } from '../../i18n';
 import { escapeHtml } from './adapters/telegram-utils';
 
 const recentPermissionForwards = new Map<string, number>();
@@ -40,11 +41,10 @@ export async function forwardPermissionRequest(options: ForwardPermissionOptions
     suggestions,
     replyToMessageId,
   } = options;
-  let allowSession = true;
+  const allowSession = canGrantForSession(permissionRequestId);
   // Check if this session uses full_access permission profile — auto-approve without IM notification
   if (sessionId) {
     const session = getSession(sessionId);
-    allowSession = session?.permission_profile !== 'relaxed';
     if (session?.permission_profile === 'full_access') {
       console.log(`[bridge] Auto-approved permission ${permissionRequestId} (tool=${toolName}) due to full_access profile`);
       resolvePendingPermission(permissionRequestId, { behavior: 'allow' });
@@ -137,21 +137,19 @@ export async function forwardPermissionRequest(options: ForwardPermissionOptions
  * Handle a permission callback from an inline button press.
  * Validates that the callback came from the same chat AND same message that
  * received the permission request, prevents duplicate resolution via atomic
- * DB check-and-set, and implements real allow_session semantics by passing
- * updatedPermissions (suggestions).
- *
- * Returns true if the callback was recognized and handled.
+ * DB check-and-set, and returns the actual scope granted.
  */
 export function handlePermissionCallback(
   callbackData: string,
   callbackChatId: string,
   callbackMessageId?: string,
-): boolean {
+): InternalPermissionBehavior | false {
   // Parse callback data: perm:action:permId
   const parts = callbackData.split(':');
   if (parts.length < 3 || parts[0] !== 'perm') return false;
 
   const action = parts[1];
+  if (action !== 'allow' && action !== 'allow_session' && action !== 'deny') return false;
   const permissionRequestId = parts.slice(2).join(':'); // permId might contain colons
 
   // Look up the permission link to validate origin and check dedup
@@ -195,34 +193,16 @@ export function handlePermissionCallback(
     return false;
   }
 
-  let resolved: boolean;
+  return resolvePermissionDecision(permissionRequestId, action === 'deny'
+    ? { behavior: 'deny', message: 'Denied via IM bridge' }
+    : { behavior: action });
+}
 
-  switch (action) {
-    case 'allow':
-      resolved = resolvePendingPermission(permissionRequestId, {
-        behavior: 'allow',
-      });
-      break;
-
-    case 'allow_session': {
-      resolved = resolvePendingPermission(permissionRequestId, {
-        behavior: 'allow_session',
-      });
-      break;
-    }
-
-    case 'deny':
-      resolved = resolvePendingPermission(permissionRequestId, {
-        behavior: 'deny',
-        message: 'Denied via IM bridge',
-      });
-      break;
-
-    default:
-      return false;
-  }
-
-  return resolved;
+export function permissionReceipt(decision: InternalPermissionBehavior): string {
+  const locale = getSetting('locale') === 'zh' ? 'zh' : 'en';
+  if (decision === 'allow_session') return translate(locale, 'permission.receiptSession');
+  if (decision === 'allow') return translate(locale, 'permission.receiptOnce');
+  return translate(locale, 'permission.receiptDenied');
 }
 
 /**

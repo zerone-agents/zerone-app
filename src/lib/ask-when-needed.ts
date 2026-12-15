@@ -41,24 +41,47 @@ function dangerousRemoval(args: string[]): boolean {
   ));
 }
 
+function protectedArgument(word: string): boolean {
+  return protectedPath(word.slice(word.indexOf('=') + 1));
+}
+
+function accessesProtectedPath(name: string, args: string[]): boolean {
+  // Redirects are checked by inspectShell even for text-only commands.
+  if (name === 'echo' || name === 'printf') return false;
+  if (name !== 'git' || args[0] !== 'log') return args.some(protectedArgument);
+  let options = true;
+  for (let i = 1; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--') options = false;
+    if (options && arg === '--grep') { i++; continue; }
+    if (options && arg.startsWith('--grep=')) continue;
+    if (protectedArgument(arg)) return true;
+  }
+  return false;
+}
+
 function inspectCommand(words: string[], depth: number): boolean {
-  if (words.some(word => protectedPath(word.slice(word.indexOf('=') + 1)))) return true;
   let i = 0;
   while (i < words.length) {
     const word = words[i++];
+    if (protectedArgument(word)) return true;
     if (/^\w+=/.test(word) || ['if', 'then', 'else', 'do', '!', '{', 'while'].includes(word)) continue;
     const name = path.posix.basename(word.replaceAll('\\', '/')).toLowerCase().replace(/\.exe$/, '');
     if (wrappers.has(name)) {
       while (words[i]?.startsWith('-')) {
         const option = words[i++];
+        if (protectedArgument(option)) return true;
         if (option === '--') break;
         if (name === 'command' && /^-[a-zA-Z]*[vV]/.test(option)) return false;
         if (name === 'env' && ['-S', '--split-string'].includes(option)) return inspectShell(words[i] ?? '', depth + 1);
-        if (valueOptions.has(option) && !(option === '-n' && name === 'sudo')) i++;
+        if (valueOptions.has(option) && !(option === '-n' && name === 'sudo')) {
+          if (protectedArgument(words[i++] ?? '')) return true;
+        }
       }
       continue;
     }
     const args = words.slice(i);
+    if (accessesProtectedPath(name, args)) return true;
     if (dangerous.has(name) || name.startsWith('mkfs.')) return true;
     if (name === 'rm') return dangerousRemoval(args);
     if (name === 'remove-item') return args.some(a => /^-recurse$/i.test(a)) && args.some(a => /^-force$/i.test(a));
@@ -86,17 +109,26 @@ function inspectShell(source: string, depth = 0): boolean {
     }
     let words: string[] = [];
     try {
+      let redirect = false;
       for (const entry of parse(line, key => '$' + key)) {
-        if (typeof entry === 'string') words.push(entry);
-        else if ('comment' in entry) break;
-        else if (entry.op === 'glob') words.push(entry.pattern);
-        else if (!['<', '>', '>>', '>&', '<&', '<<<'].includes(entry.op)) {
+        if (typeof entry !== 'string' && 'comment' in entry) break;
+        if (typeof entry === 'string' || entry.op === 'glob') {
+          const word = typeof entry === 'string' ? entry : entry.pattern;
+          if (redirect) {
+            if (protectedPath(word)) return true;
+            redirect = false;
+          } else words.push(word);
+        } else if (['<', '>', '>>', '>&', '<&', '<<<'].includes(entry.op)) {
+          redirect = true;
+        } else {
           if (inspectCommand(words, depth)) return true;
           words = [];
+          redirect = false;
         }
       }
     } catch {
       // Unsupported parameter expansions can still contain literal commands.
+      if (line.split(/[<>\s]+/).some(protectedArgument)) return true;
       if (line.split(/[;&|()]/).some(part => inspectCommand(part.trim().split(/\s+/), depth))) return true;
     }
     if (inspectCommand(words, depth)) return true;

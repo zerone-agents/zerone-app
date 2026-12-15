@@ -83,16 +83,24 @@ export function isPathInWorkspace(pathStr: string, workingDir: string): boolean 
   return absolutePath.startsWith(absoluteWorkingDir + path.sep) || absolutePath === absoluteWorkingDir;
 }
 
-export function shouldAutoApproveTool(
+function evaluateTool(
   profile: PermissionProfile,
   toolName: string,
   input: Record<string, unknown>,
   workingDir: string,
-): boolean {
-  if (profile === 'full_access') return true;
-  if (profile === 'relaxed') return !needsConfirmation(toolName, input, workingDir);
+) {
+  if (profile === 'full_access' || (profile === 'relaxed' && !needsConfirmation(toolName, input, workingDir))) {
+    return { autoApprove: true } as const;
+  }
   const target = extractPathFromInput(toolName, input);
-  return (!target || isPathInWorkspace(target, workingDir)) && getRiskLevel(toolName, input) !== 'high';
+  const outsidePath = target && !isPathInWorkspace(target, workingDir) ? target : null;
+  const riskLevel: RiskLevel = profile === 'relaxed' ? 'high' : getRiskLevel(toolName, input);
+  if (!outsidePath && riskLevel !== 'high') return { autoApprove: true } as const;
+  return { autoApprove: false, riskLevel, outsidePath } as const;
+}
+
+export function shouldAutoApproveTool(...args: Parameters<typeof evaluateTool>): boolean {
+  return evaluateTool(...args).autoApprove;
 }
 
 const GLOBAL_KEY_PREFIX = '__zerone_session_approved__';
@@ -151,17 +159,14 @@ export function createCanUseToolHandler(
     const inp = (input ?? {}) as Record<string, unknown>;
     const profile = options.getPermissionProfile?.() ?? 'default';
 
-    if (options.bypassPermissions || shouldAutoApproveTool(profile, toolName, inp, options.workingDir)) {
-      return { behavior: 'allow', updatedInput: inp };
-    }
+    if (options.bypassPermissions) return { behavior: 'allow', updatedInput: inp };
+    const decision = evaluateTool(profile, toolName, inp, options.workingDir);
+    if (decision.autoApprove) return { behavior: 'allow', updatedInput: inp };
 
-    // Protected operations in relaxed mode always require an individual decision.
-    const askWhenNeeded = profile === 'relaxed';
-    const riskLevel = askWhenNeeded ? 'high' : getRiskLevel(toolName, inp);
-    const pathStr = extractPathFromInput(toolName, inp);
-    const pathOutsideWorkspace = !!pathStr && !isPathInWorkspace(pathStr, options.workingDir);
-    if (!askWhenNeeded && !pathOutsideWorkspace && SessionApprovedRegistry.isApproved(options.sessionId, riskLevel)) {
-      return { behavior: 'allow', updatedInput: input as Record<string, unknown> };
+    const { riskLevel, outsidePath } = decision;
+    const allowSession = profile === 'default' && !outsidePath;
+    if (allowSession && SessionApprovedRegistry.isApproved(options.sessionId, riskLevel)) {
+      return { behavior: 'allow', updatedInput: inp };
     }
 
     const permissionRequestId = `perm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -169,10 +174,10 @@ export function createCanUseToolHandler(
     const permEvent: PermissionRequestEvent = {
       permissionRequestId,
       toolName,
-      toolInput: input as Record<string, unknown>,
+      toolInput: inp,
       riskLevel,
-      pathOutside: pathOutsideWorkspace
-        ? { path: pathStr, workspace: options.workingDir }
+      pathOutside: outsidePath
+        ? { path: outsidePath, workspace: options.workingDir }
         : undefined,
       suggestions: undefined,
       decisionReason: undefined,
@@ -196,23 +201,25 @@ export function createCanUseToolHandler(
       console.warn('[permission-policy] Failed to persist permission request:', e);
     }
 
+    const pending = registerPendingPermission(
+      permissionRequestId,
+      options.sessionId,
+      inp,
+      options.abortSignal,
+      allowSession,
+    );
+
     options.emitPermissionRequest(permEvent);
 
     options.onWaitingPermission?.();
-    options.notifyPermissionRequest?.(toolName, input as Record<string, unknown>);
+    options.notifyPermissionRequest?.(toolName, inp);
 
-    const result = await registerPendingPermission(
-      permissionRequestId,
-      options.sessionId,
-      input as Record<string, unknown>,
-      options.abortSignal,
-    );
-
+    const result = await pending;
     options.onPermissionResolved?.(permissionRequestId);
 
     if (result.behavior === 'allow_session') {
-      if (!askWhenNeeded) SessionApprovedRegistry.approve(options.sessionId, riskLevel);
-      return { behavior: 'allow', updatedInput: input as Record<string, unknown> };
+      if (allowSession) SessionApprovedRegistry.approve(options.sessionId, riskLevel);
+      return { behavior: 'allow', updatedInput: inp };
     }
 
     if (result.behavior === 'allow') {
