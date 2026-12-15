@@ -25,7 +25,7 @@ import {
 } from './auth';
 import type { AuthState } from './auth-types';
 import { parseLoginCommand } from './auth-ipc';
-import { resolveOAuthCallback } from './auth-window';
+import { resolveOAuthCallback, usesMacDevWebAuth } from './auth-window';
 import { t } from './i18n';
 import { initAutoUpdater, setUpdaterWindow, handleCheckForUpdates, handleDownloadUpdate, handleQuitAndInstall, getUpdaterStatus } from './updater';
 import { AutoStartManager } from './auto-start';
@@ -53,6 +53,13 @@ import { installPreviewRequestInterceptor } from './preview-request-interceptor'
 
 if (process.platform === 'win32') {
   app.setAppUserModelId('com.zerone.app');
+}
+
+// A dev profile can run alongside the installed app without sharing its lock.
+if (!app.isPackaged && process.env.ZERONE_DATA_DIR && process.env.ZERONE_DEV_PROFILE) {
+  const profile = path.resolve(process.env.ZERONE_DEV_PROFILE);
+  fs.mkdirSync(profile, { recursive: true });
+  app.setPath('userData', profile);
 }
 
 const hardwareAccelerationConfigPath = path.join(app.getPath('userData'), 'hardware-acceleration.json');
@@ -1194,6 +1201,7 @@ if (!gotTheLock) {
 }
 
 function handleProtocolUrl(url: string): void {
+  if (usesMacDevWebAuth()) return;
   console.log('[main] Received authentication protocol callback');
   try {
     if (getDeploymentConfig().auth.mode !== 'casdoor') return;
@@ -1242,6 +1250,7 @@ app.whenReady().then(async () => {
   }
   if (
     getDeploymentConfig().auth.mode === 'casdoor'
+    && !usesMacDevWebAuth()
     && (process.platform === 'win32' || process.platform === 'darwin')
   ) {
     app.setAsDefaultProtocolClient('zerone');

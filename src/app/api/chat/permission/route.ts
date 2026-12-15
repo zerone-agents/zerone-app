@@ -1,7 +1,6 @@
 import { NextRequest } from 'next/server';
 import { resolvePendingPermission } from '@/lib/permission-registry';
-import { getPermissionRequest, getSession } from '@/lib/db';
-import { SessionApprovedRegistry, getRiskLevel } from '@/lib/permission-policy';
+import { getPermissionRequest } from '@/lib/db';
 import type { PermissionResponseRequest } from '@/types';
 import type { InternalCanUseToolResult } from '@/lib/permission-registry';
 
@@ -49,17 +48,6 @@ export async function POST(request: NextRequest) {
         behavior: decision.behavior,
         ...(decision.updatedInput ? { updatedInput: decision.updatedInput } : {}),
       };
-
-      if (decision.behavior === 'allow_session') {
-        const session = getSession(dbRecord.session_id);
-        if (session) {
-          let toolInput: unknown;
-          try { toolInput = JSON.parse(dbRecord.tool_input); } catch { toolInput = undefined; }
-          const riskLevel = getRiskLevel(dbRecord.tool_name, toolInput);
-          SessionApprovedRegistry.approve(dbRecord.session_id, riskLevel);
-          console.log('[permission API] Session-level approval cached:', dbRecord.session_id, riskLevel);
-        }
-      }
     }
 
     const found = resolvePendingPermission(permissionRequestId, result);

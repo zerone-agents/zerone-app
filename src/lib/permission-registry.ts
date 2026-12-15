@@ -11,6 +11,7 @@ export interface InternalCanUseToolResult {
 
 interface PendingPermission {
   sessionId: string;
+  allowSession: boolean;
   resolve: (result: InternalCanUseToolResult) => void;
   createdAt: number;
   abortSignal?: AbortSignal;
@@ -30,6 +31,10 @@ function getMap(): Map<string, PendingPermission> {
     (globalThis as Record<string, unknown>)[globalKey] = new Map<string, PendingPermission>();
   }
   return (globalThis as Record<string, unknown>)[globalKey] as Map<string, PendingPermission>;
+}
+
+export function canGrantForSession(id: string): boolean {
+  return getMap().get(id)?.allowSession === true;
 }
 
 /**
@@ -59,6 +64,7 @@ export function registerPendingPermission(
   sessionId: string,
   toolInput: Record<string, unknown>,
   abortSignal?: AbortSignal,
+  allowSession = true,
 ): Promise<InternalCanUseToolResult> {
   const map = getMap();
 
@@ -77,6 +83,7 @@ export function registerPendingPermission(
 
     map.set(id, {
       sessionId,
+      allowSession,
       resolve,
       createdAt: Date.now(),
       abortSignal,
@@ -112,9 +119,20 @@ export function resolvePendingPermission(
   id: string,
   result: InternalCanUseToolResult,
 ): boolean {
+  return resolvePermissionDecision(id, result) !== false;
+}
+
+// Return the effective decision so IM receipts match the scope of the original request.
+export function resolvePermissionDecision(
+  id: string,
+  result: InternalCanUseToolResult,
+): InternalPermissionBehavior | false {
   const map = getMap();
   const entry = map.get(id);
   if (!entry) return false;
+  if (!entry.allowSession && result.behavior === 'allow_session') {
+    result = { ...result, behavior: 'allow' };
+  }
 
   clearTimeout(entry.timer);
 
@@ -134,5 +152,5 @@ export function resolvePendingPermission(
 
   entry.resolve(result);
   map.delete(id);
-  return true;
+  return result.behavior;
 }
