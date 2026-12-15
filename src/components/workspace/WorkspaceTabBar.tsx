@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { ArrowsInSimple, ArrowsOutSimple, Brain, File, Globe, Plus, SidebarSimple, Terminal, X } from '@/components/ui/icon';
+import { ArrowsInSimple, ArrowsOutSimple, Plus, SidebarSimple, X } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -13,10 +13,9 @@ import { usePanel } from '@/hooks/usePanel';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { RightWorkspaceController } from '@/hooks/useRightWorkspace';
 import { translate, type TranslationKey } from '@/i18n';
-import { canOpenWorkspaceMemory, openWorkspaceMemory } from '@/lib/workspace/memory';
 import { workspaceTabLabel } from '@/lib/workspace/path';
-import type { WorkspaceTabKind } from '@/lib/workspace/types';
 import { cn } from '@/lib/utils';
+import { buildWorkspaceTabEntries } from './workspace-tab-entries';
 
 const COLLAPSED_SIDEBAR_CONTROLS_WIDTH = 80;
 const COLLAPSED_SIDEBAR_CONTROLS_WIDTH_MAC = 154;
@@ -93,6 +92,12 @@ export function WorkspaceTabBar({
     terminal: number => t('workspace.terminalNumbered', { n: number }),
     diff: name => t('workspace.diffTitle', { name }),
   }));
+  const tabEntries = buildWorkspaceTabEntries({
+    controller,
+    sessionId,
+    workingDirectory,
+    terminalAvailable: controller.terminalAvailable,
+  });
 
   const activateAt = (index: number) => {
     const tab = tabs[index];
@@ -121,10 +126,6 @@ export function WorkspaceTabBar({
     }
     event.preventDefault();
     activateAt(nextIndex);
-  };
-
-  const createTab = (kind: WorkspaceTabKind) => {
-    controller.createTab(kind);
   };
 
   const closeTab = (tabId: string) => {
@@ -205,25 +206,18 @@ export function WorkspaceTabBar({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-44">
-            <DropdownMenuItem className="cursor-pointer" onSelect={() => createTab('file')}>
-              <File size={14} /> {t('workspace.files')}
-            </DropdownMenuItem>
-            <DropdownMenuItem className="cursor-pointer" onSelect={() => createTab('browser')}>
-              <Globe size={14} /> {t('workspace.browser')}
-            </DropdownMenuItem>
-            {canOpenWorkspaceMemory(workingDirectory) ? (
-              <DropdownMenuItem
-                className="cursor-pointer"
-                onSelect={() => { void openWorkspaceMemory(controller, sessionId, workingDirectory); }}
-              >
-                <Brain size={14} /> {t('workspace.memory')}
-              </DropdownMenuItem>
-            ) : null}
-            {controller.terminalAvailable ? (
-              <DropdownMenuItem className="cursor-pointer" onSelect={() => createTab('terminal')}>
-                <Terminal size={14} /> {t('workspace.terminal')}
-              </DropdownMenuItem>
-            ) : null}
+            {tabEntries.map(entry => {
+              const Icon = entry.icon;
+              return (
+                <DropdownMenuItem
+                  key={entry.key}
+                  className="cursor-pointer"
+                  onSelect={entry.onSelect}
+                >
+                  <Icon size={14} /> {t(entry.label)}
+                </DropdownMenuItem>
+              );
+            })}
           </DropdownMenuContent>
         </DropdownMenu>
         <Button

@@ -121,9 +121,7 @@ describe('workspace reducer', () => {
     const next = workspaceReducer(state, {
       type: 'file/select',
       tabId: 'one',
-      path: '/repo/nested/c.ts',
-      mode: 'diff',
-      revision: 'abc',
+      selection: { currentPath: '/repo/nested/c.ts', mode: 'diff', revision: 'abc' },
     });
     assert.deepEqual(next.tabs[0], {
       id: 'one',
@@ -134,7 +132,9 @@ describe('workspace reducer', () => {
     assert.strictEqual(next.tabs[1], second);
 
     const cleared = workspaceReducer(next, {
-      type: 'file/select', tabId: 'one', path: null, mode: 'file', revision: null,
+      type: 'file/select',
+      tabId: 'one',
+      selection: { currentPath: null, mode: 'file', revision: null },
     });
     assert.equal(cleared.tabs[0].title, 'file');
     assert.deepEqual(cleared.tabs[0].kind === 'file' ? cleared.tabs[0].state : null, {

@@ -27,16 +27,14 @@ import { previewCopyContent } from '@/lib/preview-copy-content';
 import { usePreviewSourceState } from '@/hooks/usePreviewSourceState';
 import { usePreviewOperationIdentity } from '@/hooks/usePreviewOperationIdentity';
 import { isWorkspaceMemoryPath } from '@/lib/workspace/path';
-import type { FilePreviewMode } from '@/lib/workspace/types';
+import type { FileSelection } from '@/lib/workspace/types';
 const UNIFIED_PREVIEW = process.env.NEXT_PUBLIC_UNIFIED_PREVIEW === '1'; const PREVIEW_MIN_WIDTH = 280;
 const MD_RENDER_LINE_LIMIT = 2000;
 
 export interface FileTabPreviewProps {
   tabId: string;
   sessionId: string;
-  filePath: string | null;
-  mode: FilePreviewMode;
-  revision: string | null;
+  selection: FileSelection;
   baseDir?: string;
   active: boolean;
   open: boolean;
@@ -59,9 +57,7 @@ export interface FileTabPreviewProps {
 export function PreviewPanel({
   tabId,
   sessionId,
-  filePath: filePathProp,
-  mode,
-  revision,
+  selection,
   baseDir,
   active,
   open,
@@ -83,7 +79,9 @@ export function PreviewPanel({
   const { resolvedTheme } = useTheme();
   const { workingDirectory } = usePanel();
   const { t } = useTranslation();
-  const isDark = resolvedTheme === "dark"; const isDiff = mode === "diff";
+  const isDark = resolvedTheme === "dark";
+  const { currentPath: filePathProp, mode, revision } = selection;
+  const isDiff = mode === "diff";
   const [preview, setPreview] = useState<FilePreviewType | null>(null);
   const [diffResponse, setDiffResponse] = useState<GitFileDiffResponse | null>(null);
   const [loading, setLoading] = useState(true);

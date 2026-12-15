@@ -15,12 +15,7 @@ import {
   resolveSessionDirectory,
 } from '@/lib/session-directory';
 import type { GitChangedFile, GitCommit, GitCommitFilesResponse, GitStatusResponse } from '@/types';
-import type { FilePreviewMode } from '@/lib/workspace/types';
-
 export interface SessionGitPanelProps {
-  currentPath: string | null;
-  mode: FilePreviewMode;
-  revision: string | null;
   onOpenFile: (path: string, mode: 'diff', revision?: string | null) => boolean;
 }
 

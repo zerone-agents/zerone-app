@@ -8,6 +8,9 @@ export interface FileTabState {
   treeVisible: boolean;
 }
 
+/** The identity needed to load, watch, edit, or diff a file preview. */
+export type FileSelection = Pick<FileTabState, 'currentPath' | 'mode' | 'revision'>;
+
 export type WorkspaceTab =
   | { id: string; kind: 'file'; title: string; state: FileTabState }
   | { id: string; kind: 'browser'; title: string; state: Record<string, never> }
@@ -38,7 +41,7 @@ export type WorkspaceAction =
   | { type: 'tab/create'; tab: WorkspaceTab }
   | { type: 'tab/activate'; tabId: string }
   | { type: 'tab/close'; tabId: string }
-  | { type: 'file/select'; tabId: string; path: string | null; mode: FilePreviewMode; revision: string | null }
+  | { type: 'file/select'; tabId: string; selection: FileSelection }
   | { type: 'file/tree-visible'; tabId: string; visible: boolean }
   | { type: 'layout/width'; width: number }
   | { type: 'layout/file-tree-width'; width: number };

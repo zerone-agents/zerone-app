@@ -21,17 +21,14 @@ export function WorkspaceSharedPanels({ controller }: { controller: RightWorkspa
       className="shrink-0 border-t border-border/40"
     >
       <SessionGitPanel
-        currentPath={activeFile?.state.currentPath ?? null}
-        mode={activeFile?.state.mode ?? 'file'}
-        revision={activeFile?.state.revision ?? null}
         onOpenFile={(path, mode, revision = null) => {
           if (!activeFile) return false;
           const sameDiff = activeFile.state.currentPath === path
             && activeFile.state.mode === mode
             && activeFile.state.revision === revision;
-          return sameDiff
-            ? controller.selectFile(activeFile.id, null)
-            : controller.selectFile(activeFile.id, path, mode, revision);
+          return controller.selectFile(activeFile.id, sameDiff
+            ? null
+            : { currentPath: path, mode, revision });
         }}
       />
       <SessionTodoPanel />

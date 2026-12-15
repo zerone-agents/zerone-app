@@ -121,45 +121,43 @@ export function RightWorkspacePanel({ fullscreen, onFullscreenChange }: RightWor
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col">
-        <div className="flex min-h-0 flex-1 flex-col">
-          {tabs.length === 0 ? (
-            <WorkspaceLauncher controller={controller} terminalAvailable={controller.terminalAvailable} />
-          ) : tabs.map(tab => {
-            const active = tab.id === activeTabId;
-            return (
-              <div
-                key={tab.id}
-                role="tabpanel"
-                id={`workspace-panel-${tab.id}`}
-                aria-labelledby={`workspace-tab-${tab.id}`}
-                hidden={!active}
-                aria-hidden={!active}
-                inert={!active}
-                className={cn('min-h-0 flex-1 flex-col', active ? 'flex' : 'hidden')}
-              >
-                {tab.kind === 'browser' ? (
-                  <BrowserWorkspaceTab />
-                ) : tab.kind === 'file' ? (
-                  <FileWorkspaceTab
-                    tab={tab}
-                    controller={controller}
-                    active={active && open}
-                    maxWidth={displayWidth}
-                    resizing={resizing}
-                  />
-                ) : (
-                  <TerminalWorkspaceTab
-                    tab={tab}
-                    active={active && open}
-                    workspaceOpen={open}
-                    cwd={directory}
-                    sessionId={sessionId}
-                  />
-                )}
-              </div>
-            );
-          })}
-        </div>
+        {tabs.length === 0 ? (
+          <WorkspaceLauncher controller={controller} terminalAvailable={controller.terminalAvailable} />
+        ) : tabs.map(tab => {
+          const active = tab.id === activeTabId;
+          return (
+            <div
+              key={tab.id}
+              role="tabpanel"
+              id={`workspace-panel-${tab.id}`}
+              aria-labelledby={`workspace-tab-${tab.id}`}
+              hidden={!active}
+              aria-hidden={!active}
+              inert={!active}
+              className={cn('min-h-0 flex-1 flex-col', active ? 'flex' : 'hidden')}
+            >
+              {tab.kind === 'browser' ? (
+                <BrowserWorkspaceTab />
+              ) : tab.kind === 'file' ? (
+                <FileWorkspaceTab
+                  tab={tab}
+                  controller={controller}
+                  active={active && open}
+                  maxWidth={displayWidth}
+                  resizing={resizing}
+                />
+              ) : (
+                <TerminalWorkspaceTab
+                  tab={tab}
+                  active={active && open}
+                  workspaceOpen={open}
+                  cwd={directory}
+                  sessionId={sessionId}
+                />
+              )}
+            </div>
+          );
+        })}
       </div>
 
       <WorkspaceSharedPanels controller={controller} />

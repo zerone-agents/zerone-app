@@ -6,6 +6,16 @@ import {
   normalizeWorkspacePath,
   workspaceTabLabel,
 } from '../../lib/workspace/path';
+import type { WorkspaceTab } from '../../lib/workspace/types';
+
+function fileTab(currentPath: string | null, mode: 'file' | 'diff' = 'file'): WorkspaceTab {
+  return {
+    id: currentPath ?? 'file',
+    kind: 'file',
+    title: currentPath ? currentPath.split('/').pop() || 'file' : 'file',
+    state: { currentPath, mode, revision: null, treeVisible: true },
+  };
+}
 
 describe('workspace path helpers', () => {
   it('normalizes separators and derives locale-neutral file titles', () => {
@@ -39,23 +49,13 @@ describe('workspace path helpers', () => {
       terminal: (number: number) => `终端 ${number}`,
       diff: (name: string) => `${name} 的差异`,
     };
-    assert.equal(workspaceTabLabel({
-      kind: 'file', title: 'file', state: { currentPath: null, mode: 'file' },
-    }, labels), '文件');
-    assert.equal(workspaceTabLabel({
-      kind: 'file', title: 'a.ts', state: { currentPath: '/repo/a.ts', mode: 'file' },
-    }, labels), 'a.ts');
-    assert.equal(workspaceTabLabel({
-      kind: 'file', title: 'a.ts', state: { currentPath: '/repo/a.ts', mode: 'diff' },
-    }, labels), 'a.ts 的差异');
-    assert.equal(workspaceTabLabel({
-      kind: 'file', title: 'abc.md', state: { currentPath: '/repo/.zerone/memories/.workspaces/abc.md', mode: 'file' },
-    }, labels), '记忆');
-    assert.equal(workspaceTabLabel({
-      kind: 'file', title: 'abc.md', state: { currentPath: '/tmp/custom-memories/.workspaces/abc.md', mode: 'file' },
-    }, labels), '记忆');
-    assert.equal(workspaceTabLabel({ kind: 'browser', title: 'browser:2', state: {} }, labels), '浏览器 2');
-    assert.equal(workspaceTabLabel({ kind: 'terminal', title: 'terminal:3', state: {} }, labels), '终端 3');
-    assert.equal(workspaceTabLabel({ kind: 'terminal', title: 'custom', state: {} }, labels), 'custom');
+    assert.equal(workspaceTabLabel(fileTab(null), labels), '文件');
+    assert.equal(workspaceTabLabel(fileTab('/repo/a.ts'), labels), 'a.ts');
+    assert.equal(workspaceTabLabel(fileTab('/repo/a.ts', 'diff'), labels), 'a.ts 的差异');
+    assert.equal(workspaceTabLabel(fileTab('/repo/.zerone/memories/.workspaces/abc.md'), labels), '记忆');
+    assert.equal(workspaceTabLabel(fileTab('/tmp/custom-memories/.workspaces/abc.md'), labels), '记忆');
+    assert.equal(workspaceTabLabel({ id: 'browser', kind: 'browser', title: 'browser:2', state: {} }, labels), '浏览器 2');
+    assert.equal(workspaceTabLabel({ id: 'terminal', kind: 'terminal', title: 'terminal:3', state: {} }, labels), '终端 3');
+    assert.equal(workspaceTabLabel({ id: 'terminal', kind: 'terminal', title: 'custom', state: {} }, labels), 'custom');
   });
 });

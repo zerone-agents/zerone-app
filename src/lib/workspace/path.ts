@@ -22,8 +22,10 @@ export function nextNumberedTabTitle(tabs: ReadonlyArray<{ kind: string; title: 
   return `${prefix}${max + 1}`;
 }
 
+import type { WorkspaceTab } from './types';
+
 export function workspaceTabLabel(
-  tab: { kind: string; title: string; state: unknown },
+  tab: WorkspaceTab,
   labels: {
     file: string;
     memory: string;
@@ -33,13 +35,12 @@ export function workspaceTabLabel(
   },
 ): string {
   if (tab.kind === 'file') {
-    const state = tab.state as { currentPath: string | null; mode: 'file' | 'diff' };
-    if (!state.currentPath) return labels.file;
-    if (isWorkspaceMemoryPath(state.currentPath)) return labels.memory;
-    return state.mode === 'diff' ? labels.diff(tab.title) : tab.title;
+    if (!tab.state.currentPath) return labels.file;
+    if (isWorkspaceMemoryPath(tab.state.currentPath)) return labels.memory;
+    return tab.state.mode === 'diff' ? labels.diff(tab.title) : tab.title;
   }
   const [kind, rawNumber] = tab.title.split(':');
   const number = Number(rawNumber);
-  if (!Number.isInteger(number)) return tab.title;
-  return kind === 'browser' ? labels.browser(number) : labels.terminal(number);
+  if (kind !== tab.kind || !Number.isInteger(number)) return tab.title;
+  return tab.kind === 'browser' ? labels.browser(number) : labels.terminal(number);
 }

@@ -6,9 +6,7 @@ const source = readFileSync('src/components/workspace/FileWorkspaceTab.tsx', 'ut
 
 test('file Tab passes its own identity and preview state to PreviewPanel', () => {
   assert.match(source, /tabId=\{tab\.id\}/);
-  assert.match(source, /filePath=\{tab\.state\.currentPath\}/);
-  assert.match(source, /mode=\{tab\.state\.mode\}/);
-  assert.match(source, /revision=\{tab\.state\.revision\}/);
+  assert.match(source, /selection=\{tab\.state\}/);
   assert.match(source, /instanceId=\{tab\.id\}/);
 });
 

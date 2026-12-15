@@ -1,32 +1,24 @@
 'use client';
 
-import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
+import { useCallback } from 'react';
 import { fileTabTitle, nextNumberedTabTitle } from '../lib/workspace/path';
-import { initialState, workspaceReducer } from '../lib/workspace/reducer';
-import {
-  clearLegacyWorkspaceStorage,
-  parseWorkspaceSnapshot,
-  removeWorkspaceSnapshot,
-  serializeWorkspaceSnapshot,
-  workspaceStorageKey,
-} from '../lib/workspace/snapshot';
+import { workspaceReducer } from '../lib/workspace/reducer';
 import type {
   CreateTabOptions,
-  FilePreviewMode,
+  FileSelection,
   WorkspaceAction,
   WorkspaceState,
   WorkspaceTab,
   WorkspaceTabKind,
 } from '../lib/workspace/types';
 import { useTerminalCapabilities } from './useTerminalCapabilities';
+import { useWorkspaceGuards } from './useWorkspaceGuards';
+import { useWorkspaceSessions } from './useWorkspaceSessions';
 
-export const RIGHT_WORKSPACE_SESSION_DELETED_EVENT = 'zerone:right-workspace:session-deleted';
-
-export function evictRightWorkspaceSession(sessionId: string): void {
-  removeWorkspaceSnapshot(sessionId);
-  if (typeof window === 'undefined') return;
-  window.dispatchEvent(new CustomEvent(RIGHT_WORKSPACE_SESSION_DELETED_EVENT, { detail: sessionId }));
-}
+export {
+  RIGHT_WORKSPACE_SESSION_DELETED_EVENT,
+  evictRightWorkspaceSession,
+} from './useWorkspaceSessions';
 
 export interface RightWorkspaceController {
   /** Live session identity; async callers can reject stale completions. */
@@ -39,7 +31,7 @@ export interface RightWorkspaceController {
   createTab: (kind: WorkspaceTabKind, options?: CreateTabOptions) => string;
   activateTab: (tabId: string) => void;
   requestCloseTab: (tabId: string) => boolean;
-  selectFile: (tabId: string, path: string | null, mode?: FilePreviewMode, revision?: string | null) => boolean;
+  selectFile: (tabId: string, selection: FileSelection | null) => boolean;
   setTreeVisible: (tabId: string, visible: boolean) => void;
   setWidth: (width: number) => void;
   setFileTreeWidth: (width: number) => void;
@@ -47,90 +39,28 @@ export interface RightWorkspaceController {
   confirmNavigation: () => boolean;
 }
 
-interface ControllerState {
-  sessionId: string;
-  state: WorkspaceState;
-}
-
-function controllerReducer(_state: ControllerState, action: ControllerState): ControllerState {
-  return action;
-}
-
-function loadWorkspace(sessionId: string): WorkspaceState {
-  try {
-    const snapshot = parseWorkspaceSnapshot(localStorage.getItem(workspaceStorageKey(sessionId)));
-    return snapshot ?? initialState;
-  } catch {
-    return initialState;
-  }
-}
-
 export function useRightWorkspace(sessionId: string): RightWorkspaceController {
   const terminalAvailable = useTerminalCapabilities();
-  const [cache] = useState(() => new Map<string, WorkspaceState>());
-  const [guards] = useState(() => new Map<string, () => boolean>());
-  const deletedSessionsRef = useRef(new Set<string>());
-  const [controller, replaceController] = useReducer(
-    controllerReducer,
-    sessionId,
-    (initialSessionId): ControllerState => {
-      clearLegacyWorkspaceStorage();
-      const restored = loadWorkspace(initialSessionId);
-      cache.set(initialSessionId, restored);
-      return { sessionId: initialSessionId, state: restored };
-    },
-  );
-  const { sessionId: activeSessionId, state } = controller;
-  const sessionRef = useRef(activeSessionId);
-  const stateRef = useRef(state);
-
-  useLayoutEffect(() => {
-    if (activeSessionId === sessionId) return;
-    cache.set(activeSessionId, state);
-    guards.clear();
-    const restored = cache.get(sessionId) ?? loadWorkspace(sessionId);
-    cache.set(sessionId, restored);
-    sessionRef.current = sessionId;
-    stateRef.current = restored;
-    replaceController({ sessionId, state: restored });
-  }, [activeSessionId, cache, guards, sessionId, state]);
-
-  useLayoutEffect(() => {
-    sessionRef.current = activeSessionId;
-    stateRef.current = state;
-  }, [activeSessionId, state]);
-
-  useEffect(() => {
-    const handleSessionDeleted = (event: Event) => {
-      const sessionId = (event as CustomEvent<string>).detail;
-      if (typeof sessionId !== 'string') return;
-      deletedSessionsRef.current.add(sessionId);
-      cache.delete(sessionId);
-      if (activeSessionId !== sessionId) return;
-      guards.clear();
-      stateRef.current = initialState;
-      replaceController({ sessionId, state: initialState });
-    };
-    window.addEventListener(RIGHT_WORKSPACE_SESSION_DELETED_EVENT, handleSessionDeleted);
-    return () => window.removeEventListener(RIGHT_WORKSPACE_SESSION_DELETED_EVENT, handleSessionDeleted);
-  }, [activeSessionId, cache, guards]);
-
-  useEffect(() => {
-    if (deletedSessionsRef.current.has(activeSessionId)) return;
-    cache.set(activeSessionId, state);
-    try {
-      localStorage.setItem(workspaceStorageKey(activeSessionId), serializeWorkspaceSnapshot(state));
-    } catch {
-      // Storage can be unavailable or full without preventing workspace use.
-    }
-  }, [cache, activeSessionId, state]);
+  const {
+    guards,
+    clearGuards,
+    registerDiscardGuard,
+    confirmNavigation,
+  } = useWorkspaceGuards();
+  const {
+    state,
+    cache,
+    sessionRef,
+    stateRef,
+    replaceController,
+  } = useWorkspaceSessions(sessionId, clearGuards);
 
   const dispatch = useCallback((action: WorkspaceAction) => {
     const next = workspaceReducer(stateRef.current, action);
     stateRef.current = next;
     cache.set(sessionRef.current, next);
     replaceController({ sessionId: sessionRef.current, state: next });
-  }, [cache]);
+  }, [cache, replaceController, sessionRef, stateRef]);
 
   const openWorkspace = useCallback(() => dispatch({ type: 'workspace/open' }), [dispatch]);
   const closeWorkspace = useCallback(() => dispatch({ type: 'workspace/close' }), [dispatch]);
@@ -162,7 +92,7 @@ export function useRightWorkspace(sessionId: string): RightWorkspaceController {
     }
     dispatch({ type: 'tab/create', tab });
     return id;
-  }, [dispatch]);
+  }, [dispatch, stateRef]);
 
   const activateTab = useCallback((tabId: string) => dispatch({ type: 'tab/activate', tabId }), [dispatch]);
   const requestCloseTab = useCallback((tabId: string) => {
@@ -171,14 +101,9 @@ export function useRightWorkspace(sessionId: string): RightWorkspaceController {
     dispatch({ type: 'tab/close', tabId });
     return true;
   }, [dispatch, guards]);
-  const selectFile = useCallback((
-    tabId: string,
-    path: string | null,
-    mode: FilePreviewMode = 'file',
-    revision: string | null = null,
-  ) => {
+  const selectFile = useCallback((tabId: string, selection: FileSelection | null) => {
     if (guards.get(tabId)?.() === false) return false;
-    dispatch({ type: 'file/select', tabId, path, mode, revision });
+    dispatch({ type: 'file/select', tabId, selection: selection ?? { currentPath: null, mode: 'file', revision: null } });
     return true;
   }, [dispatch, guards]);
   const setTreeVisible = useCallback((tabId: string, visible: boolean) => {
@@ -188,16 +113,6 @@ export function useRightWorkspace(sessionId: string): RightWorkspaceController {
   const setFileTreeWidth = useCallback((width: number) => {
     dispatch({ type: 'layout/file-tree-width', width });
   }, [dispatch]);
-  const registerDiscardGuard = useCallback((tabId: string, guard: (() => boolean) | null) => {
-    if (guard) guards.set(tabId, guard);
-    else guards.delete(tabId);
-  }, [guards]);
-  const confirmNavigation = useCallback(() => {
-    for (const guard of guards.values()) {
-      if (!guard()) return false;
-    }
-    return true;
-  }, [guards]);
 
   return {
     get sessionId() { return sessionRef.current; },

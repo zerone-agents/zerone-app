@@ -1,64 +1,26 @@
 'use client';
 
-import { Brain, File, Globe, Terminal } from '@/components/ui/icon';
 import { usePanel } from '@/hooks/usePanel';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { RightWorkspaceController } from '@/hooks/useRightWorkspace';
 import { translate, type TranslationKey } from '@/i18n';
-import { canOpenWorkspaceMemory, openWorkspaceMemory } from '@/lib/workspace/memory';
-import type { WorkspaceTabKind } from '@/lib/workspace/types';
+import { buildWorkspaceTabEntries } from './workspace-tab-entries';
 
 interface WorkspaceLauncherProps {
   controller: RightWorkspaceController;
   terminalAvailable: boolean;
 }
 
-interface LauncherOption {
-  key: WorkspaceTabKind | 'memory';
-  label: TranslationKey;
-  description: TranslationKey;
-  icon: typeof File;
-  onSelect: () => void;
-}
-
 export function WorkspaceLauncher({ controller, terminalAvailable }: WorkspaceLauncherProps) {
   const { sessionId, workingDirectory } = usePanel();
   const { locale } = useTranslation();
   const t = (key: TranslationKey, params?: Record<string, string | number>) => translate(locale, key, params);
-  const options: LauncherOption[] = [
-    {
-      key: 'file',
-      label: 'workspace.files',
-      description: 'workspace.filesDescription',
-      icon: File,
-      onSelect: () => controller.createTab('file'),
-    },
-    {
-      key: 'browser',
-      label: 'workspace.browser',
-      description: 'workspace.browserDescription',
-      icon: Globe,
-      onSelect: () => controller.createTab('browser'),
-    },
-  ];
-  if (canOpenWorkspaceMemory(workingDirectory)) {
-    options.push({
-      key: 'memory',
-      label: 'workspace.memory',
-      description: 'workspace.memoryDescription',
-      icon: Brain,
-      onSelect: () => { void openWorkspaceMemory(controller, sessionId, workingDirectory); },
-    });
-  }
-  if (terminalAvailable) {
-    options.push({
-      key: 'terminal',
-      label: 'workspace.terminal',
-      description: 'workspace.terminalDescription',
-      icon: Terminal,
-      onSelect: () => controller.createTab('terminal'),
-    });
-  }
+  const options = buildWorkspaceTabEntries({
+    controller,
+    sessionId,
+    workingDirectory,
+    terminalAvailable,
+  });
 
   return (
     <section

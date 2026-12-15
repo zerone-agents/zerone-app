@@ -53,7 +53,7 @@ export function FileWorkspaceTab(props: {
   };
 
   const handleFileSelect = (path: string) => {
-    controller.selectFile(tab.id, path);
+    controller.selectFile(tab.id, { currentPath: path, mode: 'file', revision: null });
   };
 
   const handleFileAdd = (path: string) => {
@@ -123,9 +123,7 @@ export function FileWorkspaceTab(props: {
           <PreviewPanel
             tabId={tab.id}
             sessionId={sessionId}
-            filePath={tab.state.currentPath}
-            mode={tab.state.mode}
-            revision={tab.state.revision}
+            selection={tab.state}
             baseDir={tab.state.currentPath ? resolveBaseDir(tab.state.currentPath) : undefined}
             active={active}
             open={Boolean(tab.state.currentPath)}
@@ -138,7 +136,9 @@ export function FileWorkspaceTab(props: {
             directoryPath={directory || undefined}
             onOpenDirectory={directory ? handleOpenDirectory : undefined}
             onOpenExternal={handleOpenExternal}
-            onOpenFile={path => { controller.selectFile(tab.id, path); }}
+            onOpenFile={path => {
+              controller.selectFile(tab.id, { currentPath: path, mode: 'file', revision: null });
+            }}
             onClose={() => { controller.selectFile(tab.id, null); }}
             registerDiscardGuard={controller.registerDiscardGuard}
             headerAction={treeToggle}

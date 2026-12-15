@@ -39,14 +39,15 @@ test('fullscreen and restore use directional arrows', () => {
   assert.match(tabBar, /: <ArrowsOutSimple/);
 });
 
-test('memory entry lives in the launcher and the new Tab menu', () => {
+test('memory entry is shared by the launcher and the new Tab menu', () => {
+  const entries = readFileSync('src/components/workspace/workspace-tab-entries.ts', 'utf8');
   const launcher = readFileSync('src/components/workspace/WorkspaceLauncher.tsx', 'utf8');
   const tabBar = readFileSync('src/components/workspace/WorkspaceTabBar.tsx', 'utf8');
-  assert.match(launcher, /workspace\.memory/);
-  assert.match(launcher, /openWorkspaceMemory/);
+  assert.match(entries, /workspace\.memory/);
+  assert.match(entries, /openWorkspaceMemory/);
+  assert.match(launcher, /buildWorkspaceTabEntries/);
   assert.match(launcher, /cursor-pointer/);
-  assert.match(tabBar, /workspace\.memory/);
-  assert.match(tabBar, /openWorkspaceMemory/);
+  assert.match(tabBar, /buildWorkspaceTabEntries/);
   assert.match(tabBar, /DropdownMenuContent/);
   assert.match(tabBar, /onOpenChange=\{setMenuOpen\}/);
 });

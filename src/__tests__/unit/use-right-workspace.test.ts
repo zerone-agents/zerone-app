@@ -116,7 +116,7 @@ test('controller guards file selection and checks every navigation guard until o
     harness.controller.createTab('browser');
     harness.controller.registerDiscardGuard(first, () => false);
     harness.controller.registerDiscardGuard('missing', () => { secondCalls += 1; return true; });
-    assert.equal(harness.controller.selectFile(first, '/repo/b.ts', 'diff', 'abc'), false);
+    assert.equal(harness.controller.selectFile(first, { currentPath: '/repo/b.ts', mode: 'diff', revision: 'abc' }), false);
     assert.equal(harness.controller.confirmNavigation(), false);
   });
   assert.equal(secondCalls, 0);

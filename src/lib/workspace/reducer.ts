@@ -56,12 +56,10 @@ export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction)
     case 'file/select':
       return updateFileTab(state, action.tabId, tab => ({
         ...tab,
-        title: fileTabTitle(action.path),
+        title: fileTabTitle(action.selection.currentPath),
         state: {
           ...tab.state,
-          currentPath: action.path,
-          mode: action.mode,
-          revision: action.revision,
+          ...action.selection,
         },
       }));
     case 'file/tree-visible':

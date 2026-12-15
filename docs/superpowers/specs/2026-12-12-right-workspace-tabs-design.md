@@ -115,6 +115,8 @@ interface FileTabState {
   treeVisible: boolean;
 }
 
+type FileSelection = Pick<FileTabState, "currentPath" | "mode" | "revision">;
+
 interface WorkspaceTab {
   id: string;
   kind: WorkspaceTabKind;
@@ -149,6 +151,7 @@ interface TerminalRuntimeState {
 - `id` 在创建 Tag 时生成，并在该 Tag 的整个生命周期内保持不变。
 - Tag 顺序即数组顺序。
 - `file` Tag 必须保存 `mode` 和 `revision`，以支持 Git diff 恢复。
+- 预览、文件选择和 Git diff 使用 `FileSelection` bundle 传递 `currentPath / mode / revision`，避免重复的标量参数组合。
 - `browser` 和 `terminal` 的持久化 state 为空对象。
 - 文件 Tag 标题优先显示当前文件名，没有文件时显示“文件”；diff 模式显示文件名和 diff 标识，便于与普通预览区分。
 - 浏览器和终端标题使用自动编号，例如“浏览器 1”“终端 1”，保证多个同类 Tag 可区分。
@@ -179,8 +182,15 @@ interface TerminalRuntimeState {
 - `+` 类型菜单。
 - 全屏/还原与收起控制。
 - 保持所有 Tab 内容组件挂载，通过隐藏非激活项控制显示。
-- 维护 Tab-scoped guard registry。
 - 渲染唯一的 Git/Todo 共享面板：位于右侧工作区底部，横跨工作区全宽；仅在激活普通 `file` Tag 时显示，其他情况下隐藏但不销毁。
+
+### useRightWorkspace / useWorkspaceSessions / useWorkspaceGuards
+
+- `useRightWorkspace` 组合终端能力、reducer dispatch 和公开 controller API，不直接管理快照或 guard registry。
+- `useWorkspaceSessions` 管理会话缓存、快照持久化、会话切换和删除事件；切换或删除当前会话时清空 guard registry。
+- `useWorkspaceGuards` 管理 Tab-scoped discard guard registry、注册/注销和汇总导航确认。
+- 启动面板和 `+` 菜单共用 `buildWorkspaceTabEntries` 生成可用入口，避免类型、可用性和动作定义漂移。
+- `workspaceTabLabel` 直接接收 `WorkspaceTab` 判别联合类型，不在运行时强制断言 file state。
 
 ### FileWorkspaceTab
 
@@ -269,9 +279,7 @@ interface TerminalRuntimeState {
 interface FileTabPreviewProps {
   tabId: string;
   sessionId: string;
-  filePath: string | null;
-  mode: FilePreviewMode;
-  revision: string | null;
+  selection: FileSelection;
   baseDir?: string;
   maxWidth: number;
   width: number;
@@ -285,7 +293,7 @@ interface FileTabPreviewProps {
 具体要求：
 
 - `PreviewPanel` 不再读取全局 `previewFile / previewMode / previewRevision`。
-- 每个文件 Tab 独立持有 `currentPath / mode / revision`。
+- 每个文件 Tab 独立持有 `FileSelection` 和 `treeVisible`。
 - 每个文件 Tab 独立持有编辑内容、dirty、文件搜索、滚动和视图模式。
 - `sessionId` 是安全预览、编辑冲突和请求身份守卫的必需维度；Tab-scoped 预览必须显式接收，不能依赖旧全局单例。
 - 每个文件 Tab 保留独立的 `usePreviewOperationIdentity`，防止旧加载、保存或冲突响应覆盖新状态。
