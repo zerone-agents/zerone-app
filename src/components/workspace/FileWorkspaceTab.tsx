@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Copy, SidebarSimple } from '@/components/ui/icon';
+import { Copy, FolderOpen, SidebarSimple } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import { FileTree } from '@/components/project/FileTree';
 import { PreviewPanel } from '@/components/layout/panels/PreviewPanel';
@@ -94,6 +94,28 @@ export function FileWorkspaceTab(props: {
       data-workspace-file-tab={tab.id}
       className="flex h-full min-h-0 flex-1 flex-col"
     >
+      {!tab.state.currentPath ? (
+        <div
+          data-file-empty-header
+          className="flex h-11 shrink-0 items-center gap-1 border-b border-border/40 pl-3 pr-2"
+        >
+          {directory ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={handleOpenDirectory}
+              title={directory}
+              className="h-auto min-w-0 max-w-64 justify-start gap-1.5 px-1 py-0.5 text-[13px] font-medium text-primary/80 hover:bg-primary/5"
+            >
+              <FolderOpen size={14} className="shrink-0" />
+              <span className="truncate font-mono">{directoryLabel}</span>
+            </Button>
+          ) : null}
+          <div className="flex-1" />
+          {treeToggle}
+        </div>
+      ) : null}
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         <div
           data-workspace-preview={tab.id}
@@ -132,9 +154,6 @@ export function FileWorkspaceTab(props: {
               <p className="mt-4 text-base font-medium text-foreground">{t('workspace.openFile')}</p>
               <p className="mt-1.5 text-sm text-muted-foreground">{t('workspace.selectFileHint')}</p>
             </div>
-          ) : null}
-          {!tab.state.currentPath ? (
-            <div className="absolute right-2 top-1.5 z-30">{treeToggle}</div>
           ) : null}
         </div>
 

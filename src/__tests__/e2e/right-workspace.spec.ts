@@ -528,8 +528,14 @@ test.describe('Right workspace @workspace', () => {
     await expect(emptyState.getByText('Open file', { exact: true })).toBeVisible();
     await expect(emptyState.getByText('Select a file from the workspace tree', { exact: true })).toBeVisible();
 
+    const emptyHeader = page.locator('[data-file-empty-header]');
+    await expect(emptyHeader).toBeVisible();
+    await expect(emptyHeader.getByRole('button', { name: 'repo', exact: true })).toBeVisible();
+    await expect(emptyHeader.getByRole('button', { name: 'Hide file tree' })).toBeVisible();
+
     await page.getByRole('treeitem', { name: /alpha\.txt/ }).click();
     await expect(emptyState).toBeHidden();
+    await expect(emptyHeader).toHaveCount(0);
   });
 
   test('selecting two files updates one Tab without creating another', async ({ page }) => {
