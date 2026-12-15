@@ -85,6 +85,50 @@ test('projection coverage requires exact session, branch, message and record ide
   assert.deepEqual(mergeLiveMessages([grouped], [...preserved, draft]), [grouped, ...preserved, draft]);
 });
 
+for (const sdkRecords of [['assistant'], ['assistant', 'tool', 'final']]) {
+  test(`a failed compact replaces its legacy standalone row and SDK projection (${sdkRecords.length} sources)`, () => {
+    const user = message('u', 'user', 'Continue');
+    const work = projection('old-work', sdkRecords);
+    const failure = message('event:failed', 'assistant', '[{"type":"compact","phase":"failed","error":"400"}]');
+    const grouped = { ...projection('work-with-failure', sdkRecords), runtimeEventIds: [failure.id] };
+    const next = message('next', 'user', 'Next question');
+    const merged = mergeLiveMessages([user, work, failure, next], [grouped]);
+    assert.deepEqual(merged, [user, grouped, next]);
+    assert.deepEqual(mergeLiveMessages(merged, [grouped]), merged, 'repeated grouped handoff is idempotent');
+    assert.deepEqual(mergeLiveMessages(merged, [work, failure]), merged,
+      'a delayed SDK-only group and legacy failure row cannot split the work again');
+    assert.deepEqual(mergeLiveMessages(merged, [{ ...failure, runtimeEventIds: [failure.id] }]), merged,
+      'a late standalone event with explicit runtime identity is covered too');
+  });
+}
+
+test('runtime coverage grows across failed attempts and equal coverage accepts authoritative updates', () => {
+  const first = { ...projection('work-first-failure', ['assistant']), runtimeEventIds: ['event:one'] };
+  const second = message('event:two', 'assistant', '[{"type":"compact","phase":"failed"}]');
+  const complete = { ...projection('work-both-failures', ['assistant']), runtimeEventIds: ['event:one', 'event:two'] };
+  assert.deepEqual(mergeLiveMessages([first, second], [complete]), [complete]);
+  assert.deepEqual(mergeLiveMessages([complete], [first, second]), [complete]);
+  const refreshed = { ...complete, id: 'refreshed', content: 'Authoritative content' };
+  assert.deepEqual(mergeLiveMessages([complete], [refreshed]), [refreshed]);
+});
+
+test('runtime coverage is exact, namespaced, session-local and does not consume errors or drafts', () => {
+  const grouped = { ...projection('work', ['event:failed']), runtimeEventIds: ['event:failed'] };
+  const covered = message('event:failed', 'assistant', '[{"type":"compact","phase":"failed"}]');
+  const otherSession = { ...message('event:other-session', 'assistant', covered.content),
+    session_id: 'other', runtimeEventIds: [covered.id] };
+  const error = { ...message('runtime-error', 'error', 'Error'), runtimeEventIds: [covered.id] };
+  const user = { ...message('runtime-user', 'user', 'User'), runtimeEventIds: [covered.id] };
+  const draft = { ...message('temp-runtime', 'assistant', covered.content), runtimeEventIds: [covered.id] };
+  const differentEvent = { ...message('event:different', 'assistant', covered.content), runtimeEventIds: ['event:different'] };
+  const preserved = [otherSession, error, user, differentEvent, draft];
+  assert.deepEqual(mergeLiveMessages([covered, ...preserved], [grouped]), [grouped, ...preserved]);
+  assert.deepEqual(mergeLiveMessages([grouped], preserved), [grouped, ...preserved]);
+  const sdkOnly = projection('sdk-only', ['event:failed', 'other-record']);
+  assert.deepEqual(mergeLiveMessages([covered], [sdkOnly]), [covered, sdkOnly],
+    'a matching record ID string is not a runtime event identity');
+});
+
 test('a partial handoff retains older pages, cached gaps and later messages at the same timestamp', () => {
   const rows = new Map(['old-user', 'old-answer', 'u', 'cached-gap', 'before', 'compact', 'final', 'next-user']
     .map(id => [id, message(id, id.endsWith('user') || id === 'u' ? 'user' : 'assistant', id)]));

@@ -36,6 +36,8 @@ jobs:
       # avoid Electron's tsx worker process, which does not exit reliably in CI.
       - run: npm ci --ignore-scripts
       - run: npm rebuild better-sqlite3
+      - name: Verify runtime data is excluded from production file traces
+        run: node --test-force-exit --test src/__tests__/build/runtime-data-tracing.test.mjs
       - run: npm run test:preview-native
       - run: npm run test:preview-native-race
       - run: node --test-force-exit --import tsx --test --import ./src/__tests__/unit/setup.ts src/__tests__/unit/*.test.ts
@@ -50,6 +52,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: npm run test:terminal-native
       - run: npm run test:preview-electron
       - run: npm run electron:build
         env:

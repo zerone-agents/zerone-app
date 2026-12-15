@@ -1,6 +1,9 @@
 import { registerNativeFixtureSessions } from './native-session-fixture';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { getDb, closeDb } from '../../lib/db/connection';
 import { appendAppMessage, rollbackAppMessage, MessageVersionConflict } from '../../lib/session-store/app-operations';
 import { readAppHistory } from '../../lib/session-store/app-history';
@@ -31,15 +34,27 @@ test('rollback removes the selected first turn from the current branch without d
   } finally { closeDb(); }
 });
 
-test('rollback preview leaves history intact and commit retains the preceding turn', async () => {
+test('rollback preview leaves history intact and commit retains the preceding turn without changing files', async (t) => {
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'conversation-rollback-'));
+  t.after(() => fs.rmSync(workspace, { recursive: true, force: true }));
+  const edited = path.join(workspace, 'edited.txt');
+  const deleted = path.join(workspace, 'deleted.txt');
+  const added = path.join(workspace, 'added.txt');
+  fs.writeFileSync(edited, 'original');
+  fs.writeFileSync(deleted, 'original');
   const db = getDb();
-  db.exec("UPDATE sdk_store_control SET cutover_state='active'; INSERT INTO chat_sessions(id) VALUES ('rollback-later')");
+  db.exec("UPDATE sdk_store_control SET cutover_state='active'");
+  db.prepare('INSERT INTO chat_sessions(id, working_directory, workspace_directory) VALUES (?, ?, ?)')
+    .run('rollback-later', workspace, workspace);
   registerNativeFixtureSessions(db);
   try {
     await appendAppMessage('rollback-later', 'user', 'first');
     await appendAppMessage('rollback-later', 'assistant', 'first answer');
     const selected = await appendAppMessage('rollback-later', 'user', 'second');
     await appendAppMessage('rollback-later', 'assistant', 'second answer');
+    fs.writeFileSync(edited, 'keep the latest edit');
+    fs.unlinkSync(deleted);
+    fs.writeFileSync(added, 'keep the new file');
     const preview = await rollbackAppMessage('rollback-later', selected.sources[0], true);
     assert.equal(preview.deletedCount, 2);
     const before = await readAppHistory(db, 'rollback-later');
@@ -49,5 +64,8 @@ test('rollback preview leaves history intact and commit retains the preceding tu
     const after = await readAppHistory(db, 'rollback-later');
     assert.ok(after);
     assert.deepEqual(after.messages.map(message => message.content), ['first', 'first answer']);
+    assert.equal(fs.readFileSync(edited, 'utf8'), 'keep the latest edit');
+    assert.equal(fs.readFileSync(added, 'utf8'), 'keep the new file');
+    assert.equal(fs.existsSync(deleted), false);
   } finally { closeDb(); }
 });

@@ -7,14 +7,23 @@ import { indexHistoryPage } from './history-page-index';
 import { prepareAppSessionAccess } from './first-access';
 import { assertSessionStoreReady } from './cutover';
 import { readAnnotation, type MessageAnnotation } from './annotations';
-import { readSessionEvents } from './events';
+import { readSessionEvents, readSessionEventEntries } from './events';
 import { StreamGenerationStore } from '../db/stream-generations';
 import { requireRecord } from './reads';
 import type { MessageIdentity } from './types';
 import { readInlineCompactRecordIds } from './history-compaction';
+import { groupRuntimeEvents, interleaveRuntimeEvents, runtimeEventGroupId } from './history-runtime-events';
 
 export class HistoryReloadRequired extends Error {}
 export type ProjectedMessage = Message & { sources: MessageIdentity[] };
+
+function recordBlocks(record: MessageRecord): unknown[] {
+  const content=record.message.content;
+  const sourceBlocks=typeof content==='string'?[{type:'text' as const,text:content}]:content;
+  return record.kind==='summary'
+    ?[{type:'compact' as const,phase:'end' as const,compacted:true,summary:sourceBlocks.filter(block=>block.type==='text').map(block=>'text' in block?block.text:'').join('\n')}]
+    :sourceBlocks.map(block=>block.type==='thinking'?{type:'reasoning' as const,reasoning:block.thinking}:block);
+}
 
 export function projectAppRecords(db:Database.Database,appId:string,sid:string,bid:string,records:MessageRecord[],inlineSummaryIds:ReadonlySet<string>=readInlineCompactRecordIds(db,sid,bid)):ProjectedMessage[] {
   const attributes = new Map(records.map(record => [record.recordId, readAnnotation(db,appId,{sessionId:sid,branchId:bid,messageId:record.messageId,recordId:record.recordId})]));
@@ -40,14 +49,7 @@ export function projectRecordSnapshot(appId:string,sid:string,bid:string,records
   const recordMap=new Map(records.map(record=>[record.recordId,record]));
   return projectHistory(sid,bid,visible,inlineSummaryIds).map(item=>{
     const first=recordMap.get(item.sources[0].recordId)!;
-    const blocks=item.sources.map(source=>{
-      const record=recordMap.get(source.recordId)!;
-      const content=record.message.content;
-      const sourceBlocks=typeof content==='string'?[{type:'text' as const,text:content}]:content;
-      return record.kind==='summary'
-        ?[{type:'compact' as const,phase:'end' as const,compacted:true,summary:sourceBlocks.filter(block=>block.type==='text').map(block=>'text' in block?block.text:'').join('\n')}]
-        :sourceBlocks.map(block=>block.type==='thinking'?{type:'reasoning' as const,reasoning:block.thinking}:block);
-    }).flat();
+    const blocks=item.sources.flatMap(source=>recordBlocks(recordMap.get(source.recordId)!));
     const content=first.kind!=='summary'&&item.blocks.length===1&&typeof item.blocks[0]==='string'?item.blocks[0]:JSON.stringify(blocks);
     const annotations=item.sources.map(source=>attributes.get(source.recordId));
     const feedback=annotations.every(value=>value?.feedback===annotations[0]?.feedback)?annotations[0]?.feedback??null:null;
@@ -62,6 +64,11 @@ export function projectRecordSnapshot(appId:string,sid:string,bid:string,records
 export async function readAppHistory(db:Database.Database,appId:string,options:{limit?:number;cursor?:string;around?:string}={}) {
   assertSessionStoreReady(db);
   await prepareAppSessionAccess(db, appId);
+  return readAppHistorySnapshot(db, appId, options);
+}
+
+/** Synchronous read seam: callers must complete session admission first. */
+export function readAppHistorySnapshot(db:Database.Database,appId:string,options:{limit?:number;cursor?:string;around?:string}={}) {
   // One read transaction binds revision, grouping, annotations and bodies to
   // the same SQLite snapshot, including writes from another app process.
   return db.transaction(()=>{
@@ -73,14 +80,15 @@ export async function readAppHistory(db:Database.Database,appId:string,options:{
     const revision=state.transcript_revision;
     const {groups,timestamps,inlineSummaryIds}=indexHistoryPage(db,sid,bid);
     type Entry={group:(typeof groups)[number];created_at:string}|{event:Message;created_at:string};
-    const entries:Entry[]=groups.map(group=>({group,created_at:timestamps.get(group.sources[0].recordId)!}));
-    for(const event of readSessionEvents(db,appId)) {
+    const events=groupRuntimeEvents(db,appId,sid,groups,timestamps,readSessionEventEntries(db,appId));
+    const entries:Entry[]=groups.map(group=>({group,created_at:[timestamps.get(group.sources[0].recordId)!,...(events.inline.get(group)??[]).map(event=>event.created_at)].sort()[0]}));
+    for(const event of events.standalone) {
       const index=entries.findIndex(entry=>entry.created_at>event.created_at);
       entries.splice(index<0?entries.length:index,0,{event,created_at:event.created_at});
     }
     // Hidden annotations and runtime events change page positions without a
     // transcript write. Bind the cursor to this visible ordered inventory too.
-    const inventory=createHash('sha256').update(JSON.stringify(entries.map(entry=>'event' in entry?['event',entry.event.id]:['group',entry.group.id]))).digest('hex');
+    const inventory=createHash('sha256').update(JSON.stringify(entries.map(entry=>'event' in entry?['event',entry.event.id]:['group',entry.group.id,events.inline.get(entry.group)?.map(event=>event.id)]))).digest('hex');
     let end=entries.length;
     if(options.cursor){
       try {
@@ -93,14 +101,20 @@ export async function readAppHistory(db:Database.Database,appId:string,options:{
     let start=Math.max(0,end-limit);
     if(options.around){
       const index=entries.findIndex(entry=>'event' in entry?entry.event.id===options.around
-        :entry.group.id===options.around||entry.group.sources.some(source=>source.messageId===options.around||source.recordId===options.around));
+        :entry.group.id===options.around||entry.group.sources.some(source=>source.messageId===options.around||source.recordId===options.around)
+          ||events.inline.get(entry.group)?.some(event=>event.id===options.around)
+          ||(events.inline.has(entry.group)&&runtimeEventGroupId(entry.group.sources,events.inline.get(entry.group)!)===options.around));
       if(index<0)return null;
       start=Math.max(0,index-Math.floor(limit/2));end=Math.min(entries.length,start+limit);
     }
     const messages=entries.slice(start,end).flatMap(entry=>{
       if('event' in entry)return [entry.event];
       const records=entry.group.sources.map(source=>({...requireRecord(db,sid,source.recordId),createdAt:timestamps.get(source.recordId)!}));
-      return projectAppRecords(db,appId,sid,bid,records,inlineSummaryIds);
+      const messages=projectAppRecords(db,appId,sid,bid,records,inlineSummaryIds);
+      const failures=events.inline.get(entry.group)??[];
+      if(!failures.length)return messages;
+      const parts=records.map(record=>({created_at:record.createdAt,blocks:recordBlocks(record)}));
+      return messages.map(message=>interleaveRuntimeEvents(message,parts,failures));
     });
     return {messages,hasMore:start>0,nextCursor:start?Buffer.from(JSON.stringify({sid,bid,revision,inventory,end:start})).toString('base64url'):undefined};
   })();
@@ -119,7 +133,22 @@ export function readGenerationMessages(db:Database.Database,appId:string,generat
     let group:typeof rows=[];
     const flush=()=>{if(group.length) messages.push(...projectAppRecords(db,appId,sid,group[0].branch_id,orderHistoryForDisplay(group.map(row=>requireRecord(db,sid,row.record_id)))));group=[];};
     for(const row of rows){if(group.length&&group[0].branch_id!==row.branch_id) flush();group.push(row);}flush();
-    messages.push(...readSessionEvents(db,appId,generationId));
-    return {status:200,body:{messages,hasMore:false,proof:persisted.proof}};
+    const timestamps=new Map(rows.map(row=>{
+      const record=orderHistoryForDisplay([requireRecord(db,sid,row.record_id)])[0];
+      return [row.record_id,record.createdAt];
+    }));
+    const groups=messages.filter((message):message is ProjectedMessage=>Boolean(message.sources?.length));
+    const events=groupRuntimeEvents(db,appId,sid,groups,timestamps,readSessionEventEntries(db,appId,generationId));
+    const projected=messages.map(message=>{
+      const failures=events.inline.get(message as ProjectedMessage)??[];
+      if(!failures.length)return message;
+      const parts=message.sources!.map(source=>({created_at:timestamps.get(source.recordId)!,blocks:recordBlocks(requireRecord(db,sid,source.recordId))}));
+      return interleaveRuntimeEvents(message,parts,failures);
+    });
+    for(const event of events.standalone){
+      const index=projected.findIndex(message=>message.created_at>event.created_at);
+      projected.splice(index<0?projected.length:index,0,event);
+    }
+    return {status:200,body:{messages:projected,hasMore:false,proof:persisted.proof}};
   })();
 }

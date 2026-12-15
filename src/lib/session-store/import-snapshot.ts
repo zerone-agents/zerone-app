@@ -16,7 +16,7 @@ export async function readImportSnapshot(db:Database.Database,appSessionId:strin
   const entry=manifest.files.find(file=>file.sessionId===sessionId&&file.name===name);
   if(!entry)throw new Error('Import snapshot file entry is missing');
   if(entry.sha256===null)return {configured:true,value:null};
-  const bytes=await readFile(join(dirname(receipt.manifest_path),'legacy',sessionId,name));
+  const bytes=await readFile(join(/* turbopackIgnore: true */ dirname(receipt.manifest_path),'legacy',sessionId,name));
   if(createHash('sha256').update(bytes).digest('hex')!==entry.sha256)throw new Error('Import snapshot file changed');
   return {configured:true,value:JSON.parse(bytes.toString('utf8'))};
 }

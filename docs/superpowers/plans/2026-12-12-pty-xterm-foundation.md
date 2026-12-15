@@ -702,8 +702,6 @@ git commit -m "feat(terminal): 使用 xterm 渲染并保留后台会话"
 - Modify: `src/__tests__/fixtures/pending-input-navigation.tsx`
 - Modify: `src/__tests__/fixtures/session-input-continuity.tsx`
 - Modify: `src/__tests__/fixtures/session-tree-navigation.tsx`
-- Modify: `package.json`
-- Modify: `package-lock.json`
 
 **Interfaces:**
 
@@ -725,13 +723,9 @@ Remove the corresponding state from `AppShell` and remove `terminalOpen`, `setTe
 
 Update all four context fixtures by deleting the same fields.
 
-- [ ] **Step 2: Remove the obsolete ANSI renderer dependency**
+- [ ] **Step 2: Keep the shared ANSI renderer dependency**
 
-Run:
-
-```bash
-npm uninstall ansi-to-react
-```
+`ansi-to-react` is still used by `src/components/chat/ToolCallBlock.tsx` and `src/components/ai-elements/terminal.tsx` for chat tool output. Do not uninstall or migrate it in this task; removing it would expand scope into unrelated chat rendering.
 
 - [ ] **Step 3: Run the full verification gate**
 
@@ -750,7 +744,7 @@ Expected: PASS.
 - [ ] **Step 4: Commit**
 
 ```bash
-git add src/components/terminal/TerminalDrawer.tsx src/hooks/usePanel.ts src/components/layout/AppShell.tsx src/__tests__/fixtures package.json package-lock.json
+git add src/components/terminal/TerminalDrawer.tsx src/hooks/usePanel.ts src/components/layout/AppShell.tsx src/__tests__/fixtures
 git commit -m "refactor(terminal): 移除旧底部抽屉状态"
 ```
 
@@ -763,5 +757,5 @@ git commit -m "refactor(terminal): 移除旧底部抽屉状态"
 - Real PTY resize changes `process.stdout.columns` / `process.stdout.rows`.
 - xterm renders full-screen programs and preserves output while hidden.
 - `useTerminal` creates only while active and kills only its own PTY.
-- `TerminalDrawer`, `terminalOpen`, and `ansi-to-react` are gone.
+- `TerminalDrawer` and `terminalOpen` are gone; `ansi-to-react` remains for chat tool output.
 - `npm run typecheck`, `npm run test:unit`, `npm run lint`, `npm run test:terminal-native`, and `npm run electron:compile` pass.

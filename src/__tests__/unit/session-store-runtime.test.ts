@@ -4,7 +4,27 @@ import test from 'node:test';
 import Database from 'better-sqlite3';
 import { SessionCloseTimeoutError } from '@zerone-agent/agent-sdk/store';
 import { initDb } from '../../lib/db/migrations';
-import { createSessionRuntime, createAppSessionRuntime, createBackgroundSessionRuntime } from '../../lib/session-store/runtime';
+import { createSessionRuntime, createAppSessionRuntime, createAppOperationRuntime, createBackgroundSessionRuntime } from '../../lib/session-store/runtime';
+
+test('all App runtime scopes explicitly disable workspace file snapshots', async () => {
+  const db = fixture();
+  try {
+    const factories = [
+      () => createAppSessionRuntime('app', 'chat', { db }),
+      () => createAppOperationRuntime('app', { db }),
+      () => createBackgroundSessionRuntime({ kind: 'chat', appSessionId: 'app' }, { db }),
+      () => createBackgroundSessionRuntime({ kind: 'system', name: 'dreaming' }, { db }),
+    ];
+    for (const create of factories) {
+      const runtime = await create();
+      try {
+        assert.equal(runtime.agentOptions.enableFileRevert, false);
+        assert.equal(Object.hasOwn(runtime.agentOptions, 'snapshotEngine'), true);
+        assert.equal(runtime.agentOptions.snapshotEngine, undefined);
+      } finally { await runtime.close(); }
+    }
+  } finally { db.close(); }
+});
 
 test('Dreaming owns an independent system scope without creating a chat', async () => {
   const db = fixture();

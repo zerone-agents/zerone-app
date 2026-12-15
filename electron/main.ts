@@ -8,6 +8,13 @@ import os from 'os';
 import { randomBytes } from 'crypto';
 import { resolveWebSocketPort } from './server-port';
 import { TerminalManager } from './terminal-manager';
+import {
+  parseTerminalCreatePayload,
+  parseTerminalId,
+  parseTerminalResizePayload,
+  parseTerminalWritePayload,
+} from './terminal-ipc-validation';
+import { registerMainRendererTerminalCleanup } from './main-renderer-terminal-cleanup';
 import { trySilentAuth, startLogin, handleLogout } from './auth-startup';
 import {
   getAccessToken,
@@ -980,9 +987,7 @@ function createWindow(url?: string) {
     }
   });
 
-  mainWindow.webContents.on('render-process-gone', (_event, details) => {
-    logGpuDiagnostic('main-window-render-process-gone', { details });
-  });
+  registerMainRendererTerminalCleanup(mainWindow.webContents, terminalManager, logGpuDiagnostic);
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url);
@@ -1656,7 +1661,10 @@ app.whenReady().then(async () => {
     mainWindow?.webContents.send('terminal:exit', { id, code });
   });
 
-  ipcMain.handle('terminal:create', async (_event, opts: { id: string; cwd: string; cols: number; rows: number }) => {
+  ipcMain.handle('terminal:capabilities', async () => terminalManager.getCapabilities());
+
+  ipcMain.handle('terminal:create', async (_event, value: unknown) => {
+    const opts = parseTerminalCreatePayload(value);
     terminalManager.create(opts.id, {
       cwd: opts.cwd,
       cols: opts.cols,
@@ -1665,16 +1673,19 @@ app.whenReady().then(async () => {
     });
   });
 
-  ipcMain.on('terminal:write', (_event, data: { id: string; data: string }) => {
-    terminalManager.write(data.id, data.data);
+  ipcMain.on('terminal:write', (_event, value: unknown) => {
+    const payload = parseTerminalWritePayload(value);
+    if (!payload) return;
+    terminalManager.write(payload.id, payload.data);
   });
 
-  ipcMain.handle('terminal:resize', async (_event, data: { id: string; cols: number; rows: number }) => {
-    terminalManager.resize(data.id, data.cols, data.rows);
+  ipcMain.handle('terminal:resize', async (_event, value: unknown) => {
+    const payload = parseTerminalResizePayload(value);
+    terminalManager.resize(payload.id, payload.cols, payload.rows);
   });
 
-  ipcMain.handle('terminal:kill', async (_event, id: string) => {
-    terminalManager.kill(id);
+  ipcMain.handle('terminal:kill', async (_event, value: unknown) => {
+    terminalManager.kill(parseTerminalId(value));
   });
 
   if (mainWindow && !mainWindow.isDestroyed()) {

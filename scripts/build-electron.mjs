@@ -40,7 +40,7 @@ async function buildElectron() {
     target: 'node18',
     // SDK 4 exports optional conformance helpers from its root. esbuild resolves
     // their test-only peer before tree shaking, even when no helper is used.
-    external: ['electron', 'better-sqlite3', 'vitest'],
+    external: ['electron', 'better-sqlite3', 'vitest', 'node-pty'],
     sourcemap: true,
     minify: false,
   };

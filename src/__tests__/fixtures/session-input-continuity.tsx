@@ -12,7 +12,7 @@ import { TooltipProvider } from '../../components/ui/tooltip';
 const noop = () => {};
 const panel: PanelContextValue = {
   chatListOpen: false, setChatListOpen: noop, fileTreeOpen: false, setFileTreeOpen: noop,
-  previewOpen: false, setPreviewOpen: noop, terminalOpen: false, setTerminalOpen: noop,
+  previewOpen: false, setPreviewOpen: noop,
   workingDirectory: '', setWorkingDirectory: noop, workspaceDirectory: '', setWorkspaceDirectory: noop,
   sessionId: '', setSessionId: noop, sessionTitle: '', setSessionTitle: noop,
   streamingSessionId: '', setStreamingSessionId: noop, pendingApprovalSessionId: '', setPendingApprovalSessionId: noop,

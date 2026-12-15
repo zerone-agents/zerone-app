@@ -40,22 +40,23 @@ async function rebuild(db:Database.Database,appId:string,legacyRoot:string):Prom
     return acquireRootLease(db,sid,randomUUID(),300000,Date.now);
   }).immediate();
   try {
-    const transcript=await readLegacyFileBytes(join(legacyRoot,sid,'transcript.json'));
+    const transcript=await readLegacyFileBytes(join(/* turbopackIgnore: true */ legacyRoot,sid,'transcript.json'));
     if(!transcript || !validateLegacyTranscript(JSON.parse(transcript.toString('utf8')),sid)) throw new Error('A valid legacy transcript is required');
-    const todos=await readLegacyFileBytes(join(legacyRoot,sid,'todos.json'));
+    const todos=await readLegacyFileBytes(join(/* turbopackIgnore: true */ legacyRoot,sid,'todos.json'));
     validateLegacyTodos(todos===null?null:JSON.parse(todos.toString('utf8')));
-    const directory=join(dirname(db.name),'backups',`import-repair-${randomUUID()}`),folder=join(directory,'legacy',sid);
+    const directory=join(/* turbopackIgnore: true */ dirname(db.name),'backups',`import-repair-${randomUUID()}`),folder=join(/* turbopackIgnore: true */ directory,'legacy',sid);
     await mkdir(folder,{recursive:true,mode:0o700});
-    await durable(join(folder,'transcript.json'),transcript);
-    if(todos!==null)await durable(join(folder,'todos.json'),todos);
+    await durable(join(/* turbopackIgnore: true */ folder,'transcript.json'),transcript);
+    if(todos!==null)await durable(join(/* turbopackIgnore: true */ folder,'todos.json'),todos);
     const files=[{sessionId:sid,name:'transcript.json',sha256:sha(transcript)},{sessionId:sid,name:'todos.json',sha256:todos===null?null:sha(todos)}];
-    for(const entry of files) if(entry.sha256!==null && sha(await readFile(join(folder,entry.name)))!==entry.sha256)throw new Error('Rebuilt snapshot verification failed');
+    for(const entry of files) if(entry.sha256!==null && sha(await readFile(join(/* turbopackIgnore: true */ folder,entry.name)))!==entry.sha256)throw new Error('Rebuilt snapshot verification failed');
     for(const entry of files) {
-      const current=await readLegacyFileBytes(join(legacyRoot,sid,entry.name));
+      // This is the user-owned archive, not a build-time asset dependency.
+      const current=await readLegacyFileBytes(join(/* turbopackIgnore: true */ legacyRoot,sid,entry.name));
       if((current===null?null:sha(current))!==entry.sha256)throw new Error('Repair source changed while copying');
     }
     const manifest=Buffer.from(JSON.stringify({version:1,sessions:[{appSessionId:appId,sessionId:sid}],files}));
-    const manifestPath=join(directory,'backup-manifest.json');await durable(manifestPath,manifest);
+    const manifestPath=join(/* turbopackIgnore: true */ directory,'backup-manifest.json');await durable(manifestPath,manifest);
     await sync(folder);await sync(dirname(folder));await sync(directory);await sync(dirname(directory));
     db.transaction(()=>{
       assertRootAuthorization(db,sid,grant.auth,Date.now());assertUnprepared(db,appId,sid);
