@@ -5,6 +5,12 @@ export type { TranslationKey };
 
 export type Locale = 'en' | 'zh';
 
+export const DEFAULT_LOCALE: Locale = 'zh';
+
+export function resolveLocale(saved: unknown): Locale {
+  return saved === 'en' || saved === 'zh' ? saved : DEFAULT_LOCALE;
+}
+
 export const SUPPORTED_LOCALES: { value: Locale; label: string }[] = [
   { value: 'en', label: 'English' },
   { value: 'zh', label: '中文' },

@@ -75,12 +75,19 @@ test('re-reads the profile and keeps protected operations out of risk-level gran
 });
 
 test('literal text is not a file access, but redirections and additional commands still are', () => {
-  for (const command of ['echo .env', 'printf "%s" .env', 'git log --grep=.env', 'git log --grep .env']) {
+  for (const command of [
+    'echo .env', 'printf "%s" .env', 'git log --grep=.env', 'git log --grep .env',
+    'git --no-pager log --grep=.env', 'git -C . log --grep=.env',
+    'git --work-tree=. log --grep=.env',
+    'git -C . -c color.ui=false --no-pager log --grep .env',
+  ]) {
     assert.equal(needsConfirmation('Bash', { command }, cwd), false, command);
   }
   for (const command of [
     'echo value > .env', 'echo .env 2>> .env.local', 'echo .env < .env',
     'git log --grep=.env -- .env', 'git log --grep=.env --output=.env',
+    'git --git-dir=.env log --grep=text', 'git -C . log --grep=.env -- .env', 'git -C .env log --grep=text',
+    'git --no-pager show log --grep=.env', 'git -C log show --grep=.env',
     'echo .env && cat .env', 'echo "$(cat .env)"', 'echo .env | tee .env',
     'cat .env', 'echo value > .git/config',
   ]) {

@@ -45,12 +45,35 @@ function protectedArgument(word: string): boolean {
   return protectedPath(word.slice(word.indexOf('=') + 1));
 }
 
+const gitValueOptions = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env']);
+const gitFlags = new Set([
+  '-p', '-P', '--no-pager', '--paginate', '--bare', '--no-replace-objects',
+  '--literal-pathspecs', '--glob-pathspecs', '--noglob-pathspecs', '--icase-pathspecs',
+  '--no-optional-locks',
+]);
+
+// Only skip known Git global options. Their values are still checked as paths.
+function gitSubcommandIndex(args: string[]): number {
+  let i = 0;
+  while (i < args.length) {
+    const arg = args[i];
+    if (gitFlags.has(arg)) i++;
+    else if (gitValueOptions.has(arg)) i += 2;
+    else if (arg.includes('=') && gitValueOptions.has(arg.split('=', 1)[0])) i++;
+    else break;
+  }
+  return i;
+}
+
 function accessesProtectedPath(name: string, args: string[]): boolean {
   // Redirects are checked by inspectShell even for text-only commands.
   if (name === 'echo' || name === 'printf') return false;
-  if (name !== 'git' || args[0] !== 'log') return args.some(protectedArgument);
+  if (name !== 'git') return args.some(protectedArgument);
+  const subcommand = gitSubcommandIndex(args);
+  if (args[subcommand] !== 'log') return args.some(protectedArgument);
+  if (args.slice(0, subcommand).some(protectedArgument)) return true;
   let options = true;
-  for (let i = 1; i < args.length; i++) {
+  for (let i = subcommand + 1; i < args.length; i++) {
     const arg = args[i];
     if (arg === '--') options = false;
     if (options && arg === '--grep') { i++; continue; }

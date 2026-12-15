@@ -14,7 +14,7 @@ import type { BaseChannelAdapter } from './channel-adapter';
 import { deliver } from './delivery-layer';
 import { insertPermissionLink, getPermissionLink, markPermissionLinkResolved, getSession, getDb, getSetting } from '../db';
 import { canGrantForSession, resolvePendingPermission, resolvePermissionDecision, type InternalPermissionBehavior } from '../permission-registry';
-import { translate } from '../../i18n';
+import { resolveLocale, translate } from '../../i18n';
 import { escapeHtml } from './adapters/telegram-utils';
 
 const recentPermissionForwards = new Map<string, number>();
@@ -199,7 +199,7 @@ export function handlePermissionCallback(
 }
 
 export function permissionReceipt(decision: InternalPermissionBehavior): string {
-  const locale = getSetting('locale') === 'zh' ? 'zh' : 'en';
+  const locale = resolveLocale(getSetting('locale'));
   if (decision === 'allow_session') return translate(locale, 'permission.receiptSession');
   if (decision === 'allow') return translate(locale, 'permission.receiptOnce');
   return translate(locale, 'permission.receiptDenied');
