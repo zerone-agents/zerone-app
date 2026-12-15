@@ -3,6 +3,7 @@
 import { SessionGitPanel } from '@/components/chat/SessionGitPanel';
 import { SessionTodoPanel } from '@/components/chat/SessionTodoPanel';
 import type { RightWorkspaceController } from '@/hooks/useRightWorkspace';
+import { createFileSelection } from '@/lib/workspace/file-selection';
 import { isWorkspaceMemoryPath } from '@/lib/workspace/path';
 
 export function WorkspaceSharedPanels({ controller }: { controller: RightWorkspaceController }) {
@@ -28,7 +29,7 @@ export function WorkspaceSharedPanels({ controller }: { controller: RightWorkspa
             && activeFile.state.revision === revision;
           return controller.selectFile(activeFile.id, sameDiff
             ? null
-            : { currentPath: path, mode, revision });
+            : createFileSelection(path, mode, revision));
         }}
       />
       <SessionTodoPanel />

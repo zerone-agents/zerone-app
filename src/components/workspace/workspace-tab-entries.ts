@@ -16,17 +16,13 @@ export interface WorkspaceTabEntry {
 
 interface WorkspaceTabEntryOptions {
   controller: RightWorkspaceController;
-  sessionId: string;
   workingDirectory: string;
-  terminalAvailable: boolean;
 }
 
 /** One source of truth for launcher cards and the `+` menu. */
 export function buildWorkspaceTabEntries({
   controller,
-  sessionId,
   workingDirectory,
-  terminalAvailable,
 }: WorkspaceTabEntryOptions): WorkspaceTabEntry[] {
   const entries: WorkspaceTabEntry[] = [
     {
@@ -50,10 +46,10 @@ export function buildWorkspaceTabEntries({
       label: 'workspace.memory',
       description: 'workspace.memoryDescription',
       icon: Brain,
-      onSelect: () => { void openWorkspaceMemory(controller, sessionId, workingDirectory); },
+      onSelect: () => { void openWorkspaceMemory(controller, controller.sessionId, workingDirectory); },
     });
   }
-  if (terminalAvailable) {
+  if (controller.terminalAvailable) {
     entries.push({
       key: 'terminal',
       label: 'workspace.terminal',

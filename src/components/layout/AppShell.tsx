@@ -22,7 +22,7 @@ import { navigateToNewChat } from "@/lib/new-chat-navigation";
 import { LAST_ACTIVE_SESSION_KEY } from '@/lib/navigation-state';
 import { persistNavigationSettings } from '@/lib/navigation-state-client';
 import { useRightWorkspace } from '@/hooks/useRightWorkspace';
-import { useWorkspaceNavigationGuard } from '@/hooks/useWorkspaceNavigationGuard';
+import { approveNextWorkspaceNavigation, useWorkspaceNavigationGuard } from '@/hooks/useWorkspaceNavigationGuard';
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -31,8 +31,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [sessionId, setSessionId] = useState("");
   const rightWorkspace = useRightWorkspace(sessionId);
   const { toggleWorkspace, confirmNavigation } = rightWorkspace;
-  const confirmPreviewNavigation = useCallback(() => confirmNavigation(), [confirmNavigation]);
-  useWorkspaceNavigationGuard(confirmPreviewNavigation);
+  const confirmPreviewNavigation = useCallback(() => {
+    const allowed = confirmNavigation();
+    if (allowed) approveNextWorkspaceNavigation();
+    return allowed;
+  }, [confirmNavigation]);
+  useWorkspaceNavigationGuard(confirmNavigation);
 
   useEffect(() => {
     const match = pathname.match(/^\/chat\/([^/]+)$/);

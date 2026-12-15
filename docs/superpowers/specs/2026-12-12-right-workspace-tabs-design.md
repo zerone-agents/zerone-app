@@ -151,7 +151,7 @@ interface TerminalRuntimeState {
 - `id` 在创建 Tag 时生成，并在该 Tag 的整个生命周期内保持不变。
 - Tag 顺序即数组顺序。
 - `file` Tag 必须保存 `mode` 和 `revision`，以支持 Git diff 恢复。
-- 预览、文件选择和 Git diff 使用 `FileSelection` bundle 传递 `currentPath / mode / revision`，避免重复的标量参数组合。
+- 预览、文件选择和 Git diff 使用 `FileSelection` bundle 传递 `currentPath / mode / revision`，由 `createFileSelection` 统一构造普通文件与空选择，避免重复的标量参数组合。
 - `browser` 和 `terminal` 的持久化 state 为空对象。
 - 文件 Tag 标题优先显示当前文件名，没有文件时显示“文件”；diff 模式显示文件名和 diff 标识，便于与普通预览区分。
 - 浏览器和终端标题使用自动编号，例如“浏览器 1”“终端 1”，保证多个同类 Tag 可区分。
@@ -370,8 +370,8 @@ interface FileTabPreviewProps {
 ### Git / Todo 共享面板
 
 - `SessionGitPanel` 和 `SessionTodoPanel` 只挂载一次，位于右侧工作区底部。
-- 只有激活 Tag 为 `file` 时显示。
-- 激活浏览器或终端 Tag 时隐藏，但不销毁 Git/Todo 状态。
+- 只有激活 Tag 为普通 `file`（非记忆）时显示。
+- 激活浏览器、终端或记忆 Tag 时隐藏，但不销毁 Git/Todo 状态。
 - Git diff 始终作用于当前激活文件 Tab。
 - Todo 继续读取当前 `sessionId`，不按文件 Tab 隔离。
 
@@ -385,6 +385,7 @@ interface FileTabPreviewProps {
 4. 如果不存在，新建一个 `file` Tag 并加载记忆文件。
 5. 确保右侧工作区展开。
 6. 不替换任何已有文件 Tag 的内容，因此不会覆盖当前编辑中的文件。
+7. projection 返回后重新读取 controller 的 live `sessionId` 与 `state`；A→B→A 往返后也必须基于最新 Tab 列表去重，不能使用请求发起时的快照。
 
 ## 顶部工具栏布局
 
@@ -521,8 +522,10 @@ interface FileTabPreviewProps {
 
 - 文件路径失效：保留 Tag，显示不可用状态，不自动关闭。
 - 未保存修改：切换文件、关闭对应 Tab 或离开会话前沿用对应 guard。
-- 导航守卫在 Next.js 历史 wrapper 之后安装；拒绝 `pushState / replaceState` 时直接不提交历史变更，不向路由层抛出异常。
-- Back/Forward 优先通过 Navigation API 取消；不支持时回退到带索引的 `popstate` 逆转，覆盖守卫安装前创建的历史条目。
+- 导航守卫在模块加载期包装 Next.js 公开 `router.push / replace`，早于子组件 `useRouter()` 缓存方法；Link 点击由 window capture 在 Next handler 前确认。拒绝时不得进入 router commit，不得向路由层抛异常。
+- 调用方已确认的导航通过一次性 microtask 令牌放行，guarded router 与后续 `HistoryUpdater` 不得重复确认。
+- Back/Forward 优先通过 Navigation API 取消，并把本次批准索引/URL 传递给后续 `popstate`，避免二次确认。
+- 不支持 Navigation API 时优先使用带索引或方向提示的 `popstate` 逆转，覆盖守卫安装前创建的历史条目；浏览器按钮没有方向提示时不猜测 Forward，而是把当前条目恢复为已知 URL/state。
 - 终端创建失败：显示错误和重试按钮，不留下半连接状态。
 - PTY/xterm 前置能力不可用或主进程原生模块加载失败：隐藏终端入口，不创建终端 Tag。
 - 终端退出：保留同一 Tag 和标题，显示退出状态；用户可重新创建时重置该 Tab 的运行时 registry 并生成新的 terminal ID。

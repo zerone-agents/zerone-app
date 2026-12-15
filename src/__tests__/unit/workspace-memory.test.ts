@@ -172,6 +172,26 @@ test('workspace memory discards a pending open when the active session changes',
   assert.equal(harness.controller.state.tabs.length, 0);
 });
 
+test('workspace memory deduplicates against live state after an A to B to A round trip', async () => {
+  const memoryPath = '/repo/.zerone/memories/.workspaces/session-a.md';
+  const deferred = deferredFetch();
+  const harness = await renderHarness('session-a');
+  let pending!: Promise<boolean>;
+  await act(async () => {
+    pending = openWorkspaceMemory(harness.controller, 'session-a', '/repo');
+  });
+
+  await harness.update('session-b');
+  await harness.update('session-a');
+  const memory = createFileTab(harness.controller, memoryPath);
+  await act(async () => { deferred.resolve({ workspacePath: memoryPath }); });
+
+  assert.equal(await pending, true);
+  assert.equal(harness.controller.state.tabs.length, 1);
+  assert.equal(harness.controller.state.activeTabId, memory);
+  assert.equal(harness.controller.state.open, true);
+});
+
 test('workspace memory in session A does not block a memory click in session B', async () => {
   const sessionAPath = '/repo/.zerone/memories/.workspaces/session-a.md';
   const sessionBPath = '/repo/.zerone/memories/.workspaces/session-b.md';

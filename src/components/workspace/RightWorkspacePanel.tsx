@@ -122,7 +122,7 @@ export function RightWorkspacePanel({ fullscreen, onFullscreenChange }: RightWor
 
       <div className="flex min-h-0 flex-1 flex-col">
         {tabs.length === 0 ? (
-          <WorkspaceLauncher controller={controller} terminalAvailable={controller.terminalAvailable} />
+          <WorkspaceLauncher controller={controller} />
         ) : tabs.map(tab => {
           const active = tab.id === activeTabId;
           return (

@@ -2,6 +2,7 @@
 
 import { useCallback } from 'react';
 import { fileTabTitle, nextNumberedTabTitle } from '../lib/workspace/path';
+import { createFileSelection } from '../lib/workspace/file-selection';
 import { workspaceReducer } from '../lib/workspace/reducer';
 import type {
   CreateTabOptions,
@@ -48,7 +49,6 @@ export function useRightWorkspace(sessionId: string): RightWorkspaceController {
     confirmNavigation,
   } = useWorkspaceGuards();
   const {
-    state,
     cache,
     sessionRef,
     stateRef,
@@ -103,7 +103,7 @@ export function useRightWorkspace(sessionId: string): RightWorkspaceController {
   }, [dispatch, guards]);
   const selectFile = useCallback((tabId: string, selection: FileSelection | null) => {
     if (guards.get(tabId)?.() === false) return false;
-    dispatch({ type: 'file/select', tabId, selection: selection ?? { currentPath: null, mode: 'file', revision: null } });
+    dispatch({ type: 'file/select', tabId, selection: selection ?? createFileSelection(null) });
     return true;
   }, [dispatch, guards]);
   const setTreeVisible = useCallback((tabId: string, visible: boolean) => {
@@ -116,7 +116,7 @@ export function useRightWorkspace(sessionId: string): RightWorkspaceController {
 
   return {
     get sessionId() { return sessionRef.current; },
-    state,
+    get state() { return stateRef.current; },
     terminalAvailable,
     openWorkspace,
     closeWorkspace,

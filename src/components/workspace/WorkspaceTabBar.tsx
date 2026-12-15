@@ -33,7 +33,7 @@ export function WorkspaceTabBar({
   onToggleFullscreen,
   onCollapse,
 }: WorkspaceTabBarProps) {
-  const { sessionId, workingDirectory, chatListOpen } = usePanel();
+  const { workingDirectory, chatListOpen } = usePanel();
   const [isMac] = useState(() => {
     if (typeof window === 'undefined') return false;
     return (window as unknown as { electronAPI?: { versions?: { platform?: string } } })
@@ -92,12 +92,7 @@ export function WorkspaceTabBar({
     terminal: number => t('workspace.terminalNumbered', { n: number }),
     diff: name => t('workspace.diffTitle', { name }),
   }));
-  const tabEntries = buildWorkspaceTabEntries({
-    controller,
-    sessionId,
-    workingDirectory,
-    terminalAvailable: controller.terminalAvailable,
-  });
+  const tabEntries = buildWorkspaceTabEntries({ controller, workingDirectory });
 
   const activateAt = (index: number) => {
     const tab = tabs[index];

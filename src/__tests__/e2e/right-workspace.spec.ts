@@ -956,7 +956,44 @@ test.describe('Right workspace file Tab regressions @workspace', () => {
     await expect(panel.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
   });
 
-  test('Next Router push is cancelled without a route error when a file Tab is dirty', async ({ page }) => {
+  test('browser Forward is cancelled when a file Tab has unsaved changes', async ({ page }) => {
+    await seedWorkspace(page);
+    await page.evaluate(({ key, snapshot }) => {
+      localStorage.setItem(key, JSON.stringify(snapshot));
+    }, {
+      key: WORKSPACE_KEY,
+      snapshot: {
+        version: 1,
+        open: true,
+        tabs: [fileTab('file', '/repo/alpha.txt')],
+        activeTabId: 'file',
+        width: 640,
+        fileTreeWidth: 240,
+      },
+    });
+    await page.reload();
+    await waitForPageReady(page);
+    await page.evaluate(({ sessionId }) => {
+      const state = window.history.state;
+      window.history.pushState(state, '', `/chat/${sessionId}-previous`);
+      window.history.pushState(state, '', `/chat/${sessionId}`);
+      window.history.pushState(state, '', `/chat/${sessionId}-next`);
+      window.history.back();
+    }, { sessionId: SESSION_ID });
+    await expect(page).toHaveURL(new RegExp(`/chat/${SESSION_ID}$`));
+    const panel = visiblePanel(page);
+    await openSourceEditor(panel);
+    const editor = panel.locator('.cm-content');
+    await replaceEditorText(editor, 'must survive Forward cancellation');
+
+    page.once('dialog', dialog => dialog.dismiss());
+    await page.evaluate(() => window.history.forward());
+    await expect(page).toHaveURL(new RegExp(`/chat/${SESSION_ID}$`));
+    await expect(editor).toHaveText('must survive Forward cancellation');
+    await expect(panel.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
+  });
+
+  test('Next Router push to a valid route is cancelled before Settings renders when a file Tab is dirty', async ({ page }) => {
     await seedWorkspace(page);
     await page.evaluate(({ key, snapshot }) => {
       localStorage.setItem(key, JSON.stringify(snapshot));
@@ -985,13 +1022,53 @@ test.describe('Right workspace file Tab regressions @workspace', () => {
       const router = (window as unknown as {
         next?: { router?: { push: (href: string) => void } };
       }).next?.router;
-      router?.push('/chat/next-session');
+      router?.push('/settings');
     });
     await page.waitForTimeout(500);
 
     expect(pageErrors).toEqual([]);
     await expect(page).toHaveURL(new RegExp(`/chat/${SESSION_ID}$`));
+    await expect(editor).toBeVisible();
     await expect(editor).toHaveText('must survive Next Router cancellation');
+    await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toHaveCount(0);
+  });
+
+  test('accepted Next Router navigation confirms once and commits Settings', async ({ page }) => {
+    await seedWorkspace(page);
+    await page.evaluate(({ key, snapshot }) => {
+      localStorage.setItem(key, JSON.stringify(snapshot));
+    }, {
+      key: WORKSPACE_KEY,
+      snapshot: {
+        version: 1,
+        open: true,
+        tabs: [fileTab('file', '/repo/alpha.txt')],
+        activeTabId: 'file',
+        width: 640,
+        fileTreeWidth: 240,
+      },
+    });
+    await page.reload();
+    await waitForPageReady(page);
+    const panel = visiblePanel(page);
+    await openSourceEditor(panel);
+    await replaceEditorText(panel.locator('.cm-content'), 'discard after confirmation');
+
+    let dialogCount = 0;
+    page.on('dialog', dialog => {
+      dialogCount += 1;
+      void dialog.accept();
+    });
+    await page.evaluate(() => {
+      const router = (window as unknown as {
+        next?: { router?: { push: (href: string) => void } };
+      }).next?.router;
+      router?.push('/settings');
+    });
+
+    await expect(page).toHaveURL(/\/settings$/);
+    await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+    expect(dialogCount).toBe(1);
   });
 
   test('corrupt snapshot falls back to the closed launcher state', async ({ page }) => {

@@ -215,16 +215,21 @@ test('Tab bar exposes the new Tab trigger and keeps terminal availability on the
 
 test('launcher creates supported peer Tabs and conditionally exposes terminal', async () => {
   const calls: string[] = [];
-  const controller = controllerFor(initialState, {
+  const unavailableController = controllerFor(initialState, {
+    terminalAvailable: false,
     createTab: kind => { calls.push(kind); return 'created'; },
   });
-  const unavailable = await render(createElement(WorkspaceLauncher, { controller, terminalAvailable: false }));
+  const unavailable = await render(createElement(WorkspaceLauncher, { controller: unavailableController }));
   assert.equal(unavailable.root.findAll(node => node.type === 'button').length, 3);
   assert.ok(unavailable.root.findByProps({ 'aria-label': '记忆' }));
   await act(async () => unavailable.root.findByProps({ 'aria-label': '浏览器' }).props.onClick());
   assert.deepEqual(calls, ['browser']);
 
-  const available = await render(createElement(WorkspaceLauncher, { controller, terminalAvailable: true }));
+  const availableController = controllerFor(initialState, {
+    terminalAvailable: true,
+    createTab: kind => { calls.push(kind); return 'created'; },
+  });
+  const available = await render(createElement(WorkspaceLauncher, { controller: availableController }));
   assert.equal(available.root.findAll(node => node.type === 'button').length, 4);
   await act(async () => available.root.findByProps({ 'aria-label': '终端' }).props.onClick());
   assert.deepEqual(calls, ['browser', 'terminal']);

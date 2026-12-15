@@ -10,6 +10,7 @@ import { usePanel } from '@/hooks/usePanel';
 import type { RightWorkspaceController } from '@/hooks/useRightWorkspace';
 import { useTranslation } from '@/hooks/useTranslation';
 import { resolveSessionDirectory } from '@/lib/session-directory';
+import { createFileSelection } from '@/lib/workspace/file-selection';
 import { isWorkspaceMemoryPath } from '@/lib/workspace/path';
 import type { WorkspaceTab } from '@/lib/workspace/types';
 
@@ -53,7 +54,7 @@ export function FileWorkspaceTab(props: {
   };
 
   const handleFileSelect = (path: string) => {
-    controller.selectFile(tab.id, { currentPath: path, mode: 'file', revision: null });
+    controller.selectFile(tab.id, createFileSelection(path));
   };
 
   const handleFileAdd = (path: string) => {
@@ -137,7 +138,7 @@ export function FileWorkspaceTab(props: {
             onOpenDirectory={directory ? handleOpenDirectory : undefined}
             onOpenExternal={handleOpenExternal}
             onOpenFile={path => {
-              controller.selectFile(tab.id, { currentPath: path, mode: 'file', revision: null });
+              controller.selectFile(tab.id, createFileSelection(path));
             }}
             onClose={() => { controller.selectFile(tab.id, null); }}
             registerDiscardGuard={controller.registerDiscardGuard}

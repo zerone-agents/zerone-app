@@ -8,19 +8,13 @@ import { buildWorkspaceTabEntries } from './workspace-tab-entries';
 
 interface WorkspaceLauncherProps {
   controller: RightWorkspaceController;
-  terminalAvailable: boolean;
 }
 
-export function WorkspaceLauncher({ controller, terminalAvailable }: WorkspaceLauncherProps) {
-  const { sessionId, workingDirectory } = usePanel();
+export function WorkspaceLauncher({ controller }: WorkspaceLauncherProps) {
+  const { workingDirectory } = usePanel();
   const { locale } = useTranslation();
   const t = (key: TranslationKey, params?: Record<string, string | number>) => translate(locale, key, params);
-  const options = buildWorkspaceTabEntries({
-    controller,
-    sessionId,
-    workingDirectory,
-    terminalAvailable,
-  });
+  const options = buildWorkspaceTabEntries({ controller, workingDirectory });
 
   return (
     <section
