@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useCallback, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import { useAppRouter } from '@/hooks/useAppRouter';
 import {
   Dialog,
   DialogContent,
@@ -59,7 +59,7 @@ export function CronTaskEditDialog({
   onSubmit,
 }: CronTaskEditDialogProps) {
   const { t } = useTranslation();
-  const router = useRouter();
+  const router = useAppRouter();
   const { agents, resolveName } = useRemoteAgents();
   const { activationStates } = useAgentActivationStates();
 

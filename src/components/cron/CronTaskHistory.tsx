@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useMemo, useRef, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import { useAppRouter } from '@/hooks/useAppRouter';
 import { ArrowLeft, SpinnerGap, Clock, Archive, ChatCircle, Funnel, Lightning } from '@/components/ui/icon';
 import { Checks } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
@@ -116,7 +116,7 @@ export function CronTaskHistory({ task, onBack }: CronTaskHistoryProps) {
     archiveExecution,
     archiveAllExecutions,
   } = useCronExecutions(task.id, unreadOnly, selectedDate);
-  const router = useRouter();
+  const router = useAppRouter();
   const [manuallySelected, setManuallySelected] = useState<CronExecution | null>(null);
   const [readExecutionIds, setReadExecutionIds] = useState<Set<string>>(new Set());
   const dateRefs = useRef<Record<string, HTMLDivElement | null>>({});

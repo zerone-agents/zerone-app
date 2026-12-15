@@ -14,7 +14,9 @@ test('workspace toolbar toggles the new controller', () => {
 test('workspace toolbar shortcut depends on stable controller callbacks', () => {
   assert.match(shell, /toggleWorkspace\(\)/);
   assert.doesNotMatch(shell, /setFileTreeOpen\(!fileTreeOpen\)/);
-  assert.match(shell, /\}, \[[^\]]*confirmPreviewNavigation[^\]]*toggleWorkspace[^\]]*\]\);/);
+  assert.match(shell, /useWorkspaceRouter\(confirmNavigation\)/);
+  assert.match(shell, /useWorkspaceNavigationGuard\(confirmNavigation\)/);
+  assert.match(shell, /\}, \[[^\]]*router[^\]]*toggleWorkspace[^\]]*\]\);/);
   assert.doesNotMatch(shell, /\}, \[[^\]]*rightWorkspace[^\]]*\]\);/);
 });
 
@@ -55,5 +57,5 @@ test('memory entry is shared by the launcher and the new Tab menu', () => {
 test('workspace toolbar panel context removes legacy preview and file-tree state', () => {
   assert.match(context, /rightWorkspace:\s*RightWorkspaceController/);
   assert.doesNotMatch(context, /fileTreeOpen|setFileTreeOpen|previewOpen|setPreviewOpen|previewFile|previewMode|previewRevision|setPreviewFile|setPreviewDiscardGuard|maxPreviewWidth|setMaxPreviewWidth|fileTreeOverlayVisible|setFileTreeOverlayVisible|fileTreeOverlayLocked|setFileTreeOverlayLocked/);
-  assert.match(context, /confirmPreviewNavigation:\s*\(\)\s*=>\s*boolean/);
+  assert.doesNotMatch(context, /confirmPreviewNavigation/);
 });

@@ -7,7 +7,7 @@ test('navigates to New Chat without forcing a second route refresh', () => {
   const calls: string[] = [];
 
   navigateToNewChat({
-    push: (href) => calls.push(`push:${href}`),
+    push: (href) => { calls.push(`push:${href}`); return true; },
     refresh: () => calls.push('refresh'),
   });
 

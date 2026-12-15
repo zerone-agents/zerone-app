@@ -4,6 +4,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { SessionListItem } from '../../components/layout/SessionListItem';
+import { AppRouterProvider } from '../../hooks/useAppRouter';
+import type { AppRouter } from '../../lib/workspace-navigation/router-facade';
 import { TooltipProvider } from '../../components/ui/tooltip';
 import type { ChatSession } from '../../types';
 
@@ -29,21 +31,31 @@ const session: ChatSession = {
   is_user_bound: false,
 };
 
+const router: AppRouter = {
+  back() {}, forward() {}, refresh() {}, prefetch() {},
+  push: () => true,
+  replace: () => true,
+  confirm: () => null,
+};
+
 test('does not render the session time inside the sidebar link', () => {
-  const html = renderToStaticMarkup(createElement(TooltipProvider, null,
-    createElement(SessionListItem, {
-      session,
-      isActive: false,
-      isArchiving: false,
-      isSessionStreaming: false,
-      needsApproval: false,
-      hasCompletedResponse: false,
-      formatRelativeTime: () => '1h',
-      t: (key: string) => key,
-      onArchive: () => undefined,
-      onTogglePin: () => undefined,
-    }),
-  ));
+  const item = createElement(SessionListItem, {
+    session,
+    isActive: false,
+    isArchiving: false,
+    isSessionStreaming: false,
+    needsApproval: false,
+    hasCompletedResponse: false,
+    formatRelativeTime: () => '1h',
+    t: (key: string) => key,
+    onArchive: () => undefined,
+    onTogglePin: () => undefined,
+  });
+  const html = renderToStaticMarkup(
+    createElement(AppRouterProvider, { router },
+      createElement(TooltipProvider, null, item),
+    ),
+  );
 
   const link = html.match(/<a\b[^>]*>[\s\S]*?<\/a>/)?.[0] ?? '';
   assert.doesNotMatch(link, />1h</);

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useMemo } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { NavRail } from "./NavRail";
 import { PanelContext, StreamingContext } from "@/hooks/usePanel";
@@ -22,20 +22,33 @@ import { navigateToNewChat } from "@/lib/new-chat-navigation";
 import { LAST_ACTIVE_SESSION_KEY } from '@/lib/navigation-state';
 import { persistNavigationSettings } from '@/lib/navigation-state-client';
 import { useRightWorkspace } from '@/hooks/useRightWorkspace';
-import { approveNextWorkspaceNavigation, useWorkspaceNavigationGuard } from '@/hooks/useWorkspaceNavigationGuard';
+import { useWorkspaceNavigationGuard } from '@/hooks/useWorkspaceNavigationGuard';
+import { AppRouterProvider, useWorkspaceRouter } from '@/hooks/useAppRouter';
+
+function SessionNotificationBridge({
+  activeSessionId,
+  onSessionRead,
+}: {
+  activeSessionId: string;
+  onSessionRead: (sessionId: string) => void;
+}) {
+  const { currentNotification, handleNavigate } = useSessionNotifications(activeSessionId, onSessionRead);
+  return (
+    <SessionNotification
+      notification={currentNotification}
+      onNavigate={handleNavigate}
+      onDismissed={() => {}}
+    />
+  );
+}
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const router = useRouter();
   const { t } = useTranslation();
   const [sessionId, setSessionId] = useState("");
   const rightWorkspace = useRightWorkspace(sessionId);
   const { toggleWorkspace, confirmNavigation } = rightWorkspace;
-  const confirmPreviewNavigation = useCallback(() => {
-    const allowed = confirmNavigation();
-    if (allowed) approveNextWorkspaceNavigation();
-    return allowed;
-  }, [confirmNavigation]);
+  const router = useWorkspaceRouter(confirmNavigation);
   useWorkspaceNavigationGuard(confirmNavigation);
 
   useEffect(() => {
@@ -103,7 +116,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       if (key === 'n' && pathname !== '/preview') {
         event.preventDefault();
-        if (confirmPreviewNavigation()) navigateToNewChat(router);
+        navigateToNewChat(router);
         return;
       }
 
@@ -115,7 +128,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
     window.addEventListener('keydown', handleShortcut, true);
     return () => window.removeEventListener('keydown', handleShortcut, true);
-  }, [chatListOpen, isSpecificChatPage, pathname, router, setChatListOpen, confirmPreviewNavigation, toggleWorkspace]);
+  }, [chatListOpen, isSpecificChatPage, pathname, router, setChatListOpen, toggleWorkspace]);
 
   useEffect(() => {
     if (chatListOpen) {
@@ -172,7 +185,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const effectiveSessionId = isSpecificChatPage ? sessionId : "";
 
   const { activeStreamingSessions, pendingApprovalSessionIds, completedSessions, markSessionRead } = useCronHandler(effectiveSessionId);
-  const { currentNotification, handleNavigate: handleNotificationNavigate } = useSessionNotifications(effectiveSessionId, markSessionRead);
   const effectiveStreamingSessionId = streamingSessionId && activeStreamingSessions.has(streamingSessionId)
     ? streamingSessionId
     : '';
@@ -219,12 +231,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setStreamingSessionId,
       pendingApprovalSessionId,
       setPendingApprovalSessionId,
-      confirmPreviewNavigation,
       isUserBound,
       setIsUserBound,
       resolveBaseDir,
     }),
-    [rightWorkspace, chatListOpen, setChatListOpen, workingDirectory, workspaceDirectory, sessionId, sessionTitle, effectiveStreamingSessionId, pendingApprovalSessionId, confirmPreviewNavigation, isUserBound, resolveBaseDir]
+    [rightWorkspace, chatListOpen, setChatListOpen, workingDirectory, workspaceDirectory, sessionId, sessionTitle, effectiveStreamingSessionId, pendingApprovalSessionId, isUserBound, resolveBaseDir]
   );
 
   const streamingContextValue = useMemo(
@@ -241,15 +252,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (isPreviewPage) {
     return (
-      <AntdProvider>
-        <TooltipProvider delayDuration={300}>
-          <ErrorBoundary>{children}</ErrorBoundary>
-        </TooltipProvider>
-      </AntdProvider>
+      <AppRouterProvider router={router}>
+        <AntdProvider>
+          <TooltipProvider delayDuration={300}>
+            <ErrorBoundary>{children}</ErrorBoundary>
+          </TooltipProvider>
+        </AntdProvider>
+      </AppRouterProvider>
     );
   }
 
   return (
+    <AppRouterProvider router={router}>
     <AntdProvider>
     <PanelContext.Provider value={panelContextValue}>
       <StreamingContext.Provider value={streamingContextValue}>
@@ -338,9 +352,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       variant="ghost"
                       size="icon-sm"
                       className="pointer-events-auto text-muted-foreground hover:text-foreground"
-                      onClick={() => {
-                        if (confirmPreviewNavigation()) navigateToNewChat(router);
-                      }}
+                      onClick={() => navigateToNewChat(router)}
                       aria-label={t('chat.newConversation')}
                     >
                       <NotePencil size={16} />
@@ -379,15 +391,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           <Toaster />
           <GlobalSessionSearch />
-          <SessionNotification
-            notification={currentNotification}
-            onNavigate={handleNotificationNavigate}
-            onDismissed={() => {}}
+          <SessionNotificationBridge
+            activeSessionId={effectiveSessionId}
+            onSessionRead={markSessionRead}
           />
 
         </TooltipProvider>
       </StreamingContext.Provider>
     </PanelContext.Provider>
     </AntdProvider>
+    </AppRouterProvider>
   );
 }

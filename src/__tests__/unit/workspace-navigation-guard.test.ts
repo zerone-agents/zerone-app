@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { approveNextWorkspaceNavigation, installWorkspaceNavigationGuard } from '../../hooks/useWorkspaceNavigationGuard';
+import { installWorkspaceNavigationGuard } from '../../lib/workspace-navigation/history-guard';
+import {
+  HISTORY_GENERATION_KEY,
+  HISTORY_INDEX_KEY,
+} from '../../lib/workspace-navigation/traversal-tracker';
 
 class FakeHistory {
   state: unknown = null;
@@ -53,6 +57,9 @@ class FakeHistory {
     Object.defineProperty(event, 'state', { value: this.state });
     window.dispatchEvent(event);
   }
+  snapshot() {
+    return this.entries.map(entry => ({ state: entry.state, url: entry.url }));
+  }
 }
 
 function installWindow(
@@ -64,7 +71,6 @@ function installWindow(
     location: { href: string };
     history: FakeHistory;
     navigation?: unknown;
-    next?: unknown;
   };
   const history = new FakeHistory(entries, initialIndex);
   target.location = { get href() { return history.url; } };
@@ -80,42 +86,27 @@ function installWindow(
   };
 }
 
-test('central navigation guard rejects history pushes before the URL changes without throwing', () => {
+test('history guard stamps pushes and replaces without re-confirming router commits', () => {
   const fixture = installWindow();
-  let allowed = false;
-  const uninstall = installWorkspaceNavigationGuard(() => allowed);
+  let confirmCalls = 0;
+  const uninstall = installWorkspaceNavigationGuard(() => { confirmCalls += 1; return false; });
   try {
-    assert.doesNotThrow(() => fixture.history.pushState({}, '', '/chat/two'));
-    assert.equal(fixture.target.location.href, 'http://localhost/chat/one');
-    allowed = true;
-    fixture.history.pushState({}, '', '/chat/two');
+    fixture.history.pushState({ __NA: true }, '', '/chat/two');
     assert.equal(fixture.target.location.href, 'http://localhost/chat/two');
+    assert.equal((fixture.history.state as Record<string, unknown>)[HISTORY_INDEX_KEY], 1);
+    assert.equal((fixture.history.state as Record<string, unknown>)[HISTORY_GENERATION_KEY], 0);
+
+    fixture.history.replaceState({ __NA: true }, '', '/chat/two?tab=files');
+    assert.equal(fixture.target.location.href, 'http://localhost/chat/two?tab=files');
+    assert.equal((fixture.history.state as Record<string, unknown>)[HISTORY_INDEX_KEY], 1);
+    assert.equal(confirmCalls, 0, 'HistoryUpdater must never be the confirmation boundary');
   } finally {
     uninstall();
     fixture.restore();
   }
 });
 
-test('central navigation guard confirms traversal to history entries created before installation', async () => {
-  const fixture = installWindow([
-    { state: { __NA: true }, url: 'http://localhost/chat/zero' },
-    { state: { __NA: true }, url: 'http://localhost/chat/one' },
-  ]);
-  const allowed = false;
-  const uninstall = installWorkspaceNavigationGuard(() => allowed);
-  try {
-    fixture.history.back();
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
-    assert.equal(fixture.target.location.href, 'http://localhost/chat/one');
-  } finally {
-    uninstall();
-    fixture.restore();
-  }
-});
-
-test('central navigation guard cancels Navigation API traversal without throwing', () => {
+test('history guard cancels Navigation API traversal without throwing', () => {
   const fixture = installWindow();
   const navigation = new EventTarget() as EventTarget & { currentEntry: { index: number } | null };
   navigation.currentEntry = { index: 1 };
@@ -131,108 +122,6 @@ test('central navigation guard cancels Navigation API traversal without throwing
     });
     navigation.dispatchEvent(event);
     assert.equal(event.defaultPrevented, true);
-  } finally {
-    uninstall();
-    fixture.restore();
-  }
-});
-
-test('central navigation guard cancels popstate before later listeners run', async () => {
-  const fixture = installWindow();
-  let allowed = true;
-  const uninstall = installWorkspaceNavigationGuard(() => allowed);
-  const laterListenerIndexes: number[] = [];
-  fixture.target.addEventListener('popstate', event => {
-    laterListenerIndexes.push((event as PopStateEvent).state?.__zeroneWorkspaceHistoryIndex);
-  });
-  try {
-    fixture.history.pushState({}, '', '/chat/two');
-    allowed = false;
-    fixture.history.back();
-    await Promise.resolve();
-    await Promise.resolve();
-    assert.equal(fixture.target.location.href, 'http://localhost/chat/two');
-    assert.deepEqual(laterListenerIndexes, [1]);
-  } finally {
-    uninstall();
-    fixture.restore();
-  }
-});
-
-test('Next Router push is rejected before the router commits and approval is consumed once', () => {
-  const fixture = installWindow();
-  let routerCalls = 0;
-  let confirmCalls = 0;
-  let allowed = false;
-  const router = {
-    push(_href: string) {
-      routerCalls += 1;
-      fixture.history.pushState({}, '', _href);
-    },
-    replace(_href: string) {
-      routerCalls += 1;
-      fixture.history.replaceState({}, '', _href);
-    },
-  };
-  fixture.target.next = { router };
-  const uninstall = installWorkspaceNavigationGuard(() => {
-    confirmCalls += 1;
-    return allowed;
-  });
-  try {
-    router.push('/settings');
-    assert.equal(routerCalls, 0);
-    assert.equal(confirmCalls, 1);
-    assert.equal(fixture.target.location.href, 'http://localhost/chat/one');
-
-    allowed = true;
-    router.push('/settings');
-    assert.equal(routerCalls, 1);
-    assert.equal(confirmCalls, 2, 'HistoryUpdater must consume the approval without confirming twice');
-    assert.equal(fixture.target.location.href, 'http://localhost/settings');
-
-    allowed = false;
-    router.replace('/chat/other');
-    assert.equal(routerCalls, 1);
-    assert.equal(confirmCalls, 3);
-    assert.equal(fixture.target.location.href, 'http://localhost/settings');
-  } finally {
-    uninstall();
-    fixture.restore();
-  }
-});
-
-test('caller-confirmed router navigation consumes a one-shot preapproval', () => {
-  const fixture = installWindow();
-  let routerCalls = 0;
-  let confirmCalls = 0;
-  let allowed = false;
-  const router = {
-    push(href: string) {
-      routerCalls += 1;
-      fixture.history.pushState({}, '', href);
-    },
-    replace(href: string) {
-      routerCalls += 1;
-      fixture.history.replaceState({}, '', href);
-    },
-  };
-  fixture.target.next = { router };
-  const confirm = () => {
-    confirmCalls += 1;
-    return allowed;
-  };
-  const uninstall = installWorkspaceNavigationGuard(confirm);
-  try {
-    allowed = true;
-    assert.equal(confirm(), true);
-    approveNextWorkspaceNavigation();
-    allowed = false;
-
-    router.push('/settings');
-    assert.equal(routerCalls, 1);
-    assert.equal(confirmCalls, 1, 'guarded router must not prompt again after caller confirmation');
-    assert.equal(fixture.target.location.href, 'http://localhost/settings');
   } finally {
     uninstall();
     fixture.restore();
@@ -273,7 +162,7 @@ test('Navigation API traversal confirmation is not repeated by popstate', () => 
   }
 });
 
-test('pre-guard Forward is reversed without the Navigation API', async () => {
+test('pre-guard Forward is reversed without the Navigation API and entries stay intact', async () => {
   const fixture = installWindow([
     { state: { __NA: true }, url: 'http://localhost/chat/one' },
     { state: { __NA: true }, url: 'http://localhost/chat/two' },
@@ -287,30 +176,58 @@ test('pre-guard Forward is reversed without the Navigation API', async () => {
     await Promise.resolve();
     await Promise.resolve();
     assert.equal(fixture.target.location.href, 'http://localhost/chat/two');
+    assert.deepEqual(fixture.history.snapshot().map(entry => entry.url), [
+      'http://localhost/chat/one',
+      'http://localhost/chat/two',
+      'http://localhost/chat/three',
+    ]);
   } finally {
     uninstall();
     fixture.restore();
   }
 });
 
-test('pre-guard browser traversal without a direction hint restores the known entry in place', () => {
+test('directionless pre-guard traversal is allowed without rewriting any history entry', () => {
   const fixture = installWindow([
     { state: { __NA: true }, url: 'http://localhost/chat/one' },
     { state: { __NA: true }, url: 'http://localhost/chat/two' },
     { state: { __NA: true }, url: 'http://localhost/chat/three' },
   ], 1);
-  const allowed = false;
-  const uninstall = installWorkspaceNavigationGuard(() => allowed);
+  let confirmCalls = 0;
+  const uninstall = installWorkspaceNavigationGuard(() => { confirmCalls += 1; return false; });
   try {
+    const before = fixture.history.snapshot();
     fixture.history.dispatchPopStateTo(2);
-    assert.equal(fixture.target.location.href, 'http://localhost/chat/two');
+    assert.equal(fixture.target.location.href, 'http://localhost/chat/three');
+    assert.deepEqual(fixture.history.snapshot(), before);
+    assert.equal(confirmCalls, 0, 'do not prompt when rejection cannot be honored safely');
   } finally {
     uninstall();
     fixture.restore();
   }
 });
 
-test('central navigation guard warns before unload only when discard is rejected', () => {
+test('HMR reinstall disposes the prior generation and restores original descriptors', () => {
+  const fixture = installWindow();
+  const originalDescriptor = Object.getOwnPropertyDescriptor(fixture.history, 'pushState');
+  const disposeFirst = installWorkspaceNavigationGuard(() => true);
+  const firstWrapper = fixture.history.pushState;
+  const disposeSecond = installWorkspaceNavigationGuard(() => true);
+  const secondWrapper = fixture.history.pushState;
+
+  assert.notEqual(firstWrapper, secondWrapper);
+  disposeFirst();
+  assert.equal(fixture.history.pushState, secondWrapper, 'stale cleanup must not remove the new generation');
+  fixture.history.pushState({}, '', '/chat/two');
+  assert.equal(fixture.target.location.href, 'http://localhost/chat/two');
+
+  disposeSecond();
+  assert.deepEqual(Object.getOwnPropertyDescriptor(fixture.history, 'pushState'), originalDescriptor);
+  assert.equal(fixture.history.pushState, FakeHistory.prototype.pushState);
+  fixture.restore();
+});
+
+test('history guard warns before unload only when discard is rejected', () => {
   const fixture = installWindow();
   let allowed = false;
   const uninstall = installWorkspaceNavigationGuard(() => allowed);

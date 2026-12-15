@@ -18,7 +18,7 @@ const panel: PanelContextValue = {
   workingDirectory: '', setWorkingDirectory: noop, workspaceDirectory: '', setWorkspaceDirectory: noop,
   sessionId: '', setSessionId: noop, sessionTitle: '', setSessionTitle: noop,
   streamingSessionId: '', setStreamingSessionId: noop, pendingApprovalSessionId: '', setPendingApprovalSessionId: noop,
-  confirmPreviewNavigation: () => true, isUserBound: false, setIsUserBound: noop,
+  isUserBound: false, setIsUserBound: noop,
   resolveBaseDir: () => undefined,
 };
 const i18n = { locale: 'en' as const, setLocale: noop, t: (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) => translate('en', key, params) };

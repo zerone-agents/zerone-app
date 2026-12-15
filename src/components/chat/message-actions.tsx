@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
+import { useAppRouter } from '@/hooks/useAppRouter';
 import { notifySessionCreated } from '@/lib/session-list-events';
 import { Button } from "@/components/ui/button";
 import { Copy, Check, Rewind, SpinnerGap, ThumbsUp, ThumbsDown, GitFork } from "@/components/ui/icon";
@@ -117,7 +117,7 @@ export function ForkButton({
   source: MessageIdentity;
 }) {
   const { t } = useTranslation();
-  const router = useRouter();
+  const router = useAppRouter();
   const [state, setState] = useState<'idle' | 'loading'>('idle');
 
   const handleFork = useCallback(async () => {

@@ -21,7 +21,6 @@ export interface PanelContextValue {
   setStreamingSessionId: (id: string) => void;
   pendingApprovalSessionId: string;
   setPendingApprovalSessionId: (id: string) => void;
-  confirmPreviewNavigation: () => boolean;
   isUserBound: boolean;
   setIsUserBound: (bound: boolean) => void;
   resolveBaseDir: (filePath: string) => string | undefined;

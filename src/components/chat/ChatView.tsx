@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useCallback, useEffect, useRef, type ReactNode } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
+import { useAppRouter } from '@/hooks/useAppRouter';
 import { motion, useReducedMotion } from 'motion/react';
 import type { Message, MessagesResponse, SessionStreamSnapshot } from '@/types';
 import { MessageList } from './MessageList';
@@ -67,7 +68,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
   const { isElectron, openNativePicker } = useNativeFolderPicker();
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
   const searchParams = useSearchParams();
-  const router = useRouter();
+  const router = useAppRouter();
   const { update: updateLastConversationConfig } = useLastConversationConfig();
 
   const prefill = searchParams.get('prefill') || undefined;

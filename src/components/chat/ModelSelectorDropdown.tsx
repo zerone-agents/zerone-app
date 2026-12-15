@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState, useEffect, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
+import { useAppRouter } from '@/hooks/useAppRouter';
 import { CaretDown, Gear } from '@/components/ui/icon';
 import { cn } from '@/lib/utils';
 import { isContextOverflowRisk } from '@/lib/model-switch-guard';
@@ -73,7 +73,7 @@ export function ModelSelectorDropdown({
   onDisplayNameResolved,
 }: ModelSelectorDropdownProps) {
   const { t } = useTranslation();
-  const router = useRouter();
+  const router = useAppRouter();
   const isZh = t('nav.settings') === '设置';
   const modelMenuRef = useRef<HTMLDivElement>(null);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);

@@ -993,7 +993,7 @@ test.describe('Right workspace file Tab regressions @workspace', () => {
     await expect(panel.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
   });
 
-  test('Next Router push to a valid route is cancelled before Settings renders when a file Tab is dirty', async ({ page }) => {
+  test('Settings navigation is cancelled before the route renders when a file Tab is dirty', async ({ page }) => {
     await seedWorkspace(page);
     await page.evaluate(({ key, snapshot }) => {
       localStorage.setItem(key, JSON.stringify(snapshot));
@@ -1013,27 +1013,55 @@ test.describe('Right workspace file Tab regressions @workspace', () => {
     const panel = visiblePanel(page);
     await openSourceEditor(panel);
     const editor = panel.locator('.cm-content');
-    await replaceEditorText(editor, 'must survive Next Router cancellation');
+    await replaceEditorText(editor, 'must survive Settings cancellation');
 
     const pageErrors: string[] = [];
     page.on('pageerror', error => pageErrors.push(error.message));
     page.once('dialog', dialog => dialog.dismiss());
-    await page.evaluate(() => {
-      const router = (window as unknown as {
-        next?: { router?: { push: (href: string) => void } };
-      }).next?.router;
-      router?.push('/settings');
-    });
-    await page.waitForTimeout(500);
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
 
     expect(pageErrors).toEqual([]);
     await expect(page).toHaveURL(new RegExp(`/chat/${SESSION_ID}$`));
     await expect(editor).toBeVisible();
-    await expect(editor).toHaveText('must survive Next Router cancellation');
+    await expect(editor).toHaveText('must survive Settings cancellation');
     await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toHaveCount(0);
   });
 
-  test('accepted Next Router navigation confirms once and commits Settings', async ({ page }) => {
+  test('accepted Settings navigation confirms once and commits the route', async ({ page }) => {
+    await seedWorkspace(page);
+    await page.evaluate(({ key, snapshot }) => {
+      localStorage.setItem(key, JSON.stringify(snapshot));
+    }, {
+      key: WORKSPACE_KEY,
+      snapshot: {
+        version: 1,
+        open: true,
+        tabs: [fileTab('file', '/repo/alpha.txt')],
+        activeTabId: 'file',
+        width: 640,
+        fileTreeWidth: 240,
+      },
+    });
+    await page.reload();
+    await waitForPageReady(page);
+    await page.request.get('/settings', { timeout: 60_000 });
+    const panel = visiblePanel(page);
+    await openSourceEditor(panel);
+    await replaceEditorText(panel.locator('.cm-content'), 'discard after confirmation');
+
+    let dialogCount = 0;
+    page.on('dialog', dialog => {
+      dialogCount += 1;
+      void dialog.accept();
+    });
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+
+    await expect(page).toHaveURL(/\/settings$/);
+    await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible({ timeout: 15_000 });
+    expect(dialogCount).toBe(1);
+  });
+
+  test('internal Link click confirms once and keeps the dirty editor when rejected', async ({ page }) => {
     await seedWorkspace(page);
     await page.evaluate(({ key, snapshot }) => {
       localStorage.setItem(key, JSON.stringify(snapshot));
@@ -1052,22 +1080,22 @@ test.describe('Right workspace file Tab regressions @workspace', () => {
     await waitForPageReady(page);
     const panel = visiblePanel(page);
     await openSourceEditor(panel);
-    await replaceEditorText(panel.locator('.cm-content'), 'discard after confirmation');
+    const editor = panel.locator('.cm-content');
+    await replaceEditorText(editor, 'must survive Link rejection');
 
+    await page.getByRole('button', { name: 'Tools', exact: true }).click();
+    const memoryLink = page.locator('a[href="/memory"]');
+    await expect(memoryLink).toBeVisible();
     let dialogCount = 0;
     page.on('dialog', dialog => {
       dialogCount += 1;
-      void dialog.accept();
+      void dialog.dismiss();
     });
-    await page.evaluate(() => {
-      const router = (window as unknown as {
-        next?: { router?: { push: (href: string) => void } };
-      }).next?.router;
-      router?.push('/settings');
-    });
+    await memoryLink.click();
 
-    await expect(page).toHaveURL(/\/settings$/);
-    await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/chat/${SESSION_ID}$`));
+    await expect(editor).toBeVisible();
+    await expect(editor).toHaveText('must survive Link rejection');
     expect(dialogCount).toBe(1);
   });
 

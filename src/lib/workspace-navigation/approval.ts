@@ -1,0 +1,88 @@
+export type NavigationOperation = 'push' | 'replace';
+
+export interface NavigationIntent {
+  operation: NavigationOperation;
+  url?: string;
+  pathPrefix?: string;
+}
+
+export interface NavigationApproval {
+  readonly id: symbol;
+  readonly operation: NavigationOperation;
+  readonly url: string | null;
+  readonly pathPrefix: string | null;
+  consumed: boolean;
+}
+
+export interface NavigationApprovalRegistry {
+  issue: (intent: NavigationIntent, currentUrl: string) => NavigationApproval;
+  consume: (
+    approval: NavigationApproval,
+    targetUrl: string,
+    operation: NavigationOperation,
+    currentUrl: string,
+  ) => boolean;
+}
+
+function resolveUrl(url: string, currentUrl: string): string {
+  return new URL(url, currentUrl).href;
+}
+
+function normalizePathname(pathname: string): string {
+  if (pathname === '/') return '/';
+  return pathname.replace(/\/+$/, '');
+}
+
+function normalizeSearch(search: string): string {
+  const params = new URLSearchParams(search);
+  params.sort();
+  return params.toString();
+}
+
+export function navigationUrlKey(url: string, currentUrl: string): string {
+  const resolved = new URL(resolveUrl(url, currentUrl));
+  return `${resolved.origin}${normalizePathname(resolved.pathname)}?${normalizeSearch(resolved.search)}`;
+}
+
+function sameDestination(left: string, right: string, currentUrl: string): boolean {
+  return navigationUrlKey(left, currentUrl) === navigationUrlKey(right, currentUrl);
+}
+
+function matchesIntent(
+  approval: NavigationApproval,
+  targetUrl: string,
+  operation: NavigationOperation,
+  currentUrl: string,
+): boolean {
+  if (approval.consumed || approval.operation !== operation) return false;
+  if (approval.url) return sameDestination(approval.url, targetUrl, currentUrl);
+  if (!approval.pathPrefix) return false;
+  const target = new URL(resolveUrl(targetUrl, currentUrl));
+  const prefix = new URL(resolveUrl(approval.pathPrefix, currentUrl));
+  return target.origin === prefix.origin
+    && normalizePathname(target.pathname).startsWith(`${normalizePathname(prefix.pathname)}/`);
+}
+
+/** One-shot, caller-owned approvals that survive async work and match route intent. */
+export function createNavigationApprovalRegistry(): NavigationApprovalRegistry {
+  const approvals = new WeakSet<NavigationApproval>();
+  return {
+    issue(intent, currentUrl) {
+      if (!intent.url && !intent.pathPrefix) throw new Error('Navigation intent requires a URL or path prefix');
+      const approval: NavigationApproval = {
+        id: Symbol('workspace-navigation-approval'),
+        operation: intent.operation,
+        url: intent.url ? resolveUrl(intent.url, currentUrl) : null,
+        pathPrefix: intent.pathPrefix ? resolveUrl(intent.pathPrefix, currentUrl) : null,
+        consumed: false,
+      };
+      approvals.add(approval);
+      return approval;
+    },
+    consume(approval, targetUrl, operation, currentUrl) {
+      if (!approvals.has(approval) || !matchesIntent(approval, targetUrl, operation, currentUrl)) return false;
+      approval.consumed = true;
+      return true;
+    },
+  };
+}

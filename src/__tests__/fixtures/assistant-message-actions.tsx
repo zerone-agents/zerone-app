@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
-import { AppRouterContext, type AppRouterInstance } from 'next/dist/shared/lib/app-router-context.shared-runtime';
+import { AppRouterProvider } from '../../hooks/useAppRouter';
+import type { AppRouter } from '../../lib/workspace-navigation/router-facade';
 import { MessageList } from '../../components/chat/MessageList';
 import { I18nContext } from '../../components/layout/I18nProvider';
 import { translate, type Locale } from '../../i18n';
@@ -29,13 +30,18 @@ const liveBlocks: StreamingBlock[] = [
   { id: 'live-answer', type: 'text', content: 'Live assistant answer', isStreaming: true },
 ];
 const noop = () => {};
-const router: AppRouterInstance = {
-  back: noop, forward: noop, refresh: noop, push: noop, replace: noop, prefetch: noop,
-  bfcacheId: 'fixture',
+const router: AppRouter = {
+  back: noop,
+  forward: noop,
+  refresh: noop,
+  push: () => true,
+  replace: () => true,
+  prefetch: noop,
+  confirm: () => null,
 };
 
 createRoot(document.getElementById('root')!).render(
-  <AppRouterContext.Provider value={router}>
+  <AppRouterProvider router={router}>
     <I18nContext.Provider value={{ locale, setLocale: noop, t: (key, values) => translate(locale, key, values) }}>
       <main style={{ display: 'flex', width: 840, height: 600 }}>
         <MessageList
@@ -47,5 +53,5 @@ createRoot(document.getElementById('root')!).render(
         />
       </main>
     </I18nContext.Provider>
-  </AppRouterContext.Provider>,
+  </AppRouterProvider>,
 );

@@ -522,10 +522,14 @@ interface FileTabPreviewProps {
 
 - 文件路径失效：保留 Tag，显示不可用状态，不自动关闭。
 - 未保存修改：切换文件、关闭对应 Tab 或离开会话前沿用对应 guard。
-- 导航守卫在模块加载期包装 Next.js 公开 `router.push / replace`，早于子组件 `useRouter()` 缓存方法；Link 点击由 window capture 在 Next handler 前确认。拒绝时不得进入 router commit，不得向路由层抛异常。
-- 调用方已确认的导航通过一次性 microtask 令牌放行，guarded router 与后续 `HistoryUpdater` 不得重复确认。
+- 应用内路由导航统一经过 `AppRouter` facade；facade 在调用 Next Router 前确认，拒绝时不进入 router commit，不向路由层抛异常，也不读取或修改 `window.next.router` 调试全局。
+- 内部链接统一使用 `AppLink`，与 `router.push / replace` 走同一确认边界；不使用全局 click capture，避免 Link 二次确认。
+- 异步动作（创建会话、归档当前会话）先取得绑定目标 URL/路径前缀与操作类型的 approval record，等待完成后由 facade 消费；record 不按 microtask 过期，URL 匹配允许尾斜杠、查询参数顺序与 hash 等规范化差异。
+- `HistoryUpdater` 阶段的 `pushState / replaceState` 只做历史索引标记与追踪，不再作为确认边界，避免 URL 已提交而 UI 被拒绝造成 desync。
 - Back/Forward 优先通过 Navigation API 取消，并把本次批准索引/URL 传递给后续 `popstate`，避免二次确认。
-- 不支持 Navigation API 时优先使用带索引或方向提示的 `popstate` 逆转，覆盖守卫安装前创建的历史条目；浏览器按钮没有方向提示时不猜测 Forward，而是把当前条目恢复为已知 URL/state。
+- 不支持 Navigation API 时，仅在有可靠索引或方向提示时逆转 `popstate`，覆盖守卫安装前创建的历史条目和程序化 `history.back / forward / go`。
+- 无 Navigation API、无可靠索引且无方向提示时，History API 无法非破坏性逆转；此时明确允许 traversal，不重写目标条目、不弹无法兑现的拒绝确认。Electron/Chromium 的 Navigation API 路径仍完整取消 dirty traversal。
+- 历史守卫安装器持有显式生命周期：新安装先 dispose 旧代际，cleanup 恢复原 property descriptor；HMR 旧 cleanup 不得移除新代际 wrapper。
 - 终端创建失败：显示错误和重试按钮，不留下半连接状态。
 - PTY/xterm 前置能力不可用或主进程原生模块加载失败：隐藏终端入口，不创建终端 Tag。
 - 终端退出：保留同一 Tag 和标题，显示退出状态；用户可重新创建时重置该 Tab 的运行时 registry 并生成新的 terminal ID。
@@ -558,6 +562,11 @@ interface FileTabPreviewProps {
 - 持久化写失败不改变内存状态。
 - 旧文件树和旧预览 key 被一次性移除，不迁移到新快照。
 - 恢复快照后，新建同类 Tag 使用现存最大序号加一，不复用已删除序号。
+- Router facade 拒绝时 Next Router 不被调用；异步 approval 等待后仍只确认一次。
+- approval 绑定目标 URL/操作类型，canonical URL 匹配与错误目标回退确认。
+- Navigation API traversal 批准后 `popstate` 不重复确认。
+- 无方向提示的历史 traversal 不调用 `replaceState`，完整 entries 保持不变。
+- HMR 重新安装只保留一代历史 wrapper，旧 cleanup 不影响新代际，最终恢复原 property descriptor。
 
 ### 组件测试
 

@@ -12,13 +12,13 @@ test.beforeAll(async () => {
     plugins: [{ name: 'isolate-sidebar-shell', setup(builder) {
       // Keep the real list, rows, project headers, sorting, and stream store.
       // Only replace Next navigation and the surrounding application's contexts.
-      builder.onResolve({ filter: /^(next\/navigation|next\/link|@\/hooks\/usePanel)$/ }, args => ({ path: args.path, namespace: 'sidebar-shell' }));
+      builder.onResolve({ filter: /^(next\/navigation|@\/hooks\/usePanel|@\/hooks\/useAppRouter)$/ }, args => ({ path: args.path, namespace: 'sidebar-shell' }));
       builder.onLoad({ filter: /.*/, namespace: 'sidebar-shell' }, args => ({
         loader: 'jsx', resolveDir: process.cwd(), contents: args.path === 'next/navigation'
-          ? `export const usePathname = () => '/chat/unrelated'; export const useRouter = () => ({ push() {} });`
-          : args.path === 'next/link'
-            ? `export default function Link({ children, href, ...props }) { return <a href={href} {...props}>{children}</a>; }`
-            : `const empty = new Set(); export const usePanel = () => ({ streamingSessionId: '', pendingApprovalSessionId: '', confirmPreviewNavigation: () => true });
+          ? `export const usePathname = () => '/chat/unrelated';`
+          : args.path === '@/hooks/useAppRouter'
+            ? `export const useAppRouter = () => ({ push: () => true, confirm: () => null });`
+            : `const empty = new Set(); export const usePanel = () => ({ streamingSessionId: '', pendingApprovalSessionId: '' });
               export const useStreaming = () => ({ activeStreamingSessions: empty, pendingApprovalSessionIds: empty, completedSessions: empty, markSessionRead() {} });`,
       }));
     } }],

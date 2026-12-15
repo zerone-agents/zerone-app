@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 import { createElement, useEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-import { AppRouterContext, type AppRouterInstance } from 'next/dist/shared/lib/app-router-context.shared-runtime';
+import { AppRouterContext } from '../../hooks/useAppRouter';
+import type { AppRouter } from '../../lib/workspace-navigation/router-facade';
 import { I18nContext } from '../../components/layout/I18nProvider';
 import { useSessionNotifications } from '../../hooks/useSessionNotifications';
 import { getStreamRegistry } from '../../lib/stream-registry';
@@ -15,7 +16,15 @@ import type { AgentRuntimeEvent } from '../../types';
 const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
 const originalFetch = globalThis.fetch;
 const noop = () => {};
-const router: AppRouterInstance = { back: noop, forward: noop, refresh: noop, push: noop, replace: noop, prefetch: noop, bfcacheId: 'test' };
+const router: AppRouter = {
+  back: noop,
+  forward: noop,
+  refresh: noop,
+  push: () => true,
+  replace: () => true,
+  prefetch: noop,
+  confirm: () => null,
+};
 const nativeNotifications: Array<{ title: string; body: string; sessionId: string }> = [];
 
 beforeEach(() => {

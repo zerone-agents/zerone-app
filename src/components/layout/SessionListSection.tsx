@@ -1,6 +1,7 @@
 "use client";
 
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
+import { useAppRouter } from '@/hooks/useAppRouter';
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -36,9 +37,9 @@ interface SessionListSectionProps {
 
 export function SessionListSection({ onSessionSelected }: SessionListSectionProps) {
   const pathname = usePathname();
-  const router = useRouter();
+  const router = useAppRouter();
   const reduceMotion = useReducedMotion();
-  const { streamingSessionId, pendingApprovalSessionId, confirmPreviewNavigation } = usePanel();
+  const { streamingSessionId, pendingApprovalSessionId } = usePanel();
   const { activeStreamingSessions, pendingApprovalSessionIds, completedSessions, markSessionRead } = useStreaming();
   const { t } = useTranslation();
   const {
@@ -113,7 +114,8 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
   }, []);
 
   const createSessionInProject = useCallback(async (path: string) => {
-    if (!confirmPreviewNavigation()) return;
+    const approval = router.confirm({ operation: 'push', pathPrefix: '/chat/' });
+    if (!approval) return;
     try {
       const recentConfig = lastConfig ?? (
         lastConfigLoaded ? undefined : await loadLastConversationConfig()
@@ -152,11 +154,11 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
           permissionProfile: request.permission_profile,
         });
         window.dispatchEvent(new CustomEvent("session-created", { detail: { workingDirectory: path } }));
-        router.push(`/chat/${data.session.id}`);
+        router.push(`/chat/${data.session.id}`, { approval });
       }
     } catch {
     }
-  }, [lastConfig, lastConfigLoaded, router, updateLastConfig, confirmPreviewNavigation]);
+  }, [lastConfig, lastConfigLoaded, router, updateLastConfig]);
 
   const handleFolderSelect = useCallback(async (path: string) => {
     await createSessionInProject(path);
@@ -272,7 +274,11 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
   const handleArchiveSession = async (e: React.MouseEvent, sessionId: string) => {
     e.preventDefault();
     e.stopPropagation();
-    if (pathname === `/chat/${sessionId}` && !confirmPreviewNavigation()) return;
+    const destination = pathname === `/chat/${sessionId}`
+      ? getArchiveDestination(sessionId, sessions)
+      : null;
+    const approval = destination ? router.confirm({ operation: 'push', url: destination }) : null;
+    if (destination && !approval) return;
     setArchivingSession(sessionId);
     try {
       const res = await fetch(`/api/chat/sessions/${sessionId}`, {
@@ -283,8 +289,8 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
       if (res.ok) {
         const remaining = sessions.filter(s => s.id !== sessionId);
         setSessions(remaining);
-        if (pathname === `/chat/${sessionId}`) {
-          router.push(getArchiveDestination(sessionId, sessions));
+        if (destination) {
+          router.push(destination, { approval: approval ?? undefined });
         }
         notifySessionArchived(sessionId);
         clearQueue(sessionId);
@@ -380,10 +386,8 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
           onArchive={handleArchiveSession}
           onTogglePin={handleTogglePin}
           onNavigate={() => {
-            if (!isActive && !confirmPreviewNavigation()) return false;
             markSessionRead(session.id);
             handleSessionNavigate();
-            return true;
           }}
         />
       </motion.div>

@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import { AppLink } from '@/components/layout/AppLink';
 import { WarningCircle } from '@/components/ui/icon';
 import { useTranslation } from '@/hooks/useTranslation';
 import { getChatErrorPresentation } from '@/lib/chat-error-display';
@@ -15,9 +15,9 @@ export function ChatErrorMessage({ content }: { content: string }) {
       <div className="min-w-0">
         <span className="whitespace-pre-wrap break-words">{presentation.text}</span>
         {presentation.providerDiagnostics && (
-          <Link href="/settings#providers" className="mt-2 block underline underline-offset-2">
+          <AppLink href="/settings#providers" className="mt-2 block underline underline-offset-2">
             {t('chat.error.providerDiagnosticsLabel')}
-          </Link>
+          </AppLink>
         )}
       </div>
     </div>

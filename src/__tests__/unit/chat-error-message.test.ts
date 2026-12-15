@@ -3,6 +3,8 @@ import { afterEach, beforeEach, test } from 'node:test';
 import { createElement } from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { ChatErrorMessage } from '../../components/chat/ChatErrorMessage';
+import { AppRouterProvider } from '../../hooks/useAppRouter';
+import type { AppRouter } from '../../lib/workspace-navigation/router-facade';
 import { I18nContext } from '../../components/layout/I18nProvider';
 import { translate, type Locale } from '../../i18n';
 import { getStreamErrorContent } from '../../lib/stream-error-content';
@@ -10,6 +12,16 @@ import { formatChatError } from '../../lib/chat-error-display';
 
 const originalActEnvironment = Object.getOwnPropertyDescriptor(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
 const originalSelf = Object.getOwnPropertyDescriptor(globalThis, 'self');
+const noop = () => {};
+const router: AppRouter = {
+  back: noop,
+  forward: noop,
+  refresh: noop,
+  push: () => true,
+  replace: () => true,
+  prefetch: noop,
+  confirm: () => null,
+};
 
 beforeEach(() => {
   Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true });
@@ -25,9 +37,9 @@ afterEach(() => {
 });
 
 function localizedErrors(locale: Locale, ...contents: string[]) {
-  return createElement(I18nContext.Provider, {
+  return createElement(AppRouterProvider, { router }, createElement(I18nContext.Provider, {
     value: { locale, setLocale: () => {}, t: (key, params) => translate(locale, key, params) },
-  }, ...contents.map((content, index) => createElement(ChatErrorMessage, { key: index, content })));
+  }, ...contents.map((content, index) => createElement(ChatErrorMessage, { key: index, content }))));
 }
 
 function textContent(node: ReactTestInstance): string {
