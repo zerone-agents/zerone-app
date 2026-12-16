@@ -23,8 +23,9 @@ test('afterSign signs every packaged node-pty spawn-helper before the outer app'
   const appOutDir = path.join(tempRoot, 'mac-arm64');
   const appPath = path.join(appOutDir, 'Zerone.app');
   const helpers = [
-    path.join(appPath, 'Contents', 'Resources', 'app.asar.unpacked', 'node_modules', 'node-pty', 'prebuilds', 'darwin-arm64', 'spawn-helper'),
     path.join(appPath, 'Contents', 'Resources', 'node_modules', 'node-pty', 'build', 'Release', 'spawn-helper'),
+    path.join(appPath, 'Contents', 'Resources', 'node_modules', 'node-pty', 'prebuilds', 'darwin-arm64', 'spawn-helper'),
+    path.join(appPath, 'Contents', 'Resources', 'node_modules', 'node-pty', 'prebuilds', 'darwin-x64', 'spawn-helper'),
   ];
   for (const helper of helpers) {
     fs.mkdirSync(path.dirname(helper), { recursive: true });
@@ -63,5 +64,6 @@ test('afterSign signs every packaged node-pty spawn-helper before the outer app'
     const helperSignIndex = signCommands.findIndex((command) => command.endsWith(`"${helper}"`));
     assert.notEqual(helperSignIndex, -1, `missing release signing command for ${helper}`);
     assert.ok(helperSignIndex < appSignIndex, 'spawn-helper must be signed before the outer app');
+    assert.match(signCommands[helperSignIndex], /--options runtime/, 'spawn-helper must enable hardened runtime');
   }
 });

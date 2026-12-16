@@ -174,7 +174,7 @@ module.exports = async function afterSign(context) {
   // Step 1: Sign all native binaries and extensionless node-pty spawn helpers.
   const nativeBinaries = collectFiles(contentsPath, ['.node', '.dylib', '.so'], ['spawn-helper']);
   for (const bin of nativeBinaries) {
-    doSign(bin);
+    doSign(bin, { runtime: path.basename(bin) === 'spawn-helper' });
   }
   if (nativeBinaries.length > 0) {
     console.log(`[afterSign]   Signed ${nativeBinaries.length} native binaries (.node/.dylib/.so/spawn-helper)`);
