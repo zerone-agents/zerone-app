@@ -18,6 +18,8 @@ import { SettingsCard } from "@/components/patterns/SettingsCard";
 import { formatRelativeTime } from "@/components/layout/chat-list-utils";
 import { useTranslation } from "@/hooks/useTranslation";
 import { notifySessionListChanged, subscribeToSessionArchived } from "@/lib/session-list-events";
+import { removeWorkspaceSnapshot, removeWorkspaceSnapshots } from "@/lib/workspace/snapshot";
+import { evictRightWorkspaceSession } from "@/hooks/useRightWorkspace";
 import type { ChatSession } from "@/types";
 
 const ARCHIVE_PAGE_SIZE = 50;
@@ -106,6 +108,8 @@ export function ArchiveSection() {
       const response = await fetch(`/api/chat/sessions/${sessionId}`, { method: "DELETE" });
       if (response.ok) {
         setSessions((current) => current.filter((session) => session.id !== sessionId));
+        removeWorkspaceSnapshot(sessionId);
+        evictRightWorkspaceSession(sessionId);
         setDeleteTarget(null);
       } else {
         setBulkDeleteError(t("sessions.bulkDeleteError"));
@@ -157,6 +161,12 @@ export function ArchiveSection() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ excludeIds: [...excludedSessionIds] }),
         });
+        const result = await response.json().catch(() => ({})) as { deletedSessionIds?: unknown };
+        const deletedSessionIds = Array.isArray(result.deletedSessionIds)
+          ? result.deletedSessionIds.filter((id): id is string => typeof id === 'string')
+          : [];
+        removeWorkspaceSnapshots(deletedSessionIds);
+        for (const sessionId of deletedSessionIds) evictRightWorkspaceSession(sessionId);
         if (!response.ok) throw new Error('Failed to delete archived sessions');
         setPage(1);
         await loadSessions(1);
@@ -172,6 +182,8 @@ export function ArchiveSection() {
         }
       }));
       const deleted = new Set(results.filter((result) => result.deleted).map((result) => result.id));
+      removeWorkspaceSnapshots(deleted);
+      for (const sessionId of deleted) evictRightWorkspaceSession(sessionId);
 
       setSessions((current) => current.filter((session) => !deleted.has(session.id)));
       setSelectedSessionIds((current) => new Set([...current].filter((id) => !deleted.has(id))));

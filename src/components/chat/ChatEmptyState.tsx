@@ -3,7 +3,7 @@
 import { Button } from '@/components/ui/button';
 import { EnvironmentSetupBanner } from '@/components/chat/EnvironmentSetupBanner';
 import { useTranslation } from '@/hooks/useTranslation';
-import { useRouter } from 'next/navigation';
+import { useAppRouter } from '@/hooks/useAppRouter';
 
 interface ChatEmptyStateProps {
   hasDirectory: boolean;
@@ -22,7 +22,7 @@ export function ChatEmptyState({
   onEnvironmentSetupVisibilityChange,
 }: ChatEmptyStateProps) {
   const { t } = useTranslation();
-  const router = useRouter();
+  const router = useAppRouter();
 
   if (hasDirectory && hasProvider) {
     return (

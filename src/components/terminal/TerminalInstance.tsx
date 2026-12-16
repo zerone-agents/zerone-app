@@ -3,10 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Terminal as XTerm, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
-import { Button } from "@/components/ui/button";
 import { useTheme } from "@/components/layout/ThemeProvider";
 import type { TerminalController } from "@/hooks/useTerminal";
-import { useTranslation } from "@/hooks/useTranslation";
 
 interface TerminalInstanceProps {
   terminal: TerminalController;
@@ -28,14 +26,11 @@ const LIGHT_THEME: ITheme = {
 
 export function TerminalInstance({ terminal, active }: TerminalInstanceProps) {
   const { resolvedTheme } = useTheme();
-  const { t } = useTranslation();
-  const { available, connected, exited, error, create, write, resize, setOnData } = terminal;
+  const { available, connected, exited, create, write, resize, setOnData } = terminal;
   const containerRef = useRef<HTMLDivElement>(null);
   const xtermRef = useRef<XTerm | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
   const [xtermReady, setXtermReady] = useState(false);
-  const [createFailed, setCreateFailed] = useState(false);
-  const [retryAttempt, setRetryAttempt] = useState(0);
   const theme = resolvedTheme === "light" ? LIGHT_THEME : DARK_THEME;
 
   // PTY output belongs to the xterm buffer, not React state.
@@ -107,16 +102,14 @@ export function TerminalInstance({ terminal, active }: TerminalInstanceProps) {
   // Create the PTY only after xterm has opened in the visible, sized container.
   useEffect(() => {
     if (!active || !available || !xtermReady || connected || exited) return;
-    let cancelled = false;
     const xterm = xtermRef.current;
     const fitAddon = fitAddonRef.current;
     if (!xterm || !fitAddon) return;
     fitAddon.fit();
     create(xterm.cols, xterm.rows).catch(() => {
-      if (!cancelled) setCreateFailed(true);
+      // The owning Tab presents creation errors and controls retry.
     });
-    return () => { cancelled = true; };
-  }, [active, available, connected, create, exited, retryAttempt, xtermReady]);
+  }, [active, available, connected, create, exited, xtermReady]);
 
   useEffect(() => {
     if (active) xtermRef.current?.focus();
@@ -138,19 +131,6 @@ export function TerminalInstance({ terminal, active }: TerminalInstanceProps) {
         className="h-full w-full p-2"
         onClick={() => { if (active) xtermRef.current?.focus(); }}
       />
-      {(createFailed || error) && !connected && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background/95 p-4 text-sm text-muted-foreground">
-          <span role="alert">{t("terminal.createFailed")}</span>
-          {createFailed && (
-            <Button variant="outline" size="sm" onClick={() => {
-              setCreateFailed(false);
-              setRetryAttempt((attempt) => attempt + 1);
-            }}>
-              {t("terminal.retry")}
-            </Button>
-          )}
-        </div>
-      )}
     </div>
   );
 }

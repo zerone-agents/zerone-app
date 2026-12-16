@@ -134,6 +134,29 @@ test('permanently deletes an archived session through the route', async () => {
   assert.equal(getSession(session.id), undefined);
 });
 
+test('bulk deletion returns the archived session IDs that were purged', async () => {
+  const { POST } = await import('../../app/api/chat/sessions/bulk-delete/route');
+  const first = createSession('First archived');
+  const second = createSession('Second archived');
+  const excluded = createSession('Excluded archived');
+  updateSessionStatus(first.id, 'archived');
+  updateSessionStatus(second.id, 'archived');
+  updateSessionStatus(excluded.id, 'archived');
+
+  const response = await POST(makeRequest('http://localhost/api/chat/sessions/bulk-delete', {
+    method: 'POST',
+    body: JSON.stringify({ excludeIds: [excluded.id] }),
+  }));
+  const body = await response.json() as { deletedCount: number; deletedSessionIds: string[] };
+
+  assert.equal(response.status, 200);
+  assert.equal(body.deletedCount, 2);
+  assert.deepEqual(new Set(body.deletedSessionIds), new Set([first.id, second.id]));
+  assert.equal(getSession(first.id), undefined);
+  assert.equal(getSession(second.id), undefined);
+  assert.ok(getSession(excluded.id));
+});
+
 test('rejects permanent deletion of an active session', async () => {
   const { DELETE } = await import('../../app/api/chat/sessions/[id]/route');
   const session = createSession('Active');

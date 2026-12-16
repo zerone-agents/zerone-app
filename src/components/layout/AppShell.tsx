@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { useState, useEffect, useCallback, useMemo } from "react";
+import { usePathname } from "next/navigation";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { NavRail } from "./NavRail";
 import { PanelContext, StreamingContext } from "@/hooks/usePanel";
@@ -21,21 +21,35 @@ import { GlobalSessionSearch } from "@/components/search/GlobalSessionSearch";
 import { navigateToNewChat } from "@/lib/new-chat-navigation";
 import { LAST_ACTIVE_SESSION_KEY } from '@/lib/navigation-state';
 import { persistNavigationSettings } from '@/lib/navigation-state-client';
-import { mayChangePreview } from '@/lib/preview-discard';
+import { useRightWorkspace } from '@/hooks/useRightWorkspace';
+import { useWorkspaceNavigationGuard } from '@/hooks/useWorkspaceNavigationGuard';
+import { AppRouterProvider, useWorkspaceRouter } from '@/hooks/useAppRouter';
 
-
-const getPreviewOpenKey = (sid: string) => `zerone:preview-open:${sid}`;
-const getPreviewFileKey = (sid: string) => `zerone:preview-file:${sid}`;
+function SessionNotificationBridge({
+  activeSessionId,
+  onSessionRead,
+}: {
+  activeSessionId: string;
+  onSessionRead: (sessionId: string) => void;
+}) {
+  const { currentNotification, handleNavigate } = useSessionNotifications(activeSessionId, onSessionRead);
+  return (
+    <SessionNotification
+      notification={currentNotification}
+      onNavigate={handleNavigate}
+      onDismissed={() => {}}
+    />
+  );
+}
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const router = useRouter();
   const { t } = useTranslation();
-  const previewDiscardGuard = useRef<(() => boolean) | null>(null);
-  const setPreviewDiscardGuard = useCallback((guard: (() => boolean) | null) => {
-    previewDiscardGuard.current = guard;
-  }, []);
-  const confirmPreviewNavigation = useCallback(() => previewDiscardGuard.current?.() ?? true, []);
+  const [sessionId, setSessionId] = useState("");
+  const rightWorkspace = useRightWorkspace(sessionId);
+  const { toggleWorkspace, confirmNavigation } = rightWorkspace;
+  const router = useWorkspaceRouter(confirmNavigation);
+  useWorkspaceNavigationGuard(confirmNavigation);
 
   useEffect(() => {
     const match = pathname.match(/^\/chat\/([^/]+)$/);
@@ -83,22 +97,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }).catch(() => {});
   }, []);
 
-  const [fileTreeOpen, setFileTreeOpenRaw] = useState(() => {
-    if (typeof window === 'undefined') return false;
-    const saved = localStorage.getItem('zerone:file-tree-open');
-    return saved !== null ? saved === 'true' : false;
-  });
-  const setFileTreeOpen = useCallback((open: boolean) => {
-    setFileTreeOpenRaw(open);
-    localStorage.setItem('zerone:file-tree-open', String(open));
-  }, []);
-  const [previewOpen, setPreviewOpenRaw] = useState(false);
-  const [maxPreviewWidth, setMaxPreviewWidth] = useState(800);
   const [sidebarOverlayLocked, setSidebarOverlayLocked] = useState(false);
   const [sidebarOverlayVisible, setSidebarOverlayVisible] = useState(false);
   const [sidebarOverlayFading, setSidebarOverlayFading] = useState(false);
-  const [fileTreeOverlayVisible, setFileTreeOverlayVisible] = useState(false);
-  const [fileTreeOverlayLocked, setFileTreeOverlayLocked] = useState(false);
 
   useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
@@ -115,21 +116,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       if (key === 'n' && pathname !== '/preview') {
         event.preventDefault();
-        if (confirmPreviewNavigation()) navigateToNewChat(router);
+        navigateToNewChat(router);
         return;
       }
 
       if (key === 't' && isSpecificChatPage) {
         event.preventDefault();
-        setFileTreeOpen(!fileTreeOpen);
-        setFileTreeOverlayVisible(false);
-        setFileTreeOverlayLocked(false);
+        toggleWorkspace();
       }
     };
 
     window.addEventListener('keydown', handleShortcut, true);
     return () => window.removeEventListener('keydown', handleShortcut, true);
-  }, [chatListOpen, fileTreeOpen, isSpecificChatPage, pathname, router, setChatListOpen, setFileTreeOpen, confirmPreviewNavigation]);
+  }, [chatListOpen, isSpecificChatPage, pathname, router, setChatListOpen, toggleWorkspace]);
 
   useEffect(() => {
     if (chatListOpen) {
@@ -176,15 +175,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('sidebar-item-clicked', handler);
   }, []);
 
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem('zerone:preview-file');
-    }
-  }, []);
-
   const [workingDirectory, setWorkingDirectory] = useState("");
   const [workspaceDirectory, setWorkspaceDirectory] = useState("");
-  const [sessionId, setSessionId] = useState("");
   const [sessionTitle, setSessionTitle] = useState("");
   const [streamingSessionId, setStreamingSessionId] = useState("");
   const [pendingApprovalSessionId, setPendingApprovalSessionId] = useState("");
@@ -193,7 +185,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const effectiveSessionId = isSpecificChatPage ? sessionId : "";
 
   const { activeStreamingSessions, pendingApprovalSessionIds, completedSessions, markSessionRead } = useCronHandler(effectiveSessionId);
-  const { currentNotification, handleNavigate: handleNotificationNavigate } = useSessionNotifications(effectiveSessionId, markSessionRead);
   const effectiveStreamingSessionId = streamingSessionId && activeStreamingSessions.has(streamingSessionId)
     ? streamingSessionId
     : '';
@@ -203,78 +194,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       (window as unknown as { electronAPI?: { sync?: { start: () => void } } }).electronAPI!.sync!.start();
     }
   }, []);
-
-  const setPreviewOpen = useCallback((open: boolean) => {
-    if (!open && previewOpen && previewDiscardGuard.current && !previewDiscardGuard.current()) return;
-    setPreviewOpenRaw(open);
-    if (sessionId) {
-      localStorage.setItem(getPreviewOpenKey(sessionId), String(open));
-    }
-  }, [sessionId, previewOpen]);
-
-  const [previewFile, setPreviewFileRaw] = useState<string | null>(null);
-  const [previewMode, setPreviewModeRaw] = useState<"file" | "diff">("file");
-  const [previewRevision, setPreviewRevision] = useState<string | null>(null);
-
-  const setPreviewFile = useCallback((path: string | null, mode: "file" | "diff" = "file", revision: string | null = null) => {
-    if (!mayChangePreview(
-      { path: previewFile, mode: previewMode, revision: previewRevision },
-      { path, mode, revision },
-      previewDiscardGuard.current,
-    )) return false;
-    setPreviewModeRaw(mode);
-    setPreviewRevision(revision);
-    if (path && !revision && window.electronAPI?.preview?.isOpen?.()) {
-      const normalize = (p: string) => p.replace(/\\/g, '/');
-      const normalizedPath = normalize(path);
-      const dirs = [workingDirectory, workspaceDirectory].filter(Boolean);
-      let baseDir: string | undefined;
-      for (const dir of dirs) {
-        const normalizedDir = normalize(dir);
-        if (normalizedPath.startsWith(normalizedDir + '/') || normalizedPath === normalizedDir) {
-          baseDir = dir;
-          break;
-        }
-      }
-      window.electronAPI.preview.open(path, baseDir, mode, sessionId || undefined);
-      return true;
-    }
-    setPreviewFileRaw(path);
-    if (path) {
-      if (sessionId) {
-        localStorage.setItem(getPreviewFileKey(sessionId), path);
-      }
-      setPreviewOpenRaw(true);
-      if (sessionId) localStorage.setItem(getPreviewOpenKey(sessionId), 'true');
-    } else {
-      if (sessionId) {
-        localStorage.removeItem(getPreviewFileKey(sessionId));
-      }
-      setPreviewOpenRaw(false);
-      if (sessionId) localStorage.setItem(getPreviewOpenKey(sessionId), 'false');
-    }
-    return true;
-  }, [sessionId, workingDirectory, workspaceDirectory, previewFile, previewMode, previewRevision]);
-
-  const [prevSessionId, setPrevSessionId] = useState(sessionId);
-  if (sessionId !== prevSessionId) {
-    setPrevSessionId(sessionId);
-    if (typeof window !== 'undefined') {
-      if (!sessionId) {
-        setPreviewOpenRaw(false);
-        setPreviewFileRaw(null);
-        setPreviewModeRaw("file");
-        setPreviewRevision(null);
-      } else {
-        const openKey = getPreviewOpenKey(sessionId);
-        const fileKey = getPreviewFileKey(sessionId);
-        setPreviewOpenRaw(localStorage.getItem(openKey) === 'true');
-        setPreviewFileRaw(localStorage.getItem(fileKey));
-        setPreviewModeRaw("file");
-        setPreviewRevision(null);
-      }
-    }
-  }
 
   const resolveBaseDir = useCallback(
     (filePath: string): string | undefined => {
@@ -297,12 +216,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const panelContextValue = useMemo(
     () => ({
+      rightWorkspace,
       chatListOpen,
       setChatListOpen,
-      fileTreeOpen,
-      setFileTreeOpen,
-      previewOpen,
-      setPreviewOpen,
       workingDirectory,
       setWorkingDirectory,
       workspaceDirectory,
@@ -315,23 +231,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setStreamingSessionId,
       pendingApprovalSessionId,
       setPendingApprovalSessionId,
-      previewFile,
-      previewMode,
-      previewRevision,
-      setPreviewFile,
-      setPreviewDiscardGuard,
-      confirmPreviewNavigation,
       isUserBound,
       setIsUserBound,
-      maxPreviewWidth,
-      setMaxPreviewWidth,
-      fileTreeOverlayVisible,
-      setFileTreeOverlayVisible,
-      fileTreeOverlayLocked,
-      setFileTreeOverlayLocked,
       resolveBaseDir,
     }),
-    [chatListOpen, setChatListOpen, fileTreeOpen, setFileTreeOpen, previewOpen, setPreviewOpen, workingDirectory, workspaceDirectory, sessionId, sessionTitle, effectiveStreamingSessionId, pendingApprovalSessionId, previewFile, previewMode, previewRevision, setPreviewFile, setPreviewDiscardGuard, confirmPreviewNavigation, isUserBound, maxPreviewWidth, fileTreeOverlayVisible, fileTreeOverlayLocked, resolveBaseDir]
+    [rightWorkspace, chatListOpen, setChatListOpen, workingDirectory, workspaceDirectory, sessionId, sessionTitle, effectiveStreamingSessionId, pendingApprovalSessionId, isUserBound, resolveBaseDir]
   );
 
   const streamingContextValue = useMemo(
@@ -348,15 +252,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (isPreviewPage) {
     return (
-      <AntdProvider>
-        <TooltipProvider delayDuration={300}>
-          <ErrorBoundary>{children}</ErrorBoundary>
-        </TooltipProvider>
-      </AntdProvider>
+      <AppRouterProvider router={router}>
+        <AntdProvider>
+          <TooltipProvider delayDuration={300}>
+            <ErrorBoundary>{children}</ErrorBoundary>
+          </TooltipProvider>
+        </AntdProvider>
+      </AppRouterProvider>
     );
   }
 
   return (
+    <AppRouterProvider router={router}>
     <AntdProvider>
     <PanelContext.Provider value={panelContextValue}>
       <StreamingContext.Provider value={streamingContextValue}>
@@ -392,7 +299,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           {chatListOpen && !sidebarOverlayVisible ? (
             <div
-              className="fixed top-[6px] z-50 flex items-center"
+              className="fixed top-[6px] z-[52] flex items-center"
               style={{ left: isMac ? 82 : 8, WebkitAppRegion: 'no-drag' } as React.CSSProperties}
             >
               <Tooltip>
@@ -417,7 +324,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {!chatListOpen && (
             <>
               <div
-                className="pointer-events-none fixed top-[6px] z-50 flex items-center"
+                data-sidebar-fixed-controls
+                className="pointer-events-none fixed top-[6px] z-[52] flex items-center"
                 style={{ left: isMac ? 82 : 8, WebkitAppRegion: 'no-drag' } as React.CSSProperties}
                 onMouseEnter={() => { if (!sidebarOverlayLocked) setSidebarOverlayVisible(true); }}
               >
@@ -444,9 +352,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       variant="ghost"
                       size="icon-sm"
                       className="pointer-events-auto text-muted-foreground hover:text-foreground"
-                      onClick={() => {
-                        if (confirmPreviewNavigation()) navigateToNewChat(router);
-                      }}
+                      onClick={() => navigateToNewChat(router)}
                       aria-label={t('chat.newConversation')}
                     >
                       <NotePencil size={16} />
@@ -467,6 +373,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           )}
           {(!chatListOpen || sidebarOverlayVisible) && (
             <div
+              data-sidebar-overlay
               className={cn(
                 "fixed top-0 left-0 h-screen flex overflow-hidden rounded-r-lg",
                 "transition-[width,opacity] duration-200",
@@ -484,15 +391,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           <Toaster />
           <GlobalSessionSearch />
-          <SessionNotification
-            notification={currentNotification}
-            onNavigate={handleNotificationNavigate}
-            onDismissed={() => {}}
+          <SessionNotificationBridge
+            activeSessionId={effectiveSessionId}
+            onSessionRead={markSessionRead}
           />
 
         </TooltipProvider>
       </StreamingContext.Provider>
     </PanelContext.Provider>
     </AntdProvider>
+    </AppRouterProvider>
   );
 }

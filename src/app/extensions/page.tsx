@@ -1,10 +1,11 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+import { useAppRouter } from '@/hooks/useAppRouter';
 import { useEffect, Suspense } from "react";
 
 function ExtensionsRedirect() {
-  const router = useRouter();
+  const router = useAppRouter();
   const searchParams = useSearchParams();
   const tab = searchParams.get("tab");
 

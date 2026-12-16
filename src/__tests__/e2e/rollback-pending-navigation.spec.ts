@@ -14,11 +14,11 @@ test.beforeAll(async () => {
     plugins: [{ name: 'isolate-rollback-navigation-shell', setup(builder) {
       // ChatSessionPage, ChatView, rollback callback, send/subscription hooks and cache are real.
       builder.onResolve({ filter: /^\.\/(?:MessageList|MessageInput)$/ }, () => ({ path: resolve('src/__tests__/fixtures/rollback-pending-navigation-controls.tsx') }));
-      builder.onResolve({ filter: /^(?:next\/navigation|@\/components\/(?:chat\/(?:ChatToolbar|ChatFilePanel|SessionTodoPanel|SessionGitPanel|LegacyArchivePanel)|project\/FileTree|layout\/panels\/PreviewPanel)|\.\/(?:FolderPicker|PermissionPrompt|UserQuestionPanel|SessionTodoCapsule)|.*live-stream\/browser-runtime|@\/lib\/runtime-websocket-client)$/ }, args => ({ path: args.path, namespace: 'rollback-shell' }));
+      builder.onResolve({ filter: /^(?:next\/navigation|@\/components\/(?:chat\/(?:ChatToolbar|SessionTodoPanel|SessionGitPanel|LegacyArchivePanel)|project\/FileTree|layout\/panels\/PreviewPanel)|\.\/(?:FolderPicker|PermissionPrompt|UserQuestionPanel|SessionTodoCapsule)|.*live-stream\/browser-runtime|@\/lib\/runtime-websocket-client)$/ }, args => ({ path: args.path, namespace: 'rollback-shell' }));
       builder.onLoad({ filter: /.*/, namespace: 'rollback-shell' }, () => ({ contents: `
         const params = new URLSearchParams(); const router = { push() {}, replace() {} };
         export const useSearchParams = () => params; export const useRouter = () => router;
-        export const ChatToolbar = () => null; export const ChatFilePanel = () => null;
+        export const ChatToolbar = () => null;
         export const SessionTodoPanel = () => null; export const SessionGitPanel = () => null;
         export const FileTree = () => null; export const PreviewPanel = () => null;
         export const LegacyArchivePanel = () => null; export const FolderPicker = () => null;

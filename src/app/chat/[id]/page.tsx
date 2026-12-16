@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, use, useCallback, useRef } from 'react';
-import Link from 'next/link';
+import { AppLink } from '@/components/layout/AppLink';
 import { Button } from '@/components/ui/button';
 import { LegacyArchivePanel } from '@/components/chat/LegacyArchivePanel';
 import { requireHistoryResponse, SessionHistoryLoadError } from '@/lib/session-history-response';
@@ -236,9 +236,9 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
           <Button variant="outline" disabled={repairing} onClick={() => { setError(null); setLoading(true); setReload(value => value + 1); }}>{t('legacy.retry')}</Button>
           {error==='legacy.importRequired' && <Button variant="outline" disabled={repairing} onClick={() => void rebuildSnapshot()}>{t('legacy.rebuild')}</Button>}
           {repairFailed && <p role="alert" className="text-sm text-destructive">{t('legacy.rebuildFailed')}</p>}
-          <Link href="/chat" className="text-sm text-muted-foreground hover:underline">
+          <AppLink href="/chat" className="text-sm text-muted-foreground hover:underline">
             {t('legacy.newChat')}
-          </Link>
+          </AppLink>
         </div>
       </div>
   ) : loading || !sessionInfoLoaded ? (
@@ -249,7 +249,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
 
   return (
     <div className="contents">
-      <div className="col-span-2 min-w-0">
+      <div className="col-start-1 row-start-1 min-w-0">
         <LegacyArchivePanel
           key={id}
           sessionId={id}

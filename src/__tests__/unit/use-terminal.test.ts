@@ -356,3 +356,22 @@ test('useTerminal owns its session-scoped PTY and routes only its events', async
   assert.ok(api.unsubscribed.includes('unsubscribeData'));
   assert.ok(api.unsubscribed.includes('unsubscribeExit'));
 });
+
+test('useTerminal recreates after natural exit with released ownership and a new ID', async () => {
+  const api = installTerminalAPI();
+  const harness = await renderHarness({ tabId: 'tab', sessionId: 'session', cwd: '/project', active: true });
+  await act(async () => { await harness.controller.create(80, 24); });
+  const firstId = api.creates[0].id;
+  await act(async () => { api.emitExit(firstId, 0); });
+  assert.equal(harness.controller.exited, true);
+
+  await act(async () => { await harness.controller.kill(); });
+  assert.equal(harness.controller.exited, false);
+  assert.equal(harness.controller.connected, false);
+  assert.deepEqual(api.kills, [firstId]);
+
+  await act(async () => { await harness.controller.create(80, 24); });
+  assert.equal(api.creates.length, 2);
+  assert.notEqual(api.creates[1].id, firstId);
+  assert.equal(harness.controller.connected, true);
+});

@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { AppLink } from './AppLink';
 import { useCallback, useState } from "react";
 import {
   Archive,
@@ -31,7 +31,7 @@ interface SessionListItemProps {
   t: (key: TranslationKey, params?: Record<string, string | number>) => string;
   onArchive: (e: React.MouseEvent, sessionId: string) => void;
   onTogglePin: (sessionId: string, pinned: boolean) => void;
-  onNavigate?: (sessionId: string) => boolean | void;
+  onNavigate?: (sessionId: string) => void;
 }
 
 export function SessionListItem({
@@ -71,12 +71,9 @@ export function SessionListItem({
     <div className="group relative">
       <Tooltip onOpenChange={(open) => { if (open) void loadBranch(); }}>
         <TooltipTrigger asChild>
-          <Link
+          <AppLink
             href={`/chat/${session.id}`}
-            onClick={(event) => {
-              if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-              if (onNavigate?.(session.id) === false) event.preventDefault();
-            }}
+            onNavigate={() => onNavigate?.(session.id)}
             className={cn(
               "relative flex items-center gap-1 rounded-md px-2 py-1.5 transition-all duration-150 min-w-0",
               isActive
@@ -152,7 +149,7 @@ export function SessionListItem({
               </Tooltip>
             </div>
         </div>
-          </Link>
+          </AppLink>
         </TooltipTrigger>
         <TooltipContent side="right" className="max-w-sm p-3">
           <div className="space-y-2">

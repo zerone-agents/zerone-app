@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
+import { useAppRouter } from '@/hooks/useAppRouter';
 import { useTranslation } from '@/hooks/useTranslation';
 import {
   enqueueNotification,
@@ -34,7 +34,7 @@ async function fetchSessionMeta(sessionId: string): Promise<{ title: string; pro
 }
 
 export function useSessionNotifications(activeSessionId: string, onSessionRead?: (sessionId: string) => void) {
-  const router = useRouter();
+  const router = useAppRouter();
   const { t } = useTranslation();
   const [currentNotification, setCurrentNotification] = useState<NotificationItem | null>(null);
   const activeSessionIdRef = useRef(activeSessionId);

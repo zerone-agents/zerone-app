@@ -1,8 +1,9 @@
 "use client";
 
 import { useState, useEffect, memo } from "react";
-import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
+import { useAppRouter } from '@/hooks/useAppRouter';
+import { AppLink } from './AppLink';
 import { BatteryWarning, CaretDown, NotePencil, SpinnerGap } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 
@@ -28,7 +29,6 @@ import { SessionListSection } from "@/components/layout/SessionListSection";
 import { UpdateButton } from "@/components/layout/UpdateButton";
 import type { TranslationKey } from "@/i18n";
 import { useAppActivityKeepaliveBatteryWarning } from "@/hooks/useAppActivityKeepaliveBatteryWarning";
-import { usePanel } from '@/hooks/usePanel';
 
 const NAV_BTN = "flex w-full justify-start cursor-pointer items-center rounded-md py-2 transition-colors";
 const NAV_ICON_WRAP = "flex w-[20px] shrink-0 justify-center";
@@ -67,9 +67,8 @@ const toolHrefs = toolSubItems.map((i) => i.href);
 
 export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelected, showUpdateButton = false }: NavRailProps) {
   const pathname = usePathname();
-  const router = useRouter();
+  const router = useAppRouter();
   const { t } = useTranslation();
-  const { confirmPreviewNavigation } = usePanel();
   const { userInfo, loading: userInfoLoading } = useUserInfo();
   const { taskIds: unreadCronTaskIds } = useCronUnread();
   const { hasUnread: hasUnreadMemoryFootprints } = useMemoryFootprintsUnread();
@@ -120,10 +119,8 @@ export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelec
                   : NAV_BTN_DEFAULT,
               )}
               onClick={() => {
-                if (!isChatRoute && !confirmPreviewNavigation()) return;
                 setToolsExpanded(false);
-                navigateToNewChat(router);
-                window.dispatchEvent(new Event('sidebar-item-clicked'));
+                if (navigateToNewChat(router)) window.dispatchEvent(new Event('sidebar-item-clicked'));
               }}
             >
               <div className={NAV_ICON_WRAP}>
@@ -155,10 +152,8 @@ export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelec
                   )}
                   onClick={() => {
                     if (item.href === "/agents") {
-                      if (!isAgentsRoute && !confirmPreviewNavigation()) return;
                       setToolsExpanded(false);
-                      router.push("/agents");
-                      window.dispatchEvent(new Event('sidebar-item-clicked'));
+                      if (router.push("/agents")) window.dispatchEvent(new Event('sidebar-item-clicked'));
                     } else {
                       setToolsExpanded((prev) => !prev);
                     }
@@ -209,7 +204,7 @@ export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelec
                           pathname.startsWith(sub.href + "/");
 
                         return (
-                          <Link
+                          <AppLink
                             key={sub.href}
                             href={sub.href}
                             className={cn(
@@ -218,13 +213,7 @@ export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelec
                                 ? NAV_BTN_ACTIVATED
                                 : NAV_BTN_DEFAULT,
                             )}
-                            onClick={(event) => {
-                              if (!isSubActive && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && !confirmPreviewNavigation()) {
-                                event.preventDefault();
-                                return;
-                              }
-                              window.dispatchEvent(new Event('sidebar-item-clicked'));
-                            }}
+                            onNavigate={() => window.dispatchEvent(new Event('sidebar-item-clicked'))}
                           >
                             <sub.icon
                               size={16}
@@ -234,7 +223,7 @@ export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelec
                             <span className="overflow-hidden whitespace-nowrap">{t(sub.labelKey)}</span>
                             {sub.href === '/memory' && hasUnreadMemoryFootprints && <span className="ml-auto h-2 w-2 rounded-full bg-status-warning" aria-label={t('memory.footprints.unread')} />}
                             {sub.href === '/cron' && hasUnreadCron && <span className="ml-auto h-2 w-2 rounded-full bg-status-warning" aria-label="Unread Cron executions" />}
-                          </Link>
+                          </AppLink>
                         );
                       })}
                     </div>
@@ -288,10 +277,8 @@ export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelec
                   : NAV_BTN_DEFAULT,
               )}
               onClick={() => {
-                if (!isSettingsActive && !confirmPreviewNavigation()) return;
                 setToolsExpanded(false);
-                router.push("/settings");
-                window.dispatchEvent(new Event('sidebar-item-clicked'));
+                if (router.push("/settings")) window.dispatchEvent(new Event('sidebar-item-clicked'));
               }}
             >
               <div className={NAV_ICON_WRAP}>

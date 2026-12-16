@@ -10,6 +10,7 @@ import {
 } from "@/components/ai-elements/file-tree";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useDirectoryWatcher } from "@/hooks/useDirectoryWatcher";
+import { shouldHandleFileTreeEvent } from "@/lib/file-tree-events";
 import { loadExpandedCascade } from "./file-tree-utils";
 import type { FileTreeNode } from "@/types";
 
@@ -65,6 +66,7 @@ function RenderTreeNodes({ nodes, searchQuery }: { nodes: FileTreeNode[]; search
 }
 
 interface DirectoryGroupContentProps {
+  instanceId: string;
   directory: string;
   searchQuery: string;
   onFileSelect: (path: string) => void;
@@ -72,7 +74,7 @@ interface DirectoryGroupContentProps {
   isExpanded: boolean;
 }
 
-export function DirectoryGroupContent({ directory, searchQuery, onFileSelect, onFileAdd, isExpanded }: DirectoryGroupContentProps) {
+export function DirectoryGroupContent({ instanceId, directory, searchQuery, onFileSelect, onFileAdd, isExpanded }: DirectoryGroupContentProps) {
   const [tree, setTree] = useState<FileTreeNode[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -190,15 +192,24 @@ export function DirectoryGroupContent({ directory, searchQuery, onFileSelect, on
   }, []);
 
   useEffect(() => {
-    const handler = () => fetchTree();
-    const collapseHandler = () => setExpandedDirs(new Set());
-    window.addEventListener('refresh-file-tree', handler);
+    const globalRefreshHandler = (event: Event) => {
+      if (!(event as CustomEvent).detail && shouldHandleFileTreeEvent(event, instanceId, 'all')) fetchTree();
+    };
+    const instanceRefreshHandler = (event: Event) => {
+      if (shouldHandleFileTreeEvent(event, instanceId, 'instance')) fetchTree();
+    };
+    const collapseHandler = (event: Event) => {
+      if (shouldHandleFileTreeEvent(event, instanceId, 'instance')) setExpandedDirs(new Set());
+    };
+    window.addEventListener('refresh-file-tree', globalRefreshHandler);
+    window.addEventListener('refresh-file-tree', instanceRefreshHandler);
     window.addEventListener('collapse-file-tree', collapseHandler);
     return () => {
-      window.removeEventListener('refresh-file-tree', handler);
+      window.removeEventListener('refresh-file-tree', globalRefreshHandler);
+      window.removeEventListener('refresh-file-tree', instanceRefreshHandler);
       window.removeEventListener('collapse-file-tree', collapseHandler);
     };
-  }, [fetchTree]);
+  }, [fetchTree, instanceId]);
 
   useDirectoryWatcher({
     directory,

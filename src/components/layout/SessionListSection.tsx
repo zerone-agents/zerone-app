@@ -1,6 +1,12 @@
 "use client";
 
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
+import { useAppRouter } from '@/hooks/useAppRouter';
+import { useScopedNavigationRequest } from '@/hooks/useScopedNavigationRequest';
+import {
+  useScopedAsyncRequest,
+  type ScopedAsyncRequest,
+} from '@/hooks/useScopedAsyncRequest';
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -36,9 +42,11 @@ interface SessionListSectionProps {
 
 export function SessionListSection({ onSessionSelected }: SessionListSectionProps) {
   const pathname = usePathname();
-  const router = useRouter();
+  const router = useAppRouter();
+  const startAsyncRequest = useScopedAsyncRequest(pathname);
+  const startNavigationRequest = useScopedNavigationRequest(pathname);
   const reduceMotion = useReducedMotion();
-  const { streamingSessionId, pendingApprovalSessionId, confirmPreviewNavigation } = usePanel();
+  const { streamingSessionId, pendingApprovalSessionId } = usePanel();
   const { activeStreamingSessions, pendingApprovalSessionIds, completedSessions, markSessionRead } = useStreaming();
   const { t } = useTranslation();
   const {
@@ -54,7 +62,11 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
     );
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const sessionOrder = useMemo(() => sessions.map(session => session.id).join('\0'), [sessions]);
-  const [archivingSession, setArchivingSession] = useState<string | null>(null);
+  const [archivingRequest, setArchivingRequest] = useState<{
+    sessionId: string;
+    request: ScopedAsyncRequest;
+  } | null>(null);
+  const archivingRequestRef = useRef<ScopedAsyncRequest | null>(null);
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
   const { collapsedProjects, setCollapsedProjects, expandedProjects, setExpandedProjects,
     sectionCollapsed, setSectionCollapsed, navigationReady } = useSidebarNavigation();
@@ -113,11 +125,13 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
   }, []);
 
   const createSessionInProject = useCallback(async (path: string) => {
-    if (!confirmPreviewNavigation()) return;
+    const navigationRequest = startNavigationRequest({ operation: 'push', pathPrefix: '/chat/' });
+    if (!navigationRequest) return;
     try {
       const recentConfig = lastConfig ?? (
         lastConfigLoaded ? undefined : await loadLastConversationConfig()
       );
+      if (!navigationRequest.isActive()) return;
       const fallback = recentConfig
         ? {
             agentId: 'general',
@@ -131,7 +145,8 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
             modelSelectionId: model_selection_id,
             model,
           }));
-      const request = buildProjectSessionRequest({
+      if (!navigationRequest.isActive()) return;
+      const payload = buildProjectSessionRequest({
         workingDirectory: path,
         lastConfig: recentConfig,
         fallback,
@@ -139,24 +154,29 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
       const res = await fetch("/api/chat/sessions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(request),
+        body: JSON.stringify(payload),
+        signal: navigationRequest.signal,
       });
+      if (!navigationRequest.isActive()) return;
       if (res.ok) {
         const data = await res.json();
+        if (!navigationRequest.isActive()) return;
         updateLastConfig({
-          agentId: request.agent_id,
-          providerId: request.provider_id,
-          modelSelectionId: request.model_selection_id,
-          model: request.model,
-          effort: request.effort || undefined,
-          permissionProfile: request.permission_profile,
+          agentId: payload.agent_id,
+          providerId: payload.provider_id,
+          modelSelectionId: payload.model_selection_id,
+          model: payload.model,
+          effort: payload.effort || undefined,
+          permissionProfile: payload.permission_profile,
         });
         window.dispatchEvent(new CustomEvent("session-created", { detail: { workingDirectory: path } }));
-        router.push(`/chat/${data.session.id}`);
+        router.push(`/chat/${data.session.id}`, { approval: navigationRequest.approval });
       }
     } catch {
+    } finally {
+      navigationRequest.dispose();
     }
-  }, [lastConfig, lastConfigLoaded, router, updateLastConfig, confirmPreviewNavigation]);
+  }, [lastConfig, lastConfigLoaded, router, startNavigationRequest, updateLastConfig]);
 
   const handleFolderSelect = useCallback(async (path: string) => {
     await createSessionInProject(path);
@@ -272,26 +292,47 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
   const handleArchiveSession = async (e: React.MouseEvent, sessionId: string) => {
     e.preventDefault();
     e.stopPropagation();
-    if (pathname === `/chat/${sessionId}` && !confirmPreviewNavigation()) return;
-    setArchivingSession(sessionId);
+    const activeRequest = archivingRequestRef.current;
+    if (activeRequest?.isActive()) return;
+    if (activeRequest) {
+      activeRequest.dispose();
+      archivingRequestRef.current = null;
+      setArchivingRequest(null);
+    }
+    const destination = pathname === `/chat/${sessionId}`
+      ? getArchiveDestination(sessionId, sessions)
+      : null;
+    const navigationRequest = destination
+      ? startNavigationRequest({ operation: 'push', url: destination })
+      : null;
+    if (destination && !navigationRequest) return;
+    const request = navigationRequest ?? startAsyncRequest();
+    if (!request) return;
+    archivingRequestRef.current = request;
+    setArchivingRequest({ sessionId, request });
     try {
       const res = await fetch(`/api/chat/sessions/${sessionId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: "archived" }),
+        signal: request.signal,
       });
+      if (!request.isActive()) return;
       if (res.ok) {
-        const remaining = sessions.filter(s => s.id !== sessionId);
-        setSessions(remaining);
-        if (pathname === `/chat/${sessionId}`) {
-          router.push(getArchiveDestination(sessionId, sessions));
+        setSessions(current => current.filter(s => s.id !== sessionId));
+        if (navigationRequest && destination) {
+          router.push(destination, { approval: navigationRequest.approval });
         }
         notifySessionArchived(sessionId);
         clearQueue(sessionId);
       }
     } catch {
     } finally {
-      setArchivingSession(null);
+      request.dispose();
+      if (archivingRequestRef.current === request) {
+        archivingRequestRef.current = null;
+        setArchivingRequest(null);
+      }
     }
   };
 
@@ -371,7 +412,7 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
         <SessionListItem
           session={session}
           isActive={isActive}
-          isArchiving={archivingSession === session.id}
+          isArchiving={archivingRequest !== null}
           isSessionStreaming={activeStreamingSessions.has(session.id) || streamingSessionId === session.id}
           needsApproval={pendingApprovalSessionIds.has(session.id) || pendingApprovalSessionId === session.id}
           hasCompletedResponse={completedSessions.has(session.id)}
@@ -380,10 +421,8 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
           onArchive={handleArchiveSession}
           onTogglePin={handleTogglePin}
           onNavigate={() => {
-            if (!isActive && !confirmPreviewNavigation()) return false;
             markSessionRead(session.id);
             handleSessionNavigate();
-            return true;
           }}
         />
       </motion.div>

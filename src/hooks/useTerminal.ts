@@ -165,13 +165,15 @@ export function useTerminal({ tabId, sessionId, cwd, active }: UseTerminalOption
   const kill = useCallback(async () => {
     const api = getTerminalAPI();
     const id = resetOwnership();
+    setExited(false);
+    clearIdentityScopedError();
     if (!api || !id) return;
     try {
       await api.kill(id);
     } catch {
       // The process may already have exited; local ownership is still released.
     }
-  }, [resetOwnership]);
+  }, [clearIdentityScopedError, resetOwnership]);
 
   useEffect(() => {
     if (ownershipIdentityRef.current.sessionId === sessionId

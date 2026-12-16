@@ -9,8 +9,9 @@ test('commit rows expand files and open revision diffs', () => {
 
   assert.match(panel, /expandedCommit/);
   assert.match(panel, /\/api\/git\/commit-files\?/);
-  assert.match(panel, /setPreviewFile\(absPath, 'diff', commit\.hash\)/);
-  assert.match(preview, /searchParams\.set\('commit', previewRevision\)/);
-  assert.match(preview, /\[filePath, baseDir, previewMode, previewRevision, sessionId\]/);
-  assert.match(context, /previewRevision:\s*string \| null/);
+  assert.match(panel, /onOpenFile\(absPath, 'diff', commit\.hash\)/);
+  assert.match(preview, /searchParams\.set\('commit', revision\)/);
+  assert.match(preview, /const isCurrent = capturePreviewOperation\(\)/);
+  assert.match(preview, /if \(isCurrent\(\)\) setDiffResponse\(data\)/);
+  assert.match(context, /rightWorkspace:\s*RightWorkspaceController/);
 });

@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { getAgentVisualBranding } from '@/lib/agent-branding';
 import { DynamicIcon } from '@/components/ui/dynamic-icon';
-import { useRouter } from 'next/navigation';
+import { useAppRouter } from '@/hooks/useAppRouter';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useRemoteAgents } from '@/hooks/useRemoteAgents';
 import { useAgentActivation } from '@/hooks/useAgentActivation';
@@ -258,7 +258,7 @@ function AgentCard({
 
 export default function AgentsPage() {
   const { t } = useTranslation();
-  const router = useRouter();
+  const router = useAppRouter();
   const { agents, loading, error, refresh, resolveName } = useRemoteAgents();
   const { activationMap, activateAgent, retryAgent, deactivateAgent } = useAgentActivation(agents);
   const [skillDialogAgent, setSkillDialogAgent] = useState<RemoteAgent | null>(null);

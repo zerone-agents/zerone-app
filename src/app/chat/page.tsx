@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
+import { useAppRouter } from '@/hooks/useAppRouter';
 import type {
   Message,
   SessionResponse,
@@ -41,7 +42,7 @@ import {
 import type { LastConversationConfigSelection } from '@/lib/last-conversation-config-client';
 
 export default function NewChatPage() {
-  const router = useRouter();
+  const router = useAppRouter();
   const searchParams = useSearchParams();
   const { setPendingApprovalSessionId, setWorkingDirectory } = usePanel();
   const { t } = useTranslation();
