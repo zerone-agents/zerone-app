@@ -87,6 +87,52 @@ test('mismatched approval falls back to confirmation instead of bypassing it', (
   assert.deepEqual(calls, []);
 });
 
+test('approval from a previous source route cannot bypass the new route guard', () => {
+  const calls: Array<{ operation: string; href: string; options?: unknown }> = [];
+  let currentUrl = CURRENT;
+  let confirmCalls = 0;
+  let allowed = true;
+  const router = createWorkspaceRouter({
+    nextRouter: createNextRouter(calls),
+    confirmNavigation: () => { confirmCalls += 1; return allowed; },
+    currentUrl: () => currentUrl,
+  });
+  const approval = router.confirm({ operation: 'push', url: '/chat/forked' });
+  assert.ok(approval);
+  confirmCalls = 0;
+  currentUrl = 'http://localhost/chat/two';
+  allowed = false;
+
+  assert.equal(router.push('/chat/forked', { approval }), false);
+  assert.equal(confirmCalls, 1, 'the stale approval falls back to the new route confirmation');
+  assert.deepEqual(calls, []);
+});
+
+test('inactive caller approval cannot bypass the current route guard', () => {
+  const calls: Array<{ operation: string; href: string; options?: unknown }> = [];
+  let active = true;
+  let confirmCalls = 0;
+  let allowed = true;
+  const router = createWorkspaceRouter({
+    nextRouter: createNextRouter(calls),
+    confirmNavigation: () => { confirmCalls += 1; return allowed; },
+    currentUrl: () => CURRENT,
+  });
+  const approval = router.confirm({
+    operation: 'push',
+    url: '/chat/forked',
+    isActive: () => active,
+  });
+  assert.ok(approval);
+  confirmCalls = 0;
+  active = false;
+  allowed = false;
+
+  assert.equal(router.push('/chat/forked', { approval }), false);
+  assert.equal(confirmCalls, 1, 'the inactive approval falls back to confirmation');
+  assert.deepEqual(calls, []);
+});
+
 test('facade does not read the Next debug global', () => {
   const calls: Array<{ operation: string; href: string; options?: unknown }> = [];
   const router = createWorkspaceRouter({

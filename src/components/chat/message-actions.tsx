@@ -1,7 +1,8 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { useAppRouter } from '@/hooks/useAppRouter';
+import { useScopedNavigationRequest } from '@/hooks/useScopedNavigationRequest';
 import { notifySessionCreated } from '@/lib/session-list-events';
 import { Button } from "@/components/ui/button";
 import { Copy, Check, Rewind, SpinnerGap, ThumbsUp, ThumbsDown, GitFork } from "@/components/ui/icon";
@@ -118,29 +119,39 @@ export function ForkButton({
 }) {
   const { t } = useTranslation();
   const router = useAppRouter();
+  const startNavigationRequest = useScopedNavigationRequest(sessionId);
   const [state, setState] = useState<'idle' | 'loading'>('idle');
 
+  useEffect(() => {
+    setState('idle');
+  }, [sessionId]);
+
   const handleFork = useCallback(async () => {
-    const approval = router.confirm({ operation: 'push', pathPrefix: '/chat/' });
-    if (!approval) return;
+    const request = startNavigationRequest({ operation: 'push', pathPrefix: '/chat/' });
+    if (!request) return;
     setState('loading');
     try {
       const res = await fetch('/api/chat/fork', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ sessionId, source }),
+        signal: request.signal,
       });
+      if (!request.isActive()) return;
       const data = await res.json();
+      if (!request.isActive()) return;
       if (data.success && data.newSessionId) {
         notifySessionCreated();
-        if (!router.push(`/chat/${data.newSessionId}`, { approval })) setState('idle');
+        if (!router.push(`/chat/${data.newSessionId}`, { approval: request.approval })) setState('idle');
       } else {
         setState('idle');
       }
     } catch {
-      setState('idle');
+      if (request.isActive()) setState('idle');
+    } finally {
+      request.dispose();
     }
-  }, [sessionId, source, router]);
+  }, [sessionId, source, router, startNavigationRequest]);
 
   return (
     <Button

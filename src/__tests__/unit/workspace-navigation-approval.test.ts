@@ -53,3 +53,25 @@ test('approvals belong to their registry instance', () => {
   assert.equal(second.consume(approval, '/settings', 'push', CURRENT), false);
   assert.equal(first.consume(approval, '/settings', 'push', CURRENT), true);
 });
+
+test('approval cannot be consumed after the source route changes', () => {
+  const registry = createNavigationApprovalRegistry();
+  const approval = registry.issue({ operation: 'push', url: '/chat/forked' }, CURRENT);
+
+  assert.equal(registry.consume(approval, '/chat/forked', 'push', 'http://localhost/chat/two'), false);
+  assert.equal(approval.consumed, true, 'a stale approval is permanently invalidated');
+});
+
+test('approval cannot be consumed after its caller becomes inactive', () => {
+  const registry = createNavigationApprovalRegistry();
+  let active = true;
+  const approval = registry.issue({
+    operation: 'push',
+    url: '/chat/forked',
+    isActive: () => active,
+  }, CURRENT);
+
+  active = false;
+  assert.equal(registry.consume(approval, '/chat/forked', 'push', CURRENT), false);
+  assert.equal(approval.consumed, true, 'an inactive caller permanently invalidates the approval');
+});

@@ -4,6 +4,7 @@ export interface NavigationIntent {
   operation: NavigationOperation;
   url?: string;
   pathPrefix?: string;
+  isActive?: () => boolean;
 }
 
 export interface NavigationApproval {
@@ -11,6 +12,8 @@ export interface NavigationApproval {
   readonly operation: NavigationOperation;
   readonly url: string | null;
   readonly pathPrefix: string | null;
+  readonly sourceRoute: string;
+  readonly isActive?: () => boolean;
   consumed: boolean;
 }
 
@@ -42,6 +45,20 @@ function normalizeSearch(search: string): string {
 export function navigationUrlKey(url: string, currentUrl: string): string {
   const resolved = new URL(resolveUrl(url, currentUrl));
   return `${resolved.origin}${normalizePathname(resolved.pathname)}?${normalizeSearch(resolved.search)}`;
+}
+
+function sourceRouteKey(url: string, currentUrl: string): string {
+  const resolved = new URL(resolveUrl(url, currentUrl));
+  return `${resolved.origin}${normalizePathname(resolved.pathname)}`;
+}
+
+function callerIsActive(approval: NavigationApproval): boolean {
+  if (!approval.isActive) return true;
+  try {
+    return approval.isActive();
+  } catch {
+    return false;
+  }
 }
 
 function sameDestination(left: string, right: string, currentUrl: string): boolean {
@@ -76,13 +93,20 @@ export function createNavigationApprovalRegistry(): NavigationApprovalRegistry {
         operation: intent.operation,
         url: intent.url ? resolveUrl(intent.url, currentUrl) : null,
         pathPrefix: intent.pathPrefix ? resolveUrl(intent.pathPrefix, currentUrl) : null,
+        sourceRoute: sourceRouteKey(currentUrl, currentUrl),
+        isActive: intent.isActive,
         consumed: false,
       };
       approvals.add(approval);
       return approval;
     },
     consume(approval, targetUrl, operation, currentUrl) {
-      if (!approvals.has(approval) || !matchesIntent(approval, targetUrl, operation, currentUrl)) return false;
+      if (!approvals.has(approval) || approval.consumed) return false;
+      if (approval.sourceRoute !== sourceRouteKey(currentUrl, currentUrl) || !callerIsActive(approval)) {
+        approval.consumed = true;
+        return false;
+      }
+      if (!matchesIntent(approval, targetUrl, operation, currentUrl)) return false;
       approval.consumed = true;
       return true;
     },

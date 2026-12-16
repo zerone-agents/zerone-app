@@ -317,8 +317,6 @@ export function PreviewPanel({
     }
   }, [isWorkspaceMemory, renderedViewMode, handleEnterEdit, resetEditState, loadPreview, mayDiscard]);
 
-  
-
   const openFileSearch = useCallback(() => {
     if (fileSearch.open) {
       fileSearch.close();
