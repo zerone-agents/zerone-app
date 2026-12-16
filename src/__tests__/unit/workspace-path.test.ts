@@ -41,6 +41,16 @@ describe('workspace path helpers', () => {
     assert.equal(nextNumberedTabTitle([], 'browser'), 'browser:1');
   });
 
+  it('reuses a deleted trailing number because numbering derives from current tabs', () => {
+    assert.equal(nextNumberedTabTitle([
+      { kind: 'browser', title: 'browser:1' },
+      { kind: 'browser', title: 'browser:3' },
+    ], 'browser'), 'browser:4');
+    assert.equal(nextNumberedTabTitle([
+      { kind: 'browser', title: 'browser:1' },
+    ], 'browser'), 'browser:2');
+  });
+
   it('localizes labels without changing the stored titles', () => {
     const labels = {
       file: '文件',

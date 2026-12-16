@@ -2,11 +2,11 @@
 
 import { usePathname } from "next/navigation";
 import { useAppRouter } from '@/hooks/useAppRouter';
+import { useScopedNavigationRequest } from '@/hooks/useScopedNavigationRequest';
 import {
   useScopedAsyncRequest,
-  useScopedNavigationRequest,
   type ScopedAsyncRequest,
-} from '@/hooks/useScopedNavigationRequest';
+} from '@/hooks/useScopedAsyncRequest';
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -66,7 +66,7 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
     sessionId: string;
     request: ScopedAsyncRequest;
   } | null>(null);
-  const archivingSession = archivingRequest?.sessionId ?? null;
+  const archivingRequestRef = useRef<ScopedAsyncRequest | null>(null);
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
   const { collapsedProjects, setCollapsedProjects, expandedProjects, setExpandedProjects,
     sectionCollapsed, setSectionCollapsed, navigationReady } = useSidebarNavigation();
@@ -292,6 +292,13 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
   const handleArchiveSession = async (e: React.MouseEvent, sessionId: string) => {
     e.preventDefault();
     e.stopPropagation();
+    const activeRequest = archivingRequestRef.current;
+    if (activeRequest?.isActive()) return;
+    if (activeRequest) {
+      activeRequest.dispose();
+      archivingRequestRef.current = null;
+      setArchivingRequest(null);
+    }
     const destination = pathname === `/chat/${sessionId}`
       ? getArchiveDestination(sessionId, sessions)
       : null;
@@ -301,6 +308,7 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
     if (destination && !navigationRequest) return;
     const request = navigationRequest ?? startAsyncRequest();
     if (!request) return;
+    archivingRequestRef.current = request;
     setArchivingRequest({ sessionId, request });
     try {
       const res = await fetch(`/api/chat/sessions/${sessionId}`, {
@@ -311,8 +319,7 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
       });
       if (!request.isActive()) return;
       if (res.ok) {
-        const remaining = sessions.filter(s => s.id !== sessionId);
-        setSessions(remaining);
+        setSessions(current => current.filter(s => s.id !== sessionId));
         if (navigationRequest && destination) {
           router.push(destination, { approval: navigationRequest.approval });
         }
@@ -322,7 +329,10 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
     } catch {
     } finally {
       request.dispose();
-      setArchivingRequest(current => current?.request === request ? null : current);
+      if (archivingRequestRef.current === request) {
+        archivingRequestRef.current = null;
+        setArchivingRequest(null);
+      }
     }
   };
 
@@ -402,7 +412,7 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
         <SessionListItem
           session={session}
           isActive={isActive}
-          isArchiving={archivingSession === session.id}
+          isArchiving={archivingRequest !== null}
           isSessionStreaming={activeStreamingSessions.has(session.id) || streamingSessionId === session.id}
           needsApproval={pendingApprovalSessionIds.has(session.id) || pendingApprovalSessionId === session.id}
           hasCompletedResponse={completedSessions.has(session.id)}

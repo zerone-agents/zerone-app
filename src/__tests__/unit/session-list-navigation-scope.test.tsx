@@ -386,6 +386,50 @@ test('stale archive completion cannot clear a newer archive loading state', asyn
   assert.equal(archivedB, undefined, 'the current request removes the archived session');
 });
 
+test('archive actions are serialized and preserve list updates made while a request is pending', async () => {
+  const pendingA: PendingRequest = { url: '/api/chat/sessions/session-a', method: 'PATCH', response: deferred<Response>() };
+  const pendingB: PendingRequest = { url: '/api/chat/sessions/session-b', method: 'PATCH', response: deferred<Response>() };
+  installBaseFetch([pendingA, pendingB]);
+  const approval = { consumed: false } as NavigationApproval;
+  const router = baseRouter({ confirm: () => approval, push: () => true });
+  const root = await renderList(router, '/chat/session-a');
+  const itemA = root.root.findAllByType(SessionListItem).find(node => node.props.session.id === 'session-a');
+  const itemB = root.root.findAllByType(SessionListItem).find(node => node.props.session.id === 'session-b');
+  assert.ok(itemA);
+  assert.ok(itemB);
+
+  let archiveA!: Promise<void>;
+  await act(async () => { archiveA = itemA.props.onArchive(clickEvent(), 'session-a'); });
+  await act(async () => { void itemB.props.onArchive(clickEvent(), 'session-b'); });
+  assert.ok(pendingA.init);
+  assert.equal(pendingB.init, undefined, 'a second archive cannot start while the first is active');
+
+  const pendingItems = root.root.findAllByType(SessionListItem);
+  assert.equal(pendingItems.find(node => node.props.session.id === 'session-a')?.props.isArchiving, true);
+  assert.equal(pendingItems.find(node => node.props.session.id === 'session-b')?.props.isArchiving, true);
+
+  await act(async () => {
+    window.dispatchEvent(new CustomEvent('session-updated', { detail: { id: 'session-b', title: 'B updated' } }));
+  });
+  await act(async () => {
+    pendingA.response.resolve(Response.json({}));
+    await archiveA;
+  });
+  const afterA = root.root.findAllByType(SessionListItem);
+  assert.equal(afterA.some(node => node.props.session.id === 'session-a'), false);
+  assert.equal(afterA.find(node => node.props.session.id === 'session-b')?.props.session.title, 'B updated');
+  assert.equal(afterA.find(node => node.props.session.id === 'session-b')?.props.isArchiving, false);
+
+  let archiveB!: Promise<void>;
+  await act(async () => { archiveB = afterA.find(node => node.props.session.id === 'session-b')!.props.onArchive(clickEvent(), 'session-b'); });
+  assert.ok(pendingB.init);
+  await act(async () => {
+    pendingB.response.resolve(Response.json({}));
+    await archiveB;
+  });
+  assert.equal(root.root.findAllByType(SessionListItem).length, 0, 'sequential archives stay removed');
+});
+
 test('non-current session archive is scoped and cannot update state after the source route changes', async () => {
   const pending: PendingRequest = { url: '/api/chat/sessions/session-b', method: 'PATCH', response: deferred<Response>() };
   installBaseFetch(pending);

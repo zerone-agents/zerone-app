@@ -155,7 +155,7 @@ interface TerminalRuntimeState {
 - `browser` 和 `terminal` 的持久化 state 为空对象。
 - 文件 Tag 标题优先显示当前文件名，没有文件时显示“文件”；diff 模式显示文件名和 diff 标识，便于与普通预览区分。
 - 浏览器和终端标题使用自动编号，例如“浏览器 1”“终端 1”，保证多个同类 Tag 可区分。
-- 新建同类 Tag 时取当前现存同类标题中的最大序号加一；恢复快照后不会复用已删除序号。
+- 新建同类 Tag 时取当前现存同类标题中的最大序号加一；不持久化单调计数器，因此删除尾部序号后可能复用（例如现存 1、3 时新建为 4；删除 3 后新建为 2）。
 - 首版不实现 Tag 重命名。
 
 ## 状态所有权
@@ -526,8 +526,8 @@ interface FileTabPreviewProps {
 - 内部链接统一使用 `AppLink`；程序化内部跳转（如 composer 的 Manage skills）也必须走同一 facade，不使用 `window.location.href` 或全局 click capture，避免 Link 二次确认。
 - 异步动作（fork、创建会话、归档当前会话）先取得绑定目标 URL/路径前缀、操作类型与来源路由的 approval record，等待完成后由 facade 消费；record 不按 microtask 过期，URL 匹配允许尾斜杠、查询参数顺序与 hash 等规范化差异。根路径前缀 `/` 匹配同源任意路径，非根前缀只匹配同源后代；导航被拒绝或 facade 返回 `false` 时动作状态必须复位。
 - 异步 approval 同时绑定 caller generation：来源会话/路由切换或调用组件卸载时使 approval 失效、abort pending 请求，并在每个 await 后忽略 stale completion；旧请求返回后不得更新业务状态、通知或导航，也不得绕过新来源的 dirty guard。
-- scoped async request 在开始时捕获实时 URL route，并在每次活性检查时重新比对；即使 React 的 `usePathname` / `sessionId` 尚未提交，URL 已切换的旧 completion 也必须先于副作用被判为 stale。导航 request 的 caller liveness 由 hook 独占，外部只能传入目标与操作类型。
-- archive loading 绑定 request identity，只有当前请求可复位 loading；旧 completion 不得清除新请求的 loading。非当前会话 archive 不导航，但仍使用同一 scoped async request 生命周期，来源切换或卸载后不得更新列表、通知或清队列。
+- scoped async request 在开始时捕获实时 URL route，并在每次活性检查时重新比对；即使 React 的 `usePathname` / `sessionId` 尚未提交，URL 已切换的旧 completion 也必须先于副作用被判为 stale。通用 `useScopedAsyncRequest` 独立于导航 approval；`useScopedNavigationRequest` 只负责包装 approval，caller liveness 由 hook 独占，外部只能传入目标与操作类型。
+- 归档操作串行执行：任一归档 pending 时禁用所有归档入口并拒绝新请求；列表更新使用函数式 `filter`，避免请求期间其他列表变化被旧闭包覆盖。旧 completion 不得清除新请求的 loading。非当前会话 archive 不导航，但仍使用同一 scoped async request 生命周期，来源切换或卸载后不得更新列表、通知或清队列。
 - `HistoryUpdater` 阶段的 `pushState / replaceState` 只做历史索引标记与追踪，不再作为确认边界，避免 URL 已提交而 UI 被拒绝造成 desync。
 - Back/Forward 优先通过 Navigation API 取消，并把本次批准索引/URL 传递给后续 `popstate`，避免二次确认。
 - 不支持 Navigation API 时，仅在有可靠索引或方向提示时逆转 `popstate`，覆盖守卫安装前创建的历史条目和程序化 `history.back / forward / go`。
@@ -564,11 +564,12 @@ interface FileTabPreviewProps {
 - 宽度校验、全屏正常宽度保存和恢复。
 - 持久化写失败不改变内存状态。
 - 旧文件树和旧预览 key 被一次性移除，不迁移到新快照。
-- 恢复快照后，新建同类 Tag 使用现存最大序号加一，不复用已删除序号。
+- 恢复快照后，新建同类 Tag 使用现存最大序号加一；不持久化单调计数器，删除尾部序号后可能复用。
 - Router facade 拒绝时 Next Router 不被调用；异步 approval 等待后仍只确认一次。
 - fork 在服务端 POST 前取得 approval；确认拒绝时不发请求，facade 拒绝后 loading 状态复位。
 - fork/create/archive 的 approval 绑定来源路由/session 与 caller generation；POST pending 期间切换来源或卸载组件时 approval 失效、请求 abort，stale completion 不更新状态、不通知、不导航。
-- 实时 URL 先于 React 来源提交变化时，fork/create/archive 的 stale completion 不得触发通知、列表更新或清队列；archive loading 绑定 request identity，旧 completion 不得清除新请求 loading；非当前 archive 也覆盖来源切换/卸载生命周期。
+- 实时 URL 先于 React 来源提交变化时，fork/create/archive 的 stale completion 不得触发通知、列表更新或清队列；归档操作串行执行，pending 时禁用所有归档入口，列表更新使用函数式 `filter`，旧 completion 不得清除新请求 loading；非当前 archive 也覆盖来源切换/卸载生命周期。
+- 同类 Tab 编号按现存最大序号加一；删除尾部序号后允许复用（例如现存 1、3 时新建为 4，删除 3 后新建为 2）。
 - approval 绑定目标 URL/操作类型，canonical URL 匹配与错误目标回退确认；根路径前缀接受同源任意路径。
 - Navigation API traversal 批准后 `popstate` 不重复确认。
 - 无方向提示的历史 traversal 不调用 `replaceState`，完整 entries 保持不变。

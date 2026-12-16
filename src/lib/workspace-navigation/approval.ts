@@ -1,3 +1,5 @@
+import { navigationSourceRouteKey } from '@/lib/navigation/source-route';
+
 export type NavigationOperation = 'push' | 'replace';
 
 export interface NavigationIntent {
@@ -45,11 +47,6 @@ function normalizeSearch(search: string): string {
 export function navigationUrlKey(url: string, currentUrl: string): string {
   const resolved = new URL(resolveUrl(url, currentUrl));
   return `${resolved.origin}${normalizePathname(resolved.pathname)}?${normalizeSearch(resolved.search)}`;
-}
-
-export function navigationSourceRouteKey(url: string, currentUrl: string): string {
-  const resolved = new URL(resolveUrl(url, currentUrl));
-  return `${resolved.origin}${normalizePathname(resolved.pathname)}`;
 }
 
 function callerIsActive(approval: NavigationApproval): boolean {
