@@ -12,6 +12,7 @@ import { LastConversationConfigProvider } from '../../hooks/useLastConversationC
 import { TooltipProvider } from '../../components/ui/tooltip';
 import type { AppRouter } from '../../lib/workspace-navigation/router-facade';
 import type { NavigationApproval } from '../../lib/workspace-navigation/approval';
+import { clearQueue, enqueueMessage, getQueue } from '../../lib/message-queue';
 import type { ChatSession, LastConversationConfig } from '../../types';
 
 const originalActEnvironment = Object.getOwnPropertyDescriptor(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
@@ -85,6 +86,8 @@ beforeEach(() => {
 
 afterEach(async () => {
   for (const root of roots.splice(0)) await act(async () => { root.unmount(); });
+  clearQueue('session-a');
+  clearQueue('session-b');
   globalThis.fetch = originalFetch;
   if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
   else Reflect.deleteProperty(globalThis, 'window');
@@ -145,11 +148,20 @@ function installFetch(handler: (url: string, init?: RequestInit) => Promise<Resp
   globalThis.fetch = async (input, init) => handler(String(input), init);
 }
 
-function installBaseFetch(pending?: { url: string; method: string; init?: RequestInit; response: ReturnType<typeof deferred<Response>> }) {
+interface PendingRequest {
+  url: string;
+  method: string;
+  init?: RequestInit;
+  response: ReturnType<typeof deferred<Response>>;
+}
+
+function installBaseFetch(pending?: PendingRequest | PendingRequest[]) {
+  const pendingRequests = pending ? (Array.isArray(pending) ? pending : [pending]) : [];
   installFetch((url, init) => {
-    if (pending && url === pending.url && init?.method === pending.method) {
-      pending.init = init;
-      return pending.response.promise;
+    const match = pendingRequests.find(request => request.url === url && request.method === init?.method);
+    if (match) {
+      match.init = init;
+      return match.response.promise;
     }
     if (url === '/api/settings/app') return Response.json({ settings: {} });
     if (url === '/api/chat/sessions' && (!init?.method || init.method === 'GET')) {
@@ -274,4 +286,128 @@ test('current session archive cannot navigate after the list unmounts', async ()
     await archivePromise;
   });
   assert.equal(pushCalls, 0);
+});
+
+test('project session creation cannot notify after the live URL changes before React commits', async () => {
+  const pending: PendingRequest = { url: '/api/chat/sessions', method: 'POST', response: deferred<Response>() };
+  installBaseFetch(pending);
+  let pushCalls = 0;
+  let createdEvents = 0;
+  window.addEventListener('session-created', () => { createdEvents += 1; });
+  const approval = { consumed: false } as NavigationApproval;
+  const router = baseRouter({
+    confirm: () => approval,
+    push: () => { pushCalls += 1; return true; },
+  });
+  const root = await renderList(router);
+  let createPromise!: Promise<void>;
+  await act(async () => {
+    createPromise = root.root.findByType(ProjectGroupHeader).props.onCreateSession(clickEvent());
+  });
+  assert.ok(pending.init);
+
+  window.location.href = 'http://localhost/chat/session-b';
+  await act(async () => {
+    pending.response.resolve(Response.json({ session: { id: 'created' } }));
+    await createPromise;
+  });
+
+  assert.equal(createdEvents, 0);
+  assert.equal(pushCalls, 0);
+});
+
+test('current session archive cannot update the list, notify, clear the queue, or navigate after the live URL changes', async () => {
+  const pending: PendingRequest = { url: '/api/chat/sessions/session-a', method: 'PATCH', response: deferred<Response>() };
+  installBaseFetch(pending);
+  enqueueMessage('session-a', { content: 'queued' });
+  let pushCalls = 0;
+  let archivedEvents = 0;
+  window.addEventListener('session-archived', () => { archivedEvents += 1; });
+  const approval = { consumed: false } as NavigationApproval;
+  const router = baseRouter({
+    confirm: () => approval,
+    push: () => { pushCalls += 1; return true; },
+  });
+  const root = await renderList(router);
+  const item = root.root.findAllByType(SessionListItem).find(node => node.props.session.id === 'session-a');
+  assert.ok(item);
+  let archivePromise!: Promise<void>;
+  await act(async () => {
+    archivePromise = item.props.onArchive(clickEvent(), 'session-a');
+  });
+  assert.ok(pending.init);
+
+  window.location.href = 'http://localhost/chat/session-b';
+  await act(async () => {
+    pending.response.resolve(Response.json({}));
+    await archivePromise;
+  });
+
+  assert.equal(archivedEvents, 0);
+  assert.equal(getQueue('session-a').length, 1);
+  assert.ok(root.root.findAllByType(SessionListItem).some(node => node.props.session.id === 'session-a'));
+  assert.equal(pushCalls, 0);
+});
+
+test('stale archive completion cannot clear a newer archive loading state', async () => {
+  const pendingA: PendingRequest = { url: '/api/chat/sessions/session-a', method: 'PATCH', response: deferred<Response>() };
+  const pendingB: PendingRequest = { url: '/api/chat/sessions/session-b', method: 'PATCH', response: deferred<Response>() };
+  installBaseFetch([pendingA, pendingB]);
+  const approval = { consumed: false } as NavigationApproval;
+  const router = baseRouter({ confirm: () => approval, push: () => true });
+  const root = await renderList(router);
+  const itemA = root.root.findAllByType(SessionListItem).find(node => node.props.session.id === 'session-a');
+  assert.ok(itemA);
+  let archiveA!: Promise<void>;
+  await act(async () => { archiveA = itemA.props.onArchive(clickEvent(), 'session-a'); });
+  assert.ok(pendingA.init);
+
+  await act(async () => { root.update(listElement(router, '/chat/session-b')); });
+  assert.equal(pendingA.init.signal?.aborted, true);
+  const itemB = root.root.findAllByType(SessionListItem).find(node => node.props.session.id === 'session-b');
+  assert.ok(itemB);
+  let archiveB!: Promise<void>;
+  await act(async () => { archiveB = itemB.props.onArchive(clickEvent(), 'session-b'); });
+  assert.ok(pendingB.init);
+
+  await act(async () => {
+    pendingA.response.resolve(Response.json({}));
+    await archiveA;
+  });
+  const loadingB = root.root.findAllByType(SessionListItem).find(node => node.props.session.id === 'session-b');
+  assert.ok(loadingB);
+  assert.equal(loadingB.props.isArchiving, true, 'the stale request must not clear the newer request loading state');
+
+  await act(async () => {
+    pendingB.response.resolve(Response.json({}));
+    await archiveB;
+  });
+  const archivedB = root.root.findAllByType(SessionListItem).find(node => node.props.session.id === 'session-b');
+  assert.equal(archivedB, undefined, 'the current request removes the archived session');
+});
+
+test('non-current session archive is scoped and cannot update state after the source route changes', async () => {
+  const pending: PendingRequest = { url: '/api/chat/sessions/session-b', method: 'PATCH', response: deferred<Response>() };
+  installBaseFetch(pending);
+  enqueueMessage('session-b', { content: 'queued' });
+  let archivedEvents = 0;
+  window.addEventListener('session-archived', () => { archivedEvents += 1; });
+  const router = baseRouter({ confirm: () => null, push: () => true });
+  const root = await renderList(router, '/chat/session-a');
+  const item = root.root.findAllByType(SessionListItem).find(node => node.props.session.id === 'session-b');
+  assert.ok(item);
+  let archivePromise!: Promise<void>;
+  await act(async () => { archivePromise = item.props.onArchive(clickEvent(), 'session-b'); });
+  assert.ok(pending.init?.signal, 'non-current archive must still have a scoped request signal');
+
+  await act(async () => { root.update(listElement(router, '/chat/session-b')); });
+  assert.equal(pending.init.signal?.aborted, true);
+  await act(async () => {
+    pending.response.resolve(Response.json({}));
+    await archivePromise;
+  });
+
+  assert.equal(archivedEvents, 0);
+  assert.equal(getQueue('session-b').length, 1);
+  assert.ok(root.root.findAllByType(SessionListItem).some(node => node.props.session.id === 'session-b'));
 });

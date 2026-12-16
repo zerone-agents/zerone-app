@@ -9,6 +9,7 @@ import type { NavigationApproval } from '../../lib/workspace-navigation/approval
 import type { MessageIdentity } from '../../lib/session-store/types';
 
 const originalActEnvironment = Object.getOwnPropertyDescriptor(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
+const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
 const originalFetch = globalThis.fetch;
 const roots: ReactTestRenderer[] = [];
 const noop = () => {};
@@ -21,11 +22,19 @@ const source: MessageIdentity = {
 
 beforeEach(() => {
   Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true });
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: Object.assign(new EventTarget(), {
+      location: { href: 'http://localhost/chat/app-session', origin: 'http://localhost' },
+    }),
+  });
 });
 
 afterEach(async () => {
   for (const root of roots.splice(0)) await act(async () => { root.unmount(); });
   globalThis.fetch = originalFetch;
+  if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+  else Reflect.deleteProperty(globalThis, 'window');
   if (originalActEnvironment) Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', originalActEnvironment);
   else Reflect.deleteProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
 });
@@ -167,5 +176,30 @@ test('fork completion cannot navigate after the button unmounts', async () => {
     await clickPromise;
   });
 
+  assert.equal(pushCalls, 0);
+});
+
+test('fork completion cannot notify or navigate after the live URL changes before React commits', async () => {
+  const response = deferred<Response>();
+  let pushCalls = 0;
+  let createdEvents = 0;
+  window.addEventListener('session-created', () => { createdEvents += 1; });
+  globalThis.fetch = async () => response.promise;
+  const approval = { consumed: false } as NavigationApproval;
+  const router = baseRouter({
+    confirm: () => approval,
+    push: () => { pushCalls += 1; return true; },
+  });
+  const root = await renderForkButton(router);
+  let clickPromise!: Promise<void>;
+  await act(async () => { clickPromise = root.root.findByType('button').props.onClick(); });
+
+  window.location.href = 'http://localhost/chat/other-session';
+  await act(async () => {
+    response.resolve(Response.json({ success: true, newSessionId: 'forked' }));
+    await clickPromise;
+  });
+
+  assert.equal(createdEvents, 0);
   assert.equal(pushCalls, 0);
 });

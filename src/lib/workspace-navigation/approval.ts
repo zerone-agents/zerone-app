@@ -47,7 +47,7 @@ export function navigationUrlKey(url: string, currentUrl: string): string {
   return `${resolved.origin}${normalizePathname(resolved.pathname)}?${normalizeSearch(resolved.search)}`;
 }
 
-function sourceRouteKey(url: string, currentUrl: string): string {
+export function navigationSourceRouteKey(url: string, currentUrl: string): string {
   const resolved = new URL(resolveUrl(url, currentUrl));
   return `${resolved.origin}${normalizePathname(resolved.pathname)}`;
 }
@@ -93,7 +93,7 @@ export function createNavigationApprovalRegistry(): NavigationApprovalRegistry {
         operation: intent.operation,
         url: intent.url ? resolveUrl(intent.url, currentUrl) : null,
         pathPrefix: intent.pathPrefix ? resolveUrl(intent.pathPrefix, currentUrl) : null,
-        sourceRoute: sourceRouteKey(currentUrl, currentUrl),
+        sourceRoute: navigationSourceRouteKey(currentUrl, currentUrl),
         isActive: intent.isActive,
         consumed: false,
       };
@@ -102,7 +102,7 @@ export function createNavigationApprovalRegistry(): NavigationApprovalRegistry {
     },
     consume(approval, targetUrl, operation, currentUrl) {
       if (!approvals.has(approval) || approval.consumed) return false;
-      if (approval.sourceRoute !== sourceRouteKey(currentUrl, currentUrl) || !callerIsActive(approval)) {
+      if (approval.sourceRoute !== navigationSourceRouteKey(currentUrl, currentUrl) || !callerIsActive(approval)) {
         approval.consumed = true;
         return false;
       }

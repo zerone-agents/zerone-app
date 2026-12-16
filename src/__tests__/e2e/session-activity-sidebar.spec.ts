@@ -20,7 +20,8 @@ test.beforeAll(async () => {
           : args.path === '@/hooks/useAppRouter'
             ? `export const useAppRouter = () => ({ push: () => true, confirm: () => null });`
             : args.path === '@/hooks/useScopedNavigationRequest'
-              ? `export const useScopedNavigationRequest = () => () => null;`
+              ? `export const useScopedNavigationRequest = () => () => null;
+                 export const useScopedAsyncRequest = () => () => null;`
               : `const empty = new Set(); export const usePanel = () => ({ streamingSessionId: '', pendingApprovalSessionId: '' });
                 export const useStreaming = () => ({ activeStreamingSessions: empty, pendingApprovalSessionIds: empty, completedSessions: empty, markSessionRead() {} });`,
       }));
