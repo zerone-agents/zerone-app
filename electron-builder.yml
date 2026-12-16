@@ -101,6 +101,7 @@ mac:
   icon: build/icon.icon
   category: public.app-category.developer-tools
   artifactName: "${productName}-${version}-${arch}.${ext}"
+  minimumSystemVersion: "13.0"
   hardenedRuntime: true
   gatekeeperAssess: false
   darkModeSupport: true

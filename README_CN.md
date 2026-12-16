@@ -104,11 +104,11 @@ npm run electron:dev     # 完整桌面应用
 
 | 平台 | 格式 | 架构 |
 |---|---|---|
-| macOS | .dmg | arm64 (Apple Silicon) + x64 (Intel) |
+| macOS 13+ | .dmg | arm64 (Apple Silicon) + x64 (Intel) |
 | Windows | .exe (NSIS) | x64 + arm64 |
 | Linux | .AppImage / .deb / .rpm | x64 + arm64 |
 
-从 [Releases](https://github.com/zerone-agent/zerone-app/releases) 页面下载。
+从 [Releases](https://github.com/zerone-agent/zerone-app/releases) 页面下载。Electron 45 要求 macOS 13（Ventura）或更高版本，不再支持 macOS 12。
 
 macOS 构建已使用 Developer ID 证书签名，但未进行公证（notarize），因此 Gatekeeper 在首次启动时仍可能弹出提示。Windows 和 Linux 构建未签名。
 

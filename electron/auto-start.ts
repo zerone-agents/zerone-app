@@ -19,8 +19,15 @@ export class AutoStartManager {
 
   /** Was the app launched via OS auto-start? */
   isAutoStartLaunch(): boolean {
-    return process.argv.includes(this.HIDDEN_FLAG)
-      || (this.isDev && process.env.ZERONE_AUTO_START === '1'); // dev testing
+    if (this.isDev && process.env.ZERONE_AUTO_START === '1') return true; // dev testing
+    if (process.platform === 'darwin') {
+      try {
+        return app.getLoginItemSettings().wasOpenedAtLogin ?? false;
+      } catch {
+        return false;
+      }
+    }
+    return process.argv.includes(this.HIDDEN_FLAG);
   }
 
   /** Enable auto-start at OS level */
@@ -31,11 +38,11 @@ export class AutoStartManager {
 
     // Primary: use Electron API (handles Win/Mac/Linux)
     try {
-      app.setLoginItemSettings({
-        openAtLogin: true,
-        openAsHidden: true,         // macOS only
-        args: [this.HIDDEN_FLAG],
-      });
+      const settings: Electron.Settings = { openAtLogin: true };
+      if (process.platform !== 'darwin') {
+        settings.args = [this.HIDDEN_FLAG];
+      }
+      app.setLoginItemSettings(settings);
 
       // On Linux, the Electron API might not work on all desktop environments
       // We'll check if it worked, and if not, fallback to .desktop file

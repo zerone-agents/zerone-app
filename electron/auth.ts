@@ -19,6 +19,7 @@ let coordinator: AuthCoordinator | null = null;
 let sessionStore: AuthSessionStore | null = null;
 let initializationPromise: Promise<AuthCoordinator> | null = null;
 
+// TODO(#256): Migrate to async safeStorage APIs before Electron 46 removes the sync APIs.
 function protect(value: string): string | null {
   try {
     if (!safeStorage.isEncryptionAvailable()) return value;

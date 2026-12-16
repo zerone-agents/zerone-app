@@ -1,7 +1,9 @@
 {
   "compilerOptions": {
-    "target": "ES2020",
-    "module": "commonjs",
+    "target": "ES2022",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
     "outDir": "../dist-electron",
     "strict": true,
     "esModuleInterop": true,
@@ -11,5 +13,6 @@
       "@/*": ["src/*"]
     }
   },
-  "include": ["*.ts"]
+  "include": ["**/*.ts"],
+  "exclude": ["**/__tests__/**"]
 }

@@ -168,7 +168,7 @@ if (isDev) {
 }
 
 const autoStartManager = new AutoStartManager();
-const isAutoStartMode = autoStartManager.isAutoStartLaunch();
+let isAutoStartMode = false;
 
 function currentCloudSyncConfig() {
   return captureSyncConfig({ getState: getAuthState, getToken: getAccessToken, apiUrl: getDeploymentConfig().hubUrl, resolve: resolveSyncConfig });
@@ -1230,6 +1230,7 @@ app.on('open-url', (event, url) => {
 
 app.whenReady().then(async () => {
   if (!gotTheLock) return;
+  isAutoStartMode = autoStartManager.isAutoStartLaunch();
   installPreviewRequestInterceptor(session.defaultSession.webRequest, {
     port: () => serverPort,
     authenticated: () => getAuthState().status === 'authenticated',
