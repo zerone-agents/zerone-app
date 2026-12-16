@@ -1,4 +1,11 @@
-import { navigationSourceRouteKey } from '@/lib/navigation/source-route';
+import {
+  navigationSourceRouteKey,
+  navigationUrlKey,
+  normalizeNavigationPathname,
+  resolveNavigationUrl,
+} from '@/lib/navigation/url';
+
+export { navigationUrlKey } from '@/lib/navigation/url';
 
 export type NavigationOperation = 'push' | 'replace';
 
@@ -29,26 +36,6 @@ export interface NavigationApprovalRegistry {
   ) => boolean;
 }
 
-function resolveUrl(url: string, currentUrl: string): string {
-  return new URL(url, currentUrl).href;
-}
-
-function normalizePathname(pathname: string): string {
-  if (pathname === '/') return '/';
-  return pathname.replace(/\/+$/, '');
-}
-
-function normalizeSearch(search: string): string {
-  const params = new URLSearchParams(search);
-  params.sort();
-  return params.toString();
-}
-
-export function navigationUrlKey(url: string, currentUrl: string): string {
-  const resolved = new URL(resolveUrl(url, currentUrl));
-  return `${resolved.origin}${normalizePathname(resolved.pathname)}?${normalizeSearch(resolved.search)}`;
-}
-
 function callerIsActive(approval: NavigationApproval): boolean {
   if (!approval.isActive) return true;
   try {
@@ -71,12 +58,12 @@ function matchesIntent(
   if (approval.consumed || approval.operation !== operation) return false;
   if (approval.url) return sameDestination(approval.url, targetUrl, currentUrl);
   if (!approval.pathPrefix) return false;
-  const target = new URL(resolveUrl(targetUrl, currentUrl));
-  const prefix = new URL(resolveUrl(approval.pathPrefix, currentUrl));
+  const target = new URL(resolveNavigationUrl(targetUrl, currentUrl));
+  const prefix = new URL(resolveNavigationUrl(approval.pathPrefix, currentUrl));
   if (target.origin !== prefix.origin) return false;
-  const normalizedPrefix = normalizePathname(prefix.pathname);
+  const normalizedPrefix = normalizeNavigationPathname(prefix.pathname);
   if (normalizedPrefix === '/') return true;
-  return normalizePathname(target.pathname).startsWith(`${normalizedPrefix}/`);
+  return normalizeNavigationPathname(target.pathname).startsWith(`${normalizedPrefix}/`);
 }
 
 /** One-shot, caller-owned approvals that survive async work and match route intent. */
@@ -88,8 +75,8 @@ export function createNavigationApprovalRegistry(): NavigationApprovalRegistry {
       const approval: NavigationApproval = {
         id: Symbol('workspace-navigation-approval'),
         operation: intent.operation,
-        url: intent.url ? resolveUrl(intent.url, currentUrl) : null,
-        pathPrefix: intent.pathPrefix ? resolveUrl(intent.pathPrefix, currentUrl) : null,
+        url: intent.url ? resolveNavigationUrl(intent.url, currentUrl) : null,
+        pathPrefix: intent.pathPrefix ? resolveNavigationUrl(intent.pathPrefix, currentUrl) : null,
         sourceRoute: navigationSourceRouteKey(currentUrl, currentUrl),
         isActive: intent.isActive,
         consumed: false,

@@ -40,7 +40,7 @@ jobs:
         run: node --test-force-exit --test src/__tests__/build/runtime-data-tracing.test.mjs
       - run: npm run test:preview-native
       - run: npm run test:preview-native-race
-      - run: node --test-force-exit --import tsx --test --import ./src/__tests__/unit/setup.ts src/__tests__/unit/*.test.ts
+      - run: node --test-force-exit --import tsx --test --import ./src/__tests__/unit/setup.ts src/__tests__/unit/*.test.ts src/__tests__/unit/*.test.tsx
 
   electron-preview:
     runs-on: macos-latest
