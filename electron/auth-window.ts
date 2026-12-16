@@ -1,14 +1,14 @@
 /**
  * Authentication module for browser-based OAuth 2.0 login.
- * Opens the system browser for login, receives the callback via
- * the zerone:// custom protocol scheme.
+ * macOS development uses a session-scoped callback instead of Launch Services.
  */
 
-import { shell } from 'electron';
+import { app, shell } from 'electron';
+import path from 'node:path';
 import { getBackendUrl, getLoginWindowUrl } from './config';
 import type { AuthResponse } from '../src/types';
 import { AuthAdapterError } from './auth-adapter';
-import { OAuthAttemptTracker } from './oauth-attempt-tracker';
+import { OAuthAttemptTracker, type OAuthAttempt } from './oauth-attempt-tracker';
 import { prepareOAuthAuthorization } from './oauth-login-preparation';
 import { classifyAuthHttpError } from './auth-http-error';
 
@@ -101,6 +101,43 @@ export function resolveOAuthCallback(code: string, state: string): void {
   })();
 }
 
+export function usesMacDevWebAuth(): boolean {
+  return process.platform === 'darwin' && !app.isPackaged;
+}
+
+interface MacWebAuth {
+  start(url: string, complete: (callback: string | null) => void): void;
+  cancel(): void;
+}
+
+function startMacDevLogin(attempt: OAuthAttempt<AuthResponse>, url: string): void {
+  // Only built by electron:dev. Never register the shared Electron bundle ID.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const native: MacWebAuth = require(path.join(app.getAppPath(), 'native/build/Release/dev_web_auth.node'));
+  native.start(url, (callback) => {
+    if (loginAttempts.current !== attempt) return;
+    if (callback === null) {
+      loginAttempts.cancelCurrent();
+      return;
+    }
+    if (!callback) {
+      loginAttempts.rejectIfCurrent(attempt, new AuthAdapterError('temporarily_unavailable'));
+      return;
+    }
+    const parsed = URL.canParse(callback) ? new URL(callback) : null;
+    const code = parsed?.searchParams.get('code');
+    const state = parsed?.searchParams.get('state');
+    if (!parsed || parsed.protocol !== 'zerone:' || parsed.host !== 'auth' ||
+        parsed.pathname !== '/callback' || parsed.username || parsed.password ||
+        !code || !state || state !== attempt.state) {
+      loginAttempts.rejectIfCurrent(attempt, new AuthAdapterError('protocol_error'));
+      return;
+    }
+    resolveOAuthCallback(code, state);
+  });
+  attempt.onFinish = () => native.cancel();
+}
+
 export async function performOAuthLogin(): Promise<AuthResponse | null> {
   const { attempt, created } = loginAttempts.start();
   if (!created) return attempt.promise;
@@ -112,22 +149,19 @@ export async function performOAuthLogin(): Promise<AuthResponse | null> {
       return await attempt.promise;
     }
 
-    console.log('[auth-window] Opening system browser for login');
-    console.log('[auth-window] Callback will be received via zerone:// protocol');
-
     const timer = setTimeout(() => {
       console.log('[auth-window] Login timed out after', LOGIN_TIMEOUT_MS / 1000, 'seconds');
       loginAttempts.rejectIfCurrent(attempt, new AuthAdapterError('temporarily_unavailable'));
     }, LOGIN_TIMEOUT_MS);
     loginAttempts.setTimer(attempt, timer);
 
-    shell.openExternal(prepared.authorizationUrl).catch((err) => {
-      console.error('[auth-window] Failed to open browser:', err);
-      loginAttempts.rejectIfCurrent(
-        attempt,
-        new AuthAdapterError('temporarily_unavailable', { cause: err }),
-      );
-    });
+    if (usesMacDevWebAuth()) {
+      startMacDevLogin(attempt, prepared.authorizationUrl);
+    } else {
+      shell.openExternal(prepared.authorizationUrl).catch((err) => {
+        loginAttempts.rejectIfCurrent(attempt, new AuthAdapterError('temporarily_unavailable', { cause: err }));
+      });
+    }
   } catch (err) {
     loginAttempts.rejectIfCurrent(attempt, err);
   }

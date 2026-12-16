@@ -121,3 +121,21 @@ test('hidden sessions never update the last configuration', async () => {
 
   assert.equal(getLastConversationConfig(), undefined);
 });
+
+test('Relaxed mode survives session creation and profile changes', async () => {
+  const sessions = await import('../../app/api/chat/sessions/route');
+  const session = await import('../../app/api/chat/sessions/[id]/route');
+  const response = await sessions.POST(makeRequest('http://localhost/api/chat/sessions', {
+    method: 'POST',
+    body: JSON.stringify({ agent_id: 'agent-a', permission_profile: 'relaxed' }),
+  }));
+  const { session: { id } } = await response.json();
+  assert.equal(getLastConversationConfig()?.permissionProfile, 'relaxed');
+  for (const permission_profile of ['default', 'relaxed']) {
+    const patched = await session.PATCH(makeRequest(`http://localhost/api/chat/sessions/${id}`, {
+      method: 'PATCH', body: JSON.stringify({ permission_profile }),
+    }), { params: Promise.resolve({ id }) });
+    assert.equal(patched.status, 200);
+    assert.equal(getLastConversationConfig()?.permissionProfile, permission_profile);
+  }
+});

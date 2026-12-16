@@ -2,6 +2,7 @@ export interface OAuthAttempt<T> {
   readonly promise: Promise<T | null>;
   readonly resolve: (value: T | null) => void;
   readonly reject: (error: unknown) => void;
+  onFinish?: () => void;
   state: string | null;
   timer: ReturnType<typeof setTimeout> | null;
 }
@@ -56,6 +57,7 @@ export class OAuthAttemptTracker<T> {
     const attempt = this.active;
     if (!attempt) return null;
     this.active = null;
+    attempt.onFinish?.();
     if (attempt.timer) {
       clearTimeout(attempt.timer);
       attempt.timer = null;

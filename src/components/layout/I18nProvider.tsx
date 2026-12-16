@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, useState, useEffect, useCallback, type ReactNode } from 'react';
-import { type Locale, type TranslationKey, translate } from '@/i18n';
+import { DEFAULT_LOCALE, resolveLocale, type Locale, type TranslationKey, translate } from '@/i18n';
 
 interface I18nContextValue {
   locale: Locale;
@@ -10,13 +10,13 @@ interface I18nContextValue {
 }
 
 export const I18nContext = createContext<I18nContextValue>({
-  locale: 'zh',
+  locale: DEFAULT_LOCALE,
   setLocale: () => {},
   t: (key) => key,
 });
 
 export function I18nProvider({ children }: { children: ReactNode }) {
-  const [locale, setLocaleState] = useState<Locale>('zh');
+  const [locale, setLocaleState] = useState<Locale>(DEFAULT_LOCALE);
 
   // Load persisted locale on mount
   useEffect(() => {
@@ -25,13 +25,10 @@ export function I18nProvider({ children }: { children: ReactNode }) {
         const res = await fetch('/api/settings/app');
         if (res.ok) {
           const data = await res.json();
-          const saved = data.settings?.locale;
-          if (saved === 'en' || saved === 'zh') {
-            setLocaleState(saved);
-          }
+          setLocaleState(resolveLocale(data.settings?.locale));
         }
       } catch {
-        // ignore — default to 'zh'
+        // Keep the current locale.
       }
     }
     loadLocale();

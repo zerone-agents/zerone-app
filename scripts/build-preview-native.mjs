@@ -34,7 +34,9 @@ export function runPreviewNativeBuild({ platform = process.platform, argv = proc
     ? 'Building the scoped preview binding on Windows requires Visual Studio 2022 (or Build Tools) with the "Desktop development with C++" workload.'
     : '';
   return new Promise(resolve => {
-    const child = spawn(process.execPath, [nodeGyp, 'rebuild', '--directory', path.resolve('native')], { stdio: 'inherit', env });
+    const child = spawn(process.execPath, [nodeGyp, 'rebuild', '--directory', path.resolve('native'),
+      ...(platform === 'darwin' && argv.includes('--dev-web-auth') ? ['--', '-Ddev_web_auth=1'] : []),
+    ], { stdio: 'inherit', env });
     child.on('error', error => { console.error('Native preview build failed:', error.message); if (guide) console.error(guide); resolve(1); });
     child.on('exit', code => { if (code !== 0 && guide) console.error(guide); resolve(code ?? 1); });
   });

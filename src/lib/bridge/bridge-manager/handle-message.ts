@@ -47,7 +47,7 @@ export async function handleMessage(
     if (handled) {
       const confirmMsg: OutboundMessage = {
         address: msg.address,
-        text: 'Permission response recorded.',
+        text: broker.permissionReceipt(handled),
         parseMode: 'plain',
         replyToMessageId: msg.messageId,
       };
