@@ -43,7 +43,8 @@ jobs:
       - run: node --test-force-exit --import tsx --test --import ./src/__tests__/unit/setup.ts src/__tests__/unit/*.test.ts src/__tests__/unit/*.test.tsx
 
   session-input-e2e:
-    runs-on: ubuntu-latest
+    # ubuntu-latest resolves to 26.04, which Playwright 1.58 does not support.
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
