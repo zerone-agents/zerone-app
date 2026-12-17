@@ -5,6 +5,13 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import postcss from 'postcss';
 import tailwindcss from '@tailwindcss/postcss';
+import type { ProviderModelGroup } from '../../types';
+
+const newChatProviderGroups = [{
+  provider_id: 'provider',
+  provider_name: 'Provider',
+  models: [{ value: 'model', selectionId: 'model', label: 'Model' }],
+}] satisfies ProviderModelGroup[];
 
 let server: Server | undefined;
 let url: string;
@@ -28,7 +35,7 @@ test.beforeAll(async () => {
           for (const [key, value] of new URL(href, window.location.href).searchParams) params.append(key, value);
         } };
         export const useSearchParams = () => params; export const useRouter = () => router;
-        export const useSelectedLayoutSegment = () => Reflect.get(window, 'fixtureSessionId');
+        export const useSelectedLayoutSegment = () => window.location.pathname.match(/^\\/chat\\/([^/]+)/)?.[1] ?? null;
         export const SessionTodoPanel = () => null; export const SessionGitPanel = () => null;
         export const FileTree = () => null; export const PreviewPanel = () => null;
         export const LegacyArchivePanel = ({ renderHeader }) => renderHeader(null); export const FolderPicker = () => null;
@@ -57,7 +64,13 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { if (server) await new Promise<void>(resolve => server!.close(() => resolve())); });
 
-async function setup(page: Page, options: { targetMessage?: string; blockInitialHistory?: boolean; blockNewChatConfig?: boolean } = {}) {
+async function setup(page: Page, options: {
+  targetMessage?: string;
+  blockInitialHistory?: boolean;
+  newChat?: boolean;
+  blockNewChatConfig?: boolean;
+  installClock?: boolean;
+} = {}) {
   const pageErrors: string[] = [];
   page.on('pageerror', error => pageErrors.push(error.message));
   const sends: Array<{ session_id: string; provider_id: string; content: string }> = [];
@@ -65,6 +78,7 @@ async function setup(page: Page, options: { targetMessage?: string; blockInitial
   const historyFailures = new Set<string>();
   const metadataFailures = new Set<string>();
   const aroundRequests: string[] = [];
+  const isNewChat = options.newChat === true || options.blockNewChatConfig === true;
   let blockedSession: string | undefined = options.blockInitialHistory ? 'A' : undefined;
   let release = () => {};
   let historyRequested = false;
@@ -80,10 +94,10 @@ async function setup(page: Page, options: { targetMessage?: string; blockInitial
       sends.push(route.request().postDataJSON());
       await route.fulfill({ json: { sessionId: sends.at(-1)?.session_id, started: true } }); return;
     }
-    if (options.blockNewChatConfig && parsed.pathname === '/api/providers/models') {
+    if (isNewChat && parsed.pathname === '/api/providers/models') {
       newChatConfigRequested = true;
       await newChatConfigGate;
-      await route.fulfill({ json: { groups: [{ provider_id: 'provider', models: [{ value: 'model', selectionId: 'model' }] }] } }); return;
+      await route.fulfill({ json: { groups: newChatProviderGroups } }); return;
     }
     if (parsed.pathname === '/api/draft' && route.request().method() === 'GET') {
       await route.fulfill({ json: { draft: `Draft ${parsed.searchParams.get('sessionId')}` } }); return;
@@ -112,9 +126,13 @@ async function setup(page: Page, options: { targetMessage?: string; blockInitial
     }
     await route.fulfill({ json: {} });
   });
+  if (options.installClock) {
+    await page.clock.install({ time: '2026-01-01T00:00:00' });
+    await page.clock.pauseAt('2026-01-01T00:00:00');
+  }
   await page.goto(options.targetMessage
-    ? `${url}?message=${encodeURIComponent(options.targetMessage)}`
-    : options.blockNewChatConfig ? `${url}?surface=new-chat` : url);
+    ? `${url}/chat/A?message=${encodeURIComponent(options.targetMessage)}`
+    : isNewChat ? `${url}/chat` : `${url}/chat/A`);
   await expect(page.locator('[data-chat-composer] textarea')).toBeVisible();
   return {
     block: (id: string) => { blockedSession = id; historyRequested = false; gate = new Promise<void>(resolve => { release = resolve; }); },
@@ -169,6 +187,20 @@ test('new chat readiness does not steal focus from another control', async ({ pa
   expect(controls.pageErrors).toEqual([]);
 });
 
+test('new chat immediate readiness does not steal focus from another control', async ({ page }) => {
+  const controls = await setup(page, { newChat: true, installClock: true });
+
+  const composer = page.locator('[data-chat-composer] textarea');
+  const sentinel = page.getByTestId('focus-sentinel');
+  await expect(composer).toBeEnabled();
+  await sentinel.focus();
+  await expect(sentinel).toBeFocused();
+
+  await page.clock.runFor(100);
+  await expect(sentinel).toBeFocused();
+  expect(controls.pageErrors).toEqual([]);
+});
+
 test('the composer stays visible while loading an uncached conversation', async ({ page }) => {
   const controls = await setup(page);
   const composer = page.locator('[data-chat-composer] textarea');
@@ -214,7 +246,7 @@ test('message deep link waits for history readiness before loading and consuming
   await expect.poll(() => controls.aroundRequests).toEqual(['old']);
   await expect(page.locator('#msg-old')).toHaveText('Located old message');
   await expect.poll(() => new URL(page.url()).searchParams.has('message')).toBe(false);
-  expect(await page.evaluate(() => Reflect.get(window, 'fixtureReplacements'))).toEqual(['/']);
+  expect(await page.evaluate(() => Reflect.get(window, 'fixtureReplacements'))).toEqual(['/chat/A']);
   expect(controls.pageErrors).toEqual([]);
 });
 

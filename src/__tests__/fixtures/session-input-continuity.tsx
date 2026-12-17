@@ -35,8 +35,13 @@ const session = (id: 'A' | 'B'): ChatSession => ({
 });
 Reflect.set(window, 'fixtureCache', getSessionCache);
 function App() {
-  const isNewChat = new URLSearchParams(window.location.search).get('surface') === 'new-chat';
-  const [sessionId, setSessionId] = useState<'A' | 'B'>('A');
+  const pathname = window.location.pathname;
+  const isNewChat = pathname === '/chat';
+  const [sessionId, setSessionId] = useState<'A' | 'B'>(pathname.endsWith('/B') ? 'B' : 'A');
+  const openSession = (id: 'A' | 'B') => {
+    setSessionId(id);
+    window.history.pushState({}, '', `/chat/${id}`);
+  };
   const [panelSessionId, setPanelSessionId] = useState('');
   const [sessionTitle, setSessionTitle] = useState('');
   const [workingDirectory, setWorkingDirectory] = useState('');
@@ -60,14 +65,13 @@ function App() {
   const sessionPanel = { ...panel, sessionId: panelSessionId, setSessionId: setPanelSessionId,
     sessionTitle, setSessionTitle, workingDirectory, setWorkingDirectory,
     workspaceDirectory, setWorkspaceDirectory };
-  Reflect.set(window, 'fixtureSessionId', sessionId);
   return <AppRouterProvider router={router}><I18nContext.Provider value={i18n}><LastConversationConfigProvider><PanelContext.Provider value={sessionPanel}><TooltipProvider>
     <div className="flex h-full flex-col">
       <nav className="flex h-10 shrink-0 items-center gap-4">
         {isNewChat && <input data-testid="focus-sentinel" aria-label="Focus sentinel" className="h-6 w-24" />}
         {!isNewChat && (<>
-          <button onClick={() => setSessionId('A')}>Open A</button>
-          <button onClick={() => setSessionId('B')}>Open B</button>
+          <button onClick={() => openSession('A')}>Open A</button>
+          <button onClick={() => openSession('B')}>Open B</button>
           <SessionListItem session={session('B')} isActive={sessionId === 'B'} isArchiving={false} isSessionStreaming={false}
             needsApproval={false} hasCompletedResponse={false} formatRelativeTime={() => ''} t={i18n.t}
             onArchive={noop} onTogglePin={noop} />
