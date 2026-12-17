@@ -121,7 +121,7 @@ try {
   const chatReport = chat ? await runPackagedChatAcceptance(page, evaluate, profile, stress) : undefined;
   if (chat) await check('chat reconciled and idle', 0);
   const report = { appPath, profile, identity, checkpoints, nativePower: await powerState(), chat: chatReport,
-    scope: 'Signed artifact unchanged. Test-only process bootstrap isolates directories and suppresses OS registrations. Chat mode mocks login/cloud sync and SDK input only; real UI/routes/collector/SQLite/WebSockets. Native blocker policy and chat correctness, not OS-selected sleep duration or full-app CPU/thermal acceptance.' };
+    scope: 'Signed artifact unchanged. Test-only process bootstrap isolates directories and suppresses OS registrations. Chat mode mocks login and SDK input only; real UI/routes/collector/SQLite/WebSockets. Native blocker policy and chat correctness, not OS-selected sleep duration or full-app CPU/thermal acceptance.' };
   await writeFile(path.join(profile, 'report.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));
 } catch (error) { console.error(output); throw error; }

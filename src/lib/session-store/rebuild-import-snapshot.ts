@@ -12,7 +12,7 @@ function sha(bytes:Buffer):string{return createHash('sha256').update(bytes).dige
 async function durable(path:string,bytes:Buffer|string):Promise<void>{const file=await open(path,'wx',0o600);try{await file.writeFile(bytes);await file.sync();}finally{await file.close();}}
 async function sync(path:string):Promise<void>{const dir=await open(path,'r');try{await dir.sync();}finally{await dir.close();}}
 function assertUnprepared(db:Database.Database,appId:string,sid:string):void {
-  const source=db.prepare('SELECT origin,deleted FROM cloud_sync_sessions WHERE app_session_id=?').get(appId) as {origin:string;deleted:number}|undefined;
+  const source=db.prepare('SELECT origin,deleted FROM sdk_session_origins WHERE app_session_id=?').get(appId) as {origin:string;deleted:number}|undefined;
   if(!source || source.origin!=='pending' || source.deleted || db.prepare('SELECT 1 FROM sdk_deleted_scopes WHERE app_scope_id=?').get(appId)
     || db.prepare('SELECT 1 FROM sdk_imports WHERE app_session_id=?').get(appId)
     || db.prepare("SELECT 1 FROM sdk_operation_journal WHERE session_id=? AND state IN ('prepared','committed')").get(sid)

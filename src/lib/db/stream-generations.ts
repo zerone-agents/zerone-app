@@ -1,5 +1,4 @@
-import { withSyncChanges } from '../sync/v2/changes';
-import { withSessionMetadata } from '../sync/v2/metadata';
+import { withSessionWrite } from '../session-store/origins';
 import type Database from 'better-sqlite3';
 import { realpathSync } from 'node:fs';
 import type { GenerationDescriptor, PersistedProof, StreamGenerationInventory, StreamReconciledAck } from '../live-stream/protocol';
@@ -85,7 +84,7 @@ export class StreamGenerationStore {
   private mutate<T>(sessionId: string, mutation: () => T): T {
     // Nested commits cannot safely publish until an unknown outer transaction commits.
     if (this.db.inTransaction) throw new Error('Generation mutation requires an outermost transaction');
-    const { result, inventory } = withSyncChanges(this.db, () => {
+    const { result, inventory } = withSessionWrite(this.db, () => {
       const before = this.listGenerationInventory(sessionId).inventoryRevision;
       const result = mutation();
       const after = this.listGenerationInventory(sessionId);
@@ -126,7 +125,7 @@ export class StreamGenerationStore {
     // Preserve milliseconds for concurrent conversations and never move the
     // activity clock backwards when recovering older work or after clock skew.
     const timestamp = new Date(occurredAt).toISOString().replace('T', ' ').replace('Z', '');
-    withSessionMetadata(this.db, sessionId, () => {
+    withSessionWrite(this.db, () => {
       this.db.prepare('UPDATE chat_sessions SET updated_at=? WHERE id=? AND julianday(updated_at)<julianday(?)')
         .run(timestamp, sessionId, timestamp);
     });

@@ -2,7 +2,7 @@ import type Database from 'better-sqlite3';
 import { assertSessionStoreReady } from './cutover';
 import { ensureSessionImported } from './legacy-import';
 import { trackRuntimeCreation } from './lifecycle';
-import { readSyncState } from '../sync/v2/state';
+import { readSessionOrigin } from './origins';
 
 export class SessionImportRequiredError extends Error {
   constructor(readonly appSessionId: string, readonly reason: string) {
@@ -16,7 +16,7 @@ export async function prepareAppSessionAccess(db: Database.Database, appSessionI
   assertSessionStoreReady(db);
   const row = db.prepare('SELECT sdk_session_id FROM chat_sessions WHERE id=?').get(appSessionId) as { sdk_session_id: string } | undefined;
   if (!row) throw new Error('Session not found');
-  const source = readSyncState(db, appSessionId);
+  const source = readSessionOrigin(db, appSessionId);
   if (source?.deleted || db.prepare('SELECT 1 FROM sdk_deleted_scopes WHERE app_scope_id=?').get(appSessionId)) throw new Error('Session is being deleted');
   if (!source) throw new SessionImportRequiredError(appSessionId, 'missing source registration');
   if (source.origin === 'native') return;

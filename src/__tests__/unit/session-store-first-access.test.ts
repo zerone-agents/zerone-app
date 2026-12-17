@@ -5,7 +5,7 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { initDb } from '../../lib/db/migrations';
-import { withSyncChanges } from '../../lib/sync/v2/changes';
+import { withSessionWrite } from '../../lib/session-store/origins';
 import { prepareAppSessionAccess } from '../../lib/session-store/first-access';
 
 test('first access imports once, survives deleted source files, and rejects missing legacy input', async () => {
@@ -13,7 +13,7 @@ test('first access imports once, survives deleted source files, and rejects miss
   const home = await mkdtemp(join(tmpdir(), 'first-access-'));
   try {
     db.exec("UPDATE sdk_store_control SET cutover_state='active'");
-    withSyncChanges(db, changes => {
+    withSessionWrite(db, changes => {
       db.exec("INSERT INTO chat_sessions(id,sdk_session_id) VALUES ('old','sdk'),('missing','lost'),('empty','')");
       for (const id of ['old','missing','empty']) changes.create(id,'pending');
       db.exec("INSERT INTO chat_sessions(id) VALUES ('new')"); changes.create('new','native');
@@ -21,7 +21,7 @@ test('first access imports once, survives deleted source files, and rejects miss
     await mkdir(join(home,'sdk'));
     await writeFile(join(home,'sdk','transcript.json'), JSON.stringify({ metadata: { id: 'sdk' }, messages: [{ id: 'm', role: 'user', content: 'original' }] }));
     await prepareAppSessionAccess(db,'old',{baseDir:home});
-    assert.equal(db.prepare("SELECT origin FROM cloud_sync_sessions WHERE app_session_id='old'").pluck().get(),'imported');
+    assert.equal(db.prepare("SELECT origin FROM sdk_session_origins WHERE app_session_id='old'").pluck().get(),'imported');
     assert.equal(db.prepare('SELECT count(*) FROM sdk_message_records').pluck().get(),1);
     await rm(join(home,'sdk'),{recursive:true});
     await prepareAppSessionAccess(db,'old',{baseDir:home});
@@ -43,7 +43,7 @@ test('history first access imports before runtime resume; missing input never st
   const originalHome = process.env.HOME;
   process.env.HOME = home;
   try {
-    withSyncChanges(db, changes => {
+    withSessionWrite(db, changes => {
       db.exec("INSERT INTO chat_sessions(id,sdk_session_id) VALUES ('old','sdk'),('missing','lost')");
       changes.create('old','pending'); changes.create('missing','pending');
     });

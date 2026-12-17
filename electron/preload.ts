@@ -63,14 +63,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
       return () => { ipcRenderer.removeListener('auth:state-changed', listener); };
     },
   },
-  sync: {
-    configuration: () => ipcRenderer.invoke('sync:configuration'),
-    configure: (selection: import('../src/lib/sync/v2/configuration').SyncSelection) => ipcRenderer.invoke('sync:configure', selection),
-    pause: (target: import('../src/lib/sync/v2/protocol').TargetKey) => ipcRenderer.invoke('sync:pause', target),
-    start: () => ipcRenderer.invoke('sync:start'),
-    stop: () => ipcRenderer.invoke('sync:stop'),
-    now: () => ipcRenderer.invoke('sync:now'),
-  },
   terminal: {
     create: (opts: { id: string; cwd: string; cols: number; rows: number }) =>
       ipcRenderer.invoke('terminal:create', opts),

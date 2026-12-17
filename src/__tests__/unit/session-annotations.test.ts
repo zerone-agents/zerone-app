@@ -5,10 +5,9 @@ import { prepareOperation } from '@zerone-agent/agent-sdk/store';
 import { initDb } from '../../lib/db/migrations';
 import { createTestSessionStore } from './helpers/session-store-fixture';
 import { writeAnnotation, readAnnotation } from '../../lib/session-store/annotations';
-import { readSyncState } from '../../lib/sync/v2/state';
-import { withSyncChanges } from '../../lib/sync/v2/changes';
+import { withSessionWrite } from '../../lib/session-store/origins';
 
-test('main annotations version atomically while background and repeated values do not', async () => {
+test('local annotations preserve independent feedback and visibility', async () => {
   const db = new Database(':memory:');
   try {
     initDb(db);
@@ -25,16 +24,13 @@ test('main annotations version atomically while background and repeated values d
     }
     const identity = (sid: string) => ({sessionId:sid,branchId:'b',messageId:sid,recordId:sid});
     writeAnnotation(db,'app',identity('background'),{hidden:true});
-    assert.equal(readSyncState(db,'app')?.version,'1');
-    withSyncChanges(db, () => {
+    withSessionWrite(db, () => {
       writeAnnotation(db,'app',identity('main'),{hidden:true});
       writeAnnotation(db,'app',identity('main'),{feedback:'positive'});
     });
-    assert.equal(readSyncState(db,'app')?.version,'2');
     writeAnnotation(db,'app',identity('main'),{hidden:true});
-    assert.equal(readSyncState(db,'app')?.version,'2');
-    db.prepare('UPDATE cloud_sync_sessions SET current_version=?').run(BigInt('9223372036854775807'));
-    assert.throws(() => writeAnnotation(db,'app',identity('main'),{hidden:false}), /version/i);
+    assert.equal(readAnnotation(db,'app',identity('main'))?.feedback,'positive');
+    assert.equal(readAnnotation(db,'app',identity('background'))?.feedback,undefined);
     assert.equal(readAnnotation(db,'app',identity('main'))?.hidden,true);
   } finally { db.close(); }
 });

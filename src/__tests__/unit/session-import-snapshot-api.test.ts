@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { closeDb, getDb } from '../../lib/db';
 import { activateSessionStore } from '../../lib/session-store/activate';
-import { withSyncChanges } from '../../lib/sync/v2/changes';
+import { withSessionWrite } from '../../lib/session-store/origins';
 import { readAppHistory } from '../../lib/session-store/app-history';
 
 test('repair endpoint freezes valid original data, rejects pending import, and hides local paths', async () => {
@@ -17,7 +17,7 @@ test('repair endpoint freezes valid original data, rejects pending import, and h
   closeDb();
   try {
     const db = getDb();
-    withSyncChanges(db, changes => {
+    withSessionWrite(db, changes => {
       db.exec("INSERT INTO chat_sessions(id,sdk_session_id) VALUES ('old','sid'),('pending','pending-sid')");
       changes.create('old', 'pending');
       changes.create('pending', 'pending');

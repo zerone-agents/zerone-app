@@ -39,7 +39,7 @@ export async function runPackagedChatAcceptance(page, evaluate, profile, stress 
     const user = { id: 'fixture', username: 'fixture', email: '', display_name: 'Fixture', tenant_id: 'fixture', org_id: 'fixture', roles: [], permissions: [] };
     for (const [name, value] of Object.entries({ 'auth:get-state': {status: 'authenticated', user},
       'auth:get-login-presentation': {kind: 'password', deploymentName: 'Native acceptance'}, 'auth:get-user-info': user,
-      'agents:fetch': {ok: true, status: 200, data: {success: true, data: []}}, 'sync:start': {success: true}, 'sync:now': {success: true} })) {
+      'agents:fetch': {ok: true, status: 200, data: {success: true, data: []}} })) {
       ipcMain.removeHandler(name); ipcMain.handle(name, () => value);
     }
     for (const window of BrowserWindow.getAllWindows()) {

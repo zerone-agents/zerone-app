@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { initDb } from '../../lib/db/migrations';
 import { installSessionStoreWriteBarrier, withSessionStoreMutation } from '../../lib/session-store/write-barrier';
-import { withSyncChanges } from '../../lib/sync/v2/changes';
+import { withSessionWrite } from '../../lib/session-store/origins';
 
 test('cutover barriers reject old connections and legacy body writes while permitting scoped new mutations', () => {
   const dir=mkdtempSync(join(tmpdir(),'write-barrier-')); const path=join(dir,'db.sqlite');
@@ -23,14 +23,14 @@ test('cutover barriers reject old connections and legacy body writes while permi
       assert.throws(()=>connection.exec("DELETE FROM chat_sessions WHERE id='old'"));
     }
     db.exec("UPDATE sdk_store_control SET cutover_state='active'");
-    withSyncChanges(db,changes=>{ db.exec("INSERT INTO chat_sessions(id) VALUES ('new')"); changes.create('new','native'); });
+    withSessionWrite(db,changes=>{ db.exec("INSERT INTO chat_sessions(id) VALUES ('new')"); changes.create('new','native'); });
     db.exec("INSERT INTO sdk_generation_control VALUES ('new','g',0); INSERT INTO sdk_generation_producers VALUES ('new','g','p',0)");
-    assert.throws(()=>withSyncChanges(db,changes=>{db.exec("DELETE FROM chat_sessions WHERE id='new'");changes.remove('new');}),/purge is incomplete/);
+    assert.throws(()=>withSessionWrite(db,changes=>{db.exec("DELETE FROM chat_sessions WHERE id='new'");changes.remove('new');}),/purge is incomplete/);
     db.exec("UPDATE sdk_generation_producers SET ended=1 WHERE app_session_id='new'");
     assert.throws(()=>db.exec("UPDATE chat_sessions SET title='unscoped' WHERE id='new'"),/authorization/);
     assert.throws(()=>db.transaction(()=>withSessionStoreMutation(db,()=>{throw new Error('rollback');}))(),/rollback/);
     assert.throws(()=>db.exec("DELETE FROM chat_sessions WHERE id='new'"),/authorization/);
-    withSyncChanges(db,changes=>{ db.exec("DELETE FROM messages WHERE session_id='old'; DELETE FROM chat_sessions WHERE id='old'"); changes.remove('old'); });
+    withSessionWrite(db,changes=>{ db.exec("DELETE FROM messages WHERE session_id='old'; DELETE FROM chat_sessions WHERE id='old'"); changes.remove('old'); });
     assert.equal(db.prepare('SELECT count(*) FROM messages').pluck().get(),0);
     assert.throws(()=>old.exec("INSERT INTO chat_sessions(id) VALUES ('stale')"));
   } finally {old.close();db.close();rmSync(dir,{recursive:true,force:true});}
@@ -43,7 +43,7 @@ test('preparing also rejects new application mutations and the barrier survives 
     db.exec("INSERT INTO chat_sessions(id) VALUES ('old')");
     installSessionStoreWriteBarrier(db);
     db.exec("UPDATE sdk_store_control SET cutover_state='preparing'");
-    assert.throws(()=>withSyncChanges(db,changes=>{db.exec("INSERT INTO chat_sessions(id) VALUES ('late')");changes.create('late','native');}),/preparing/);
+    assert.throws(()=>withSessionWrite(db,changes=>{db.exec("INSERT INTO chat_sessions(id) VALUES ('late')");changes.create('late','native');}),/preparing/);
     db.close(); db=new Database(path); initDb(db);
     assert.equal(db.prepare('SELECT cutover_state FROM sdk_store_control').pluck().get(),'preparing');
     assert.throws(()=>db.exec("DELETE FROM chat_sessions WHERE id='old'"),/authorization/);

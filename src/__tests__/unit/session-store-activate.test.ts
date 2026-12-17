@@ -8,7 +8,7 @@ import { join, dirname } from 'node:path';
 import { initDb } from '../../lib/db/migrations';
 import { activateSessionStore } from '../../lib/session-store/activate';
 import { createAppOperationRuntime } from '../../lib/session-store/runtime';
-import { withSyncChanges } from '../../lib/sync/v2/changes';
+import { withSessionWrite } from '../../lib/session-store/origins';
 
 test('activation requires host exclusivity, verifies source again, retries preparing, and restarts idempotently',async()=>{
   const dir=await mkdtemp(join(tmpdir(),'activate-')),legacyRoot=join(dir,'legacy');
@@ -26,7 +26,7 @@ test('activation requires host exclusivity, verifies source again, retries prepa
     assert.equal(active.alreadyActive,false);
     assert.equal(db.prepare('SELECT backup_path FROM sdk_store_control').pluck().get(),active.backupPath);
     assert.throws(()=>db.exec("INSERT INTO messages(id,session_id,role,content) VALUES ('late','old','user','late')"),/disabled/);
-    withSyncChanges(db,changes=>{db.exec("INSERT INTO chat_sessions(id) VALUES ('new')");changes.create('new','native');});
+    withSessionWrite(db,changes=>{db.exec("INSERT INTO chat_sessions(id) VALUES ('new')");changes.create('new','native');});
     const runtime=await createAppOperationRuntime('new',{db});await runtime.close();
     db.close();db=new Database(join(dir,'db.sqlite'));initDb(db);
     assert.deepEqual(await activateSessionStore(db,options),{backupPath:active.backupPath,alreadyActive:true});
@@ -39,7 +39,7 @@ test('first access after activation ignores late writes to original legacy JSON'
   const dir=await mkdtemp(join(tmpdir(),'activate-snapshot-')),legacyRoot=join(dir,'legacy');
   const db=new Database(join(dir,'db.sqlite'));initDb(db);
   try {
-    withSyncChanges(db,changes=>{db.exec("INSERT INTO chat_sessions(id,sdk_session_id) VALUES ('old','sid')");changes.create('old','pending');});
+    withSessionWrite(db,changes=>{db.exec("INSERT INTO chat_sessions(id,sdk_session_id) VALUES ('old','sid')");changes.create('old','pending');});
     await mkdir(join(legacyRoot,'sid'),{recursive:true});
     const original={metadata:{id:'sid'},messages:[{id:'m',role:'user',content:'frozen original'}]};
     await writeFile(join(legacyRoot,'sid','transcript.json'),JSON.stringify(original));
@@ -57,7 +57,7 @@ test('explicit repair rebuilds an unprepared source but refuses any existing pen
   const dir=await mkdtemp(join(tmpdir(),'repair-snapshot-')),legacyRoot=join(dir,'legacy');
   const db=new Database(join(dir,'db.sqlite'));initDb(db);
   try {
-    withSyncChanges(db,changes=>{db.exec("INSERT INTO chat_sessions(id,sdk_session_id) VALUES ('old','sid'),('pending','pending-sid')");changes.create('old','pending');changes.create('pending','pending');});
+    withSessionWrite(db,changes=>{db.exec("INSERT INTO chat_sessions(id,sdk_session_id) VALUES ('old','sid'),('pending','pending-sid')");changes.create('old','pending');changes.create('pending','pending');});
     await mkdir(join(legacyRoot,'sid'),{recursive:true});await writeFile(join(legacyRoot,'sid','transcript.json'),'broken');
     await activateSessionStore(db,{backupParent:join(dir,'backups'),legacyRoot,assertExclusiveStartup:()=>{}});
     await assert.rejects(prepareAppSessionAccess(db,'old'),/not-imported/);
@@ -81,7 +81,7 @@ test('fixed import rejects altered archive or manifest without falling back to v
   const db = new Database(join(dir, 'db.sqlite'));
   initDb(db);
   try {
-    withSyncChanges(db, changes => {
+    withSessionWrite(db, changes => {
       db.exec("INSERT INTO chat_sessions(id,sdk_session_id) VALUES ('old','sid')");
       changes.create('old', 'pending');
     });

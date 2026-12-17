@@ -189,12 +189,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     ? streamingSessionId
     : '';
 
-  useEffect(() => {
-    if (typeof window !== 'undefined' && (window as unknown as { electronAPI?: { sync?: { start: () => void } } }).electronAPI?.sync?.start) {
-      (window as unknown as { electronAPI?: { sync?: { start: () => void } } }).electronAPI!.sync!.start();
-    }
-  }, []);
-
   const resolveBaseDir = useCallback(
     (filePath: string): string | undefined => {
       const normalize = (p: string) => p.replace(/\\/g, '/');
