@@ -6,15 +6,10 @@ import { Globe, Book, File, Lock, SpinnerGap } from "@/components/ui/icon";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useUpdater } from "@/hooks/useUpdater";
 
-const OFFICIAL_WEBSITE_URLS = {
-  zh: 'https://www.zerone.run/zh/app',
-  en: 'https://www.zerone.run/en/app',
-} as const;
-
 export function AboutSection() {
   const { t, locale } = useTranslation();
   const { enabled, status, info, checkForUpdates } = useUpdater();
-  const officialWebsiteUrl = OFFICIAL_WEBSITE_URLS[locale];
+  const docs = `https://docs.zerone.run/${locale}/app`;
 
   const statusText =
     status === 'checking'
@@ -69,40 +64,23 @@ export function AboutSection() {
 
       {/* Links Section */}
       <div className="rounded-lg border border-border/50 p-4 space-y-1">
-        {([
-          { href: officialWebsiteUrl, icon: <Globe size={16} />, label: t('settings.officialWebsite') },
-          { icon: <Book size={16} />, label: t('settings.documentation') },
-          { icon: <File size={16} />, label: t('settings.serviceAgreement') },
-          { icon: <Lock size={16} />, label: t('settings.privacyPolicy') },
-        ] as const).map((item) => {
-          const content = (
-            <>
-              {item.icon}
-              {item.label}
-            </>
-          );
-          const className = 'flex items-center gap-3 py-2.5 px-1 text-sm text-foreground opacity-60 hover:opacity-100 transition-opacity border-b border-border/30 last:border-b-0';
-
-          if ('href' in item) {
-            return (
-              <a
-                key={item.href}
-                href={item.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={className}
-              >
-                {content}
-              </a>
-            );
-          }
-
-          return (
-            <div key={item.label} className={className}>
-              {content}
-            </div>
-          );
-        })}
+        {[
+          { href: `https://www.zerone.run/${locale}/app`, icon: Globe, label: t('settings.officialWebsite') },
+          { href: `${docs}/introduction`, icon: Book, label: t('settings.documentation') },
+          { href: `${docs}/service-agreement`, icon: File, label: t('settings.serviceAgreement') },
+          { href: `${docs}/privacy-policy`, icon: Lock, label: t('settings.privacyPolicy') },
+        ].map(({ href, icon: Icon, label }) => (
+          <a
+            key={href}
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-3 py-2.5 px-1 text-sm text-foreground opacity-60 hover:opacity-100 transition-opacity border-b border-border/30 last:border-b-0"
+          >
+            <Icon size={16} />
+            {label}
+          </a>
+        ))}
       </div>
     </div>
   );
