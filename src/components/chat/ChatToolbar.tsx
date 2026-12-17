@@ -152,6 +152,7 @@ export function ChatToolbar({ children }: { children?: ReactNode }) {
 
   return (<>
     <div
+      data-chat-toolbar
       className={cn(
         "flex h-11 shrink-0 items-center gap-2 bg-background px-2 border-b",
         workspaceOpen ? "border-border/40" : "border-transparent",

@@ -39,6 +39,8 @@ function App() {
   const [sessionTitle, setSessionTitle] = useState('');
   const [workingDirectory, setWorkingDirectory] = useState('');
   const [workspaceDirectory, setWorkspaceDirectory] = useState('');
+  // This fixture verifies composer readiness, not Next's asynchronous route commit.
+  // Keep the router stub synchronous so each test controls exactly when the next session is ready.
   const router = useMemo<AppRouter>(() => ({
     push: (href) => {
       setSessionId(href.endsWith('/B') ? 'B' : 'A');

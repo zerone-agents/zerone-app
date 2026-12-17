@@ -119,13 +119,18 @@ async function setup(page: Page, options: { targetMessage?: string; blockInitial
 
 test('switching sessions focuses the composer input after history becomes ready', async ({ page }) => {
   const controls = await setup(page);
+  await page.clock.install();
   controls.block('B');
   await page.getByRole('link', { name: 'Session B', exact: true }).click();
   await expect.poll(controls.requested).toBe(true);
-  await page.waitForTimeout(100);
+  const composer = page.locator('[data-chat-composer] textarea');
+  await expect(composer).toBeDisabled();
+  await page.clock.runFor(100);
+  await expect(composer).toBeDisabled();
   controls.release();
-  await expect(page.locator('[data-chat-composer] textarea')).toBeEnabled();
-  await expect(page.locator('[data-chat-composer] textarea')).toBeFocused();
+  await expect(composer).toBeEnabled();
+  await page.clock.runFor(100);
+  await expect(composer).toBeFocused();
   expect(controls.pageErrors).toEqual([]);
 });
 
@@ -222,7 +227,7 @@ test('cached conversation revalidation does not remove the composer', async ({ p
 test('an uncached conversation cannot rename the previous session while loading or after failure', async ({ page }) => {
   const controls = await setup(page);
   await expect(page.getByRole('heading', { name: 'Chat A', exact: true })).toBeVisible();
-  const header = page.locator('.h-11.shrink-0').first();
+  const header = page.locator('[data-chat-toolbar]');
   const readyHeaderBounds = await header.boundingBox();
   const readyComposerBounds = await page.locator('[data-chat-composer]').boundingBox();
   expect(readyHeaderBounds!.height).toBe(44);
