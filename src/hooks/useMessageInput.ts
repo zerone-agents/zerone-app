@@ -144,11 +144,12 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
   }, [initialDraft, prefill]);
 
   useEffect(() => {
+    if (disabled) return;
     const timer = setTimeout(() => {
       textareaRef.current?.focus();
     }, 50);
     return () => clearTimeout(timer);
-  }, [sessionId]);
+  }, [sessionId, disabled]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.electronAPI?.shortcut?.onFocusInput) return;
