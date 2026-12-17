@@ -9,24 +9,21 @@ import { installSessionOrigins } from '../session-store/origins';
 
 function initDb(db: Database.Database): void {
   registerSessionStoreWriter(db);
-  if (getSchemaVersion(db) > CANONICAL_SCHEMA_VERSION) {
-    throw new Error('Database uses a newer schema; refusing to downgrade');
-  }
   backupBeforeSessionSchema(db, CANONICAL_SCHEMA_VERSION);
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS _migration_lock (
-      id INTEGER PRIMARY KEY CHECK(id = 1),
-      locked INTEGER NOT NULL DEFAULT 0
-    );
-    INSERT OR IGNORE INTO _migration_lock (id, locked) VALUES (1, 0);
-  `);
-
-  const acquired = db.prepare("UPDATE _migration_lock SET locked = 1 WHERE id = 1 AND locked = 0").run();
-  if (acquired.changes === 0) {
-    return;
-  }
-
-  try {
+  // BEGIN IMMEDIATE serializes initializers and releases the write lock on crash.
+  // A committed legacy flag can survive a crash, so never use it to skip migration.
+  db.transaction(() => {
+    if (getSchemaVersion(db) > CANONICAL_SCHEMA_VERSION) {
+      throw new Error('Database uses a newer schema; refusing to downgrade');
+    }
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS _migration_lock (
+        id INTEGER PRIMARY KEY CHECK(id = 1),
+        locked INTEGER NOT NULL DEFAULT 0
+      );
+      INSERT OR IGNORE INTO _migration_lock (id, locked) VALUES (1, 0);
+      UPDATE _migration_lock SET locked = 0 WHERE id = 1 AND locked != 0;
+    `);
     runMigrations(db);
     ensureFtsIntegrity(db);
     installSessionStoreSchema(db);
@@ -41,13 +38,9 @@ function initDb(db: Database.Database): void {
       WHEN EXISTS(SELECT 1 FROM sdk_imports WHERE app_session_id=old.session_id AND state!='deleted')
       BEGIN SELECT RAISE(ABORT,'legacy import archive is frozen'); END;
     `);
-    db.transaction(() => {
-      installSessionOrigins(db);
-      setSchemaVersion(db, CANONICAL_SCHEMA_VERSION);
-    }).immediate();
-  } finally {
-    db.prepare("UPDATE _migration_lock SET locked = 0 WHERE id = 1").run();
-  }
+    installSessionOrigins(db);
+    setSchemaVersion(db, CANONICAL_SCHEMA_VERSION);
+  }).immediate();
 }
 
 export { initDb };
