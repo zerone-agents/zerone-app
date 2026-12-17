@@ -16,6 +16,8 @@ const newChatProviderGroups = [{
 let server: Server | undefined;
 let url: string;
 test.beforeAll(async () => {
+  // Tailwind compilation and the real-page bundle are expensive on cold parallel workers.
+  test.setTimeout(120_000);
   const css = await postcss([tailwindcss()]).process(await readFile('src/app/globals.css', 'utf8'),
     { from: resolve('src/app/globals.css') });
   const bundle = await build({
