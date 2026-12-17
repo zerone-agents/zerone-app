@@ -2,6 +2,7 @@ import { Suspense, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import ChatSessionPage from '../../app/chat/[id]/page';
 import ChatLayout from '../../app/chat/layout';
+import NewChatPage from '../../app/chat/page';
 import { PanelContext, type PanelContextValue } from '../../hooks/usePanel';
 import { AppRouterProvider } from '../../hooks/useAppRouter';
 import type { AppRouter } from '../../lib/workspace-navigation/router-facade';
@@ -34,6 +35,7 @@ const session = (id: 'A' | 'B'): ChatSession => ({
 });
 Reflect.set(window, 'fixtureCache', getSessionCache);
 function App() {
+  const isNewChat = new URLSearchParams(window.location.search).get('surface') === 'new-chat';
   const [sessionId, setSessionId] = useState<'A' | 'B'>('A');
   const [panelSessionId, setPanelSessionId] = useState('');
   const [sessionTitle, setSessionTitle] = useState('');
@@ -61,15 +63,20 @@ function App() {
   Reflect.set(window, 'fixtureSessionId', sessionId);
   return <AppRouterProvider router={router}><I18nContext.Provider value={i18n}><LastConversationConfigProvider><PanelContext.Provider value={sessionPanel}><TooltipProvider>
     <div className="flex h-full flex-col">
-      <nav className="flex h-10 shrink-0 gap-4">
-        <button onClick={() => setSessionId('A')}>Open A</button>
-        <button onClick={() => setSessionId('B')}>Open B</button>
-        <SessionListItem session={session('B')} isActive={sessionId === 'B'} isArchiving={false} isSessionStreaming={false}
-          needsApproval={false} hasCompletedResponse={false} formatRelativeTime={() => ''} t={i18n.t}
-          onArchive={noop} onTogglePin={noop} />
+      <nav className="flex h-10 shrink-0 items-center gap-4">
+        {isNewChat && <input data-testid="focus-sentinel" aria-label="Focus sentinel" className="h-6 w-24" />}
+        {!isNewChat && (<>
+          <button onClick={() => setSessionId('A')}>Open A</button>
+          <button onClick={() => setSessionId('B')}>Open B</button>
+          <SessionListItem session={session('B')} isActive={sessionId === 'B'} isArchiving={false} isSessionStreaming={false}
+            needsApproval={false} hasCompletedResponse={false} formatRelativeTime={() => ''} t={i18n.t}
+            onArchive={noop} onTogglePin={noop} />
+        </>)}
       </nav>
       <main className="min-h-0 flex-1"><ChatLayout>
-        <Suspense fallback={<p>Loading fixture</p>}><ChatSessionPage key={sessionId} params={params[sessionId]} /></Suspense>
+        {isNewChat
+          ? <Suspense fallback={<p>Loading fixture</p>}><NewChatPage /></Suspense>
+          : <Suspense fallback={<p>Loading fixture</p>}><ChatSessionPage key={sessionId} params={params[sessionId]} /></Suspense>}
       </ChatLayout></main>
     </div>
   </TooltipProvider></PanelContext.Provider></LastConversationConfigProvider></I18nContext.Provider></AppRouterProvider>;

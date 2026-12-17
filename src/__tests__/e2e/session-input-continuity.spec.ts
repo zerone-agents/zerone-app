@@ -57,7 +57,7 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { if (server) await new Promise<void>(resolve => server!.close(() => resolve())); });
 
-async function setup(page: Page, options: { targetMessage?: string; blockInitialHistory?: boolean } = {}) {
+async function setup(page: Page, options: { targetMessage?: string; blockInitialHistory?: boolean; blockNewChatConfig?: boolean } = {}) {
   const pageErrors: string[] = [];
   page.on('pageerror', error => pageErrors.push(error.message));
   const sends: Array<{ session_id: string; provider_id: string; content: string }> = [];
@@ -69,11 +69,21 @@ async function setup(page: Page, options: { targetMessage?: string; blockInitial
   let release = () => {};
   let historyRequested = false;
   let gate = options.blockInitialHistory ? new Promise<void>(resolve => { release = resolve; }) : Promise.resolve();
+  let releaseNewChatConfig = () => {};
+  let newChatConfigRequested = false;
+  const newChatConfigGate = options.blockNewChatConfig
+    ? new Promise<void>(resolve => { releaseNewChatConfig = resolve; })
+    : Promise.resolve();
   await page.route('**/api/**', async route => {
     const parsed = new URL(route.request().url());
     if (parsed.pathname === '/api/chat') {
       sends.push(route.request().postDataJSON());
       await route.fulfill({ json: { sessionId: sends.at(-1)?.session_id, started: true } }); return;
+    }
+    if (options.blockNewChatConfig && parsed.pathname === '/api/providers/models') {
+      newChatConfigRequested = true;
+      await newChatConfigGate;
+      await route.fulfill({ json: { groups: [{ provider_id: 'provider', models: [{ value: 'model', selectionId: 'model' }] }] } }); return;
     }
     if (parsed.pathname === '/api/draft' && route.request().method() === 'GET') {
       await route.fulfill({ json: { draft: `Draft ${parsed.searchParams.get('sessionId')}` } }); return;
@@ -102,12 +112,16 @@ async function setup(page: Page, options: { targetMessage?: string; blockInitial
     }
     await route.fulfill({ json: {} });
   });
-  await page.goto(options.targetMessage ? `${url}?message=${encodeURIComponent(options.targetMessage)}` : url);
+  await page.goto(options.targetMessage
+    ? `${url}?message=${encodeURIComponent(options.targetMessage)}`
+    : options.blockNewChatConfig ? `${url}?surface=new-chat` : url);
   await expect(page.locator('[data-chat-composer] textarea')).toBeVisible();
   return {
     block: (id: string) => { blockedSession = id; historyRequested = false; gate = new Promise<void>(resolve => { release = resolve; }); },
     requested: () => historyRequested,
     release: () => release(),
+    newChatConfigRequested: () => newChatConfigRequested,
+    releaseNewChatConfig: () => releaseNewChatConfig(),
     fail: (id: string, fail: boolean) => { if (fail) historyFailures.add(id); else historyFailures.delete(id); },
     failMetadata: (id: string, fail: boolean) => { if (fail) metadataFailures.add(id); else metadataFailures.delete(id); },
     sends,
@@ -131,6 +145,27 @@ test('switching sessions focuses the composer input after history becomes ready'
   await expect(composer).toBeEnabled();
   await page.clock.runFor(100);
   await expect(composer).toBeFocused();
+  expect(controls.pageErrors).toEqual([]);
+});
+
+test('new chat readiness does not steal focus from another control', async ({ page }) => {
+  const controls = await setup(page, { blockNewChatConfig: true });
+  await expect.poll(controls.newChatConfigRequested).toBe(true);
+  await page.clock.install();
+
+  const composer = page.locator('[data-chat-composer] textarea');
+  const sentinel = page.getByTestId('focus-sentinel');
+  await expect(composer).toBeDisabled();
+  await sentinel.focus();
+  await expect(sentinel).toBeFocused();
+
+  await page.clock.runFor(100);
+  await expect(sentinel).toBeFocused();
+
+  controls.releaseNewChatConfig();
+  await expect(composer).toBeEnabled();
+  await page.clock.runFor(100);
+  await expect(sentinel).toBeFocused();
   expect(controls.pageErrors).toEqual([]);
 });
 
