@@ -13,6 +13,10 @@ const preloadSource = readFileSync(path.join(root, 'electron/preload.ts'), 'utf8
 const updaterHookSource = readFileSync(path.join(root, 'src/hooks/useUpdater.ts'), 'utf8');
 const electronTypesSource = readFileSync(path.join(root, 'src/types/electron.d.ts'), 'utf8');
 
+test('declares the macOS 13 minimum required by Electron 45', () => {
+  assert.match(builderSource, /minimumSystemVersion:\s*["']?13(?:\.0)?["']?/);
+});
+
 test('packages only the selected deployment entry at the resources root', () => {
   assert.doesNotMatch(builderSource, /to: deployment\.yaml/);
   assert.match(packSource, /\{ from: deploymentPath, to: 'deployment\.yaml' \}/);

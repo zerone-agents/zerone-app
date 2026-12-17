@@ -98,11 +98,11 @@ npm run electron:dev     # full desktop app
 
 | Platform | Format | Architecture |
 |---|---|---|
-| macOS | .dmg | arm64 (Apple Silicon) + x64 |
+| macOS 13+ | .dmg | arm64 (Apple Silicon) + x64 |
 | Windows | .exe (NSIS) | x64 + arm64 |
-| Linux | .AppImage / .deb / .rpm | x64 + arm64 |
+| Linux (not currently supported) | .AppImage / .deb / .rpm | x64 + arm64 |
 
-Download from [Releases](https://github.com/zerone-agent/zerone-app/releases).
+Download from [Releases](https://github.com/zerone-agent/zerone-app/releases). Electron 45 requires macOS 13 (Ventura) or newer; macOS 12 is no longer supported. Linux packages are not currently a committed support target, and Linux auto-start is unavailable.
 
 <details>
 <summary>macOS: Gatekeeper warning</summary>
