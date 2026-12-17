@@ -315,7 +315,7 @@ const zh: Record<TranslationKey, string> = {
   'settings.currentVersion': '当前版本',
   'settings.officialWebsite': '进入官网',
   'settings.serviceAgreement': '服务协议',
-  'settings.privacyPolicy': '隐私保护协议',
+  'settings.privacyPolicy': '隐私政策',
   'settings.documentation': '查看官方文档',
   'settings.checking': '检查中...',
   'settings.updateAvailable': '有新版本：v{version}',
