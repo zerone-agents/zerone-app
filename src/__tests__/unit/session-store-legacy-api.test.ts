@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NextRequest } from 'next/server';
 import { getDb, closeDb } from '../../lib/db';
-import { withSyncChanges } from '../../lib/sync/v2/changes';
+import { withSessionWrite } from '../../lib/session-store/origins';
 import { ensureSessionImported } from '../../lib/session-store/legacy-import';
 import { GET as archiveGET } from '../../app/api/chat/sessions/[id]/legacy/route';
 import { GET as historyGET } from '../../app/api/chat/sessions/[id]/messages/route';
@@ -15,7 +15,7 @@ test('legacy API exposes only frozen unmapped entries; history import failures r
   const db = getDb(); const home = await mkdtemp(join(tmpdir(),'legacy-api-'));
   try {
     db.exec("UPDATE sdk_store_control SET cutover_state='active'");
-    withSyncChanges(db, changes => {
+    withSessionWrite(db, changes => {
       db.exec("INSERT INTO chat_sessions(id,sdk_session_id) VALUES ('old','sdk'),('missing','')");
       changes.create('old','pending'); changes.create('missing','pending');
     });

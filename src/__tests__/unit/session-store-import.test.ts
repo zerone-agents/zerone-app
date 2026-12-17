@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { initDb } from '../../lib/db/migrations';
 import { ensureSessionImported, readLegacyArchive } from '../../lib/session-store/legacy-import';
-import { readSyncState } from '../../lib/sync/v2/state';
+import { readSessionOrigin } from '../../lib/session-store/origins';
 import { prepareOperation } from '@zerone-agent/agent-sdk/store';
 import { createTestSessionStore } from './helpers/session-store-fixture';
 
@@ -27,7 +27,7 @@ test('legacy import atomically admits source, preserves metadata/todos and resum
     const binding={appSessionId:'app',sessionId:'sdk',rootSessionId:'sdk'};
     const result=await ensureSessionImported(binding,{db,baseDir:home});
     assert.equal(result.status,'imported');
-    assert.equal(readSyncState(db,'app')?.origin,'imported');
+    assert.equal(readSessionOrigin(db,'app')?.origin,'imported');
     const metadata=JSON.parse(db.prepare('SELECT metadata_json FROM sdk_sessions').pluck().get() as string);
     assert.equal(metadata.tag,'tag'); assert.deepEqual(metadata.activatedTools,['Read']);assert.equal(metadata.cwd,'/old');
     assert.equal(JSON.parse(db.prepare('SELECT todos_json FROM sdk_sessions').pluck().get() as string)[0].content,'task');
@@ -53,7 +53,7 @@ test('malformed todos never imports partial transcript',async()=>{
     await writeFile(join(home,'sdk','todos.json'),'bad json');
     assert.equal((await ensureSessionImported({appSessionId:'app',sessionId:'sdk',rootSessionId:'sdk'},{db,baseDir:home})).status,'not-imported');
     assert.equal(db.prepare('SELECT count(*) FROM sdk_branches').pluck().get(),0);
-    assert.notEqual(readSyncState(db,'app')?.origin,'imported');
+    assert.notEqual(readSessionOrigin(db,'app')?.origin,'imported');
   } finally {db.close();await rm(home,{recursive:true,force:true});}
 });
 
@@ -68,7 +68,7 @@ test('failed activation keeps original prepared; recovery ignores changed files 
     const failed=await ensureSessionImported(binding,{db,baseDir:home});
     assert.equal(failed.status,'already-exists-unknown');
     assert.equal(db.prepare('SELECT COUNT(*) FROM sdk_message_records').pluck().get(),0);
-    assert.notEqual(readSyncState(db,'app')?.origin,'imported');
+    assert.notEqual(readSessionOrigin(db,'app')?.origin,'imported');
     const frozen=db.prepare('SELECT operation_id,manifest_json FROM sdk_imports').get() as {operation_id:string;manifest_json:string};
     db.exec('DROP TRIGGER fail_import');
     db.prepare("UPDATE sdk_imports SET manifest_json='{}'").run();
@@ -91,11 +91,11 @@ test('commit before journal handoff failure recovers by receipt without importin
     db.exec("CREATE TRIGGER fail_handoff BEFORE UPDATE ON sdk_operation_journal BEGIN SELECT RAISE(ABORT,'test handoff failure'); END");
     const binding={appSessionId:'app',sessionId:'sdk',rootSessionId:'sdk'};
     await assert.rejects(ensureSessionImported(binding,{db,baseDir:home}),/handoff/);
-    assert.equal(readSyncState(db,'app')?.origin,'imported');
-    const version=readSyncState(db,'app')?.version;
+    assert.equal(readSessionOrigin(db,'app')?.origin,'imported');
+    const origin=readSessionOrigin(db,'app');
     db.exec('DROP TRIGGER fail_handoff');await rm(join(home,'sdk'),{recursive:true});
     assert.equal((await ensureSessionImported(binding,{db,baseDir:home})).status,'imported');
-    assert.equal(readSyncState(db,'app')?.version,version);
+    assert.deepEqual(readSessionOrigin(db,'app'),origin);
     assert.deepEqual(db.prepare('SELECT state,prepared_json FROM sdk_operation_journal').get(),{state:'handed-off',prepared_json:null});
   } finally {db.close();await rm(home,{recursive:true,force:true});}
 });
@@ -110,6 +110,6 @@ test('existing revision-zero transcript is never overwritten or admitted as impo
     assert.equal(report.status,'already-exists-unknown');
     assert.equal((await store.loadSession('sdk'))?.revision,0);
     assert.equal((await store.loadSession('sdk'))?.metadata.tag,'keep');
-    assert.equal(readSyncState(db,'app')?.origin,'pending');
+    assert.equal(readSessionOrigin(db,'app')?.origin,'pending');
   } finally {db.close();}
 });

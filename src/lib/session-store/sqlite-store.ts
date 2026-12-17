@@ -11,7 +11,7 @@ import { deduplicate, lookupReceipt, saveReceipt, recycleReceipts } from './rece
 import { assertSessionStoreReady } from './cutover';
 import { assertRootAuthorization } from './leases';
 import type { ForkAttemptAuthorization } from './types';
-import { withSyncChanges } from '../sync/v2/changes';
+import { withSessionWrite } from './origins';
 import { activateImportManifest } from './import-manifest';
 
 const forkBindings=new WeakMap<SessionStore,(attempt:ForkAttemptAuthorization)=>SessionStore>();
@@ -87,7 +87,7 @@ function createStore(db:Database.Database,options:SQLiteStoreOptions,forkAttempt
     const auth=structuredClone(opts?.auth??p.auth);
     validate(sid,p);
     if((entry==='save-todos'&&p.kind!=='save-todos')||(entry==='delete'&&p.kind!=='delete')||(entry==='commit'&&(p.kind==='delete'||p.kind==='save-todos'))) throw new SessionDataInvalidError(sid,'wrong commit entry');
-    return withSyncChanges(db,changes=>{
+    return withSessionWrite(db,changes=>{
       const existing=deduplicate(db,p);if(existing) return existing;
       const nowMs=options.now(),now=new Date(nowMs).toISOString();
       const row=readSessionRow(db,sid),ownership=ownershipFor(db,p);
@@ -141,14 +141,9 @@ function createStore(db:Database.Database,options:SQLiteStoreOptions,forkAttempt
           receipt.revision=readSessionRow(db,sid)!.transcript_revision!;
         }
       }
-      if(p.kind!=='register'&&p.kind!=='save-todos'&&p.kind!=='delete'){
-        // The adapter also runs standalone conformance databases without App tables.
-        // Only an explicit App main binding contributes to the visible sync stream.
-        if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_sessions'").get()){
-          if (p.kind === 'fork' && forkAttempt) db.prepare("UPDATE chat_sessions SET hidden=0 WHERE sdk_session_id=?").run(sid);
-          const apps=db.prepare('SELECT id FROM chat_sessions WHERE sdk_session_id=?').pluck().all(sid) as string[];
-          for(const id of apps) changes.touch(id);
-        }
+      if (p.kind === 'fork' && forkAttempt &&
+          db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_sessions'").get()) {
+        db.prepare("UPDATE chat_sessions SET hidden=0 WHERE sdk_session_id=?").run(sid);
       }
       saveReceipt(db,receipt,nowMs);
       activateImportManifest(db,p,receipt,changes);

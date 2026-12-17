@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3';
 
-export const CANONICAL_SCHEMA_VERSION = 1008;
+export const CANONICAL_SCHEMA_VERSION = 1009;
 
 export function getSchemaVersion(db: Database.Database): number {
   return db.pragma('user_version', { simple: true }) as number;

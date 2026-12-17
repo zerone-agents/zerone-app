@@ -19,7 +19,7 @@ setting, `powerSaveBlocker.isStarted()` and own-process `pmset` assertions while
 four session IDs start/stop and the window hides/restores. These verify lock
 policy, not whether macOS chooses to nap the app at a particular instant.
 
-Chat mode additionally replaces authentication/cloud-sync IPC with an in-memory
+Chat mode additionally replaces authentication IPC with an in-memory
 fixture and the SDK stream factory with controlled input delivered through the
 utility process's parent port. Routes, registry, collector, database, WebSockets,
 session cache, application shell and message components are production code.

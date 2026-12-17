@@ -11,7 +11,7 @@ import { recordProducerStart, recordProducerEnd, sealGeneration, finalizeBackgro
 import type { GenerationKey, SessionBinding } from './types';
 import { trackRuntimeCreation } from './lifecycle';
 import { prepareAppSessionAccess } from './first-access';
-import { withSessionMetadata } from '../sync/v2/metadata';
+import { withSessionWrite } from './origins';
 import { runtimeOwner } from '../db/runtime-owner';
 
 type CloseableAgent = { close(): Promise<void> };
@@ -110,7 +110,7 @@ export async function createAppOperationRuntime(appSessionId: string, options: S
 function appBinding(db: Database.Database, appSessionId: string): SessionBinding {
   if(db.prepare('SELECT 1 FROM sdk_deleted_scopes WHERE app_scope_id=?').get(appSessionId)) throw new Error('App scope is being deleted');
   assertSessionStoreReady(db);
-  const sessionId = withSessionMetadata(db, appSessionId, () => {
+  const sessionId = withSessionWrite(db, () => {
     const row = db.prepare('SELECT sdk_session_id FROM chat_sessions WHERE id=?').get(appSessionId) as { sdk_session_id: string } | undefined;
     if (!row) throw new Error('runtime App scope does not exist');
     if (row.sdk_session_id) return row.sdk_session_id;

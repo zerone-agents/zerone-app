@@ -1,7 +1,7 @@
 import type { TokenUsage } from '@/types';
 import type Database from 'better-sqlite3';
 import type { MessageIdentity } from './types';
-import { withSyncChanges } from '../sync/v2/changes';
+import { withSessionWrite } from './origins';
 
 export interface MessageAnnotation {
   feedback?: 'positive' | 'negative' | null;
@@ -39,7 +39,7 @@ export function readAnnotation(db: Database.Database, appSessionId: string, iden
 
 export function writeAnnotation(db: Database.Database, appSessionId: string, identity: MessageIdentity, attributes: MessageAnnotation, blockId = ''): void {
   validate(attributes);
-  withSyncChanges(db, changes => {
+  withSessionWrite(db, () => {
     assertMessageIdentity(db,appSessionId,identity);
     if (blockId !== '') {
       const json = db.prepare('SELECT message_json FROM sdk_message_records WHERE record_id=?').pluck().get(identity.recordId) as string;
@@ -51,8 +51,5 @@ export function writeAnnotation(db: Database.Database, appSessionId: string, ide
     if (JSON.stringify(next) === JSON.stringify(previous ?? {})) return;
     db.prepare('INSERT INTO message_annotations VALUES (?,?,?,?,?,?) ON CONFLICT(session_id,branch_id,message_id,record_id,block_id) DO UPDATE SET attributes_json=excluded.attributes_json')
       .run(identity.sessionId,identity.branchId,identity.messageId,identity.recordId,blockId,JSON.stringify(next));
-    if (db.prepare('SELECT 1 FROM chat_sessions WHERE id=? AND sdk_session_id=?').get(appSessionId,identity.sessionId)) {
-      changes.touch(appSessionId);
-    }
   });
 }

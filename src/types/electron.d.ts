@@ -159,14 +159,6 @@ interface ElectronAPI {
     fetchAvatar: (url: string) => Promise<string | null>;
     onStateChanged: (callback: (state: import('./index').AuthState) => void) => () => void;
   };
-  sync?: {
-    configuration: () => Promise<import('../lib/sync/v2/configuration').SyncConfiguration>;
-    configure: (selection: import('../lib/sync/v2/configuration').SyncSelection) => Promise<{ ok: boolean; error?: string; configuration?: import('../lib/sync/v2/configuration').SyncConfiguration }>;
-    pause: (target: import('../lib/sync/v2/protocol').TargetKey) => Promise<{ ok: boolean; error?: string }>;
-    start: () => Promise<{ ok: boolean; error?: string }>;
-    stop: () => Promise<{ ok: boolean; error?: string }>;
-    now: () => Promise<{ ok: boolean; error?: string }>;
-  };
   terminal?: ElectronTerminalAPI;
   theme?: ElectronThemeAPI;
   window?: ElectronWindowAPI;

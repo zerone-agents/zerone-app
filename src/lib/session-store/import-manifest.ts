@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { canonicalJSON, SessionDataInvalidError, type PreparedOperation, type OperationReceipt, type ImportReport } from '@zerone-agent/agent-sdk/store';
-import type { SyncChanges } from '../sync/v2/changes';
+import type { SessionWrite } from './origins';
 
 export interface LegacyRow { id:string; role:string; content:string; sdk_message_id:string|null; hidden:number; feedback:string|null }
 export interface ImportManifest {
@@ -29,7 +29,7 @@ export function makeImportManifest(db:Database.Database,appSessionId:string,p:Pr
 }
 
 /** Runs after receipt insertion, inside the same SDK commit transaction. */
-export function activateImportManifest(db:Database.Database,p:PreparedOperation,receipt:OperationReceipt,changes:SyncChanges):void {
+export function activateImportManifest(db:Database.Database,p:PreparedOperation,receipt:OperationReceipt,changes:SessionWrite):void {
   if(p.kind!=='import') return;
   if(p.payload.kind!=='import') throw new SessionDataInvalidError(p.sessionId,'import payload mismatch');
   const row=db.prepare('SELECT * FROM sdk_imports WHERE session_id=? AND operation_id=?').get(p.sessionId,p.operationId) as

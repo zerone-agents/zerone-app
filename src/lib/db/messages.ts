@@ -1,6 +1,5 @@
 import { readCutoverState } from '../session-store/cutover';
-import { withSyncChanges } from '../sync/v2/changes';
-import { withSessionMetadata } from '../sync/v2/metadata';
+import { withSessionWrite } from '../session-store/origins';
 import crypto from 'crypto';
 import { getDb } from './connection';
 import { extractCleanText } from './utils';
@@ -57,7 +56,7 @@ export function addMessage(
   const now = new Date().toISOString().replace('T', ' ').split('.')[0];
   const tokenUsageJson = tokenUsage ? JSON.stringify(tokenUsage) : null;
 
-  const writeMessage = () => withSyncChanges(db, () => {
+  const writeMessage = () => withSessionWrite(db, () => {
     db.prepare(
       'INSERT INTO messages (id, session_id, role, content, created_at, token_usage) VALUES (?, ?, ?, ?, ?, ?)'
     ).run(id, sessionId, role, content, now, tokenUsageJson);
@@ -70,7 +69,7 @@ export function addMessage(
     }
 
     if (role === 'user' || role === 'assistant') {
-      withSessionMetadata(db, sessionId, () => db.prepare('UPDATE chat_sessions SET updated_at = ? WHERE id = ?').run(now, sessionId));
+      db.prepare('UPDATE chat_sessions SET updated_at = ? WHERE id = ?').run(now, sessionId);
     }
   });
 
@@ -243,25 +242,6 @@ export function updateMessageBySessionAndHint(
   return { changes: 0 };
 }
 
-export function getMessagesBySessionForSync(sessionId: string): Message[] {
-  const db = getDb();
-  const rows = db.prepare(
-    'SELECT id, session_id, role, content, created_at, hidden, token_usage, feedback FROM messages WHERE session_id = ? ORDER BY created_at ASC'
-  ).all(sessionId) as Message[];
-
-  for (const row of rows) {
-    if (row.token_usage && typeof row.token_usage === 'string') {
-      try {
-        (row as unknown as Record<string, unknown>).token_usage = JSON.parse(row.token_usage);
-      } catch {
-        row.token_usage = null;
-      }
-    }
-  }
-
-  return rows;
-}
-
 export function getLatestMessage(sessionId: string): { id: string; role: string; content: string; createdAt: string } | undefined {
   const db = getDb();
   const row = db.prepare(
@@ -314,7 +294,7 @@ export function getMessageCountAfter(sessionId: string, keepUpToRowid: number): 
 export function clearSessionMessages(sessionId: string): void {
   const db = getDb();
   if (readCutoverState(db) !== 'legacy') throw new Error('Legacy message writes are disabled');
-  return withSessionMetadata(db, sessionId, () => {
+  return withSessionWrite(db, () => {
     db.prepare('DELETE FROM messages WHERE session_id = ?').run(sessionId);
     db.prepare('UPDATE chat_sessions SET sdk_session_id = ? WHERE id = ?').run('', sessionId);
   });
@@ -330,7 +310,7 @@ export function getMessageRowidsBySession(sessionId: string): Array<{ id: string
 export function truncateMessagesAfter(sessionId: string, keepUpToRowid: number): number {
   const db = getDb();
   if (readCutoverState(db) !== 'legacy') throw new Error('Legacy message writes are disabled');
-  return withSessionMetadata(db, sessionId, () => {
+  return withSessionWrite(db, () => {
     const result = db.prepare(
       'DELETE FROM messages WHERE session_id = ? AND rowid > ?'
     ).run(sessionId, keepUpToRowid);

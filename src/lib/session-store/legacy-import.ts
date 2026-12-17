@@ -43,7 +43,9 @@ export async function ensureSessionImported(binding:SessionBinding,options:Impor
   if(!/^[a-zA-Z0-9_-]+$/.test(sid)||binding.rootSessionId!==sid)throw new Error('Invalid legacy session identity');
   const grant=db.transaction(()=>{
     if(!db.prepare('SELECT 1 FROM chat_sessions WHERE id=? AND sdk_session_id=?').get(binding.appSessionId,sid))throw new Error('Import requires registered App main binding');
-    if(db.prepare('SELECT 1 FROM sdk_deleted_scopes WHERE app_scope_id=?').get(binding.appSessionId)||db.prepare("SELECT 1 FROM cloud_sync_sessions WHERE app_session_id=? AND (deleted=1 OR origin='native')").get(binding.appSessionId))throw new Error('Session is not eligible for legacy import');
+    if(db.prepare('SELECT 1 FROM sdk_deleted_scopes WHERE app_scope_id=?').get(binding.appSessionId)||db.prepare("SELECT 1 FROM sdk_session_origins WHERE app_session_id=? AND (deleted=1 OR origin='native')").get(binding.appSessionId))throw new Error('Session is not eligible for legacy import');
+    // Older bindings without import evidence must stay pending.
+    db.prepare("INSERT OR IGNORE INTO sdk_session_origins(app_session_id, origin) VALUES (?, 'pending')").run(binding.appSessionId);
     db.prepare('INSERT OR IGNORE INTO sdk_session_bindings VALUES (?,?,?)').run(sid,binding.appSessionId,sid);
     const registered=db.prepare('SELECT app_session_id,root_session_id FROM sdk_session_bindings WHERE session_id=?').get(sid) as {app_session_id:string;root_session_id:string};
     if(registered.app_session_id!==binding.appSessionId||registered.root_session_id!==sid)throw new Error('Import binding conflict');

@@ -24,7 +24,7 @@ import {
 } from '../../lib/db';
 import { purgeArchivedSession } from '../../lib/session-purge';
 import type { AgentRuntimeEvent } from '../../types';
-import { readSyncState } from '../../lib/sync/v2/state';
+import { readSessionOrigin } from '../../lib/session-store/origins';
 
 let tmpDir: string;
 const originalDataDir = process.env.ZERONE_DATA_DIR;
@@ -129,7 +129,6 @@ test('purgeArchivedSession removes SDK transcript and its owned workspace', asyn
   const independentId=independent.agentOptions.sessionId!;
   await independent.close();
   fs.writeFileSync(path.join(session.workspace_directory, 'scratch.txt'), 'temporary');
-  const syncBefore=readSyncState(getDb(),session.id)!;
 
   await purgeArchivedSession(getSession(session.id)!);
 
@@ -140,24 +139,22 @@ test('purgeArchivedSession removes SDK transcript and its owned workspace', asyn
   assert.equal(getDb().prepare('SELECT state FROM sdk_imports WHERE app_session_id=?').pluck().get(session.id),'deleted');
   assert.equal(fs.existsSync(session.workspace_directory), false);
   assert.equal(getSession(session.id), undefined);
-  assert.equal(readSyncState(getDb(),session.id)?.deleted,true);
-  assert.equal(readSyncState(getDb(),session.id)?.version,(BigInt(syncBefore.version)+BigInt(1)).toString());
+  assert.equal(readSessionOrigin(getDb(),session.id)?.deleted,true);
 });
 
-test('filesystem purge failure keeps cloud deletion unconfirmed until successful retry',async t=>{
+test('filesystem purge failure keeps local deletion pending until successful retry',async t=>{
   const db=getDb(); db.exec("UPDATE sdk_store_control SET cutover_state='active'");
   const session=createSession('retry purge');
   await appendAppMessage(session.id,'user','body');
   updateSessionStatus(session.id,'archived');
-  const before=readSyncState(db,session.id)!;
+  const before=readSessionOrigin(db,session.id)!;
   const rm=t.mock.method(fsPromises,'rm',async()=>{throw Object.assign(new Error('denied'),{code:'EACCES'});});
   await assert.rejects(purgeArchivedSession(getSession(session.id)!),/denied/);
-  assert.deepEqual(readSyncState(db,session.id),before);
+  assert.deepEqual(readSessionOrigin(db,session.id),before);
   assert.ok(getSession(session.id));
   rm.mock.restore();
   await purgeArchivedSession(getSession(session.id)!);
-  assert.equal(readSyncState(db,session.id)?.deleted,true);
-  assert.equal(readSyncState(db,session.id)?.version,(BigInt(before.version)+BigInt(1)).toString());
+  assert.equal(readSessionOrigin(db,session.id)?.deleted,true);
 });
 
 test('purge keeps unknown pending payloads and refuses deletion until recovery',async()=>{

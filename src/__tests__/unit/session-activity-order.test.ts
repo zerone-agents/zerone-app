@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import Database from 'better-sqlite3';
 import { initDb } from '../../lib/db/migrations';
 import { StreamGenerationStore } from '../../lib/db/stream-generations';
-import { readSyncState } from '../../lib/sync/v2/state';
 import { groupSessionsByProject } from '../../components/layout/chat-list-utils';
 import type { ChatSession } from '../../types';
 
@@ -56,14 +55,11 @@ describe('session activity order', () => {
     store.markGenerationTerminal('older', 'generation', 7);
     assert.deepEqual(orderedSessions().map(session => session.id), ['pinned', 'older', 'newer']);
     const beforeRetry = orderedSessions();
-    const syncBeforeRetry = readSyncState(db, 'older');
-    assert.equal(syncBeforeRetry?.version, '2');
 
     context.mock.method(Date, 'now', () => start + 5000);
     store.registerStreamGeneration('older', 'generation', start);
     store.markGenerationTerminal('older', 'generation', 7);
     assert.deepEqual(orderedSessions(), beforeRetry);
-    assert.deepEqual(readSyncState(db, 'older'), syncBeforeRetry);
   });
 
   it('publishes updated activity with the committed inventory and rolls it back on failure', () => {
@@ -73,7 +69,6 @@ describe('session activity order', () => {
       WHEN NEW.id='older' BEGIN SELECT RAISE(ABORT,'activity write rejected'); END`);
     assert.throws(() => store.registerStreamGeneration('older', 'generation', Date.parse('2026-01-03T00:00:00Z')), /activity write rejected/);
     assert.equal(store.listGenerationInventory('older').inventoryRevision, 0);
-    assert.equal(readSyncState(db, 'older'), undefined);
     assert.deepEqual(observed, []);
     assert.deepEqual(orderedSessions().map(session => session.id), ['pinned', 'newer', 'older']);
 
@@ -88,7 +83,6 @@ describe('session activity order', () => {
     context.mock.method(Date, 'now', () => Date.parse('2025-12-31T23:59:59.500Z'));
     store.markGenerationTerminal('older', 'generation', 7);
     assert.deepEqual(orderedSessions(), initial);
-    assert.equal(readSyncState(db, 'older'), undefined);
   });
 
   it('does not promote a conversation when a stale generation transition is rejected', context => {
@@ -97,11 +91,9 @@ describe('session activity order', () => {
     store.registerStreamGeneration('newer', 'another', start + 1000);
     store.interruptUncommittedGenerations(start + 2000);
     const sessions = orderedSessions();
-    const sync = readSyncState(db, 'older');
     context.mock.method(Date, 'now', () => start + 3000);
 
     assert.throws(() => store.markGenerationTerminal('older', 'generation', 7), /Interrupted generation/);
     assert.deepEqual(orderedSessions(), sessions);
-    assert.deepEqual(readSyncState(db, 'older'), sync);
   });
 });

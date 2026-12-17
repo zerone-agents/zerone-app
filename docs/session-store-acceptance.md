@@ -66,15 +66,11 @@ ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron ./node_modules/tsx/dist/cli.
 
 移走故障文件，在同一进程点击 Retry。数据库切换到 active，standalone 服务就绪。退出应用并重新启动同一测试包，通过新进程的聊天历史 API 读取 desktop-old，返回一条 user 消息，正文与旧档的 `Frozen desktop history` 相同。
 
-## Hub 共享协议向量
+## 本地会话升级
 
-2026-10-30 已核对 Hub PR #233 合并，并从 Hub main 同步 `internal/domain/chat/testdata/sync-v2-vectors.json` 的修正版。App 副本 Git blob 为 `7d1297081f44feed550a473629fb159398116c1d`，SHA-256 为 `046e3ad03bd1c11a86e2a632ffc9fde57db5783b98cc710a3938fc4484dd30f2`，与上游原文字节一致。Unicode 转义用例已作为正常接受向量运行，协议套件 38/38 通过，无 TODO 或本地修补向量。
+数据库结构版本 1009 将旧版会话的来源和删除标记迁入本地会话表，并移除上传授权、发送队列及快照引用。升级后旧版客户端无法打开新数据库。升级不会向 Hub 发送请求，已上传的副本仍需在原 Hub 端管理。
 
-配置中的 `https://console.zerone.life/api/v2/chat/sync/capabilities` 无认证请求返回 401。生产环境的认证写入仍待验证。
-
-2026-11-02 使用本地 Hub 提交 `1f94833`、独立 MySQL 与普通成员身份验证了同步。App 将 SDK 写入的两条中文消息冻结为版本 2，Hub 接受 PUT 后测试客户端丢弃响应。重开 SQLite 后，协调器通过 GET 确认原提交，累计只发送一次正文 PUT。成员从 Hub 历史接口读回两条消息，角色、顺序和正文与输入一致。App 随后提交删除，Hub 状态接口返回版本 3 的 tombstone。此路径从 App 同步协调器进入。
-
-另在独立 arm64 桌面包（2d13baa）中登录本地 HTTPS Hub 普通成员。从聊天窗口打开旧会话，核对正文，然后进入设置 → 云端同步。首次显示已暂停，旧会话和未来会话均未选中。仅选择旧会话并授权，点击立即同步后状态由等待上传变为已同步。通过同一成员的 Hub 历史 API 读回一条 user 消息，正文为 `Frozen desktop history`。点击暂停后，立即同步按钮禁用。
+验收时应覆盖已有会话重新打开、旧会话导入、归档及永久删除，并验证重启后不会恢复上传队列。
 
 ## 证据边界
 

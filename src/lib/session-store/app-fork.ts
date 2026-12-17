@@ -10,7 +10,7 @@ import { createOperationJournal, handoffStandaloneOperation } from './journal';
 import { trackRuntimeCreation } from './lifecycle';
 import { MessageVersionConflict } from './app-operations';
 import type { MessageIdentity } from './types';
-import { withSyncChanges } from '../sync/v2/changes';
+import { withSessionWrite } from './origins';
 
 /** Register the entire standalone operation with shutdown before it can yield. */
 export async function forkAppSession(appSessionId: string, identity: MessageIdentity) {
@@ -29,7 +29,7 @@ async function executeFork(appSessionId: string, identity: MessageIdentity) {
   assertSessionStoreReady(db);
   await prepareAppSessionAccess(db, appSessionId);
   const store = createSQLiteSessionStore(db, {now:Date.now,authorization:'required',receiptRetentionMs:Infinity});
-  const setup = withSyncChanges(db, () => {
+  const setup = withSessionWrite(db, () => {
     const session = getSession(appSessionId);
     if (!session || session.sdk_session_id !== identity.sessionId || db.prepare('SELECT 1 FROM sdk_deleted_scopes WHERE app_scope_id=?').get(appSessionId)) {
       throw new MessageVersionConflict('source session unavailable');

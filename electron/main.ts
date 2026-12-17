@@ -37,17 +37,10 @@ import { ensureMcpConfigExample } from '../src/lib/mcp-config-example';
 import { ensureSkillExample } from '../src/lib/skill-configuration';
 import { ensureUserAgentsMd } from '../src/lib/personalization';
 import { getDeploymentConfig, initializeDeploymentConfig } from './deployment-config';
-import { captureSyncConfig } from './cloud-sync-context';
-import { resolveSyncConfig } from '../src/lib/sync/sync-engine';
 import { activateSessionStore } from '../src/lib/session-store/activate';
 import { assertExclusiveDesktopStorageStartup } from './session-storage-startup';
 import { resolveDataDirectory } from '../src/lib/data-directory';
-import { getDb as getSyncDb } from '../src/lib/db/connection';
-import { reconcileSyncAccount } from '../src/lib/sync/v2/bindings';
-import { stopSyncScheduler } from '../src/lib/sync/sync-scheduler';
-import { createSyncConfigurationService, type SyncSelection } from '../src/lib/sync/v2/configuration';
-import { FetchSyncTransport } from '../src/lib/sync/v2/transport';
-import type { TargetKey } from '../src/lib/sync/v2/protocol';
+import { getDb } from '../src/lib/db/connection';
 import { consumeDesktopPreviewCredential } from '../src/lib/preview-window-auth';
 import { installPreviewRequestInterceptor } from './preview-request-interceptor';
 
@@ -170,31 +163,9 @@ if (isDev) {
 const autoStartManager = new AutoStartManager();
 let isAutoStartMode = false;
 
-function currentCloudSyncConfig() {
-  return captureSyncConfig({ getState: getAuthState, getToken: getAccessToken, apiUrl: getDeploymentConfig().hubUrl, resolve: resolveSyncConfig });
-}
-
-function cloudSyncConfiguration() {
-  return createSyncConfigurationService(getSyncDb(), {
-    account: () => {
-      const state = getAuthState();
-      return state.status === 'authenticated' ? { origin: new URL(getDeploymentConfig().hubUrl).origin, tenantId: state.user.tenant_id, userId: state.user.id } : null;
-    },
-    context: () => captureSyncConfig({ getState: getAuthState, getToken: getAccessToken, apiUrl: getDeploymentConfig().hubUrl,
-      resolve: (token, url, user) => { const origin = new URL(url).origin; return { target: { origin, serverIdentity: origin, tenantId: user.tenant_id, userId: user.id }, credentials: { token } }; } }),
-    transport: new FetchSyncTransport(),
-  });
-}
-
 async function initializeAuthenticationAfterServerReady(): Promise<AuthState> {
   if (!authStateSubscribed) {
     await subscribeToAuthState((nextState) => {
-      if (nextState.status === 'authenticated') {
-        reconcileSyncAccount(getSyncDb(), { origin: new URL(getDeploymentConfig().hubUrl).origin, tenantId: nextState.user.tenant_id, userId: nextState.user.id });
-      } else if (nextState.status === 'signed_out' || nextState.status === 'misconfigured') {
-        stopSyncScheduler();
-        reconcileSyncAccount(getSyncDb(), null);
-      }
       mainWindow?.webContents.send('auth:state-changed', nextState);
     });
     authStateSubscribed = true;
@@ -1492,60 +1463,6 @@ app.whenReady().then(async () => {
     }
   });
 
-  // --- Sync IPC handlers ---
-  ipcMain.handle('sync:configuration', () => cloudSyncConfiguration().read());
-  ipcMain.handle('sync:configure', async (_event, selection: SyncSelection) => {
-    try {
-      const configuration = await cloudSyncConfiguration().configure(selection);
-      const { startSyncScheduler } = await import('../src/lib/sync/sync-scheduler');
-      startSyncScheduler(currentCloudSyncConfig);
-      return { ok: true, configuration };
-    } catch (error) { return { ok: false, error: error instanceof Error ? error.message : 'sync_unavailable' }; }
-  });
-  ipcMain.handle('sync:pause', (_event, target: TargetKey) => {
-    try {
-      cloudSyncConfiguration().pause(target);
-      stopSyncScheduler();
-      return { ok: true };
-    } catch (error) { return { ok: false, error: error instanceof Error ? error.message : 'sync_unavailable' }; }
-  });
-  ipcMain.handle('sync:start', async () => {
-    try {
-      const { startSyncScheduler } = await import('../src/lib/sync/sync-scheduler');
-      const config = await currentCloudSyncConfig();
-      if (!config) return { ok: false, error: 'sync_not_authorized' };
-      startSyncScheduler(currentCloudSyncConfig);
-      return { ok: true };
-    } catch (err) {
-      console.error('[main] sync:start failed:', err);
-      return { ok: false, error: String(err) };
-    }
-  });
-
-  ipcMain.handle('sync:stop', async () => {
-    try {
-      const { stopSyncScheduler } = await import('../src/lib/sync/sync-scheduler');
-      stopSyncScheduler();
-      return { ok: true };
-    } catch (err) {
-      console.error('[main] sync:stop failed:', err);
-      return { ok: false, error: String(err) };
-    }
-  });
-
-  ipcMain.handle('sync:now', async () => {
-    try {
-      const { syncNow } = await import('../src/lib/sync/sync-scheduler');
-      const config = await currentCloudSyncConfig();
-      if (!config) return { ok: false, error: 'sync_not_authorized' };
-      await syncNow(config);
-      return { ok: true };
-    } catch (err) {
-      console.error('[main] sync:now failed:', err);
-      return { ok: false, error: String(err) };
-    }
-  });
-
   // --- Theme IPC handlers ---
   const getThemeData = (): { mode: string; themeFamily: string } => {
     try {
@@ -1834,7 +1751,7 @@ app.whenReady().then(async () => {
         try {
           assertExclusiveStartup();
           const directory = resolveDataDirectory();
-          await activateSessionStore(getSyncDb(), {
+          await activateSessionStore(getDb(), {
             backupParent: path.join(directory, 'backups'),
             legacyRoot: path.join(process.env.HOME ?? process.env.USERPROFILE ?? os.homedir(), '.agents', 'sessions'),
             assertExclusiveStartup,

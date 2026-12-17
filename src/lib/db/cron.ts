@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import { getDb } from './connection';
 import type { CronExecution } from '@/types';
 import { updateSessionStatus } from './sessions';
-import { withSyncChanges } from '../sync/v2/changes';
+import { withSessionWrite } from '../session-store/origins';
 
 export type ClaimCronExecutionResult =
   | { kind: 'claimed'; executionId: string }
@@ -229,7 +229,7 @@ export function markCronTaskExecutionsRead(cronTaskId: string): void {
 
 export function archiveCronExecution(id: string): void {
   const db = getDb();
-  withSyncChanges(db, () => {
+  withSessionWrite(db, () => {
     const sessionId = db.prepare('SELECT session_id FROM cron_executions WHERE id=?').pluck().get(id) as string | null | undefined;
     if (sessionId) updateSessionStatus(sessionId,'archived');
   });
@@ -237,7 +237,7 @@ export function archiveCronExecution(id: string): void {
 
 export function archiveCronTaskExecutions(cronTaskId: string): void {
   const db = getDb();
-  withSyncChanges(db, () => {
+  withSessionWrite(db, () => {
     const ids = db.prepare('SELECT DISTINCT session_id FROM cron_executions WHERE cron_task_id=? AND session_id IS NOT NULL').pluck().all(cronTaskId) as string[];
     for (const id of ids) updateSessionStatus(id,'archived');
   });

@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { getDb, getSession } from '@/lib/db';
 import { readLegacyArchive } from '@/lib/session-store/legacy-import';
-import { readSyncState } from '@/lib/sync/v2/state';
+import { readSessionOrigin } from '@/lib/session-store/origins';
 import { assertSessionStoreReady } from '@/lib/session-store/cutover';
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -10,7 +10,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   try {
     if (!getSession(id)) return Response.json({ code: 'SESSION_NOT_FOUND' }, { status: 404, headers });
     const db = getDb(); assertSessionStoreReady(db);
-    if (readSyncState(db,id)?.origin === 'native') return Response.json({items:[],total:0,nextOffset:null},{headers});
+    if (readSessionOrigin(db,id)?.origin === 'native') return Response.json({items:[],total:0,nextOffset:null},{headers});
     if (!db.prepare("SELECT 1 FROM sdk_imports WHERE app_session_id=? AND state='imported'").get(id)) {
       return Response.json({ code: 'ARCHIVE_NOT_READY' }, { status: 409, headers });
     }

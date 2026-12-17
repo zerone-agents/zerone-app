@@ -5,7 +5,7 @@ import { createDiagnosticLogger } from '../diagnostic-log';
 import { extractCleanText } from './utils';
 import { getSchemaVersion, setSchemaVersion, CANONICAL_SCHEMA_VERSION } from './schema-version';
 import { installSessionStoreSchema } from '../session-store/schema';
-import { installCloudSyncSchema } from '../sync/v2/schema';
+import { installSessionOrigins } from '../session-store/origins';
 
 function initDb(db: Database.Database): void {
   registerSessionStoreWriter(db);
@@ -30,9 +30,6 @@ function initDb(db: Database.Database): void {
     runMigrations(db);
     ensureFtsIntegrity(db);
     installSessionStoreSchema(db);
-    installCloudSyncSchema(db);
-    db.exec(`INSERT OR IGNORE INTO cloud_sync_sessions(app_session_id,source_id,current_version,origin)
-      SELECT c.id,i.source_id,1,'pending' FROM chat_sessions c CROSS JOIN cloud_sync_identity i WHERE i.id=1`);
     db.exec(`
       CREATE TRIGGER IF NOT EXISTS legacy_import_frozen_insert BEFORE INSERT ON messages
       WHEN EXISTS(SELECT 1 FROM sdk_imports WHERE app_session_id=new.session_id AND state!='deleted')
@@ -44,7 +41,10 @@ function initDb(db: Database.Database): void {
       WHEN EXISTS(SELECT 1 FROM sdk_imports WHERE app_session_id=old.session_id AND state!='deleted')
       BEGIN SELECT RAISE(ABORT,'legacy import archive is frozen'); END;
     `);
-    setSchemaVersion(db, CANONICAL_SCHEMA_VERSION);
+    db.transaction(() => {
+      installSessionOrigins(db);
+      setSchemaVersion(db, CANONICAL_SCHEMA_VERSION);
+    }).immediate();
   } finally {
     db.prepare("UPDATE _migration_lock SET locked = 0 WHERE id = 1").run();
   }
