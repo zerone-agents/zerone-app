@@ -27,6 +27,7 @@
     "test:terminal-native": "cross-env ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron ./node_modules/tsx/dist/cli.mjs --test --import ./src/__tests__/unit/setup.ts src/__tests__/unit/terminal-manager.native.ts",
     "test:smoke": "npx playwright test --grep @smoke",
     "test:e2e": "npx playwright test",
+    "test:session-input:e2e": "npx playwright test src/__tests__/e2e/session-input-continuity.spec.ts --config=playwright.fixture.config.ts",
     "test:session-store:e2e": "node scripts/run-session-store-e2e.mjs",
     "test:visual": "npx playwright test --grep @visual",
     "test": "npm run typecheck && npm run test:unit",

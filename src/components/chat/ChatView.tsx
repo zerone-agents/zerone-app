@@ -569,6 +569,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
         onSend={sendMessage}
         onStop={stopStreaming}
         disabled={!ready}
+        focusOnSessionReady
         configurationReady={ready}
         isStreaming={isStreaming}
         sessionId={sessionId}

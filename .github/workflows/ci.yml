@@ -42,6 +42,20 @@ jobs:
       - run: npm run test:preview-native-race
       - run: node --test-force-exit --import tsx --test --import ./src/__tests__/unit/setup.ts src/__tests__/unit/*.test.ts src/__tests__/unit/*.test.tsx
 
+  session-input-e2e:
+    # ubuntu-latest resolves to 26.04, which Playwright 1.58 does not support.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:session-input:e2e
+
   electron-preview:
     runs-on: macos-latest
     timeout-minutes: 25
@@ -61,7 +75,7 @@ jobs:
 
   build:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [check, unit, electron-preview]
+    needs: [check, unit, session-input-e2e, electron-preview]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

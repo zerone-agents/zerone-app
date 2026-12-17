@@ -256,7 +256,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
           enabled={!loading}
           renderHeader={trigger => sessionInfoLoaded && panelSessionId === id
             ? <ChatToolbar>{trigger}</ChatToolbar>
-            : <div className="flex h-11 shrink-0 items-center gap-2 bg-background px-2"
+            : <div data-chat-toolbar className="flex h-11 shrink-0 items-center gap-2 bg-background px-2"
                 style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
                 <div style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>{trigger}</div>
                 <div className="flex-1" />

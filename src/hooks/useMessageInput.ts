@@ -22,6 +22,7 @@ export interface UseMessageInputProps {
   onSend: (content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string) => void;
   onStop?: () => void;
   disabled?: boolean;
+  focusOnSessionReady?: boolean;
   isStreaming?: boolean;
   sessionId?: string;
   queuedMessages?: QueuedMessage[];
@@ -87,6 +88,7 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
   const {
     onSend,
     disabled,
+    focusOnSessionReady = false,
     isStreaming,
     sessionId,
     modelName,
@@ -143,12 +145,15 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
     }
   }, [initialDraft, prefill]);
 
+  // Only session pages request this. The new-chat composer shares this hook and
+  // must not steal focus when agent configuration becomes ready.
   useEffect(() => {
+    if (!focusOnSessionReady || !sessionId || disabled) return;
     const timer = setTimeout(() => {
       textareaRef.current?.focus();
     }, 50);
     return () => clearTimeout(timer);
-  }, [sessionId]);
+  }, [sessionId, disabled, focusOnSessionReady]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.electronAPI?.shortcut?.onFocusInput) return;

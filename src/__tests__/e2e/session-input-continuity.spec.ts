@@ -5,10 +5,19 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import postcss from 'postcss';
 import tailwindcss from '@tailwindcss/postcss';
+import type { ProviderModelGroup } from '../../types';
+
+const newChatProviderGroups = [{
+  provider_id: 'provider',
+  provider_name: 'Provider',
+  models: [{ value: 'model', selectionId: 'model', label: 'Model' }],
+}] satisfies ProviderModelGroup[];
 
 let server: Server | undefined;
 let url: string;
 test.beforeAll(async () => {
+  // Tailwind compilation and the real-page bundle are expensive on cold parallel workers.
+  test.setTimeout(120_000);
   const css = await postcss([tailwindcss()]).process(await readFile('src/app/globals.css', 'utf8'),
     { from: resolve('src/app/globals.css') });
   const bundle = await build({
@@ -28,7 +37,7 @@ test.beforeAll(async () => {
           for (const [key, value] of new URL(href, window.location.href).searchParams) params.append(key, value);
         } };
         export const useSearchParams = () => params; export const useRouter = () => router;
-        export const useSelectedLayoutSegment = () => Reflect.get(window, 'fixtureSessionId');
+        export const useSelectedLayoutSegment = () => window.location.pathname.match(/^\\/chat\\/([^/]+)/)?.[1] ?? null;
         export const SessionTodoPanel = () => null; export const SessionGitPanel = () => null;
         export const FileTree = () => null; export const PreviewPanel = () => null;
         export const LegacyArchivePanel = ({ renderHeader }) => renderHeader(null); export const FolderPicker = () => null;
@@ -57,7 +66,13 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { if (server) await new Promise<void>(resolve => server!.close(() => resolve())); });
 
-async function setup(page: Page, options: { targetMessage?: string; blockInitialHistory?: boolean } = {}) {
+async function setup(page: Page, options: {
+  targetMessage?: string;
+  blockInitialHistory?: boolean;
+  newChat?: boolean;
+  blockNewChatConfig?: boolean;
+  installClock?: boolean;
+} = {}) {
   const pageErrors: string[] = [];
   page.on('pageerror', error => pageErrors.push(error.message));
   const sends: Array<{ session_id: string; provider_id: string; content: string }> = [];
@@ -65,15 +80,26 @@ async function setup(page: Page, options: { targetMessage?: string; blockInitial
   const historyFailures = new Set<string>();
   const metadataFailures = new Set<string>();
   const aroundRequests: string[] = [];
+  const isNewChat = options.newChat === true || options.blockNewChatConfig === true;
   let blockedSession: string | undefined = options.blockInitialHistory ? 'A' : undefined;
   let release = () => {};
   let historyRequested = false;
   let gate = options.blockInitialHistory ? new Promise<void>(resolve => { release = resolve; }) : Promise.resolve();
+  let releaseNewChatConfig = () => {};
+  let newChatConfigRequested = false;
+  const newChatConfigGate = options.blockNewChatConfig
+    ? new Promise<void>(resolve => { releaseNewChatConfig = resolve; })
+    : Promise.resolve();
   await page.route('**/api/**', async route => {
     const parsed = new URL(route.request().url());
     if (parsed.pathname === '/api/chat') {
       sends.push(route.request().postDataJSON());
       await route.fulfill({ json: { sessionId: sends.at(-1)?.session_id, started: true } }); return;
+    }
+    if (isNewChat && parsed.pathname === '/api/providers/models') {
+      newChatConfigRequested = true;
+      await newChatConfigGate;
+      await route.fulfill({ json: { groups: newChatProviderGroups } }); return;
     }
     if (parsed.pathname === '/api/draft' && route.request().method() === 'GET') {
       await route.fulfill({ json: { draft: `Draft ${parsed.searchParams.get('sessionId')}` } }); return;
@@ -102,12 +128,20 @@ async function setup(page: Page, options: { targetMessage?: string; blockInitial
     }
     await route.fulfill({ json: {} });
   });
-  await page.goto(options.targetMessage ? `${url}?message=${encodeURIComponent(options.targetMessage)}` : url);
+  if (options.installClock) {
+    await page.clock.install({ time: '2026-01-01T00:00:00' });
+    await page.clock.pauseAt('2026-01-01T00:00:00');
+  }
+  await page.goto(options.targetMessage
+    ? `${url}/chat/A?message=${encodeURIComponent(options.targetMessage)}`
+    : isNewChat ? `${url}/chat` : `${url}/chat/A`);
   await expect(page.locator('[data-chat-composer] textarea')).toBeVisible();
   return {
     block: (id: string) => { blockedSession = id; historyRequested = false; gate = new Promise<void>(resolve => { release = resolve; }); },
     requested: () => historyRequested,
     release: () => release(),
+    newChatConfigRequested: () => newChatConfigRequested,
+    releaseNewChatConfig: () => releaseNewChatConfig(),
     fail: (id: string, fail: boolean) => { if (fail) historyFailures.add(id); else historyFailures.delete(id); },
     failMetadata: (id: string, fail: boolean) => { if (fail) metadataFailures.add(id); else metadataFailures.delete(id); },
     sends,
@@ -116,6 +150,58 @@ async function setup(page: Page, options: { targetMessage?: string; blockInitial
     renames,
   };
 }
+
+test('switching sessions focuses the composer input after history becomes ready', async ({ page }) => {
+  const controls = await setup(page);
+  await page.clock.install();
+  controls.block('B');
+  await page.getByRole('link', { name: 'Session B', exact: true }).click();
+  await expect.poll(controls.requested).toBe(true);
+  const composer = page.locator('[data-chat-composer] textarea');
+  await expect(composer).toBeDisabled();
+  await page.clock.runFor(100);
+  await expect(composer).toBeDisabled();
+  controls.release();
+  await expect(composer).toBeEnabled();
+  await page.clock.runFor(100);
+  await expect(composer).toBeFocused();
+  expect(controls.pageErrors).toEqual([]);
+});
+
+test('new chat readiness does not steal focus from another control', async ({ page }) => {
+  const controls = await setup(page, { blockNewChatConfig: true });
+  await expect.poll(controls.newChatConfigRequested).toBe(true);
+  await page.clock.install();
+
+  const composer = page.locator('[data-chat-composer] textarea');
+  const sentinel = page.getByTestId('focus-sentinel');
+  await expect(composer).toBeDisabled();
+  await sentinel.focus();
+  await expect(sentinel).toBeFocused();
+
+  await page.clock.runFor(100);
+  await expect(sentinel).toBeFocused();
+
+  controls.releaseNewChatConfig();
+  await expect(composer).toBeEnabled();
+  await page.clock.runFor(100);
+  await expect(sentinel).toBeFocused();
+  expect(controls.pageErrors).toEqual([]);
+});
+
+test('new chat immediate readiness does not steal focus from another control', async ({ page }) => {
+  const controls = await setup(page, { newChat: true, installClock: true });
+
+  const composer = page.locator('[data-chat-composer] textarea');
+  const sentinel = page.getByTestId('focus-sentinel');
+  await expect(composer).toBeEnabled();
+  await sentinel.focus();
+  await expect(sentinel).toBeFocused();
+
+  await page.clock.runFor(100);
+  await expect(sentinel).toBeFocused();
+  expect(controls.pageErrors).toEqual([]);
+});
 
 test('the composer stays visible while loading an uncached conversation', async ({ page }) => {
   const controls = await setup(page);
@@ -162,7 +248,7 @@ test('message deep link waits for history readiness before loading and consuming
   await expect.poll(() => controls.aroundRequests).toEqual(['old']);
   await expect(page.locator('#msg-old')).toHaveText('Located old message');
   await expect.poll(() => new URL(page.url()).searchParams.has('message')).toBe(false);
-  expect(await page.evaluate(() => Reflect.get(window, 'fixtureReplacements'))).toEqual(['/']);
+  expect(await page.evaluate(() => Reflect.get(window, 'fixtureReplacements'))).toEqual(['/chat/A']);
   expect(controls.pageErrors).toEqual([]);
 });
 
@@ -210,7 +296,7 @@ test('cached conversation revalidation does not remove the composer', async ({ p
 test('an uncached conversation cannot rename the previous session while loading or after failure', async ({ page }) => {
   const controls = await setup(page);
   await expect(page.getByRole('heading', { name: 'Chat A', exact: true })).toBeVisible();
-  const header = page.locator('.col-span-2');
+  const header = page.locator('[data-chat-toolbar]');
   const readyHeaderBounds = await header.boundingBox();
   const readyComposerBounds = await page.locator('[data-chat-composer]').boundingBox();
   expect(readyHeaderBounds!.height).toBe(44);
