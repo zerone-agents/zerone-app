@@ -30,6 +30,8 @@ type LoginItemSettings = {
 type AutoStartModule = {
   AutoStartManager: new () => {
     enable(): Promise<void>;
+    disable(): Promise<void>;
+    isEnabled(): Promise<boolean>;
     isAutoStartLaunch(): boolean | Promise<boolean>;
   };
 };
@@ -39,17 +41,24 @@ function loadAutoStart(options: {
   argv?: string[];
   autoStartEnv?: string;
   wasOpenedAtLogin?: boolean;
+  loginApiThrows?: boolean;
 }) {
   const settings: LoginItemSettings = {
     openAtLogin: true,
     wasOpenedAtLogin: options.wasOpenedAtLogin ?? false,
   };
   const calls: LoginItemSettings[] = [];
+  let getCalls = 0;
   const electron = {
     app: {
       isPackaged: true,
-      getLoginItemSettings: () => settings,
+      getLoginItemSettings: () => {
+        getCalls += 1;
+        if (options.loginApiThrows) throw new Error('unsupported login item API');
+        return settings;
+      },
       setLoginItemSettings: (next: LoginItemSettings) => {
+        if (options.loginApiThrows) throw new Error('unsupported login item API');
         calls.push(next);
         settings.openAtLogin = next.openAtLogin;
       },
@@ -62,14 +71,24 @@ function loadAutoStart(options: {
     execPath: '/Applications/Zerone.app/Contents/MacOS/Zerone',
   };
   const loaded = { exports: {} as AutoStartModule };
-  const fakeRequire = (request: string) => request === 'electron' ? electron : require(request);
+  const fakeFs = {
+    existsSync: () => false,
+    mkdirSync: () => { throw new Error('test filesystem writes are disabled'); },
+    writeFileSync: () => { throw new Error('test filesystem writes are disabled'); },
+    rmSync: () => { throw new Error('test filesystem writes are disabled'); },
+  };
+  const fakeRequire = (request: string) => {
+    if (request === 'electron') return electron;
+    if (request === 'fs') return fakeFs;
+    return require(request);
+  };
   new Function('module', 'exports', 'require', 'process', autoStartBundle)(
     loaded,
     loaded.exports,
     fakeRequire,
     fakeProcess,
   );
-  return { manager: new loaded.exports.AutoStartManager(), calls };
+  return { manager: new loaded.exports.AutoStartManager(), calls, getCalls: () => getCalls };
 }
 
 test('macOS login launch is detected from wasOpenedAtLogin without --hidden', async () => {
@@ -88,6 +107,20 @@ test('Windows auto-start keeps --hidden launch arguments', async () => {
   assert.equal(await manager.isAutoStartLaunch(), true);
   await manager.enable();
   assert.deepEqual(calls, [{ openAtLogin: true, args: ['--hidden'] }]);
+});
+
+test('Linux auto-start fails closed without touching Electron login-item APIs', async () => {
+  const { manager, calls, getCalls } = loadAutoStart({ platform: 'linux', loginApiThrows: true });
+  await assert.rejects(manager.enable(), { message: 'PLATFORM_ERROR' });
+  await manager.disable();
+  assert.equal(await manager.isEnabled(), false);
+  assert.deepEqual(calls, []);
+  assert.equal(getCalls(), 0);
+});
+
+test('Linux does not treat --hidden as an auto-start launch', async () => {
+  const { manager } = loadAutoStart({ platform: 'linux', argv: ['zerone', '--hidden'] });
+  assert.equal(await manager.isAutoStartLaunch(), false);
 });
 
 test('main process resolves login auto-start after ready and skips visible window creation', () => {
