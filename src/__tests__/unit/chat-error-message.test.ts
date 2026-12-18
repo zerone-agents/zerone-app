@@ -53,6 +53,26 @@ function alertText(root: ReactTestRenderer): string {
 const persistenceDiagnostic = 'WriteNotAuthorizedError: fencing: lease expired or identity mismatch';
 const persistencePayload = JSON.stringify({ category: 'persistence', rawMessage: persistenceDiagnostic });
 
+for (const [locale, status, code, reason] of [
+  ['zh', 422, 'no_candidates', '没有可用模型能处理此请求'],
+  ['en', 400, 'unsupported_request', 'Unsupported request'],
+] as const) {
+  test(`${locale} provider HTTP errors show a concise summary and collapsed plaintext details`, async () => {
+    const raw = `OpenAI API error: ${status} Bad Request: ${JSON.stringify({ error: { code, diagnostic: { attempts: [1] } } })}`;
+    let root!: ReactTestRenderer;
+    await act(async () => { root = create(localizedErrors(locale, raw)); });
+    try {
+      const details = root.root.findByType('details');
+      assert.ok(!details.props.open);
+      const summary = textContent(details.findByType('summary'));
+      assert.ok(summary.includes(reason));
+      assert.ok(summary.includes(String(status)));
+      assert.doesNotMatch(summary, /diagnostic|attempts/);
+      assert.equal(textContent(details.findByType('pre')), raw);
+    } finally { await act(async () => root.unmount()); }
+  });
+}
+
 for (const locale of ['zh', 'en'] as const) {
   test(`${locale} live and historical persistence errors have the same readable presentation`, async () => {
     const liveContent = getStreamErrorContent({
@@ -165,6 +185,11 @@ for (const locale of ['zh', 'en'] as const) {
       const links = root.root.findAllByType('a');
       assert.equal(links.length, 1, 'only the trusted provider diagnostic action should be a link');
       assert.equal(links[0].props.href, '/settings#providers');
+      const disclosure = root.root.findByType('details');
+      assert.ok(!disclosure.props.open);
+      assert.equal(disclosure.findAllByType('a').length, 0);
+      assert.match(textContent(disclosure.findByType('summary')), /Authentication failed/);
+      assert.doesNotMatch(textContent(disclosure.findByType('summary')), /untrusted/);
       assert.equal(textContent(links[0]), locale === 'zh' ? '运行供应商诊断' : 'Run Provider Diagnostics');
       const displayed = alertText(root);
       assert.ok(displayed.includes(details));

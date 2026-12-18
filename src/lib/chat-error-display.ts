@@ -72,6 +72,26 @@ export function getChatErrorPresentation(content: string, t: ChatErrorTranslator
   };
 }
 
+/** Only the chat card folds diagnostics; keep the original text for expansion. */
+export function chatErrorSummary(message: string, t: ChatErrorTranslator): string | undefined {
+  const http = message.match(/API error:\s*(\d{3})\b[^{\n]*(\{[\s\S]*)/i);
+  if (http) {
+    let code: unknown;
+    try { code = JSON.parse(http[2])?.error?.code; }
+    catch { /* A truncated response still has a usable status. */ }
+    const reason = code === 'no_candidates' ? t('chat.error.noCandidates')
+      : code === 'unsupported_request' ? t('chat.error.unsupportedRequest')
+      : t('chat.error.requestFailed');
+    return `${reason} (${http[1]})`;
+  }
+  const first = message.split('\n', 1)[0].trim();
+  if (/^[{[]/.test(first)) return t('chat.error.requestFailed');
+  if (message.length > 140 || message.includes('\n\n') || message.split('\n', 4).length > 3) {
+    const reason = first.split('{', 1)[0].trim() || t('chat.error.requestFailed');
+    return reason.length > 120 ? Array.from(reason).slice(0, 119).join('') + '…' : reason;
+  }
+}
+
 /** Preserve the text-only contract for bridge and notification consumers. */
 export function formatChatError(content: string, t: ChatErrorTranslator = (key, values) => translate('en', key, values)): string {
   const presentation = getChatErrorPresentation(content, t);
