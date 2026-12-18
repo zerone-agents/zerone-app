@@ -157,7 +157,7 @@
 }
 
 html[data-theme-family="default"]:not(.dark) {
-  --user-bubble: #e5dfd7;
+  --user-bubble: var(--sidebar-accent);
 }
 
 .dark {
