@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Terminal as XTerm, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
-import { useTheme } from "@/components/layout/ThemeProvider";
 import type { TerminalController } from "@/hooks/useTerminal";
 
 interface TerminalInstanceProps {
@@ -12,26 +11,36 @@ interface TerminalInstanceProps {
 }
 
 const DARK_THEME: ITheme = {
-  background: "#1a1a1a",
-  foreground: "#d4d4d4",
-  cursor: "#d4d4d4",
-  selectionBackground: "#444444",
+  foreground: "#d7dae0",
+  cursor: "#e5e9f0",
+  selectionBackground: "#668ac966",
+  black: "#282c34", red: "#e06c75", green: "#98c379", yellow: "#e5c07b",
+  blue: "#61afef", magenta: "#c678dd", cyan: "#56b6c2", white: "#abb2bf",
+  brightBlack: "#828b9b", brightRed: "#f28b92", brightGreen: "#aed58e", brightYellow: "#f0d397",
+  brightBlue: "#82c4ff", brightMagenta: "#d99aed", brightCyan: "#79ccd4", brightWhite: "#edf0f5",
 };
 const LIGHT_THEME: ITheme = {
-  background: "#ffffff",
-  foreground: "#1c191c",
-  cursor: "#1c191c",
-  selectionBackground: "#d4d4d4",
+  foreground: "#24292f",
+  cursor: "#24292f",
+  selectionBackground: "#388bfd40",
+  black: "#24292f", red: "#b42332", green: "#176b36", yellow: "#805200",
+  blue: "#0953a6", magenta: "#7839a3", cyan: "#00656e", white: "#68717c",
+  brightBlack: "#606975", brightRed: "#cf222e", brightGreen: "#167641", brightYellow: "#946000",
+  brightBlue: "#0969da", brightMagenta: "#8950be", brightCyan: "#047780", brightWhite: "#f6f8fa",
 };
 
+function terminalTheme(container: HTMLElement): ITheme {
+  const palette = document.documentElement.classList.contains("dark") ? DARK_THEME : LIGHT_THEME;
+  const background = getComputedStyle(container).backgroundColor;
+  return { ...palette, background, cursorAccent: background };
+}
+
 export function TerminalInstance({ terminal, active }: TerminalInstanceProps) {
-  const { resolvedTheme } = useTheme();
   const { available, connected, exited, create, write, resize, setOnData } = terminal;
   const containerRef = useRef<HTMLDivElement>(null);
   const xtermRef = useRef<XTerm | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
   const [xtermReady, setXtermReady] = useState(false);
-  const theme = resolvedTheme === "light" ? LIGHT_THEME : DARK_THEME;
 
   // PTY output belongs to the xterm buffer, not React state.
   useEffect(() => {
@@ -50,8 +59,9 @@ export function TerminalInstance({ terminal, active }: TerminalInstanceProps) {
         cursorBlink: true,
         scrollback: 5000,
         fontSize: 12,
-        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
-        theme,
+        fontFamily: '"Zerone Terminal Symbols", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
+        minimumContrastRatio: 4.5,
+        theme: terminalTheme(container),
       });
       const fitAddon = new FitAddon();
       xterm.loadAddon(fitAddon);
@@ -68,11 +78,21 @@ export function TerminalInstance({ terminal, active }: TerminalInstanceProps) {
     observer.observe(container);
     initialize();
     return () => observer?.disconnect();
-  }, [active, available, theme, write]);
+  }, [active, available, write]);
 
   useEffect(() => {
-    if (xtermRef.current) xtermRef.current.options.theme = theme;
-  }, [theme, xtermReady]);
+    const xterm = xtermRef.current;
+    const container = containerRef.current;
+    if (!xtermReady || !xterm || !container) return;
+    // Read the applied CSS after both mode and theme-family changes.
+    const observer = new MutationObserver(() => {
+      xterm.options.theme = terminalTheme(container);
+    });
+    observer.observe(document.documentElement, {
+      attributeFilter: ["class", "data-theme-family"],
+    });
+    return () => observer.disconnect();
+  }, [xtermReady]);
 
   const fitAndResize = useCallback(async () => {
     const container = containerRef.current;
@@ -125,10 +145,11 @@ export function TerminalInstance({ terminal, active }: TerminalInstanceProps) {
   }, []);
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-background" data-terminal-surface>
+    <div className="relative h-full w-full overflow-hidden bg-background p-2" data-terminal-surface>
+      {/* FitAddon measures its immediate parent including any padding. */}
       <div
         ref={containerRef}
-        className="h-full w-full p-2"
+        className="h-full w-full bg-background"
         onClick={() => { if (active) xtermRef.current?.focus(); }}
       />
     </div>

@@ -54,6 +54,29 @@ function createFakePty(pid: number): FakePty {
   };
 }
 
+test('only dev terminals drop inherited NO_COLOR and explicit overrides still win', () => {
+  const previous = process.env.NO_COLOR;
+  process.env.NO_COLOR = '1';
+  try {
+    const seen: Array<string | undefined> = [];
+    for (const dev of [true, false]) {
+      const manager = new TerminalManager(() => (_shell, _args, options) => {
+        seen.push(options.env.NO_COLOR);
+        return createFakePty(42).process;
+      }, dev);
+      const opts = { cwd: process.cwd(), cols: 80, rows: 24, shellEnv: { NO_COLOR: '1' } };
+      manager.create('default', opts);
+      manager.create('explicit', { ...opts, env: { NO_COLOR: 'yes' } });
+      manager.killAll();
+    }
+    assert.deepEqual(seen, [undefined, 'yes', '1', 'yes']);
+    assert.equal(process.env.NO_COLOR, '1');
+  } finally {
+    if (previous === undefined) delete process.env.NO_COLOR;
+    else process.env.NO_COLOR = previous;
+  }
+});
+
 test('TerminalManager writes, resizes, and kills the PTY instance', () => {
   const fake = createFakePty(42);
   const manager = new TerminalManager(() => () => fake.process);

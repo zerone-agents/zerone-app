@@ -4,6 +4,13 @@
 
 @custom-variant dark (&:is(.dark *));
 
+@font-face {
+  font-family: "Zerone Terminal Symbols";
+  src: url("/fonts/SymbolsNerdFontMono-Regular.ttf") format("truetype");
+  font-display: swap;
+  unicode-range: U+E000-F8FF, U+F0000-FFFFD;
+}
+
 [data-session-search-highlight="match"] {
   background-color: color-mix(in oklch, var(--primary) 22%, transparent);
   border-radius: 2px;
