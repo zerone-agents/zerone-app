@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createSession,getDb,StreamGenerationStore,getMessages } from '../../lib/db';
+import { closeDb,createSession,getDb,StreamGenerationStore,getMessages } from '../../lib/db';
+import { rollbackAppMessage } from '../../lib/session-store/app-operations';
+import { readAppHistory } from '../../lib/session-store/app-history';
 import { createAppSessionRuntime } from '../../lib/session-store/runtime';
 import { appendSessionMessage } from '../../lib/session-store/operations';
 import { settleStreamGeneration } from '../../lib/session-store/stream-settlement';
@@ -9,6 +11,40 @@ import { collectStreamResponse } from '../../app/api/chat/_stream-collector';
 import { getStreamRegistry } from '../../lib/stream-registry';
 import type { AgentRuntimeEvent } from '../../types';
 import { recordSessionError } from '../../lib/session-store/events';
+
+test('undo removes only errors belonging to discarded turns, including after retry and reopen', async t => {
+  t.after(closeDb);
+  getDb().exec("UPDATE sdk_store_control SET cutover_state='active'");
+  const { id } = createSession('Failed requests');
+  async function fail(content: string) {
+    const generationId = crypto.randomUUID();
+    const lifecycle = new StreamGenerationStore(getDb());
+    lifecycle.registerStreamGeneration(id, generationId, Date.now());
+    const runtime = await createAppSessionRuntime(id, generationId);
+    const sid = runtime.agentOptions.sessionId!;
+    try {
+      await runtime.run(() => appendSessionMessage(runtime.store, runtime.coordinator,
+        { appSessionId: id, sessionId: sid, rootSessionId: sid }, { role: 'user', content }, true));
+    } finally { await runtime.close(); }
+    lifecycle.markGenerationTerminal(id, generationId, 1);
+    await settleStreamGeneration(id, { generationId, terminalObserved: Promise.resolve(1) }, '422');
+  }
+  const history = async () => (await readAppHistory(getDb(), id))!.messages;
+  await fail('first');
+  const retained = await history();
+  assert.deepEqual(retained.map(m => m.content), ['first', '422']);
+  for (let i = 0; i < 2; i++) {
+    await fail('retry');
+    const before = await history();
+    assert.deepEqual(before.map(m => m.content), ['first', '422', 'retry', '422']);
+    await rollbackAppMessage(id, before[2].sources![0]);
+    closeDb();
+    assert.deepEqual((await history()).map(m => m.id), retained.map(m => m.id));
+  }
+  const orphan = recordSessionError(getDb(), id, 'unrelated', 'unbound failure');
+  await rollbackAppMessage(id, (await history())[0].sources![0]);
+  assert.deepEqual(await history(), [orphan]);
+});
 
 test('stream terminal alone cannot prove persistence; SDK receipts hand off without body mirrors',async()=>{
   const db=getDb();db.exec("UPDATE sdk_store_control SET cutover_state='active'");

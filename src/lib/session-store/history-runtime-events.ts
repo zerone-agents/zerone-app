@@ -22,18 +22,19 @@ function isUserTurn(record: GenerationRecord): boolean {
 /** Bind UI-only failures to exact visible generation sources, never a nearby turn. */
 export function groupRuntimeEvents<T extends Group>(
   db: Database.Database, appId: string, mainSessionId: string, groups: T[], timestamps: ReadonlyMap<string, string>, events: SessionRuntimeEvent[],
+  branchRecords?: ReadonlyMap<string, unknown>,
 ): { inline: Map<T, Message[]>; standalone: Message[] } {
   const inline = new Map<T, Message[]>();
   const standalone: Message[] = [];
-  const generations = new Map<string, GenerationRecord[]>();
+  const generations = new Map<string, { records: GenerationRecord[]; owner?: GenerationRecord }>();
   for (const event of events) {
     let target: T | undefined;
-    if (event.kind === 'compact-failed') {
-      let records = generations.get(event.generationId);
-      if (!records) {
+    if (event.kind === 'compact-failed' || branchRecords) {
+      let generation = generations.get(event.generationId);
+      if (!generation) {
         // A Task shares its parent's coordinator/generation, not its conversation.
         // Exclude child turns before computing manual-command and Steer boundaries.
-        records = db.prepare(`SELECT g.session_id,g.branch_id,g.record_id,r.message_id,r.kind,r.created_at,
+        const rows = db.prepare(`SELECT g.session_id,g.branch_id,g.record_id,r.message_id,r.kind,r.created_at,
           json_extract(r.message_json,'$.timestamp') AS timestamp,
           CASE WHEN json_type(r.message_json,'$.content')='array'
             AND json_array_length(r.message_json,'$.content')>0 THEN
@@ -44,14 +45,24 @@ export function groupRuntimeEvents<T extends Group>(
           JOIN sdk_message_records r ON r.record_id=g.record_id
           JOIN sdk_branch_records b ON b.session_id=g.session_id AND b.branch_id=g.branch_id AND b.record_id=g.record_id
           WHERE g.app_session_id=? AND g.generation_id=? AND g.session_id=? ORDER BY g.ordinal`).all(appId, event.generationId, mainSessionId) as GenerationRecord[];
-        records.sort((a, b) => recordTime(a).localeCompare(recordTime(b)));
-        generations.set(event.generationId, records);
+        // Terminal failures follow commit order, even when Steer timestamps differ.
+        const owner = rows.findLast(isUserTurn);
+        generation = { owner, records: rows.sort((a, b) => recordTime(a).localeCompare(recordTime(b))) };
+        generations.set(event.generationId, generation);
       }
+      const { records, owner } = generation;
+      // Check immutable membership, not the branch ID: undo copies the retained
+      // prefix to a new branch. Generation handoff has no current-branch filter.
+      if (event.kind === 'error') {
+        if (!owner || branchRecords?.has(owner.record_id)) standalone.push(event.message);
+        continue;
+      }
+      const boundary = records.findLastIndex(record => isUserTurn(record) && recordTime(record) <= event.message.created_at);
+      if (branchRecords && boundary >= 0 && !branchRecords.has(records[boundary].record_id)) continue;
       // Even a hidden manual command is a turn boundary, not automatic work.
       if (!records.some(record => record.message_id.startsWith('compact-command:'))) {
         // Consult the original generation, not only visible history: hiding or
         // rolling back a Steer turn must not reassign its failure to older work.
-        const boundary = records.findLastIndex(record => isUserTurn(record) && recordTime(record) <= event.message.created_at);
         const nextBoundary = records.findIndex((record, index) => index > boundary && isUserTurn(record));
         const turnRecords = records.slice(boundary + 1, nextBoundary < 0 ? undefined : nextBoundary);
         const candidates = groups.filter(group => group.sources.some(source => turnRecords.some(record =>

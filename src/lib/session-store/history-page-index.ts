@@ -47,5 +47,5 @@ export function indexHistoryPage(db:Database.Database,sid:string,bid:string) {
   const ordered=orderHistoryForDisplay(shells);
   const timestamps=new Map(ordered.map(record=>[record.recordId,record.createdAt]));
   const inlineSummaryIds=readInlineCompactRecordIds(db,sid,bid);
-  return {groups:projectHistory(sid,bid,ordered,inlineSummaryIds),timestamps,inlineSummaryIds};
+  return {groups:projectHistory(sid,bid,ordered,inlineSummaryIds),timestamps,inlineSummaryIds,branchRecords:byId};
 }
