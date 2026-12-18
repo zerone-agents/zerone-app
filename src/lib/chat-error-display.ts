@@ -84,9 +84,9 @@ export function chatErrorSummary({ text: message, reason: classified }: ChatErro
     let reason = t('chat.error.requestFailed');
     if (code === 'no_candidates') reason = t('chat.error.noCandidates');
     else if (code === 'unsupported_request') reason = t('chat.error.unsupportedRequest');
-    else if (classified && classified.length <= 120 && !/[{\n]|API error:/i.test(classified)) reason = classified;
     else if (code === 'invalid_api_key') reason = t('chat.error.authenticationFailed');
     else if (code === 'rate_limit_exceeded') reason = t('chat.error.rateLimited');
+    else if (classified && classified.length <= 120 && !/[{\n]|API error:/i.test(classified)) reason = classified;
     return `${reason} (${http[1]})`;
   }
   const first = message.split('\n', 1)[0].trim();
