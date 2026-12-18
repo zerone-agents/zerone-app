@@ -7,7 +7,7 @@ import {
   MCP_SERVER_ENABLED_SETTING_KEY,
   parseMcpServerEnabledState,
 } from '@/lib/mcp-config';
-import { isMcpServerMap } from '@/lib/mcp-server-map';
+import { hasValidDeferred, isMcpServerMap } from '@/lib/mcp-server-map';
 import type {
   MCPServerConfig,
   MCPConfigResponse,
@@ -108,6 +108,10 @@ export async function POST(
   try {
     const body = await request.json();
     const { name, server } = body as { name: string; server: MCPServerConfig };
+
+    if (server && !hasValidDeferred(server)) {
+      return NextResponse.json({ error: 'deferred must be a boolean' }, { status: 400 });
+    }
 
     const transport = server?.type || server?.transport;
     const isRemote = transport === 'sse'

@@ -560,6 +560,12 @@ const zh: Record<TranslationKey, string> = {
   'mcp.envVars': '环境变量（JSON）',
   'mcp.formTab': '表单',
   'mcp.jsonEditTab': 'JSON',
+  'mcp.toolLoading': '工具加载方式',
+  'mcp.loadingDefault': '跟随 SDK 默认设置',
+  'mcp.loadingDeferred': '按需加载',
+  'mcp.loadingEager': '直接加载',
+  'mcp.loadingHint': '按需加载时，模型先用 FindTool 获取工具。直接加载时，首轮就会提供所有已授权工具的完整定义，占用更多上下文。',
+  'mcp.invalidDeferred': 'deferred 只能设为布尔值 true 或 false。',
   'mcp.serverMapRequired': '顶层请使用服务器名称作为键，例如 { "my-server": { "type": "http", "url": "…" } }。',
   'mcp.saveChanges': '保存更改',
 

@@ -9,7 +9,7 @@ import { useTheme } from "@/components/layout/ThemeProvider";
 import { EditView } from "@/components/layout/panels/EditView";
 import { McpServerList } from "@/components/plugins/McpServerList";
 import { McpServerEditor } from "@/components/plugins/McpServerEditor";
-import { parseMcpServerMap } from '@/lib/mcp-server-map';
+import { InvalidDeferredError, parseMcpServerMap } from '@/lib/mcp-server-map';
 import { useTranslation } from "@/hooks/useTranslation";
 import type { TranslationKey } from "@/i18n";
 import type { MCPServer } from "@/types";
@@ -54,6 +54,10 @@ export function McpManager() {
       setJsonError(null);
       handleJsonSave(parsed);
     } catch (e) {
+      if (e instanceof InvalidDeferredError) {
+        setJsonError(t('mcp.invalidDeferred'));
+        return;
+      }
       setJsonError(
         e instanceof Error && e.message.includes('map server names')
           ? t('mcp.serverMapRequired')

@@ -277,3 +277,38 @@ describe('buildMcpConfigurationPromptBlock', () => {
     assert.match(block, /Project MCP file: \/repo\/\.zerone\/mcp\.json/);
   });
 });
+
+describe('MCP tool loading', () => {
+  it('preserves explicit booleans for every transport and leaves the SDK default unset', () => {
+    for (const type of ['stdio', 'sse', 'http', 'streamable_http', 'streamable-http'] as const) {
+      const server = type === 'stdio' ? { command: 'example' } : { type, url: 'https://example.org/mcp' };
+      const sdk = toSdkMcpConfig({
+        eager: { ...server, deferred: false },
+        lazy: { ...server, deferred: true },
+        inherited: server,
+      });
+      assert.equal(sdk.eager.deferred, false);
+      assert.equal(sdk.lazy.deferred, true);
+      assert.equal(Object.hasOwn(sdk.inherited, 'deferred'), false);
+    }
+  });
+
+  it('keeps project overrides, disabled servers and malformed file values independent', (t) => {
+    const homeDir = makeTempDir();
+    t.after(() => fs.rmSync(homeDir, { recursive: true, force: true }));
+    const projectDir = path.join(homeDir, 'project');
+    writeJson(getZeroneGlobalMcpPath(homeDir), { mcpServers: {
+      shared: { command: 'global', deferred: true },
+      disabled: { command: 'hidden', deferred: false },
+      invalid: { command: 'invalid', deferred: 'false' },
+    } });
+    writeJson(getZeroneProjectMcpPath(projectDir), { mcpServers: {
+      shared: { command: 'project', deferred: false },
+    } });
+    const { servers } = loadMcpConfig({ homeDir, projectDir, resolveSetting: () => '{"disabled":false}' });
+    const sdk = toSdkMcpConfig(servers);
+    assert.equal(sdk.shared.deferred, false);
+    assert.equal(sdk.disabled, undefined);
+    assert.equal(Object.hasOwn(sdk.invalid, 'deferred'), false);
+  });
+});
