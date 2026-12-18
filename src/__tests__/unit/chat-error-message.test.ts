@@ -9,6 +9,7 @@ import { I18nContext } from '../../components/layout/I18nProvider';
 import { translate, type Locale } from '../../i18n';
 import { getStreamErrorContent } from '../../lib/stream-error-content';
 import { formatChatError } from '../../lib/chat-error-display';
+import { classifyError, serializeClassifiedError } from '../../lib/error-classifier';
 
 const originalActEnvironment = Object.getOwnPropertyDescriptor(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
 const originalSelf = Object.getOwnPropertyDescriptor(globalThis, 'self');
@@ -53,7 +54,27 @@ function alertText(root: ReactTestRenderer): string {
 const persistenceDiagnostic = 'WriteNotAuthorizedError: fencing: lease expired or identity mismatch';
 const persistencePayload = JSON.stringify({ category: 'persistence', rawMessage: persistenceDiagnostic });
 
+for (const [status, code, reason] of [
+  ['401 Unauthorized', 'invalid_api_key', 'Authentication failed.'],
+  ['429 Too Many Requests', 'rate_limit_exceeded', 'Rate limit exceeded.'],
+] as const) {
+  test(`collapsed ${status} retains the classified reason and full diagnostic`, async () => {
+    const raw = `OpenAI API error: ${status}: ${JSON.stringify({ error: { code } })}`;
+    const content = serializeClassifiedError(classifyError({ error: new Error(raw) }));
+    let root!: ReactTestRenderer;
+    await act(async () => { root = create(localizedErrors('en', content)); });
+    try {
+      const details = root.root.findByType('details');
+      assert.ok(!details.props.open);
+      assert.equal(textContent(details.findByType('summary')), `${reason} (${status.slice(0, 3)}) Details`);
+      assert.ok(textContent(details.findByType('pre')).includes(raw));
+    } finally { await act(async () => root.unmount()); }
+  });
+}
+
 for (const [locale, status, code, reason] of [
+  ['zh', 401, 'invalid_api_key', '认证失败'],
+  ['en', 429, 'rate_limit_exceeded', 'Rate limit exceeded'],
   ['zh', 422, 'no_candidates', '没有可用模型能处理此请求'],
   ['en', 400, 'unsupported_request', 'Unsupported request'],
 ] as const) {

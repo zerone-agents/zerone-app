@@ -4,6 +4,7 @@ export type ChatErrorTranslator = (key: TranslationKey, params?: Record<string, 
 export type LocalSessionErrorCategory = 'SESSION_RUNTIME_ERROR' | 'SESSION_PERSISTENCE_ERROR';
 export interface ChatErrorPresentation {
   text: string;
+  reason?: string;
   providerDiagnostics: boolean;
 }
 
@@ -68,20 +69,24 @@ export function getChatErrorPresentation(content: string, t: ChatErrorTranslator
   if (rawMessage && rawMessage !== message && rawMessage !== details) sections.push(`${t('chat.error.original')}: ${rawMessage}`);
   return {
     text: sections.join('\n\n'),
+    reason: message,
     providerDiagnostics: !local && typeof data.category === 'string' && DIAGNOSTIC_CATEGORIES.has(data.category),
   };
 }
 
 /** Only the chat card folds diagnostics; keep the original text for expansion. */
-export function chatErrorSummary(message: string, t: ChatErrorTranslator): string | undefined {
+export function chatErrorSummary({ text: message, reason: classified }: ChatErrorPresentation, t: ChatErrorTranslator): string | undefined {
   const http = message.match(/API error:\s*(\d{3})\b[^{\n]*(\{[\s\S]*)/i);
   if (http) {
     let code: unknown;
     try { code = JSON.parse(http[2])?.error?.code; }
     catch { /* A truncated response still has a usable status. */ }
-    const reason = code === 'no_candidates' ? t('chat.error.noCandidates')
-      : code === 'unsupported_request' ? t('chat.error.unsupportedRequest')
-      : t('chat.error.requestFailed');
+    let reason = t('chat.error.requestFailed');
+    if (code === 'no_candidates') reason = t('chat.error.noCandidates');
+    else if (code === 'unsupported_request') reason = t('chat.error.unsupportedRequest');
+    else if (classified && classified.length <= 120 && !/[{\n]|API error:/i.test(classified)) reason = classified;
+    else if (code === 'invalid_api_key') reason = t('chat.error.authenticationFailed');
+    else if (code === 'rate_limit_exceeded') reason = t('chat.error.rateLimited');
     return `${reason} (${http[1]})`;
   }
   const first = message.split('\n', 1)[0].trim();

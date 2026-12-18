@@ -9,7 +9,7 @@ import { chatErrorSummary, getChatErrorPresentation } from '@/lib/chat-error-dis
 export function ChatErrorMessage({ content }: { content: string }) {
   const { t } = useTranslation();
   const presentation = getChatErrorPresentation(content, t);
-  const summary = chatErrorSummary(presentation.text, t);
+  const summary = chatErrorSummary(presentation, t);
   return (
     <div role="alert" className="flex items-start gap-2 rounded-md border border-status-error-border bg-status-error-muted/30 px-3 py-2 text-sm text-status-error-foreground">
       <WarningCircle size={16} className="mt-0.5 shrink-0" />

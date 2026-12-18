@@ -11,6 +11,8 @@ const zh: Record<TranslationKey, string> = {
   'chat.error.noCandidates': '没有可用模型能处理此请求',
   'chat.error.unsupportedRequest': '不支持此请求',
   'chat.error.requestFailed': '请求失败',
+  'chat.error.authenticationFailed': '认证失败，请检查 API 密钥',
+  'chat.error.rateLimited': '请求过于频繁，请稍后重试',
   'chat.error.original': '原始错误',
   'chat.error.providerDiagnostics': '💡 [运行供应商诊断](/settings#providers)以排查问题。',
   'chat.error.providerDiagnosticsLabel': '运行供应商诊断',

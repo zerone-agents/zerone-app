@@ -14,6 +14,8 @@ const en = {
   'chat.error.noCandidates': 'No available model can handle this request',
   'chat.error.unsupportedRequest': 'Unsupported request',
   'chat.error.requestFailed': 'Request failed',
+  'chat.error.authenticationFailed': 'Authentication failed. Check your API key.',
+  'chat.error.rateLimited': 'Rate limit exceeded. Try again later.',
   'chat.error.original': 'Original error',
   'chat.error.providerDiagnostics': '💡 [Run Provider Diagnostics](/settings#providers) to troubleshoot.',
   'chat.error.providerDiagnosticsLabel': 'Run Provider Diagnostics',
