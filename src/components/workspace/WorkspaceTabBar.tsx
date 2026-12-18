@@ -139,14 +139,15 @@ export function WorkspaceTabBar({
       className="flex h-11 min-w-0 shrink-0 items-center gap-1 border-b border-border/40 bg-sidebar/40 px-1.5 transition-[padding-left] duration-200 ease-out motion-reduce:transition-none"
       style={{ paddingLeft: collapsedControlsInset, WebkitAppRegion: 'drag' } as CSSProperties}
     >
-      <div
-        ref={tabListRef}
-        role="tablist"
-        aria-label={t('workspace.title')}
-        onScroll={updateScrollState}
-        className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
-        style={{ maskImage: tabMask, WebkitMaskImage: tabMask }}
-      >
+      <div className="flex min-w-0 flex-1 self-stretch items-center">
+        <div
+          ref={tabListRef}
+          role="tablist"
+          aria-label={t('workspace.title')}
+          onScroll={updateScrollState}
+          className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+          style={{ maskImage: tabMask, WebkitMaskImage: tabMask, WebkitAppRegion: 'no-drag' } as CSSProperties}
+        >
         {tabs.map((tab, index) => {
           const active = tab.id === activeTabId;
           const label = labels[index];
@@ -187,6 +188,12 @@ export function WorkspaceTabBar({
             </div>
           );
         })}
+        </div>
+        <div
+          data-workspace-tab-drag-spacer
+          aria-hidden
+          className="min-w-0 flex-1 self-stretch"
+        />
       </div>
 
       <div

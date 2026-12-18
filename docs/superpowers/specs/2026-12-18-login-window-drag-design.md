@@ -25,12 +25,20 @@
 
 无认证协议、持久化、国际化或 Electron 主进程变更，也无新增错误路径。
 
-## 验证
+## 验证边界
 
-先新增回归测试并确认旧实现失败，再实现样式变更。测试断言：
+单元测试只保护 `drag` / `no-drag` 的 CSS 接线和 DOM 结构，不自动证明 Electron 原生窗口拖拽行为。先新增真实渲染回归测试，断言：
 
-1. `AuthGuard` 未登录全屏根容器带有 `data-auth-login-surface` 和 `WebkitAppRegion: 'drag'`。
-2. `AuthRequiredState` 登录卡片根容器带有 `data-auth-login-card` 和 `WebkitAppRegion: 'no-drag'`。
+1. `AuthGuard` 在 signed-out 状态渲染的未登录全屏根容器带有 `data-auth-login-surface`，且 `WebkitAppRegion` 为 `drag`。
+2. `data-auth-login-card` 登录卡片是该 surface 的后代，且 `WebkitAppRegion` 为 `no-drag`。
 3. 既有登录状态、登录提交和中英文案测试保持通过。
+
+变异检查要求：把 surface 错误改为 `no-drag` 时，渲染断言必须失败，避免只匹配源码字符串。
+
+原生 Electron smoke 需在 `electron:dev` 中验证：
+
+1. 未登录页面中登录卡片以外的空白区域可拖动窗口。
+2. “在浏览器中继续”、密码登录输入框、重试和初始化设置按钮仍可正常交互。
+3. 登录成功后进入应用，认证后的内容不受登录页拖拽规则影响。
 
 完成后运行登录相关定向测试、改动文件 lint、完整 typecheck 和全量单元测试。
