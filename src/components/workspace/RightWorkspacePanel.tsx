@@ -21,13 +21,13 @@ const KEYBOARD_RESIZE_STEP = 16;
 interface RightWorkspacePanelProps {
   fullscreen?: boolean;
   onFullscreenChange?: (fullscreen: boolean) => void;
-  onActualWidthChange?: (width: number) => void;
+  onGridContributionChange?: (width: number) => void;
 }
 
 export function RightWorkspacePanel({
   fullscreen,
   onFullscreenChange,
-  onActualWidthChange,
+  onGridContributionChange,
 }: RightWorkspacePanelProps) {
   const {
     rightWorkspace: controller,
@@ -75,15 +75,15 @@ export function RightWorkspacePanel({
   const directory = resolveSessionDirectory(workingDirectory, workspaceDirectory);
 
   useEffect(() => {
-    if (!onActualWidthChange) return;
+    if (!onGridContributionChange) return;
     const element = panelRef.current;
     if (!element) return;
-    const report = () => onActualWidthChange(overlay ? 0 : element.getBoundingClientRect().width);
+    const report = () => onGridContributionChange(overlay ? 0 : element.getBoundingClientRect().width);
     report();
     const observer = new ResizeObserver(report);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [onActualWidthChange, overlay, isFullscreen]);
+  }, [onGridContributionChange, overlay, isFullscreen]);
 
   const setClampedWidth = (width: number) => {
     controller.setWidth(Math.min(maxWidth, Math.max(WORKSPACE_LIMITS.minWidth, width)));

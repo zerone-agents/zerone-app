@@ -440,7 +440,7 @@ test('workspace width observer reports grid contribution and cleans up', async (
         createElement(
           PanelContext.Provider,
           { value: panelContext },
-          createElement(RightWorkspacePanel, { onActualWidthChange: value => reports.push(value) }),
+          createElement(RightWorkspacePanel, { onGridContributionChange: value => reports.push(value) }),
         ),
         {
           createNodeMock: element => element.type === 'aside'

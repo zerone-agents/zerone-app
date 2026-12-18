@@ -10,7 +10,7 @@ type ModuleLoader = {
 
 type PanelProps = {
   onFullscreenChange?: (fullscreen: boolean) => void;
-  onActualWidthChange?: (width: number) => void;
+  onGridContributionChange?: (width: number) => void;
 };
 
 const nodeRequire = createRequire(import.meta.url);
@@ -103,7 +103,7 @@ function renderShell(initialWorkspaceWidth = 640): ReactTestRenderer {
 }
 
 function reportWorkspaceWidth(width: number) {
-  act(() => panelProps.onActualWidthChange?.(width));
+  act(() => panelProps.onGridContributionChange?.(width));
 }
 
 function shellLayout(root: ReactTestRenderer) {
@@ -137,12 +137,16 @@ test('grows the conversation pane before revealing its content at the minimum wi
     assert.equal(initial.ariaHidden, false);
     assert.equal(initial.inert, false);
     assert.equal(initial.paneOpacity, 1);
+    assert.equal(initial.paneClassName.split(/\s+/).includes('overflow-visible'), true);
+    assert.equal(initial.paneClassName.split(/\s+/).includes('overflow-hidden'), false);
     assert.match(initial.workspaceClassName, /col-start-2/);
 
     enterRestoring(root);
     const restoring = shellLayout(root);
     assert.equal(restoring.columns, 'minmax(0, 1fr) auto');
     assert.equal(restoring.paneClassName.split(/\s+/).includes('hidden'), false);
+    assert.equal(restoring.paneClassName.split(/\s+/).includes('overflow-hidden'), true);
+    assert.equal(restoring.paneClassName.split(/\s+/).includes('overflow-visible'), false);
     assert.equal(restoring.ariaHidden, true);
     assert.equal(restoring.inert, true);
     assert.equal(restoring.paneOpacity, 0);
@@ -159,6 +163,8 @@ test('grows the conversation pane before revealing its content at the minimum wi
     assert.equal(visible.ariaHidden, false);
     assert.equal(visible.inert, false);
     assert.equal(visible.paneOpacity, 1);
+    assert.equal(visible.paneClassName.split(/\s+/).includes('overflow-visible'), true);
+    assert.equal(visible.paneClassName.split(/\s+/).includes('overflow-hidden'), false);
     assert.match(visible.workspaceClassName, /col-start-2/);
     assert.match(visible.paneClassName, /transition-opacity/);
     assert.match(visible.paneClassName, /duration-200/);
@@ -234,6 +240,21 @@ test('uses content-box width and re-evaluates when the shell observer fires', ()
     containerWidth = 1000;
     act(() => resizeObservers[0].trigger());
     assert.equal(shellLayout(root).visible, true, 'the observer must reveal at 320px without another panel callback');
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+test('uses live shell width when the panel callback precedes the shell observer', () => {
+  const root = renderShell();
+  try {
+    enterRestoring(root);
+    containerWidth = 800;
+    reportWorkspaceWidth(680);
+    assert.equal(shellLayout(root).visible, false, 'a stale 1000px shell width must not reveal at 120px real space');
+
+    act(() => resizeObservers[0].trigger());
+    assert.equal(shellLayout(root).visible, false, 'the later shell observer must keep the conversation hidden');
   } finally {
     act(() => root.unmount());
   }

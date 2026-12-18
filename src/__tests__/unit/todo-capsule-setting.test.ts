@@ -22,13 +22,14 @@ test('TodoList capsule renders completed over total and uses delayed hover detai
   assert.match(capsule, /t\('todos\.inProcess'\)/);
   assert.match(capsule, /\{progressLabel\} \{completed\} \/ \{tasks\.length\}/);
   assert.match(capsule, /HOVER_DELAY_MS = 200/);
-  assert.match(capsule, /bottom-full/);
+  assert.match(capsule, /PopoverContent/);
+  assert.match(capsule, /side="top"/);
+  assert.match(capsule, /sideOffset=\{4\}/);
   assert.match(capsule, /absolute bottom-1 left-1\/2/);
   assert.match(capsule, /w-\[360px\]/);
   assert.match(capsule, /rounded-full border border-border\/40 bg-background/);
   assert.doesNotMatch(capsule, /rounded-full bg-primary\//);
-  assert.match(capsule, /bottom-full[^\n]*\bpb-1/);
-  assert.doesNotMatch(capsule, /bottom-full[^\n]*\bmb-/);
+  assert.match(capsule, /onOpenAutoFocus=\{\(event\) => event\.preventDefault\(\)\}/);
   assert.doesNotMatch(capsule, /onClick|onFocus|tabIndex/);
 });
 

@@ -336,6 +336,43 @@ test.describe('Right workspace @workspace', () => {
     await expect(workspace).toBeHidden();
   });
 
+  test('keeps CUI popovers unclipped at the minimum conversation width', async ({ page }) => {
+    await page.evaluate(({ key }) => {
+      const snapshot = JSON.parse(localStorage.getItem(key) ?? '{}') as WorkspaceSnapshot;
+      localStorage.setItem(key, JSON.stringify({ ...snapshot, width: 696 }));
+    }, { key: WORKSPACE_KEY });
+    await page.route('**/api/settings/app', route => route.fulfill({
+      json: { settings: { locale: 'en', show_todo_capsule: 'true' } },
+    }));
+    await page.reload();
+    await waitForPageReady(page);
+
+    const pane = page.locator('[data-conversation-pane]');
+    await expect(pane).toHaveCSS('overflow-x', 'visible');
+    const capsule = page.getByText(/In process:/);
+    await expect(capsule).toBeVisible();
+    await capsule.hover();
+    const popover = page.locator('[data-slot="popover-content"]').filter({ hasText: 'Fixture task' });
+    await expect(popover).toBeVisible();
+
+    const paneBox = await pane.boundingBox();
+    const popoverBox = await popover.boundingBox();
+    expect(paneBox).not.toBeNull();
+    expect(popoverBox).not.toBeNull();
+    expect(paneBox!.width).toBeLessThan(popoverBox!.width);
+    expect(popoverBox!.x).toBeLessThan(paneBox!.x);
+    expect(popoverBox!.x + popoverBox!.width).toBeGreaterThan(paneBox!.x + paneBox!.width);
+
+    const hitsPopover = await page.evaluate(({ x, y }) => {
+      const element = document.elementFromPoint(x, y);
+      return Boolean(element?.closest('[data-slot="popover-content"]'));
+    }, {
+      x: paneBox!.x + paneBox!.width + 4,
+      y: popoverBox!.y + popoverBox!.height / 2,
+    });
+    expect(hitsPopover).toBe(true);
+  });
+
   test('keeps fullscreen Tabs clear of collapsed sidebar buttons and covered by the overlay', async ({ page }) => {
     await page.evaluate(() => localStorage.setItem('zerone:chatlist-open', 'false'));
     await page.reload();

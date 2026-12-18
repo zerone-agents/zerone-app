@@ -15,7 +15,6 @@ export function ChatSessionShell({ children }: { children: ReactNode }) {
   const [workspaceFullscreen, setWorkspaceFullscreen] = useState(false);
   const [conversationPhase, setConversationPhase] = useState<ConversationPhase>('visible');
   const shellRef = useRef<HTMLDivElement>(null);
-  const containerWidthRef = useRef(0);
   const workspaceWidthRef = useRef(0);
   const conversationPhaseRef = useRef<ConversationPhase>('visible');
   const workspaceFullscreenRef = useRef(false);
@@ -23,7 +22,9 @@ export function ChatSessionShell({ children }: { children: ReactNode }) {
 
   const maybeRevealConversation = useCallback(() => {
     if (workspaceFullscreenRef.current || conversationPhaseRef.current !== 'restoring') return;
-    const availableWidth = containerWidthRef.current - workspaceWidthRef.current;
+    const containerWidth = shellRef.current?.clientWidth;
+    if (containerWidth === undefined) return;
+    const availableWidth = containerWidth - workspaceWidthRef.current;
     if (availableWidth < WORKSPACE_LIMITS.conversationMinWidth) return;
 
     conversationPhaseRef.current = 'visible';
@@ -63,7 +64,6 @@ export function ChatSessionShell({ children }: { children: ReactNode }) {
     if (!element) return;
 
     const measure = () => {
-      containerWidthRef.current = element.clientWidth;
       maybeRevealConversation();
     };
     measure();
@@ -98,7 +98,8 @@ export function ChatSessionShell({ children }: { children: ReactNode }) {
         aria-hidden={!conversationVisible}
         inert={!conversationVisible}
         className={cn(
-          'col-start-1 row-start-1 row-end-3 min-h-0 min-w-0 overflow-hidden transition-opacity duration-200 ease-linear motion-reduce:transition-none',
+          'col-start-1 row-start-1 row-end-3 min-h-0 min-w-0 transition-opacity duration-200 ease-linear motion-reduce:transition-none',
+          conversationVisible ? 'overflow-visible' : 'overflow-hidden',
           conversationHidden ? 'hidden' : 'grid',
         )}
         style={{ gridTemplateRows: 'auto minmax(0, 1fr)', opacity: conversationVisible ? 1 : 0 }}
@@ -115,7 +116,7 @@ export function ChatSessionShell({ children }: { children: ReactNode }) {
         <RightWorkspacePanel
           fullscreen={workspaceFullscreen}
           onFullscreenChange={handleWorkspaceFullscreenChange}
-          onActualWidthChange={handleWorkspaceWidthChange}
+          onGridContributionChange={handleWorkspaceWidthChange}
         />
       </div>
     </div>

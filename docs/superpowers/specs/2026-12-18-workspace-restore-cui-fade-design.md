@@ -56,12 +56,14 @@
 
 ### 宽度测量
 
-- `ChatSessionShell` 用 `ResizeObserver` 观察自身容器，并以 `clientWidth` 获取不含边框的 content-box 宽度。
-- `RightWorkspacePanel` 用 `ResizeObserver` 上报 aside 对 grid 的布局贡献宽度：普通模式使用 border-box 实际宽度，fixed overlay 模式上报 `0`。
-- 两个宽度保存在 refs 中，任一变化时计算阈值；只在跨越阈值时更新状态，避免动画期间反复 render。
+- `ChatSessionShell` 用 `ResizeObserver` 观察自身容器；阈值判断直接读取 `shellRef.current.clientWidth`，不使用可能陈旧的缓存宽度，避免 panel observer 先于 shell observer 触发时提前揭示。
+- `RightWorkspacePanel` 用 `ResizeObserver` 通过 `onGridContributionChange` 上报 aside 对 grid 的布局贡献宽度：普通模式使用 border-box 实际宽度，fixed overlay 模式上报 `0`。
+- 工作区布局贡献宽度保存在 ref 中；任一宽度变化时直接读取当前 shell content-box 宽度并计算阈值，只在跨越阈值时更新状态，避免动画期间反复 render。
 - 全屏状态通过 `useLayoutEffect` 同步到 committed ref。若“最大化 → 还原”发生在同一批次且全屏从未提交，还原事件立即用当前 refs 重算。
 - 已提交全屏后的还原不在事件中使用陈旧宽度决策；`RightWorkspacePanel` 的 observer effect 在 `isFullscreen` 或 overlay 状态变化时清理重建，并在布局提交后重新上报当前布局贡献宽度。
 - 共享 `WORKSPACE_LIMITS.conversationMinWidth = 320`，避免 `ChatSessionShell` 和 `RightWorkspacePanel` 各自硬编码。
+- `restoring` / `hidden` 阶段会话 pane 使用 `overflow-hidden` 裁剪透明内容；`visible` 阶段改为 `overflow-visible`，保留 CUI 弹层向工作区方向溢出的能力。
+- `SessionTodoCapsule` 的 360px 详情弹层使用仓库现有 Portal Popover，避免被 `ChatView` 与会话 pane 的祖先 `overflow-hidden` 裁剪；保留 200ms hover 打开/关闭延迟。
 
 ## 影响范围
 
