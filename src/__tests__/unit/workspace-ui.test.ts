@@ -168,6 +168,36 @@ test('Tab bar exposes tab semantics and closes only the requested Tab', async ()
   assert.deepEqual(calls, ['close:one']);
 });
 
+test('Tab bar drags from blank space without capturing Tab or action controls', async () => {
+  const controller = controllerFor({
+    ...initialState,
+    open: true,
+    tabs: [browserTab('one', 'browser:1')],
+    activeTabId: 'one',
+  });
+  const root = await render(createElement(WorkspaceTabBar, { controller }));
+  const bar = root.root.findByProps({ 'data-workspace-tab-bar': true });
+  assert.equal(bar.props.style.WebkitAppRegion, 'drag');
+  assert.ok(Object.hasOwn(bar.props.style, 'paddingLeft'));
+  const tablist = root.root.findByProps({ role: 'tablist' });
+  assert.equal(tablist.props.style.WebkitAppRegion, 'no-drag');
+  assert.equal(tablist.props.className.includes('flex-1'), false);
+  const spacer = root.root.findByProps({ 'data-workspace-tab-drag-spacer': true });
+  assert.equal(spacer.props['aria-hidden'], true);
+  assert.equal(spacer.props.className.includes('flex-1'), true);
+  assert.equal(spacer.props.className.includes('self-stretch'), true);
+  assert.ok(spacer.parent);
+  assert.equal(spacer.parent.props.className.includes('self-stretch'), true);
+  assert.notEqual(spacer.props.style?.WebkitAppRegion, 'no-drag');
+  for (const tab of root.root.findAll(node => node.props.role === 'tab')) {
+    assert.equal(tab.props.style.WebkitAppRegion, 'no-drag');
+  }
+  assert.equal(
+    root.root.findByProps({ 'data-workspace-tab-actions': true }).props.style.WebkitAppRegion,
+    'no-drag',
+  );
+});
+
 test('Tab bar renders translated peer labels and keyboard navigation targets', async () => {
   const calls: string[] = [];
   const controller = controllerFor({

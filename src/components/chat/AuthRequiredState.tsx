@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useState } from 'react';
+import { FormEvent, useState, type CSSProperties } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -92,7 +92,11 @@ export function AuthRequiredState({
         : null;
 
   return (
-    <div className="flex w-full max-w-sm flex-col gap-4 p-6 mx-auto">
+    <div
+      data-auth-login-card
+      className="flex w-full max-w-sm flex-col gap-4 p-6 mx-auto"
+      style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}
+    >
       <div className="text-center">
         <div className="mb-4 flex justify-center text-muted-foreground">
           <UserCircle size={48} weight="thin" />

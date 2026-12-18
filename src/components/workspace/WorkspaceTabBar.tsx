@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { ArrowsInSimple, ArrowsOutSimple, Plus, SidebarSimple, X } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import {
@@ -137,16 +137,17 @@ export function WorkspaceTabBar({
     <div
       data-workspace-tab-bar
       className="flex h-11 min-w-0 shrink-0 items-center gap-1 border-b border-border/40 bg-sidebar/40 px-1.5 transition-[padding-left] duration-200 ease-out motion-reduce:transition-none"
-      style={{ paddingLeft: collapsedControlsInset }}
+      style={{ paddingLeft: collapsedControlsInset, WebkitAppRegion: 'drag' } as CSSProperties}
     >
-      <div
-        ref={tabListRef}
-        role="tablist"
-        aria-label={t('workspace.title')}
-        onScroll={updateScrollState}
-        className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
-        style={{ maskImage: tabMask, WebkitMaskImage: tabMask }}
-      >
+      <div className="flex min-w-0 flex-1 self-stretch items-center">
+        <div
+          ref={tabListRef}
+          role="tablist"
+          aria-label={t('workspace.title')}
+          onScroll={updateScrollState}
+          className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+          style={{ maskImage: tabMask, WebkitMaskImage: tabMask, WebkitAppRegion: 'no-drag' } as CSSProperties}
+        >
         {tabs.map((tab, index) => {
           const active = tab.id === activeTabId;
           const label = labels[index];
@@ -158,6 +159,7 @@ export function WorkspaceTabBar({
                 else tabRefs.current.delete(tab.id);
               }}
               role="tab"
+              style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}
               id={`workspace-tab-${tab.id}`}
               aria-selected={active}
               aria-controls={`workspace-panel-${tab.id}`}
@@ -186,9 +188,19 @@ export function WorkspaceTabBar({
             </div>
           );
         })}
+        </div>
+        <div
+          data-workspace-tab-drag-spacer
+          aria-hidden
+          className="min-w-0 flex-1 self-stretch"
+        />
       </div>
 
-      <div className="flex shrink-0 items-center gap-0.5">
+      <div
+        data-workspace-tab-actions
+        className="flex shrink-0 items-center gap-0.5"
+        style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}
+      >
         <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
           <DropdownMenuTrigger asChild>
             <Button
