@@ -156,6 +156,10 @@
   --ant-purple: oklch(0.546 0.245 262.881);
 }
 
+html[data-theme-family="default"]:not(.dark) {
+  --user-bubble: #e5dfd7;
+}
+
 .dark {
   --background: oklch(0.147 0.004 49.25);
   --foreground: oklch(0.985 0.001 106.423);
