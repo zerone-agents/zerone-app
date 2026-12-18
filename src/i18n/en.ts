@@ -563,6 +563,12 @@ const en = {
   'mcp.envVars': 'Environment Variables (JSON)',
   'mcp.formTab': 'Form',
   'mcp.jsonEditTab': 'JSON',
+  'mcp.toolLoading': 'Tool loading',
+  'mcp.loadingDefault': 'SDK default',
+  'mcp.loadingDeferred': 'On demand',
+  'mcp.loadingEager': 'Up front',
+  'mcp.loadingHint': 'On demand, the model uses FindTool first. Loading all authorized tool definitions up front uses more context in the first turn.',
+  'mcp.invalidDeferred': 'Set deferred to the boolean true or false.',
   'mcp.serverMapRequired': 'Use a server name as the top-level key, for example { "my-server": { "type": "http", "url": "…" } }.',
   'mcp.saveChanges': 'Save Changes',
 

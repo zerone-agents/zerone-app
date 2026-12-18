@@ -5,6 +5,7 @@ import path from 'path';
 export const MCP_CONFIG_EXAMPLE = {
   mcpServers: {
     local_example: {
+      deferred: false,
       command: 'npx',
       args: ['-y', '@example/mcp-server'],
       env: {
@@ -12,6 +13,7 @@ export const MCP_CONFIG_EXAMPLE = {
       },
     },
     sse_example: {
+      deferred: true,
       type: 'sse',
       url: 'https://example.com/sse',
       headers: {

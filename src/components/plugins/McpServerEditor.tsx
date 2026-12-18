@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
@@ -16,6 +17,7 @@ import {
 } from '@/components/ui/dialog';
 import { HardDrives, WifiHigh, Globe, Code } from "@/components/ui/icon";
 import { useTranslation } from '@/hooks/useTranslation';
+import { hasValidDeferred } from '@/lib/mcp-server-map';
 import type { MCPServer } from '@/types';
 
 type ServerType = 'stdio' | 'sse' | 'http';
@@ -48,6 +50,7 @@ export function McpServerEditor({
   const [serverType, setServerType] = useState<ServerType>(
     getEditorServerType(initialServer)
   );
+  const [deferred, setDeferred] = useState(initialServer?.deferred);
   const [command, setCommand] = useState(initialServer?.command || '');
   const [args, setArgs] = useState(initialServer?.args?.join('\n') || '');
   const [url, setUrl] = useState(initialServer?.url || '');
@@ -67,6 +70,7 @@ export function McpServerEditor({
     if (open) {
       setName(initialName || '');
       setServerType(getEditorServerType(initialServer));
+      setDeferred(initialServer?.deferred);
       setCommand(initialServer?.command || '');
       setArgs(initialServer?.args?.join('\n') || '');
       setUrl(initialServer?.url || '');
@@ -91,42 +95,24 @@ export function McpServerEditor({
   }, [open, initialName, initialServer]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  function handleSave() {
-    setError(null);
-
-    if (!name.trim()) {
-      setError('Server name is required');
-      return;
-    }
-
-    if (jsonMode) {
-      try {
-        const parsed = JSON.parse(jsonText);
-        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-          setError('JSON must be an object');
-          return;
-        }
-        onSave(name.trim(), parsed as MCPServer);
-        onOpenChange(false);
-      } catch {
-        setError('Invalid JSON configuration');
-      }
-      return;
-    }
-
-    // Validate based on server type
-    if (serverType === 'stdio') {
-      if (!command.trim()) {
-        setError('Command is required for stdio servers');
+  function readJson(): MCPServer | undefined {
+    try {
+      const parsed = JSON.parse(jsonText);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        setError('JSON must be an object');
         return;
       }
-    } else {
-      if (!url.trim()) {
-        setError('URL is required for SSE/HTTP servers');
+      if (!hasValidDeferred(parsed)) {
+        setError(t('mcp.invalidDeferred'));
         return;
       }
+      return parsed;
+    } catch {
+      setError('Invalid JSON configuration');
     }
+  }
 
+  function readForm(): MCPServer | undefined {
     let env: Record<string, string> | undefined;
     try {
       const parsed = JSON.parse(envText);
@@ -176,6 +162,57 @@ export function McpServerEditor({
         ...(headers ? { headers } : {}),
       };
 
+    // Preserve settings that have no form controls when switching modes.
+    const previous: MCPServer = JSON.parse(jsonText || '{}');
+    if (getEditorServerType(previous) === serverType && (previous.type || previous.transport)) {
+      delete server.type;
+      if (previous.type) server.type = previous.type;
+      if (previous.transport) server.transport = previous.transport;
+    }
+    if (previous.enabled !== undefined) server.enabled = previous.enabled;
+    if (previous.retryPolicy) server.retryPolicy = previous.retryPolicy;
+    if (serverType === 'stdio' && previous.stderr) server.stderr = previous.stderr;
+    if (deferred !== undefined) server.deferred = deferred;
+    return server;
+  }
+
+  function switchMode(toJson: boolean) {
+    if (toJson === jsonMode) return;
+    if (toJson) {
+      const server = readForm();
+      if (!server) return;
+      setJsonText(JSON.stringify(server, null, 2));
+    } else {
+      const server = readJson();
+      if (!server) return;
+      setServerType(getEditorServerType(server));
+      setDeferred(server.deferred);
+      setCommand(typeof server.command === 'string' ? server.command : '');
+      setArgs(Array.isArray(server.args) ? server.args.join('\n') : '');
+      setUrl(typeof server.url === 'string' ? server.url : '');
+      setEnvText(JSON.stringify(server.env ?? {}, null, 2));
+      setHeadersText(JSON.stringify(server.headers ?? {}, null, 2));
+    }
+    setError(null);
+    setJsonMode(toJson);
+  }
+
+  function handleSave() {
+    setError(null);
+    if (!name.trim()) {
+      setError('Server name is required');
+      return;
+    }
+    const server = jsonMode ? readJson() : readForm();
+    if (!server) return;
+    if (!jsonMode && serverType === 'stdio' && !server.command) {
+      setError('Command is required for stdio servers');
+      return;
+    }
+    if (!jsonMode && serverType !== 'stdio' && !server.url) {
+      setError('URL is required for SSE/HTTP servers');
+      return;
+    }
     onSave(name.trim(), server);
     onOpenChange(false);
   }
@@ -212,10 +249,7 @@ export function McpServerEditor({
             <Button
               variant={jsonMode ? 'outline' : 'default'}
               size="sm"
-              onClick={() => {
-                setJsonMode(false);
-                setError(null);
-              }}
+              onClick={() => switchMode(false)}
             >
               {t('mcp.formTab')}
             </Button>
@@ -223,29 +257,7 @@ export function McpServerEditor({
               variant={jsonMode ? 'default' : 'outline'}
               size="sm"
               className="gap-1.5"
-              onClick={() => {
-                // Build current config as JSON for the editor
-                const currentConfig: Record<string, unknown> = {};
-                if (serverType !== 'stdio') {
-                  currentConfig.type = serverType;
-                  if (url) currentConfig.url = url;
-                } else {
-                  currentConfig.command = command;
-                }
-                const argsArr = args.split('\n').map(s => s.trim()).filter(Boolean);
-                if (argsArr.length > 0) currentConfig.args = argsArr;
-                try {
-                  const envParsed = JSON.parse(envText);
-                  if (Object.keys(envParsed).length > 0) currentConfig.env = envParsed;
-                } catch { /* ignore */ }
-                try {
-                  const headersParsed = JSON.parse(headersText);
-                  if (Object.keys(headersParsed).length > 0) currentConfig.headers = headersParsed;
-                } catch { /* ignore */ }
-                setJsonText(JSON.stringify(currentConfig, null, 2));
-                setJsonMode(true);
-                setError(null);
-              }}
+              onClick={() => switchMode(true)}
             >
               <Code size={14} />
               {t('mcp.jsonEditTab')}
@@ -356,6 +368,24 @@ export function McpServerEditor({
                   </div>
                 </>
               )}
+
+              <div className="space-y-2">
+                <Label htmlFor="server-loading">{t('mcp.toolLoading')}</Label>
+                <Select
+                  value={deferred === undefined ? 'default' : String(deferred)}
+                  onValueChange={(value) => setDeferred(value === 'default' ? undefined : value === 'true')}
+                >
+                  <SelectTrigger id="server-loading" aria-describedby="server-loading-hint" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="default">{t('mcp.loadingDefault')}</SelectItem>
+                    <SelectItem value="true">{t('mcp.loadingDeferred')}</SelectItem>
+                    <SelectItem value="false">{t('mcp.loadingEager')}</SelectItem>
+                  </SelectContent>
+                </Select>
+                <p id="server-loading-hint" className="text-xs text-muted-foreground">{t('mcp.loadingHint')}</p>
+              </div>
 
               <div className="space-y-2">
                 <Label htmlFor="server-env">{t('mcp.envVars')}</Label>

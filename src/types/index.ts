@@ -804,6 +804,8 @@ export interface McpRetryPolicy {
 }
 
 export interface MCPServerConfig {
+  /** false exposes tool schemas on the first turn. Omit to inherit the SDK default. */
+  deferred?: boolean;
   /** SDK policy for stdio server diagnostics; omitted keeps the SDK default. */
   stderr?: 'inherit' | 'ignore';
   command?: string;

@@ -158,6 +158,7 @@ export function toSdkMcpConfig(
   for (const [name, config] of Object.entries(servers)) {
     const transport = getServerTransport(config);
 
+    const loading = typeof config.deferred === 'boolean' ? { deferred: config.deferred } : {};
     switch (transport) {
       case 'sse': {
         if (!config.url) {
@@ -165,6 +166,7 @@ export function toSdkMcpConfig(
           continue;
         }
         const sseConfig: McpSseConfig = {
+          ...loading,
           type: 'sse',
           url: config.url,
         };
@@ -186,6 +188,7 @@ export function toSdkMcpConfig(
           continue;
         }
         const httpConfig: McpHttpConfig = {
+          ...loading,
           type: transport,
           url: config.url,
         };
@@ -205,6 +208,7 @@ export function toSdkMcpConfig(
           continue;
         }
         const stdioConfig: McpStdioConfig = {
+          ...loading,
           command: config.command,
           args: config.args,
           env: config.env,
