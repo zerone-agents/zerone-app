@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { WindowControls } from '@/components/layout/WindowControls';
 import { ResizeHandle } from '@/components/layout/ResizeHandle';
 import { WorkspaceTabBar } from './WorkspaceTabBar';
@@ -14,7 +14,6 @@ import { resolveSessionDirectory } from '@/lib/session-directory';
 import { WORKSPACE_LIMITS } from '@/lib/workspace/types';
 import { cn } from '@/lib/utils';
 
-const CONVERSATION_MIN_WIDTH = 320;
 const WORKSPACE_GAP = 24;
 const LEFT_SIDEBAR_WIDTH = 240;
 const KEYBOARD_RESIZE_STEP = 16;
@@ -22,9 +21,14 @@ const KEYBOARD_RESIZE_STEP = 16;
 interface RightWorkspacePanelProps {
   fullscreen?: boolean;
   onFullscreenChange?: (fullscreen: boolean) => void;
+  onActualWidthChange?: (width: number) => void;
 }
 
-export function RightWorkspacePanel({ fullscreen, onFullscreenChange }: RightWorkspacePanelProps) {
+export function RightWorkspacePanel({
+  fullscreen,
+  onFullscreenChange,
+  onActualWidthChange,
+}: RightWorkspacePanelProps) {
   const {
     rightWorkspace: controller,
     chatListOpen,
@@ -38,6 +42,7 @@ export function RightWorkspacePanel({ fullscreen, onFullscreenChange }: RightWor
   const [viewportWidth, setViewportWidth] = useState<number | null>(null);
   const [internalFullscreen, setInternalFullscreen] = useState(false);
   const [resizing, setResizing] = useState(false);
+  const panelRef = useRef<HTMLElement>(null);
   const isFullscreen = fullscreen ?? internalFullscreen;
   const setFullscreen = (value: boolean) => {
     if (onFullscreenChange) onFullscreenChange(value);
@@ -52,6 +57,17 @@ export function RightWorkspacePanel({ fullscreen, onFullscreenChange }: RightWor
   }, []);
 
   useEffect(() => {
+    if (!onActualWidthChange) return;
+    const element = panelRef.current;
+    if (!element) return;
+    const report = () => onActualWidthChange(element.getBoundingClientRect().width);
+    report();
+    const observer = new ResizeObserver(report);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [onActualWidthChange]);
+
+  useEffect(() => {
     if (!open && isFullscreen) onFullscreenChange?.(false);
   }, [open, isFullscreen, onFullscreenChange]);
 
@@ -60,7 +76,7 @@ export function RightWorkspacePanel({ fullscreen, onFullscreenChange }: RightWor
   const fullscreenWidth = Math.max(0, resolvedViewportWidth - actualLeftSidebarWidth);
   const maxWidth = isFullscreen
     ? fullscreenWidth
-    : Math.max(0, resolvedViewportWidth - actualLeftSidebarWidth - CONVERSATION_MIN_WIDTH - WORKSPACE_GAP);
+    : Math.max(0, resolvedViewportWidth - actualLeftSidebarWidth - WORKSPACE_LIMITS.conversationMinWidth - WORKSPACE_GAP);
   const overlay = !isFullscreen && maxWidth < WORKSPACE_LIMITS.minWidth;
   const availableWidth = isFullscreen
     ? fullscreenWidth
@@ -87,6 +103,7 @@ export function RightWorkspacePanel({ fullscreen, onFullscreenChange }: RightWor
 
   return (
     <aside
+      ref={panelRef}
       aria-label={t('workspace.title')}
       aria-hidden={!open}
       inert={!open}

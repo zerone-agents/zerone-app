@@ -26,16 +26,16 @@
 采用两阶段还原和真实宽度阈值：
 
 1. 用户点击还原时，`ChatSessionShell` 先进入 `restoring` 阶段。
-2. 此阶段仍保持单列 grid，CUI 继续不渲染/不可见；右侧工作区收到 `fullscreen=false` 并播放现有宽度收缩动画。
+2. 此阶段立即使用 `minmax(0, 1fr) auto` 两列 grid：CUI 容器从 0 开始随工作区收缩渐宽，但内容保持透明、不可交互，避免到 320px 才突然出现整块区域。
 3. `RightWorkspacePanel` 通过 `ResizeObserver` 上报自身实际 DOM 宽度。
 4. `ChatSessionShell` 观察自身容器宽度，计算 `availableWidth = containerWidth - workspaceActualWidth`。
-5. 当 `availableWidth >= CONVERSATION_MIN_WIDTH`（`320px`）时切换到默认两列 grid，并淡入 CUI。
+5. 当 `availableWidth >= CONVERSATION_MIN_WIDTH`（`320px`）时切换到默认两列 grid，并淡入 CUI 内容。
 
 ### 状态模型
 
-- `hidden`：最大化或还原早期，CUI 不显示。
-- `restoring`：右侧正在收缩，CUI 仍不显示。
-- `visible`：剩余宽度达到 320px，CUI 显示。
+- `hidden`：最大化，CUI 不显示也不占位。
+- `restoring`：右侧正在收缩，CUI 容器渐宽但内容透明且不可交互。
+- `visible`：剩余宽度达到 320px，CUI 内容淡入并恢复交互。
 
 规则：
 
@@ -48,9 +48,10 @@
 
 ### 布局切换
 
-- `hidden` / `restoring`：保持 `grid-template-columns: minmax(0, 1fr)`，CUI 不占位。
-- `visible`：切换为 `grid-template-columns: minmax(320px, 1fr) auto`。
-- CUI 淡入使用 150ms opacity 过渡；`motion-reduce:transition-none`。
+- `hidden`：保持 `grid-template-columns: minmax(0, 1fr)`，CUI 不占位。
+- `restoring`：使用 `grid-template-columns: minmax(0, 1fr) auto`，CUI 容器随工作区收缩渐宽，但 `opacity: 0` 且不可交互。
+- `visible`：切换为 `grid-template-columns: minmax(320px, 1fr) auto`，CUI 内容恢复可见与交互。
+- CUI 淡入使用 200ms 线性 opacity 过渡，与工作区还原时长一致；`motion-reduce:transition-none`。
 - 显示 CUI 的包装层必须是有实际盒模型的 grid 区域，不能依赖 `display: contents` 自身执行 opacity 过渡。
 
 ### 宽度测量
@@ -76,7 +77,7 @@
 
 1. 初始默认布局直接显示 CUI。
 2. 最大化后 CUI 不占位。
-3. 还原早期 `availableWidth < 320` 时 CUI 仍不占位。
+3. 还原早期 `availableWidth < 320` 时 CUI 容器渐宽，但内容保持透明且不可交互。
 4. `availableWidth >= 320` 时切换两列 grid，CUI 淡入且可交互。
 5. 还原中再次最大化会立即隐藏。
 6. `RightWorkspacePanel` 正确上报实际宽度。
