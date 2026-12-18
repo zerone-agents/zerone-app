@@ -149,9 +149,8 @@ const activeStreamSessions = new Set<string>();
 const DEFAULT_SHORTCUT = process.platform === 'darwin' ? 'Control+`' : 'Alt+`';
 let currentShortcut: string | null = null;
 
-const terminalManager = new TerminalManager();
-
 const isDev = !app.isPackaged;
+const terminalManager = new TerminalManager(undefined, isDev);
 
 // Next.js/Turbopack intentionally uses dynamic evaluation in development for
 // fast refresh. Keep Electron's development-only diagnostic from obscuring
@@ -1587,7 +1586,7 @@ app.whenReady().then(async () => {
       cwd: opts.cwd,
       cols: opts.cols,
       rows: opts.rows,
-      env: userShellEnv,
+      shellEnv: userShellEnv,
     });
   });
 

@@ -10,6 +10,7 @@ export interface TerminalCreateOptions {
   cwd: string;
   cols: number;
   rows: number;
+  shellEnv?: Record<string, string>;
   env?: Record<string, string>;
 }
 
@@ -29,7 +30,7 @@ export class TerminalManager {
   private factory: PtyFactory | null = null;
   private capabilities: TerminalCapabilities | null = null;
 
-  constructor(factory?: () => PtyFactory) {
+  constructor(factory?: () => PtyFactory, private readonly isDev = false) {
     this.loadFactory = factory ?? (() => {
       const capabilities = readTerminalCapabilities();
       if (!capabilities.available) {
@@ -82,6 +83,7 @@ export class TerminalManager {
 
     const env: Record<string, string> = {
       ...process.env as Record<string, string>,
+      ...opts.shellEnv,
       ...opts.env,
       TERM: 'xterm-256color',
       COLORTERM: 'truecolor',
@@ -90,6 +92,8 @@ export class TerminalManager {
     };
     // Allow launching Zerone inside the terminal
     delete env.ZERONE;
+    // A dev launcher may suppress its own logs' colors, not the interactive shell's.
+    if (this.isDev && opts.env?.NO_COLOR === undefined) delete env.NO_COLOR;
 
     const child = this.factory(shell, shellArgs, {
       name: 'xterm-256color',
