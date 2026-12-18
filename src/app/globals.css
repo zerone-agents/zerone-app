@@ -116,8 +116,8 @@
   --sidebar-accent-foreground: oklch(0.216 0.006 56.043);
   --sidebar-border: oklch(0.923 0.003 48.717);
   --sidebar-ring: oklch(0.546 0.245 262.881);
-  --user-bubble: var(--sidebar-accent);
-  --user-bubble-foreground: var(--sidebar-accent-foreground);
+  --user-bubble: oklch(0.89036 0.01096 76.592);
+  --user-bubble-foreground: oklch(0.34645 0.03830 41.415);
   /* Status semantic tokens */
   --status-success: oklch(0.527 0.154 150.069);
   --status-success-foreground: oklch(0.48 0.09 160);
@@ -188,6 +188,8 @@
   --sidebar-accent-foreground: oklch(0.985 0.001 106.423);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.623 0.214 259.815);
+  --user-bubble: oklch(0.32680 0.01327 57.795);
+  --user-bubble-foreground: oklch(0.95083 0.00796 73.743);
   /* Status semantic tokens */
   --status-success: oklch(0.527 0.154 150.069);
   --status-success-foreground: oklch(0.66 0.09 160);
