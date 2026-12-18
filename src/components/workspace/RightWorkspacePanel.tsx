@@ -57,17 +57,6 @@ export function RightWorkspacePanel({
   }, []);
 
   useEffect(() => {
-    if (!onActualWidthChange) return;
-    const element = panelRef.current;
-    if (!element) return;
-    const report = () => onActualWidthChange(element.getBoundingClientRect().width);
-    report();
-    const observer = new ResizeObserver(report);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [onActualWidthChange]);
-
-  useEffect(() => {
     if (!open && isFullscreen) onFullscreenChange?.(false);
   }, [open, isFullscreen, onFullscreenChange]);
 
@@ -84,6 +73,17 @@ export function RightWorkspacePanel({
   const normalWidth = Math.min(controller.state.width, availableWidth);
   const displayWidth = isFullscreen ? availableWidth : normalWidth;
   const directory = resolveSessionDirectory(workingDirectory, workspaceDirectory);
+
+  useEffect(() => {
+    if (!onActualWidthChange) return;
+    const element = panelRef.current;
+    if (!element) return;
+    const report = () => onActualWidthChange(overlay ? 0 : element.getBoundingClientRect().width);
+    report();
+    const observer = new ResizeObserver(report);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [onActualWidthChange, overlay]);
 
   const setClampedWidth = (width: number) => {
     controller.setWidth(Math.min(maxWidth, Math.max(WORKSPACE_LIMITS.minWidth, width)));

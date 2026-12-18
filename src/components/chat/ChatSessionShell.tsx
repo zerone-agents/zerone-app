@@ -43,8 +43,9 @@ export function ChatSessionShell({ children }: { children: ReactNode }) {
     if (wasFullscreen) {
       conversationPhaseRef.current = 'restoring';
       setConversationPhase('restoring');
+      maybeRevealConversation();
     }
-  }, []);
+  }, [maybeRevealConversation]);
 
   const handleWorkspaceWidthChange = useCallback((width: number) => {
     workspaceWidthRef.current = width;
@@ -57,7 +58,7 @@ export function ChatSessionShell({ children }: { children: ReactNode }) {
     if (!element) return;
 
     const measure = () => {
-      containerWidthRef.current = element.getBoundingClientRect().width;
+      containerWidthRef.current = element.clientWidth;
       maybeRevealConversation();
     };
     measure();

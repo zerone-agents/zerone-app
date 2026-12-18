@@ -27,9 +27,9 @@
 
 1. 用户点击还原时，`ChatSessionShell` 先进入 `restoring` 阶段。
 2. 此阶段立即使用 `minmax(0, 1fr) auto` 两列 grid：CUI 容器从 0 开始随工作区收缩渐宽，但内容保持透明、不可交互，避免到 320px 才突然出现整块区域。
-3. `RightWorkspacePanel` 通过 `ResizeObserver` 上报自身实际 DOM 宽度。
-4. `ChatSessionShell` 观察自身容器宽度，计算 `availableWidth = containerWidth - workspaceActualWidth`。
-5. 当 `availableWidth >= CONVERSATION_MIN_WIDTH`（`320px`）时切换到默认两列 grid，并淡入 CUI 内容。
+3. `RightWorkspacePanel` 通过 `ResizeObserver` 上报 aside 对 grid 的布局贡献宽度；普通模式为实际 DOM 宽度，fixed overlay 模式为 `0`。
+4. `ChatSessionShell` 观察自身 content-box 宽度，计算 `availableWidth = containerWidth - workspaceLayoutWidth`。
+5. 当 `availableWidth >= WORKSPACE_LIMITS.conversationMinWidth`（`320px`）时切换到默认两列 grid，并淡入 CUI 内容。
 
 ### 状态模型
 
@@ -56,10 +56,11 @@
 
 ### 宽度测量
 
-- `ChatSessionShell` 用 `ResizeObserver` 上报自身容器宽度。
-- `RightWorkspacePanel` 用 `ResizeObserver` 上报自身 aside 的 border-box 宽度。
+- `ChatSessionShell` 用 `ResizeObserver` 观察自身容器，并以 `clientWidth` 获取不含边框的 content-box 宽度。
+- `RightWorkspacePanel` 用 `ResizeObserver` 上报 aside 对 grid 的布局贡献宽度：普通模式使用 border-box 实际宽度，fixed overlay 模式上报 `0`。
 - 两个宽度保存在 refs 中，任一变化时计算阈值；只在跨越阈值时更新状态，避免动画期间反复 render。
-- 共享 `CONVERSATION_MIN_WIDTH = 320`，避免 `ChatSessionShell` 和 `RightWorkspacePanel` 各自硬编码。
+- 还原进入 `restoring` 时立即用最新 refs 重算一次，避免快速切换没有后续 observer 回调时卡在透明态。
+- 共享 `WORKSPACE_LIMITS.conversationMinWidth = 320`，避免 `ChatSessionShell` 和 `RightWorkspacePanel` 各自硬编码。
 
 ## 影响范围
 
@@ -80,7 +81,7 @@
 3. 还原早期 `availableWidth < 320` 时 CUI 容器渐宽，但内容保持透明且不可交互。
 4. `availableWidth >= 320` 时切换两列 grid，CUI 淡入且可交互。
 5. 还原中再次最大化会立即隐藏。
-6. `RightWorkspacePanel` 正确上报实际宽度。
+6. `RightWorkspacePanel` 正确上报布局贡献宽度，并在 fixed overlay 模式下上报 `0`。
 7. 既有工作区 UI、无障碍和会话输入回归测试保持通过。
 
 真实 Electron 验收需检查：

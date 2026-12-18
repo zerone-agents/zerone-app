@@ -384,6 +384,84 @@ test('workspace width respects the actual sidebar and switches to an overlay whe
   assert.equal(narrowAside.props.style.maxWidth, 576);
 });
 
+test('workspace width observer reports grid contribution and cleans up', async () => {
+  const originalObserver = Object.getOwnPropertyDescriptor(globalThis, 'ResizeObserver');
+  const observers: FakePanelResizeObserver[] = [];
+  class FakePanelResizeObserver {
+    element: Element | null = null;
+    disconnected = false;
+
+    constructor(private readonly callback: ResizeObserverCallback) {
+      observers.push(this);
+    }
+
+    observe(element: Element) {
+      this.element = element;
+    }
+
+    disconnect() {
+      this.disconnected = true;
+    }
+
+    trigger() {
+      this.callback([], this as unknown as ResizeObserver);
+    }
+  }
+  globalThis.ResizeObserver = FakePanelResizeObserver as unknown as typeof ResizeObserver;
+
+  const mount = async (viewportWidth: number, width: () => number, reports: number[]) => {
+    installWindow(viewportWidth);
+    const panelContext = {
+      rightWorkspace: controllerFor({ ...initialState, open: true, width: 640 }),
+      chatListOpen: true,
+      workingDirectory: '/repo',
+      workspaceDirectory: '',
+      sessionId: 'session',
+      resolveBaseDir: () => '/repo',
+    } as unknown as PanelContextValue;
+    let root!: ReactTestRenderer;
+    await act(async () => {
+      root = create(
+        createElement(
+          PanelContext.Provider,
+          { value: panelContext },
+          createElement(RightWorkspacePanel, { onActualWidthChange: value => reports.push(value) }),
+        ),
+        {
+          createNodeMock: element => element.type === 'aside'
+            ? { getBoundingClientRect: () => ({ width: width() }) }
+            : null,
+        },
+      );
+    });
+    return root;
+  };
+
+  let normalWidth = 616;
+  const normalReports: number[] = [];
+  const normalRoot = await mount(1200, () => normalWidth, normalReports);
+  const overlayReports: number[] = [];
+  let overlayRoot: ReactTestRenderer | undefined;
+  try {
+    assert.deepEqual(normalReports, [616]);
+    normalWidth = 600;
+    await act(async () => observers[0].trigger());
+    assert.equal(normalReports.at(-1), 600);
+
+    overlayRoot = await mount(600, () => 576, overlayReports);
+    assert.deepEqual(overlayReports, [0], 'fixed overlay must not consume grid width');
+    await act(async () => observers[1].trigger());
+    assert.deepEqual(overlayReports, [0, 0]);
+  } finally {
+    await act(async () => normalRoot.unmount());
+    if (overlayRoot) await act(async () => overlayRoot?.unmount());
+    if (originalObserver) Object.defineProperty(globalThis, 'ResizeObserver', originalObserver);
+    else Reflect.deleteProperty(globalThis, 'ResizeObserver');
+  }
+  assert.equal(observers[0].disconnected, true);
+  assert.equal(observers[1].disconnected, true);
+});
+
 test('workspace resize separator provides a full-height pointer hit area', async () => {
   const { root } = await renderPanel({ ...initialState, open: true });
   const aside = root.root.findByType('aside');

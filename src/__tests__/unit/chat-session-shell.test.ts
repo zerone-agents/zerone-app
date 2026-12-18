@@ -43,20 +43,40 @@ try {
 Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true });
 
 const originalResizeObserver = Object.getOwnPropertyDescriptor(globalThis, 'ResizeObserver');
+const resizeObservers: FakeResizeObserver[] = [];
 class FakeResizeObserver {
-  observe() {}
-  disconnect() {}
+  element: Element | null = null;
+  disconnected = false;
+
+  constructor(private readonly callback: ResizeObserverCallback) {
+    resizeObservers.push(this);
+  }
+
+  observe(element: Element) {
+    this.element = element;
+  }
+
+  disconnect() {
+    this.disconnected = true;
+  }
+
+  trigger() {
+    this.callback([], this as unknown as ResizeObserver);
+  }
 }
 globalThis.ResizeObserver = FakeResizeObserver as unknown as typeof ResizeObserver;
 
 let containerWidth = 1000;
+let shellNode: { clientWidth: number } | null = null;
 
 beforeEach(() => {
   containerWidth = 1000;
   panelProps = {};
+  shellNode = null;
+  resizeObservers.length = 0;
 });
 
-function renderShell(): ReactTestRenderer {
+function renderShell(initialWorkspaceWidth = 640): ReactTestRenderer {
   let root!: ReactTestRenderer;
   act(() => {
     root = create(
@@ -66,14 +86,19 @@ function renderShell(): ReactTestRenderer {
         createElement('div', { 'data-testid': 'conversation-content' }, 'CUI'),
       ),
       {
-        createNodeMock: element => (
-          (element.props as Record<string, unknown>)['data-chat-session-shell']
-            ? { getBoundingClientRect: () => ({ width: containerWidth, height: 800 }) }
-            : null
-        ),
+        createNodeMock: element => {
+          if (!(element.props as Record<string, unknown>)['data-chat-session-shell']) return null;
+          const node = {
+            get clientWidth() { return containerWidth; },
+            getBoundingClientRect: () => ({ width: containerWidth + 2, height: 800 }),
+          };
+          shellNode = node;
+          return node;
+        },
       },
     );
   });
+  act(() => panelProps.onActualWidthChange?.(initialWorkspaceWidth));
   return root;
 }
 
@@ -84,10 +109,19 @@ function shellLayout(root: ReactTestRenderer) {
   return {
     columns: shell.props.style.gridTemplateColumns,
     visible: pane.props['data-conversation-visible'],
+    ariaHidden: pane.props['aria-hidden'],
+    inert: pane.props.inert,
     paneOpacity: pane.props.style.opacity,
     paneClassName: pane.props.className as string,
     workspaceClassName: workspace.props.className as string,
   };
+}
+
+function enterRestoring(root: ReactTestRenderer, fullscreenWidth = containerWidth) {
+  act(() => panelProps.onFullscreenChange?.(true));
+  act(() => panelProps.onActualWidthChange?.(fullscreenWidth));
+  act(() => panelProps.onFullscreenChange?.(false));
+  assert.equal(shellLayout(root).visible, false);
 }
 
 test('grows the conversation pane before revealing its content at the minimum width', () => {
@@ -96,34 +130,59 @@ test('grows the conversation pane before revealing its content at the minimum wi
     const initial = shellLayout(root);
     assert.equal(initial.columns, 'minmax(320px, 1fr) auto');
     assert.equal(initial.visible, true);
+    assert.equal(initial.ariaHidden, false);
+    assert.equal(initial.inert, false);
     assert.equal(initial.paneOpacity, 1);
     assert.match(initial.workspaceClassName, /col-start-2/);
 
-    act(() => panelProps.onFullscreenChange?.(true));
-    assert.equal(shellLayout(root).visible, false);
-    assert.equal(shellLayout(root).columns, 'minmax(0, 1fr)');
-    assert.equal(shellLayout(root).paneClassName.split(/\s+/).includes('hidden'), true);
-    assert.match(shellLayout(root).workspaceClassName, /col-start-1/);
-
-    act(() => panelProps.onFullscreenChange?.(false));
-    assert.equal(shellLayout(root).visible, false);
-    assert.equal(shellLayout(root).columns, 'minmax(0, 1fr) auto');
-    assert.equal(shellLayout(root).paneClassName.split(/\s+/).includes('hidden'), false);
-    assert.equal(shellLayout(root).paneOpacity, 0);
-    assert.match(shellLayout(root).workspaceClassName, /col-start-2/);
+    enterRestoring(root);
+    const restoring = shellLayout(root);
+    assert.equal(restoring.columns, 'minmax(0, 1fr) auto');
+    assert.equal(restoring.paneClassName.split(/\s+/).includes('hidden'), false);
+    assert.equal(restoring.ariaHidden, true);
+    assert.equal(restoring.inert, true);
+    assert.equal(restoring.paneOpacity, 0);
+    assert.match(restoring.workspaceClassName, /col-start-2/);
 
     act(() => panelProps.onActualWidthChange?.(700));
     assert.equal(shellLayout(root).visible, false, '300px available must keep content transparent');
     assert.equal(shellLayout(root).paneOpacity, 0);
 
     act(() => panelProps.onActualWidthChange?.(680));
-    assert.equal(shellLayout(root).visible, true, '320px available must reveal');
-    assert.equal(shellLayout(root).columns, 'minmax(320px, 1fr) auto');
-    assert.equal(shellLayout(root).paneOpacity, 1);
-    assert.match(shellLayout(root).workspaceClassName, /col-start-2/);
-    assert.match(shellLayout(root).paneClassName, /transition-opacity/);
-    assert.match(shellLayout(root).paneClassName, /duration-200/);
-    assert.match(shellLayout(root).paneClassName, /ease-linear/);
+    const visible = shellLayout(root);
+    assert.equal(visible.visible, true, '320px available must reveal');
+    assert.equal(visible.columns, 'minmax(320px, 1fr) auto');
+    assert.equal(visible.ariaHidden, false);
+    assert.equal(visible.inert, false);
+    assert.equal(visible.paneOpacity, 1);
+    assert.match(visible.workspaceClassName, /col-start-2/);
+    assert.match(visible.paneClassName, /transition-opacity/);
+    assert.match(visible.paneClassName, /duration-200/);
+    assert.match(visible.paneClassName, /ease-linear/);
+    assert.match(visible.paneClassName, /motion-reduce:transition-none/);
+
+    act(() => panelProps.onFullscreenChange?.(true));
+    assert.equal(shellLayout(root).ariaHidden, true);
+    assert.equal(shellLayout(root).inert, true);
+    assert.equal(shellLayout(root).columns, 'minmax(0, 1fr)');
+    assert.equal(shellLayout(root).paneClassName.split(/\s+/).includes('hidden'), true);
+    assert.match(shellLayout(root).workspaceClassName, /col-start-1/);
+  } finally {
+    act(() => root.unmount());
+  }
+  assert.equal(resizeObservers[0].element, shellNode);
+  assert.equal(resizeObservers[0].disconnected, true);
+});
+
+test('re-evaluates immediately when a rapid fullscreen restore produces no width callback', () => {
+  const root = renderShell(640);
+  try {
+    act(() => {
+      panelProps.onFullscreenChange?.(true);
+      panelProps.onFullscreenChange?.(false);
+    });
+    assert.equal(shellLayout(root).visible, true);
+    assert.equal(shellLayout(root).inert, false);
   } finally {
     act(() => root.unmount());
   }
@@ -132,8 +191,7 @@ test('grows the conversation pane before revealing its content at the minimum wi
 test('re-hides immediately when fullscreen is entered during restore', () => {
   const root = renderShell();
   try {
-    act(() => panelProps.onFullscreenChange?.(true));
-    act(() => panelProps.onFullscreenChange?.(false));
+    enterRestoring(root);
     act(() => panelProps.onActualWidthChange?.(750));
     assert.equal(shellLayout(root).visible, false);
 
@@ -141,6 +199,35 @@ test('re-hides immediately when fullscreen is entered during restore', () => {
     assert.equal(shellLayout(root).visible, false);
     assert.equal(shellLayout(root).columns, 'minmax(0, 1fr)');
     assert.match(shellLayout(root).workspaceClassName, /col-start-1/);
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+test('uses content-box width and re-evaluates when the shell observer fires', () => {
+  containerWidth = 998;
+  const root = renderShell();
+  try {
+    enterRestoring(root, 998);
+    act(() => panelProps.onActualWidthChange?.(680));
+    assert.equal(shellLayout(root).visible, false, '318px of content-box space must stay hidden');
+
+    containerWidth = 1000;
+    act(() => resizeObservers[0].trigger());
+    assert.equal(shellLayout(root).visible, true, 'the observer must reveal at 320px without another panel callback');
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+test('reveals the conversation when the workspace closes during restore', () => {
+  containerWidth = 400;
+  const root = renderShell(0);
+  try {
+    enterRestoring(root, 400);
+    act(() => panelProps.onActualWidthChange?.(0));
+    assert.equal(shellLayout(root).visible, true);
+    assert.equal(shellLayout(root).inert, false);
   } finally {
     act(() => root.unmount());
   }
