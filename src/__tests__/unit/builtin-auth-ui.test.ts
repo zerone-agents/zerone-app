@@ -39,6 +39,13 @@ test('uses the state subscription as the single delivery path for login results'
   assert.doesNotMatch(authRequiredSource, /onStateChanged\(result\)/);
 });
 
+test('allows window dragging from login blank space without capturing the login card', () => {
+  assert.match(authGuardSource, /data-auth-login-surface/);
+  assert.match(authGuardSource, /WebkitAppRegion: 'drag'/);
+  assert.match(authRequiredSource, /data-auth-login-card/);
+  assert.match(authRequiredSource, /WebkitAppRegion: 'no-drag'/);
+});
+
 test('defines matching Chinese and English copy for every new login state', () => {
   const keys = [
     'auth.username',

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import type { AuthState, LoginPresentation } from '@/types';
 import { SpinnerGap } from '@/components/ui/icon';
 import { AuthRequiredState } from '@/components/chat/AuthRequiredState';
@@ -111,7 +111,11 @@ export function AuthGuard({ children }: AuthGuardProps) {
 
   if (authState.status !== 'authenticated') {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
+      <div
+        data-auth-login-surface
+        className="min-h-screen bg-background flex items-center justify-center"
+        style={{ WebkitAppRegion: 'drag' } as CSSProperties}
+      >
         <AuthRequiredState
           state={authState}
           presentation={presentation}
