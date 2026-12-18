@@ -83,7 +83,7 @@ export function RightWorkspacePanel({
     const observer = new ResizeObserver(report);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [onActualWidthChange, overlay]);
+  }, [onActualWidthChange, overlay, isFullscreen]);
 
   const setClampedWidth = (width: number) => {
     controller.setWidth(Math.min(maxWidth, Math.max(WORKSPACE_LIMITS.minWidth, width)));

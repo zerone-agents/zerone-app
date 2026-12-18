@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useSelectedLayoutSegment } from 'next/navigation';
 import { RightWorkspacePanel } from '@/components/workspace/RightWorkspacePanel';
 import { WORKSPACE_LIMITS } from '@/lib/workspace/types';
@@ -19,6 +19,7 @@ export function ChatSessionShell({ children }: { children: ReactNode }) {
   const workspaceWidthRef = useRef(0);
   const conversationPhaseRef = useRef<ConversationPhase>('visible');
   const workspaceFullscreenRef = useRef(false);
+  const committedWorkspaceFullscreenRef = useRef(false);
 
   const maybeRevealConversation = useCallback(() => {
     if (workspaceFullscreenRef.current || conversationPhaseRef.current !== 'restoring') return;
@@ -43,7 +44,7 @@ export function ChatSessionShell({ children }: { children: ReactNode }) {
     if (wasFullscreen) {
       conversationPhaseRef.current = 'restoring';
       setConversationPhase('restoring');
-      maybeRevealConversation();
+      if (!committedWorkspaceFullscreenRef.current) maybeRevealConversation();
     }
   }, [maybeRevealConversation]);
 
@@ -51,6 +52,10 @@ export function ChatSessionShell({ children }: { children: ReactNode }) {
     workspaceWidthRef.current = width;
     maybeRevealConversation();
   }, [maybeRevealConversation]);
+
+  useLayoutEffect(() => {
+    committedWorkspaceFullscreenRef.current = workspaceFullscreen;
+  }, [workspaceFullscreen]);
 
   useEffect(() => {
     if (!isSession) return;

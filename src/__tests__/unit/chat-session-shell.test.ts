@@ -98,8 +98,12 @@ function renderShell(initialWorkspaceWidth = 640): ReactTestRenderer {
       },
     );
   });
-  act(() => panelProps.onActualWidthChange?.(initialWorkspaceWidth));
+  reportWorkspaceWidth(initialWorkspaceWidth);
   return root;
+}
+
+function reportWorkspaceWidth(width: number) {
+  act(() => panelProps.onActualWidthChange?.(width));
 }
 
 function shellLayout(root: ReactTestRenderer) {
@@ -119,7 +123,7 @@ function shellLayout(root: ReactTestRenderer) {
 
 function enterRestoring(root: ReactTestRenderer, fullscreenWidth = containerWidth) {
   act(() => panelProps.onFullscreenChange?.(true));
-  act(() => panelProps.onActualWidthChange?.(fullscreenWidth));
+  reportWorkspaceWidth(fullscreenWidth);
   act(() => panelProps.onFullscreenChange?.(false));
   assert.equal(shellLayout(root).visible, false);
 }
@@ -144,11 +148,11 @@ test('grows the conversation pane before revealing its content at the minimum wi
     assert.equal(restoring.paneOpacity, 0);
     assert.match(restoring.workspaceClassName, /col-start-2/);
 
-    act(() => panelProps.onActualWidthChange?.(700));
+    reportWorkspaceWidth(700);
     assert.equal(shellLayout(root).visible, false, '300px available must keep content transparent');
     assert.equal(shellLayout(root).paneOpacity, 0);
 
-    act(() => panelProps.onActualWidthChange?.(680));
+    reportWorkspaceWidth(680);
     const visible = shellLayout(root);
     assert.equal(visible.visible, true, '320px available must reveal');
     assert.equal(visible.columns, 'minmax(320px, 1fr) auto');
@@ -174,7 +178,7 @@ test('grows the conversation pane before revealing its content at the minimum wi
   assert.equal(resizeObservers[0].disconnected, true);
 });
 
-test('re-evaluates immediately when a rapid fullscreen restore produces no width callback', () => {
+test('reveals after restore when fullscreen never committed', () => {
   const root = renderShell(640);
   try {
     act(() => {
@@ -188,11 +192,26 @@ test('re-evaluates immediately when a rapid fullscreen restore produces no width
   }
 });
 
+test('measures fresh panel width before revealing after a committed rapid restore', () => {
+  const root = renderShell(640);
+  try {
+    act(() => panelProps.onFullscreenChange?.(true));
+    reportWorkspaceWidth(1000);
+    act(() => panelProps.onFullscreenChange?.(false));
+    assert.equal(shellLayout(root).visible, false, 'stale normal width must not reveal over a fullscreen slot');
+
+    reportWorkspaceWidth(680);
+    assert.equal(shellLayout(root).visible, true);
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
 test('re-hides immediately when fullscreen is entered during restore', () => {
   const root = renderShell();
   try {
     enterRestoring(root);
-    act(() => panelProps.onActualWidthChange?.(750));
+    reportWorkspaceWidth(750);
     assert.equal(shellLayout(root).visible, false);
 
     act(() => panelProps.onFullscreenChange?.(true));
@@ -209,7 +228,7 @@ test('uses content-box width and re-evaluates when the shell observer fires', ()
   const root = renderShell();
   try {
     enterRestoring(root, 998);
-    act(() => panelProps.onActualWidthChange?.(680));
+    reportWorkspaceWidth(680);
     assert.equal(shellLayout(root).visible, false, '318px of content-box space must stay hidden');
 
     containerWidth = 1000;
@@ -225,7 +244,7 @@ test('reveals the conversation when the workspace closes during restore', () => 
   const root = renderShell(0);
   try {
     enterRestoring(root, 400);
-    act(() => panelProps.onActualWidthChange?.(0));
+    reportWorkspaceWidth(0);
     assert.equal(shellLayout(root).visible, true);
     assert.equal(shellLayout(root).inert, false);
   } finally {

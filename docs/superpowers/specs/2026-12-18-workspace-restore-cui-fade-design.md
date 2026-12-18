@@ -59,7 +59,8 @@
 - `ChatSessionShell` 用 `ResizeObserver` 观察自身容器，并以 `clientWidth` 获取不含边框的 content-box 宽度。
 - `RightWorkspacePanel` 用 `ResizeObserver` 上报 aside 对 grid 的布局贡献宽度：普通模式使用 border-box 实际宽度，fixed overlay 模式上报 `0`。
 - 两个宽度保存在 refs 中，任一变化时计算阈值；只在跨越阈值时更新状态，避免动画期间反复 render。
-- 还原进入 `restoring` 时立即用最新 refs 重算一次，避免快速切换没有后续 observer 回调时卡在透明态。
+- 全屏状态通过 `useLayoutEffect` 同步到 committed ref。若“最大化 → 还原”发生在同一批次且全屏从未提交，还原事件立即用当前 refs 重算。
+- 已提交全屏后的还原不在事件中使用陈旧宽度决策；`RightWorkspacePanel` 的 observer effect 在 `isFullscreen` 或 overlay 状态变化时清理重建，并在布局提交后重新上报当前布局贡献宽度。
 - 共享 `WORKSPACE_LIMITS.conversationMinWidth = 320`，避免 `ChatSessionShell` 和 `RightWorkspacePanel` 各自硬编码。
 
 ## 影响范围
