@@ -448,6 +448,14 @@ test.describe('Right workspace @workspace', () => {
     await page.clock.runFor(300);
     await expect(page.locator('[data-conversation-pane]')).toBeVisible();
     await expect(popover).toBeHidden();
+
+    const trigger = page.getByRole('button', { name: 'Todos', exact: true });
+    await trigger.hover();
+    await page.clock.runFor(250);
+    await expect(popover).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.clock.runFor(50);
+    await expect(popover).toBeHidden();
   });
 
   test('keeps the Todo trigger mounted and fading while the conversation restores', async ({ page }) => {
@@ -493,6 +501,37 @@ test.describe('Right workspace @workspace', () => {
     expect(restoringFrames.every(sample => !sample.portalOpen)).toBe(true);
     const composerTops = samples.map(sample => sample.composerTop);
     expect(Math.max(...composerTops) - Math.min(...composerTops)).toBeLessThanOrEqual(1);
+  });
+
+  test('does not retain a programmatic Todo open across restore', async ({ page }) => {
+    await enableTodoCapsule(page, 680);
+    const workspace = page.locator('aside[aria-label="Right Workspace"]');
+    const normalWidth = (await workspace.boundingBox())!.width;
+    await page.getByRole('button', { name: 'Fullscreen', exact: true }).click();
+    await expect(page.locator('[data-conversation-pane]')).toBeHidden();
+    await expect.poll(async () => (await workspace.boundingBox())!.width).toBeGreaterThan(normalWidth + 100);
+
+    const duringRestore = await page.evaluate(async () => {
+      const restore = document.querySelector<HTMLButtonElement>('button[aria-label="Restore"]');
+      const pane = document.querySelector<HTMLElement>('[data-conversation-pane]');
+      if (!restore || !pane) throw new Error('restore targets missing');
+
+      restore.click();
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      const trigger = document.querySelector<HTMLButtonElement>('[data-todo-capsule] button');
+      const paneWidth = pane.getBoundingClientRect().width;
+      trigger?.click();
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      return {
+        paneWidth,
+        portalOpen: Boolean(document.querySelector('[data-slot="popover-content"]')),
+      };
+    });
+
+    expect(duringRestore.paneWidth).toBeLessThan(320);
+    expect(duringRestore.portalOpen).toBe(false);
+    await expect(page.locator('[data-conversation-pane]')).toHaveAttribute('data-conversation-visible', 'true');
+    await expect(page.locator('[data-slot="popover-content"]')).toBeHidden();
   });
 
   test('opens Todo details from the keyboard', async ({ page }) => {

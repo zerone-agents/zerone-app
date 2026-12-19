@@ -9,7 +9,7 @@ test('TodoList capsule is the default and the sidebar is the exclusive fallback'
 
   assert.match(preference, /useState\(true\)/);
   assert.match(preference, /show_todo_capsule !== 'false'/);
-  assert.match(capsule, /if \(!capsulePresent \|\| !showTodoCapsule \|\| tasks\.length === 0\) return null/);
+  assert.match(capsule, /if \(!capsuleAvailable\) return null/);
   assert.match(sidebar, /if \(showTodoCapsule \|\| tasks\.length === 0\) return null/);
 });
 
@@ -47,7 +47,9 @@ test('TodoList portal closes when the conversation is not interactive', () => {
   assert.match(capsule, /const \{ present, interactive \} = useConversationVisibility\(\)/);
   assert.match(capsule, /capsulePresent = present && !hidden/);
   assert.match(capsule, /portalAvailable = interactive && !hidden/);
-  assert.match(capsule, /if \(!capsulePresent \|\| !showTodoCapsule \|\| tasks\.length === 0\) return null/);
+  assert.match(capsule, /capsuleAvailable = capsulePresent && showTodoCapsule && tasks\.length > 0/);
+  assert.match(capsule, /setOpen\(nextOpen && portalAvailable\)/);
+  assert.match(capsule, /if \(!capsuleAvailable\) return null/);
   assert.match(capsule, /data-todo-capsule/);
   assert.match(capsule, /portalAvailable && \(/);
   assert.match(capsule, /useLayoutEffect/);
@@ -71,7 +73,7 @@ test('chat hides the TodoList capsule while a tool or AskUser request needs inpu
   const capsule = readFileSync('src/components/chat/SessionTodoCapsule.tsx', 'utf8');
 
   assert.match(chat, /hidden=\{!ready \|\| pendingPermission !== null \|\| pendingQuestions\.length > 0\}/);
-  assert.match(capsule, /if \(!capsulePresent \|\| !showTodoCapsule \|\| tasks\.length === 0\) return null/);
+  assert.match(capsule, /if \(!capsuleAvailable\) return null/);
 });
 
 test('composer selectors render above the TodoList capsule', () => {

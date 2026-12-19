@@ -18,6 +18,7 @@ export function SessionTodoCapsule({ sessionId, hidden = false }: { sessionId: s
   const { present, interactive } = useConversationVisibility();
   const capsulePresent = present && !hidden;
   const portalAvailable = interactive && !hidden;
+  const capsuleAvailable = capsulePresent && showTodoCapsule && tasks.length > 0;
   const [open, setOpen] = useState(false);
   const openedByHover = useRef(false);
   const closedByHover = useRef(false);
@@ -31,7 +32,7 @@ export function SessionTodoCapsule({ sessionId, hidden = false }: { sessionId: s
 
   /* eslint-disable react-hooks/set-state-in-effect -- close portal state before paint when CUI becomes non-interactive */
   useLayoutEffect(() => {
-    if (portalAvailable) return;
+    if (capsuleAvailable && portalAvailable) return;
     setOpen(false);
     openedByHover.current = false;
     closedByHover.current = false;
@@ -39,10 +40,10 @@ export function SessionTodoCapsule({ sessionId, hidden = false }: { sessionId: s
     if (closeTimer.current) clearTimeout(closeTimer.current);
     openTimer.current = null;
     closeTimer.current = null;
-  }, [portalAvailable]);
+  }, [capsuleAvailable, portalAvailable]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  if (!capsulePresent || !showTodoCapsule || tasks.length === 0) return null;
+  if (!capsuleAvailable) return null;
 
   const completed = tasks.filter((task) => task.status === 'completed').length;
   const progressLabel = completed === tasks.length
@@ -79,7 +80,7 @@ export function SessionTodoCapsule({ sessionId, hidden = false }: { sessionId: s
     closeTimer.current = null;
     openedByHover.current = false;
     closedByHover.current = false;
-    setOpen(nextOpen);
+    setOpen(nextOpen && portalAvailable);
   };
 
   return (
