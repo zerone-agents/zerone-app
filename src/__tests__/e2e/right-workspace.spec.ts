@@ -516,19 +516,38 @@ test.describe('Right workspace @workspace', () => {
       const pane = document.querySelector<HTMLElement>('[data-conversation-pane]');
       if (!restore || !pane) throw new Error('restore targets missing');
 
-      restore.click();
-      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
-      const trigger = document.querySelector<HTMLButtonElement>('[data-todo-capsule] button');
-      const paneWidth = pane.getBoundingClientRect().width;
-      trigger?.click();
-      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
-      return {
-        paneWidth,
-        portalOpen: Boolean(document.querySelector('[data-slot="popover-content"]')),
-      };
+      const clickState = await new Promise<{
+        conversationVisible: string | null;
+        ariaHidden: string | null;
+        portalOpen: boolean;
+      }>((resolve, reject) => {
+        const timeout = window.setTimeout(() => {
+          observer.disconnect();
+          reject(new Error('Todo trigger did not mount during restore'));
+        }, 3000);
+        const observer = new MutationObserver(() => {
+          const trigger = document.querySelector<HTMLButtonElement>('[data-todo-capsule] button');
+          if (!trigger) return;
+          observer.disconnect();
+          window.clearTimeout(timeout);
+          const conversationVisible = pane.getAttribute('data-conversation-visible');
+          const ariaHidden = pane.getAttribute('aria-hidden');
+          trigger.click();
+          requestAnimationFrame(() => resolve({
+            conversationVisible,
+            ariaHidden,
+            portalOpen: Boolean(document.querySelector('[data-slot="popover-content"]')),
+          }));
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+        restore.click();
+      });
+
+      return clickState;
     });
 
-    expect(duringRestore.paneWidth).toBeLessThan(320);
+    expect(duringRestore.conversationVisible).toBe('false');
+    expect(duringRestore.ariaHidden).toBe('true');
     expect(duringRestore.portalOpen).toBe(false);
     await expect(page.locator('[data-conversation-pane]')).toHaveAttribute('data-conversation-visible', 'true');
     await expect(page.locator('[data-slot="popover-content"]')).toBeHidden();
