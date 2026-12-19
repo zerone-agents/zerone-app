@@ -9,7 +9,7 @@
 
 这导致用户看到的是“先空等宽度，到 320px 才开始渐显”。新要求是：点击还原后 CUI 内容立即开始渐显，320px 阈值只继续负责布局稳定和交互准入。
 
-本设计补充 `2026-12-18-workspace-restore-cui-fade-design.md`，不替换其中关于 observer 时序、content-box 测量和 Todo Portal 弹层的修复。
+本设计补充 `2026-12-18-workspace-restore-cui-fade-design.md`，并取代其中“达到 320px 后才淡入”的透明度策略；旧设计关于 observer 时序、content-box 测量和 Todo Portal 弹层的修复仍然有效。
 
 ## 目标
 

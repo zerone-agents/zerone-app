@@ -38,7 +38,7 @@
 - Consumes: 当前工作区中已完成的 observer 顺序修复、`onGridContributionChange` 重命名、`overflow-visible` 与 Todo Portal Popover。
 - Produces: 一个干净的前置修复提交，后续首帧渐显实现基于该提交继续。
 
-- [ ] **Step 1: 审查前置修复差异**
+- [x] **Step 1: 审查前置修复差异**
 
 Run:
 
@@ -50,7 +50,7 @@ git diff -- src/components/chat/ChatSessionShell.tsx src/components/chat/Session
 
 Expected: 只包含第三轮评审要求的修复，不包含首帧渐显的新透明度状态或双 rAF。
 
-- [ ] **Step 2: 复跑前置修复门禁**
+- [x] **Step 2: 复跑前置修复门禁**
 
 Run:
 
@@ -64,7 +64,7 @@ git diff --check
 
 Expected: 单元测试全绿，右工作区 E2E 全绿，lint 0 errors，typecheck 通过。
 
-- [ ] **Step 3: 提交前置修复**
+- [x] **Step 3: 提交前置修复**
 
 ```bash
 git add src/components/chat/ChatSessionShell.tsx src/components/chat/SessionTodoCapsule.tsx src/components/workspace/RightWorkspacePanel.tsx src/__tests__/unit/chat-session-shell.test.ts src/__tests__/unit/todo-capsule-setting.test.ts src/__tests__/unit/workspace-ui.test.ts src/__tests__/e2e/right-workspace.spec.ts
@@ -85,7 +85,7 @@ Expected: 第三轮前置修复成为独立提交，工作树剩余首帧渐显�
 - Consumes: Task 1 提交后的 `ChatSessionShell` 当前接口。
 - Produces: 覆盖双 rAF、阈值先命中、快速再次全屏、overlay、全屏从未提交、`isSession` 复位与卸载取消的失败测试。
 
-- [ ] **Step 1: 增加动态 segment 与假 rAF 基础设施**
+- [x] **Step 1: 增加动态 segment 与假 rAF 基础设施**
 
 将模块加载器中的固定 segment 替换为可变变量：
 
@@ -162,7 +162,7 @@ function rerenderShell(root: ReactTestRenderer) {
 
 将 `renderShell` 中的内联 `createElement(ChatSessionShell, ...)` 替换为 `shellElement()`。
 
-- [ ] **Step 2: 更新首个阈值测试为“先渐显，后阈值”**
+- [x] **Step 2: 更新首个阈值测试为“先渐显，后阈值”**
 
 将 `grows the conversation pane before revealing its content at the minimum width` 中 `enterRestoring` 到 `reportWorkspaceWidth(680)` 的部分替换为：
 
@@ -206,7 +206,7 @@ function rerenderShell(root: ReactTestRenderer) {
     assert.match(visible.paneClassName, /motion-reduce:transition-none/);
 ```
 
-- [ ] **Step 3: 更新快速还原测试的透明度断言**
+- [x] **Step 3: 更新快速还原测试的透明度断言**
 
 在 `reveals after restore when fullscreen never committed` 的最终断言中增加：
 
@@ -227,7 +227,7 @@ function rerenderShell(root: ReactTestRenderer) {
     assert.equal(shellLayout(root).paneOpacity, 1);
 ```
 
-- [ ] **Step 4: 更新再次全屏与宽度测试**
+- [x] **Step 4: 更新再次全屏与宽度测试**
 
 在 `re-hides immediately when fullscreen is entered during restore` 中，将 `enterRestoring(root);` 后增加第一帧，并在再次全屏后断言帧被取消：
 
@@ -263,7 +263,7 @@ function rerenderShell(root: ReactTestRenderer) {
     assert.equal(shellLayout(root).paneOpacity, 1);
 ```
 
-- [ ] **Step 5: 增加阈值先命中与新还原重置测试**
+- [x] **Step 5: 增加阈值先命中与新还原重置测试**
 
 ```ts
 test('finishes the fade when the 320px threshold arrives before the second frame', () => {
@@ -308,7 +308,7 @@ test('starts a fresh transparent baseline when a new restore begins', () => {
 });
 ```
 
-- [ ] **Step 6: 增加 overlay 还原测试**
+- [x] **Step 6: 增加 overlay 还原测试**
 
 ```ts
 test('fades without width growth when overlay restore immediately satisfies the threshold', () => {
@@ -330,7 +330,7 @@ test('fades without width growth when overlay restore immediately satisfies the 
 });
 ```
 
-- [ ] **Step 7: 增加离开会话页复位与卸载取消测试**
+- [x] **Step 7: 增加离开会话页复位与卸载取消测试**
 
 ```ts
 test('resets a cancelled restore when leaving and re-entering a session', () => {
@@ -384,7 +384,7 @@ test('cancels a pending restore frame on unmount', () => {
 });
 ```
 
-- [ ] **Step 8: 恢复全局 rAF 并运行红灯**
+- [x] **Step 8: 恢复全局 rAF 并运行红灯**
 
 将文件末尾现有的 `test.after` 替换为同时恢复 `ResizeObserver` 与 rAF 的版本：
 
@@ -418,7 +418,7 @@ Expected: FAIL；失败点应集中在 `paneOpacity` 仍由 `conversationVisible
 - Consumes: Task 1 的 `ConversationPhase`、`maybeRevealConversation`、`handleWorkspaceFullscreenChange`、`handleWorkspaceWidthChange`。
 - Produces: `conversationOpacity` 状态、`cancelRestoreAnimation`、`startRestoreAnimation`、`isSession` 复位逻辑。
 
-- [ ] **Step 1: 增加透明度状态与动画 refs**
+- [x] **Step 1: 增加透明度状态与动画 refs**
 
 在 `conversationPhase` 状态后增加：
 
@@ -433,7 +433,7 @@ Expected: FAIL；失败点应集中在 `paneOpacity` 仍由 `conversationVisible
   const animationFrameRef = useRef<number | null>(null);
 ```
 
-- [ ] **Step 2: 增加取消与开始动画 callbacks**
+- [x] **Step 2: 增加取消与开始动画 callbacks**
 
 在 `maybeRevealConversation` 后增加：
 
@@ -461,7 +461,7 @@ Expected: FAIL；失败点应集中在 `paneOpacity` 仍由 `conversationVisible
   }, [cancelRestoreAnimation]);
 ```
 
-- [ ] **Step 3: 更新全屏/还原事件处理**
+- [x] **Step 3: 更新全屏/还原事件处理**
 
 将 `handleWorkspaceFullscreenChange` 替换为：
 
@@ -492,7 +492,7 @@ Expected: FAIL；失败点应集中在 `paneOpacity` 仍由 `conversationVisible
   }, [cancelRestoreAnimation, maybeRevealConversation, startRestoreAnimation]);
 ```
 
-- [ ] **Step 4: 增加 isSession 复位与卸载清理**
+- [x] **Step 4: 增加 isSession 复位与卸载清理**
 
 在 committed fullscreen 的 `useLayoutEffect` 后增加：
 
@@ -512,7 +512,7 @@ Expected: FAIL；失败点应集中在 `paneOpacity` 仍由 `conversationVisible
   useEffect(() => () => cancelRestoreAnimation(), [cancelRestoreAnimation]);
 ```
 
-- [ ] **Step 5: 将 pane opacity 改为独立状态**
+- [x] **Step 5: 将 pane opacity 改为独立状态**
 
 将 pane style 中的：
 
@@ -526,7 +526,7 @@ opacity: conversationVisible ? 1 : 0
 opacity: conversationOpacity
 ```
 
-- [ ] **Step 6: 运行单元测试验证绿灯**
+- [x] **Step 6: 运行单元测试验证绿灯**
 
 Run:
 
@@ -536,7 +536,7 @@ ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron ./node_modules/tsx/dist/cli.
 
 Expected: PASS；所有新增生命周期与边界测试通过。
 
-- [ ] **Step 7: 运行静态检查**
+- [x] **Step 7: 运行静态检查**
 
 Run:
 
@@ -559,7 +559,7 @@ Expected: lint 0 errors，typecheck 通过。
 - Consumes: `data-conversation-pane`、`button[aria-label="Restore"]`、现有 `seedWorkspace` 与 `createFileTab`。
 - Produces: 普通 in-flow 与 overlay 两种模式的计算后 opacity/宽度帧采样断言。
 
-- [ ] **Step 1: 增加帧采样 helper**
+- [x] **Step 1: 增加帧采样 helper**
 
 在 `visiblePanel` helper 后增加：
 
@@ -593,7 +593,7 @@ function expectFadeSamples(samples: Array<{ opacity: number; width: number }>) {
 }
 ```
 
-- [ ] **Step 2: **增加普通 in-flow 帧采样测试**
+- [x] **Step 2: **增加普通 in-flow 帧采样测试**
 
 在 `maximizes over the conversation and restores the normal layout` 后增加：
 
@@ -609,7 +609,7 @@ test('starts fading CUI on the first restore frame in normal layout', async ({ p
 });
 ```
 
-- [ ] **Step 3: 增加 overlay 帧采样测试**
+- [x] **Step 3: 增加 overlay 帧采样测试**
 
 在 responsive file tree describe 的 overlay 测试后增加：
 
@@ -630,7 +630,7 @@ test('fades CUI without width growth when restoring in overlay mode', async ({ p
 });
 ```
 
-- [ ] **Step 4: 运行浏览器回归**
+- [x] **Step 4: 运行浏览器回归**
 
 Run:
 
@@ -653,7 +653,7 @@ Expected: PASS；首帧 opacity 接近 0，后续帧单调增加到 1；overlay 
 - Consumes: Task 1–4 的前置修复、单元测试与浏览器回归。
 - Produces: 可评审的首帧渐显实现提交与更新后的 PR 描述。
 
-- [ ] **Step 1: 运行完整门禁**
+- [x] **Step 1: 运行完整门禁**
 
 Run:
 
@@ -668,7 +668,7 @@ git diff --check
 
 Expected: 单元测试全绿，右工作区 E2E 全绿，会话输入 E2E 全绿，lint 0 errors，typecheck 通过。
 
-- [ ] **Step 2: 审查最终差异**
+- [x] **Step 2: 审查最终差异**
 
 Run:
 
@@ -679,14 +679,14 @@ git diff -- src/components/chat/ChatSessionShell.tsx src/__tests__/unit/chat-ses
 
 Expected: 只包含首帧渐显实现与回归测试；不包含临时诊断代码、固定 `waitForTimeout` 或无关重构。
 
-- [ ] **Step 3: 提交实现**
+- [x] **Step 3: 提交实现**
 
 ```bash
 git add src/components/chat/ChatSessionShell.tsx src/__tests__/unit/chat-session-shell.test.ts src/__tests__/e2e/right-workspace.spec.ts
 git commit -m "feat(workspace): 从还原首帧渐显会话内容"
 ```
 
-- [ ] **Step 4: 推送并更新 PR 描述**
+- [x] **Step 4: 推送并更新 PR 描述**
 
 ```bash
 git push
@@ -695,7 +695,7 @@ gh pr edit 263 --body-file /tmp/zerone-cui-fade-pr.md
 
 Expected: PR #263 包含前置修复、设计文档与首帧渐现实现；CI 重新运行。
 
-- [ ] **Step 5: 请求重新评审并等待 CI**
+- [x] **Step 5: 请求重新评审并等待 CI**
 
 Run:
 

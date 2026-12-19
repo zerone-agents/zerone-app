@@ -1,5 +1,7 @@
 # 工作区还原时 CUI 渐现设计
 
+> **Superseded（仅透明度策略）：** 本文最初描述“达到 320px 后才淡入”。当前实现已改为从还原首帧开始 200ms 线性渐显，320px 只控制布局稳定与交互准入。透明度策略以 `2026-12-18-workspace-restore-cui-fade-from-start-design.md` 为准；本文其余 observer 时序、content-box 测量与 Todo Portal 修复仍然有效。
+
 ## 背景
 
 `ChatSessionShell` 当前在右侧工作区最大化/还原之间直接切换 grid：
@@ -16,26 +18,26 @@
 从工作区最大化切回默认布局时：
 
 1. 右侧工作区先自然收缩。
-2. 当剩余可用宽度达到 `320px` 时，CUI 才开始显示。
-3. CUI 使用短暂淡入出现，不产生第一帧突然占位。
-4. CUI 出现后继续随右侧收缩动画一起变宽。
-5. `prefers-reduced-motion` 下不做淡入，阈值到达时直接显示。
+2. CUI 内容从还原首帧开始以 200ms 线性渐显。
+3. `320px` 阈值只负责布局稳定和交互准入，不再控制透明度。
+4. CUI 渐显时继续随右侧收缩动画一起变宽。
+5. `prefers-reduced-motion` 下不做淡入，直接显示。
 
 ## 方案
 
 采用两阶段还原和真实宽度阈值：
 
 1. 用户点击还原时，`ChatSessionShell` 先进入 `restoring` 阶段。
-2. 此阶段立即使用 `minmax(0, 1fr) auto` 两列 grid：CUI 容器从 0 开始随工作区收缩渐宽，但内容保持透明、不可交互，避免到 320px 才突然出现整块区域。
+2. 此阶段立即使用 `minmax(0, 1fr) auto` 两列 grid：CUI 容器从 0 开始随工作区收缩渐宽，内容从还原首帧开始独立渐显但暂不可交互。
 3. `RightWorkspacePanel` 通过 `ResizeObserver` 上报 aside 对 grid 的布局贡献宽度；普通模式为实际 DOM 宽度，fixed overlay 模式为 `0`。
 4. `ChatSessionShell` 观察自身 content-box 宽度，计算 `availableWidth = containerWidth - workspaceLayoutWidth`。
-5. 当 `availableWidth >= WORKSPACE_LIMITS.conversationMinWidth`（`320px`）时切换到默认两列 grid，并淡入 CUI 内容。
+5. 当 `availableWidth >= WORKSPACE_LIMITS.conversationMinWidth`（`320px`）时切换到默认两列 grid 并恢复交互；不重置或取消已有的渐显动画。
 
 ### 状态模型
 
 - `hidden`：最大化，CUI 不显示也不占位。
-- `restoring`：右侧正在收缩，CUI 容器渐宽但内容透明且不可交互。
-- `visible`：剩余宽度达到 320px，CUI 内容淡入并恢复交互。
+- `restoring`：右侧正在收缩，CUI 容器渐宽，内容从首帧开始渐显但暂不可交互。
+- `visible`：剩余宽度达到 320px，CUI 恢复交互；透明度动画独立完成。
 
 规则：
 
@@ -49,9 +51,9 @@
 ### 布局切换
 
 - `hidden`：保持 `grid-template-columns: minmax(0, 1fr)`，CUI 不占位。
-- `restoring`：使用 `grid-template-columns: minmax(0, 1fr) auto`，CUI 容器随工作区收缩渐宽，但 `opacity: 0` 且不可交互。
-- `visible`：切换为 `grid-template-columns: minmax(320px, 1fr) auto`，CUI 内容恢复可见与交互。
-- CUI 淡入使用 200ms 线性 opacity 过渡，与工作区还原时长一致；`motion-reduce:transition-none`。
+- `restoring`：使用 `grid-template-columns: minmax(0, 1fr) auto`，CUI 容器随工作区收缩渐宽，透明度从 0 开始独立渐显；达到 320px 前不可交互。
+- `visible`：切换为 `grid-template-columns: minmax(320px, 1fr) auto`，CUI 恢复交互；不重置透明度。
+- CUI 淡入使用 200ms 线性 opacity 过渡，从还原首帧开始，与工作区还原时长一致；`motion-reduce:transition-none`。
 - 显示 CUI 的包装层必须是有实际盒模型的 grid 区域，不能依赖 `display: contents` 自身执行 opacity 过渡。
 
 ### 宽度测量
@@ -81,8 +83,8 @@
 
 1. 初始默认布局直接显示 CUI。
 2. 最大化后 CUI 不占位。
-3. 还原早期 `availableWidth < 320` 时 CUI 容器渐宽，但内容保持透明且不可交互。
-4. `availableWidth >= 320` 时切换两列 grid，CUI 淡入且可交互。
+3. 还原早期 `availableWidth < 320` 时 CUI 容器渐宽，内容已从首帧开始渐显但不可交互。
+4. `availableWidth >= 320` 时切换两列 grid，CUI 恢复交互，透明度动画独立完成。
 5. 还原中再次最大化会立即隐藏。
 6. `RightWorkspacePanel` 正确上报布局贡献宽度，并在 fixed overlay 模式下上报 `0`。
 7. 既有工作区 UI、无障碍和会话输入回归测试保持通过。
@@ -90,7 +92,7 @@
 真实 Electron 验收需检查：
 
 1. 最大化切回默认时没有 CUI 突然占位。
-2. CUI 在右侧收缩到剩余约 320px 时淡入。
+2. CUI 从还原首帧开始渐显，剩余约 320px 时恢复交互。
 3. 淡入后 CUI 随右侧动画继续变宽。
 4. 消息列表、输入框和会话工具栏在出现后可正常交互。
 5. `prefers-reduced-motion` 时没有明显淡入动画。

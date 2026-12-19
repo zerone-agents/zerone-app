@@ -209,10 +209,12 @@ async function sampleRestoreFade(page: Page) {
     if (!button || !pane) throw new Error('Restore control or conversation pane is missing');
 
     button.click();
-    const samples: Array<{ opacity: number; width: number }> = [];
-    for (let index = 0; index < 20; index += 1) {
+    const samples: Array<{ elapsed: number; opacity: number; width: number }> = [];
+    const start = performance.now();
+    while (performance.now() - start < 450) {
       await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
       samples.push({
+        elapsed: performance.now() - start,
         opacity: Number(getComputedStyle(pane).opacity),
         width: pane.getBoundingClientRect().width,
       });
@@ -221,8 +223,9 @@ async function sampleRestoreFade(page: Page) {
   });
 }
 
-function expectFadeSamples(samples: Array<{ opacity: number; width: number }>) {
+function expectFadeSamples(samples: Array<{ elapsed: number; opacity: number; width: number }>) {
   expect(samples[0].opacity).toBeLessThan(0.2);
+  expect(samples[samples.length - 1].elapsed).toBeGreaterThanOrEqual(200);
   expect(samples[samples.length - 1].opacity).toBeGreaterThan(0.9);
   expect(samples.some(sample => sample.opacity > 0.1 && sample.opacity < 0.9)).toBe(true);
   for (let index = 1; index < samples.length; index += 1) {
@@ -412,6 +415,64 @@ test.describe('Right workspace @workspace', () => {
       y: popoverBox!.y + popoverBox!.height / 2,
     });
     expect(hitsPopover).toBe(true);
+  });
+
+  test('closes the Todo portal when CUI becomes hidden and does not reopen it after restore', async ({ page }) => {
+    await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
+    await page.evaluate(({ key }) => localStorage.setItem(key, JSON.stringify({
+      version: 1,
+      open: true,
+      tabs: [],
+      activeTabId: null,
+      width: 696,
+      fileTreeWidth: 240,
+    })), { key: WORKSPACE_KEY });
+    await page.route('**/api/settings/app', route => route.fulfill({
+      json: { settings: { locale: 'en', show_todo_capsule: 'true' } },
+    }));
+    await page.reload();
+    await waitForPageReady(page);
+    await page.clock.pauseAt(new Date('2026-01-01T00:01:00Z'));
+
+    const capsule = page.getByText(/In process:/);
+    await expect(capsule).toBeVisible();
+    await capsule.hover();
+    await page.clock.runFor(250);
+    const popover = page.locator('[data-slot="popover-content"]').filter({ hasText: 'Fixture task' });
+    await expect(popover).toBeVisible();
+    await page.mouse.move(0, 0);
+
+    await page.evaluate(() => document.querySelector<HTMLButtonElement>('button[aria-label="Fullscreen"]')?.click());
+    await page.clock.runFor(50);
+    await expect(page.locator('[data-conversation-pane]')).toBeHidden();
+    await expect(popover).toBeHidden();
+
+    await page.evaluate(() => document.querySelector<HTMLButtonElement>('button[aria-label="Restore"]')?.click());
+    await page.clock.runFor(300);
+    await expect(page.locator('[data-conversation-pane]')).toBeVisible();
+    await expect(popover).toBeHidden();
+  });
+
+  test('opens Todo details from the keyboard', async ({ page }) => {
+    await page.evaluate(({ key }) => localStorage.setItem(key, JSON.stringify({
+      version: 1,
+      open: true,
+      tabs: [],
+      activeTabId: null,
+      width: 696,
+      fileTreeWidth: 240,
+    })), { key: WORKSPACE_KEY });
+    await page.route('**/api/settings/app', route => route.fulfill({
+      json: { settings: { locale: 'en', show_todo_capsule: 'true' } },
+    }));
+    await page.reload();
+    await waitForPageReady(page);
+
+    const trigger = page.getByRole('button', { name: 'Todos', exact: true });
+    await expect(trigger).toBeVisible();
+    await trigger.focus();
+    await trigger.press('Enter');
+    await expect(page.locator('[data-slot="popover-content"]').filter({ hasText: 'Fixture task' })).toBeVisible();
   });
 
   test('keeps workspace width moving at the start of restore', async ({ page }) => {

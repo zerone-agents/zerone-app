@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useSelectedLayoutSegment } from 'next/navigation';
 import { RightWorkspacePanel } from '@/components/workspace/RightWorkspacePanel';
+import { ConversationVisibilityProvider } from './conversation-visibility';
 import { WORKSPACE_LIMITS } from '@/lib/workspace/types';
 import { cn } from '@/lib/utils';
 
@@ -151,7 +152,9 @@ export function ChatSessionShell({ children }: { children: ReactNode }) {
         )}
         style={{ gridTemplateRows: 'auto minmax(0, 1fr)', opacity: conversationOpacity }}
       >
-        {children}
+        <ConversationVisibilityProvider visible={conversationVisible}>
+          {children}
+        </ConversationVisibilityProvider>
       </div>
       <div
         data-workspace-slot
