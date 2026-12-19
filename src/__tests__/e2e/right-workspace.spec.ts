@@ -491,6 +491,32 @@ test.describe('Right workspace @workspace', () => {
     await expect(trigger).not.toBeFocused();
   });
 
+  test('returns focus after Escape supersedes a pending hover close', async ({ page }) => {
+    await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
+    await enableTodoCapsule(page);
+    await page.clock.pauseAt(new Date('2026-01-01T00:01:00Z'));
+
+    const trigger = page.getByRole('button', { name: 'Todos', exact: true });
+    const popover = page.locator('[data-slot="popover-content"]').filter({ hasText: 'Fixture task' });
+    await trigger.hover();
+    await page.clock.runFor(250);
+    await expect(popover).toBeVisible();
+
+    await page.mouse.move(0, 0);
+    await page.keyboard.press('Escape');
+    await expect(popover).toBeHidden();
+    await page.clock.runFor(250);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+
+    await trigger.hover();
+    await page.clock.runFor(250);
+    await expect(popover).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(popover).toBeHidden();
+    await page.clock.runFor(50);
+    await expect(trigger).toBeFocused();
+  });
+
   test('keeps workspace width moving at the start of restore', async ({ page }) => {
     await createFileTab(page);
     const workspace = page.locator('aside[aria-label="Right Workspace"]');

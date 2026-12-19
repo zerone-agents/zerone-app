@@ -33,6 +33,7 @@ export function SessionTodoCapsule({ sessionId, hidden = false }: { sessionId: s
     if (portalAvailable) return;
     setOpen(false);
     openedByHover.current = false;
+    closedByHover.current = false;
     if (openTimer.current) clearTimeout(openTimer.current);
     if (closeTimer.current) clearTimeout(closeTimer.current);
     openTimer.current = null;
@@ -50,8 +51,12 @@ export function SessionTodoCapsule({ sessionId, hidden = false }: { sessionId: s
   const handleMouseEnter = () => {
     if (openTimer.current) clearTimeout(openTimer.current);
     if (closeTimer.current) clearTimeout(closeTimer.current);
+    openTimer.current = null;
+    closeTimer.current = null;
     openTimer.current = setTimeout(() => {
+      openTimer.current = null;
       openedByHover.current = true;
+      closedByHover.current = false;
       setOpen(true);
     }, HOVER_DELAY_MS);
   };
@@ -60,17 +65,18 @@ export function SessionTodoCapsule({ sessionId, hidden = false }: { sessionId: s
     openTimer.current = null;
     if (closeTimer.current) clearTimeout(closeTimer.current);
     closeTimer.current = setTimeout(() => {
+      closeTimer.current = null;
       closedByHover.current = true;
       setOpen(false);
     }, HOVER_DELAY_MS);
   };
   const handleOpenChange = (nextOpen: boolean) => {
-    if (nextOpen) {
-      openedByHover.current = false;
-      closedByHover.current = false;
-    } else {
-      openedByHover.current = false;
-    }
+    if (openTimer.current) clearTimeout(openTimer.current);
+    if (closeTimer.current) clearTimeout(closeTimer.current);
+    openTimer.current = null;
+    closeTimer.current = null;
+    openedByHover.current = false;
+    closedByHover.current = false;
     setOpen(nextOpen);
   };
 
