@@ -109,7 +109,7 @@ export function RightWorkspacePanel({
       inert={!open}
       className={cn(
         'relative flex h-full min-h-0 shrink-0 flex-col overflow-hidden bg-background',
-        !resizing && 'transition-[width,opacity] duration-200 ease-out motion-reduce:transition-none',
+        !resizing && 'transition-[width,max-width,opacity] duration-200 ease-out motion-reduce:transition-none',
         open && 'border-l border-border/40',
         overlay && 'inset-y-0 right-0 z-40 shadow-xl',
       )}

@@ -414,6 +414,32 @@ test.describe('Right workspace @workspace', () => {
     expect(hitsPopover).toBe(true);
   });
 
+  test('keeps workspace width moving at the start of restore', async ({ page }) => {
+    await createFileTab(page);
+    const workspace = page.locator('aside[aria-label="Right Workspace"]');
+    const normalWidth = (await workspace.boundingBox())!.width;
+    await page.getByRole('button', { name: 'Fullscreen', exact: true }).click();
+    await expect(page.locator('[data-conversation-pane]')).toBeHidden();
+    await expect.poll(async () => (await workspace.boundingBox())!.width).toBeGreaterThan(normalWidth + 100);
+
+    const widths = await page.evaluate(async () => {
+      const button = document.querySelector<HTMLButtonElement>('button[aria-label="Restore"]');
+      const workspace = document.querySelector<HTMLElement>('aside[aria-label="Right Workspace"]');
+      if (!button || !workspace) throw new Error('restore targets missing');
+
+      button.click();
+      const samples: number[] = [];
+      for (let index = 0; index < 8; index += 1) {
+        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+        samples.push(workspace.getBoundingClientRect().width);
+      }
+      return samples;
+    });
+
+    const settledFrames = widths.slice(2, 6).map(width => Math.round(width));
+    expect(new Set(settledFrames).size).toBeGreaterThan(1);
+  });
+
   test('keeps fullscreen Tabs clear of collapsed sidebar buttons and covered by the overlay', async ({ page }) => {
     await page.evaluate(() => localStorage.setItem('zerone:chatlist-open', 'false'));
     await page.reload();
