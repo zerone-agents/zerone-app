@@ -2,22 +2,30 @@
 
 import { createContext, useContext, type ReactNode } from 'react';
 
-const ConversationVisibilityContext = createContext(true);
+interface ConversationVisibility {
+  present: boolean;
+  interactive: boolean;
+}
+
+const ConversationVisibilityContext = createContext<ConversationVisibility>({
+  present: true,
+  interactive: true,
+});
 
 export function ConversationVisibilityProvider({
-  visible,
+  present,
+  interactive,
   children,
-}: {
-  visible: boolean;
+}: ConversationVisibility & {
   children: ReactNode;
 }) {
   return (
-    <ConversationVisibilityContext.Provider value={visible}>
+    <ConversationVisibilityContext.Provider value={{ present, interactive }}>
       {children}
     </ConversationVisibilityContext.Provider>
   );
 }
 
-export function useConversationVisible() {
+export function useConversationVisibility() {
   return useContext(ConversationVisibilityContext);
 }

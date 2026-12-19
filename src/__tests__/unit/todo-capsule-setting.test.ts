@@ -9,7 +9,7 @@ test('TodoList capsule is the default and the sidebar is the exclusive fallback'
 
   assert.match(preference, /useState\(true\)/);
   assert.match(preference, /show_todo_capsule !== 'false'/);
-  assert.match(capsule, /if \(!portalAvailable \|\| !showTodoCapsule \|\| tasks\.length === 0\) return null/);
+  assert.match(capsule, /if \(!capsulePresent \|\| !showTodoCapsule \|\| tasks\.length === 0\) return null/);
   assert.match(sidebar, /if \(showTodoCapsule \|\| tasks\.length === 0\) return null/);
 });
 
@@ -39,15 +39,22 @@ test('TodoList capsule renders completed over total and uses delayed hover detai
   assert.doesNotMatch(capsule, /onFocus|tabIndex/);
 });
 
-test('TodoList portal closes when the conversation is not visible', () => {
+test('TodoList portal closes when the conversation is not interactive', () => {
   const capsule = readFileSync('src/components/chat/SessionTodoCapsule.tsx', 'utf8');
   const shell = readFileSync('src/components/chat/ChatSessionShell.tsx', 'utf8');
 
-  assert.match(capsule, /useConversationVisible/);
-  assert.match(capsule, /portalAvailable = conversationVisible && !hidden/);
+  assert.match(capsule, /useConversationVisibility/);
+  assert.match(capsule, /const \{ present, interactive \} = useConversationVisibility\(\)/);
+  assert.match(capsule, /capsulePresent = present && !hidden/);
+  assert.match(capsule, /portalAvailable = interactive && !hidden/);
+  assert.match(capsule, /if \(!capsulePresent \|\| !showTodoCapsule \|\| tasks\.length === 0\) return null/);
+  assert.match(capsule, /data-todo-capsule/);
+  assert.match(capsule, /portalAvailable && \(/);
   assert.match(capsule, /useLayoutEffect/);
   assert.match(capsule, /setOpen\(false\)/);
-  assert.match(shell, /ConversationVisibilityProvider visible=\{conversationVisible\}/);
+  assert.match(shell, /const conversationPresent = conversationPhase !== 'hidden'/);
+  assert.match(shell, /present=\{conversationPresent\}/);
+  assert.match(shell, /interactive=\{conversationVisible\}/);
 });
 
 test('general settings persists and broadcasts the TodoList display preference', () => {
@@ -64,7 +71,7 @@ test('chat hides the TodoList capsule while a tool or AskUser request needs inpu
   const capsule = readFileSync('src/components/chat/SessionTodoCapsule.tsx', 'utf8');
 
   assert.match(chat, /hidden=\{!ready \|\| pendingPermission !== null \|\| pendingQuestions\.length > 0\}/);
-  assert.match(capsule, /if \(!portalAvailable \|\| !showTodoCapsule \|\| tasks\.length === 0\) return null/);
+  assert.match(capsule, /if \(!capsulePresent \|\| !showTodoCapsule \|\| tasks\.length === 0\) return null/);
 });
 
 test('composer selectors render above the TodoList capsule', () => {

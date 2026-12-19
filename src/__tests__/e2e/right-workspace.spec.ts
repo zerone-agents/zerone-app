@@ -198,15 +198,15 @@ async function createFileTab(page: Page) {
   await expect(page.locator('[role="tabpanel"]:visible [data-file-tree]')).toBeVisible();
 }
 
-async function enableTodoCapsule(page: Page) {
-  await page.evaluate(({ key }) => localStorage.setItem(key, JSON.stringify({
+async function enableTodoCapsule(page: Page, width = 696) {
+  await page.evaluate(({ key, width }) => localStorage.setItem(key, JSON.stringify({
     version: 1,
     open: true,
     tabs: [],
     activeTabId: null,
-    width: 696,
+    width,
     fileTreeWidth: 240,
-  })), { key: WORKSPACE_KEY });
+  })), { key: WORKSPACE_KEY, width });
   await page.route('**/api/settings/app', route => route.fulfill({
     json: { settings: { locale: 'en', show_todo_capsule: 'true' } },
   }));
@@ -448,6 +448,51 @@ test.describe('Right workspace @workspace', () => {
     await page.clock.runFor(300);
     await expect(page.locator('[data-conversation-pane]')).toBeVisible();
     await expect(popover).toBeHidden();
+  });
+
+  test('keeps the Todo trigger mounted and fading while the conversation restores', async ({ page }) => {
+    await enableTodoCapsule(page, 680);
+    const workspace = page.locator('aside[aria-label="Right Workspace"]');
+    const normalWidth = (await workspace.boundingBox())!.width;
+    await page.getByRole('button', { name: 'Fullscreen', exact: true }).click();
+    await expect(page.locator('[data-conversation-pane]')).toBeHidden();
+    await expect.poll(async () => (await workspace.boundingBox())!.width).toBeGreaterThan(normalWidth + 100);
+
+    const samples = await page.evaluate(async () => {
+      const restore = document.querySelector<HTMLButtonElement>('button[aria-label="Restore"]');
+      const pane = document.querySelector<HTMLElement>('[data-conversation-pane]');
+      const composer = document.querySelector<HTMLElement>('[data-chat-composer]');
+      if (!restore || !pane || !composer) throw new Error('restore targets missing');
+
+      restore.click();
+      const frames: Array<{
+        paneWidth: number;
+        paneOpacity: number;
+        triggerHeight: number;
+        composerTop: number;
+        portalOpen: boolean;
+      }> = [];
+      const start = performance.now();
+      while (performance.now() - start < 350) {
+        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+        const trigger = document.querySelector<HTMLElement>('[data-todo-capsule]');
+        frames.push({
+          paneWidth: pane.getBoundingClientRect().width,
+          paneOpacity: Number(getComputedStyle(pane).opacity),
+          triggerHeight: trigger?.getBoundingClientRect().height ?? 0,
+          composerTop: composer.getBoundingClientRect().top,
+          portalOpen: Boolean(document.querySelector('[data-slot="popover-content"][data-state="open"]')),
+        });
+      }
+      return frames;
+    });
+
+    const restoringFrames = samples.filter(sample => sample.paneWidth < 320 && sample.paneOpacity < 1);
+    expect(restoringFrames.length).toBeGreaterThan(0);
+    expect(restoringFrames.every(sample => Math.abs(sample.triggerHeight - 36) <= 1)).toBe(true);
+    expect(restoringFrames.every(sample => !sample.portalOpen)).toBe(true);
+    const composerTops = samples.map(sample => sample.composerTop);
+    expect(Math.max(...composerTops) - Math.min(...composerTops)).toBeLessThanOrEqual(1);
   });
 
   test('opens Todo details from the keyboard', async ({ page }) => {

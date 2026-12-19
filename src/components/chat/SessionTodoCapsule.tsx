@@ -6,7 +6,7 @@ import { useTodoCapsulePreference } from '@/hooks/useTodoCapsulePreference';
 import { useTranslation } from '@/hooks/useTranslation';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Button } from '@/components/ui/button';
-import { useConversationVisible } from './conversation-visibility';
+import { useConversationVisibility } from './conversation-visibility';
 import { TodoTaskList } from './TodoTaskList';
 
 const HOVER_DELAY_MS = 200;
@@ -15,8 +15,9 @@ export function SessionTodoCapsule({ sessionId, hidden = false }: { sessionId: s
   const { t } = useTranslation();
   const showTodoCapsule = useTodoCapsulePreference();
   const tasks = useSessionTodos(sessionId, showTodoCapsule);
-  const conversationVisible = useConversationVisible();
-  const portalAvailable = conversationVisible && !hidden;
+  const { present, interactive } = useConversationVisibility();
+  const capsulePresent = present && !hidden;
+  const portalAvailable = interactive && !hidden;
   const [open, setOpen] = useState(false);
   const openedByHover = useRef(false);
   const closedByHover = useRef(false);
@@ -41,7 +42,7 @@ export function SessionTodoCapsule({ sessionId, hidden = false }: { sessionId: s
   }, [portalAvailable]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  if (!portalAvailable || !showTodoCapsule || tasks.length === 0) return null;
+  if (!capsulePresent || !showTodoCapsule || tasks.length === 0) return null;
 
   const completed = tasks.filter((task) => task.status === 'completed').length;
   const progressLabel = completed === tasks.length
@@ -49,6 +50,7 @@ export function SessionTodoCapsule({ sessionId, hidden = false }: { sessionId: s
     : t('todos.inProcess');
 
   const handleMouseEnter = () => {
+    if (!interactive) return;
     if (openTimer.current) clearTimeout(openTimer.current);
     if (closeTimer.current) clearTimeout(closeTimer.current);
     openTimer.current = null;
@@ -81,8 +83,8 @@ export function SessionTodoCapsule({ sessionId, hidden = false }: { sessionId: s
   };
 
   return (
-    <Popover open={open} onOpenChange={handleOpenChange}>
-      <div className="relative z-40 h-9 shrink-0">
+    <Popover open={open && portalAvailable} onOpenChange={handleOpenChange}>
+      <div data-todo-capsule className="relative z-40 h-9 shrink-0">
         <PopoverTrigger asChild>
           <Button
             type="button"
@@ -99,25 +101,27 @@ export function SessionTodoCapsule({ sessionId, hidden = false }: { sessionId: s
             {progressLabel} {completed} / {tasks.length}
           </Button>
         </PopoverTrigger>
-        <PopoverContent
-          side="top"
-          align="center"
-          sideOffset={4}
-          aria-label={t('todos.title')}
-          className="w-[360px] max-w-[calc(100vw-16px)] p-1"
-          onMouseEnter={handleMouseEnter}
-          onMouseLeave={handleMouseLeave}
-          onOpenAutoFocus={(event) => {
-            if (openedByHover.current) event.preventDefault();
-          }}
-          onCloseAutoFocus={(event) => {
-            if (closedByHover.current) event.preventDefault();
-            openedByHover.current = false;
-            closedByHover.current = false;
-          }}
-        >
-          <TodoTaskList tasks={tasks} />
-        </PopoverContent>
+        {portalAvailable && (
+          <PopoverContent
+            side="top"
+            align="center"
+            sideOffset={4}
+            aria-label={t('todos.title')}
+            className="w-[360px] max-w-[calc(100vw-16px)] p-1"
+            onMouseEnter={handleMouseEnter}
+            onMouseLeave={handleMouseLeave}
+            onOpenAutoFocus={(event) => {
+              if (openedByHover.current) event.preventDefault();
+            }}
+            onCloseAutoFocus={(event) => {
+              if (closedByHover.current) event.preventDefault();
+              openedByHover.current = false;
+              closedByHover.current = false;
+            }}
+          >
+            <TodoTaskList tasks={tasks} />
+          </PopoverContent>
+        )}
       </div>
     </Popover>
   );

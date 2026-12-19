@@ -122,6 +122,7 @@ export function ChatSessionShell({ children }: { children: ReactNode }) {
   if (!isSession) return children;
 
   const conversationVisible = conversationPhase === 'visible';
+  const conversationPresent = conversationPhase !== 'hidden';
   const conversationHidden = conversationPhase === 'hidden';
   const gridTemplateColumns = conversationHidden
     ? 'minmax(0, 1fr)'
@@ -152,7 +153,10 @@ export function ChatSessionShell({ children }: { children: ReactNode }) {
         )}
         style={{ gridTemplateRows: 'auto minmax(0, 1fr)', opacity: conversationOpacity }}
       >
-        <ConversationVisibilityProvider visible={conversationVisible}>
+        <ConversationVisibilityProvider
+          present={conversationPresent}
+          interactive={conversationVisible}
+        >
           {children}
         </ConversationVisibilityProvider>
       </div>

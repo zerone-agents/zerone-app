@@ -51,6 +51,7 @@
 - `visible`：`minmax(320px, 1fr) auto`，恢复交互；不重置透明度，若第二个 rAF 尚未执行则继续从 `0` 过渡到 `1`，否则保持 `1`。
 - pane 持续保留 `transition-opacity duration-200 ease-linear motion-reduce:transition-none`。
 - `restoring` / `hidden` 继续使用 `overflow-hidden`；`visible` 使用 `overflow-visible`，保留已迁移的 Todo Portal 弹层能力。
+- 会话可见性拆分为 `present`（`restoring | visible`）与 `interactive`（仅 `visible`）。Todo 胶囊在 `present` 时保留 wrapper/trigger 并随 pane 渐显；只有 `interactive` 时才允许 Portal 打开，避免 restoring 期间弹层泄漏。
 - `overflow-visible` 不承诺修复所有非 Portal CUI 弹出层；其他弹出层仍受各自祖先裁剪约束，不属于本设计范围。
 
 ## 边界情况
