@@ -17,6 +17,7 @@ const nodeRequire = createRequire(import.meta.url);
 const moduleLoader = nodeRequire('node:module') as ModuleLoader;
 const originalLoad = moduleLoader._load;
 let panelProps: PanelProps = {};
+let selectedSegment: string | null = 'session';
 
 const RightWorkspacePanel = (props: PanelProps) => {
   panelProps = props;
@@ -25,7 +26,7 @@ const RightWorkspacePanel = (props: PanelProps) => {
 
 moduleLoader._load = (request, parent, isMain) => {
   if (request === 'next/navigation') {
-    return { useSelectedLayoutSegment: () => 'session' };
+    return { useSelectedLayoutSegment: () => selectedSegment };
   }
   if (request === '@/components/workspace/RightWorkspacePanel') {
     return { RightWorkspacePanel };
@@ -66,6 +67,29 @@ class FakeResizeObserver {
 }
 globalThis.ResizeObserver = FakeResizeObserver as unknown as typeof ResizeObserver;
 
+const originalRequestAnimationFrame = Object.getOwnPropertyDescriptor(globalThis, 'requestAnimationFrame');
+const originalCancelAnimationFrame = Object.getOwnPropertyDescriptor(globalThis, 'cancelAnimationFrame');
+let nextAnimationFrameId = 1;
+const animationFrames = new Map<number, FrameRequestCallback>();
+
+globalThis.requestAnimationFrame = ((callback: FrameRequestCallback) => {
+  const id = nextAnimationFrameId++;
+  animationFrames.set(id, callback);
+  return id;
+}) as typeof requestAnimationFrame;
+
+globalThis.cancelAnimationFrame = ((id: number) => {
+  animationFrames.delete(id);
+}) as typeof cancelAnimationFrame;
+
+function runAnimationFrame() {
+  const callbacks = [...animationFrames.values()];
+  animationFrames.clear();
+  act(() => {
+    for (const callback of callbacks) callback(0);
+  });
+}
+
 let containerWidth = 1000;
 let shellNode: { clientWidth: number } | null = null;
 
@@ -74,17 +98,28 @@ beforeEach(() => {
   panelProps = {};
   shellNode = null;
   resizeObservers.length = 0;
+  selectedSegment = 'session';
+  animationFrames.clear();
+  nextAnimationFrameId = 1;
 });
+
+function shellElement() {
+  return createElement(
+    ChatSessionShell,
+    null,
+    createElement('div', { 'data-testid': 'conversation-content' }, 'CUI'),
+  );
+}
+
+function rerenderShell(root: ReactTestRenderer) {
+  act(() => root.update(shellElement()));
+}
 
 function renderShell(initialWorkspaceWidth = 640): ReactTestRenderer {
   let root!: ReactTestRenderer;
   act(() => {
     root = create(
-      createElement(
-        ChatSessionShell,
-        null,
-        createElement('div', { 'data-testid': 'conversation-content' }, 'CUI'),
-      ),
+      shellElement(),
       {
         createNodeMock: element => {
           if (!(element.props as Record<string, unknown>)['data-chat-session-shell']) return null;
@@ -153,12 +188,20 @@ test('grows the conversation pane before revealing its content at the minimum wi
     assert.match(restoring.workspaceClassName, /col-start-2/);
 
     reportWorkspaceWidth(700);
-    assert.equal(shellLayout(root).visible, false, '300px available must keep content transparent');
+    assert.equal(shellLayout(root).visible, false, '300px available must keep content inert');
     assert.equal(shellLayout(root).paneOpacity, 0);
+
+    runAnimationFrame();
+    assert.equal(shellLayout(root).paneOpacity, 0, 'the first frame only establishes the transparent baseline');
+
+    runAnimationFrame();
+    assert.equal(shellLayout(root).paneOpacity, 1, 'the second frame starts the fade before the 320px threshold');
+    assert.equal(shellLayout(root).visible, false);
+    assert.equal(shellLayout(root).inert, true);
 
     reportWorkspaceWidth(680);
     const visible = shellLayout(root);
-    assert.equal(visible.visible, true, '320px available must reveal');
+    assert.equal(visible.visible, true, '320px available must enable interaction');
     assert.equal(visible.columns, 'minmax(320px, 1fr) auto');
     assert.equal(visible.ariaHidden, false);
     assert.equal(visible.inert, false);
@@ -193,6 +236,8 @@ test('reveals after restore when fullscreen never committed', () => {
     });
     assert.equal(shellLayout(root).visible, true);
     assert.equal(shellLayout(root).inert, false);
+    assert.equal(shellLayout(root).paneOpacity, 1);
+    assert.equal(animationFrames.size, 0);
   } finally {
     act(() => root.unmount());
   }
@@ -208,6 +253,11 @@ test('measures fresh panel width before revealing after a committed rapid restor
 
     reportWorkspaceWidth(680);
     assert.equal(shellLayout(root).visible, true);
+    assert.equal(shellLayout(root).paneOpacity, 0);
+
+    runAnimationFrame();
+    runAnimationFrame();
+    assert.equal(shellLayout(root).paneOpacity, 1);
   } finally {
     act(() => root.unmount());
   }
@@ -217,12 +267,15 @@ test('re-hides immediately when fullscreen is entered during restore', () => {
   const root = renderShell();
   try {
     enterRestoring(root);
+    runAnimationFrame();
     reportWorkspaceWidth(750);
     assert.equal(shellLayout(root).visible, false);
 
     act(() => panelProps.onFullscreenChange?.(true));
     assert.equal(shellLayout(root).visible, false);
     assert.equal(shellLayout(root).columns, 'minmax(0, 1fr)');
+    assert.equal(shellLayout(root).paneOpacity, 0);
+    assert.equal(animationFrames.size, 0);
     assert.match(shellLayout(root).workspaceClassName, /col-start-1/);
   } finally {
     act(() => root.unmount());
@@ -240,6 +293,10 @@ test('uses content-box width and re-evaluates when the shell observer fires', ()
     containerWidth = 1000;
     act(() => resizeObservers[0].trigger());
     assert.equal(shellLayout(root).visible, true, 'the observer must reveal at 320px without another panel callback');
+    assert.equal(shellLayout(root).paneOpacity, 0);
+    runAnimationFrame();
+    runAnimationFrame();
+    assert.equal(shellLayout(root).paneOpacity, 1);
   } finally {
     act(() => root.unmount());
   }
@@ -268,12 +325,129 @@ test('reveals the conversation when the workspace closes during restore', () => 
     reportWorkspaceWidth(0);
     assert.equal(shellLayout(root).visible, true);
     assert.equal(shellLayout(root).inert, false);
+    assert.equal(shellLayout(root).paneOpacity, 0);
+    runAnimationFrame();
+    runAnimationFrame();
+    assert.equal(shellLayout(root).paneOpacity, 1);
   } finally {
     act(() => root.unmount());
   }
 });
 
+test('finishes the fade when the 320px threshold arrives before the second frame', () => {
+  const root = renderShell();
+  try {
+    enterRestoring(root);
+    reportWorkspaceWidth(680);
+    assert.equal(shellLayout(root).visible, true);
+    assert.equal(shellLayout(root).paneOpacity, 0);
+
+    runAnimationFrame();
+    assert.equal(shellLayout(root).paneOpacity, 0);
+
+    runAnimationFrame();
+    assert.equal(shellLayout(root).visible, true);
+    assert.equal(shellLayout(root).paneOpacity, 1);
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+test('starts a fresh transparent baseline when a new restore begins', () => {
+  const root = renderShell();
+  try {
+    enterRestoring(root);
+    runAnimationFrame();
+    assert.equal(animationFrames.size, 1);
+
+    act(() => panelProps.onFullscreenChange?.(true));
+    assert.equal(animationFrames.size, 0);
+    act(() => panelProps.onFullscreenChange?.(false));
+    assert.equal(shellLayout(root).paneOpacity, 0);
+    assert.equal(animationFrames.size, 1);
+
+    runAnimationFrame();
+    assert.equal(shellLayout(root).paneOpacity, 0);
+    runAnimationFrame();
+    assert.equal(shellLayout(root).paneOpacity, 1);
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+test('fades without width growth when overlay restore immediately satisfies the threshold', () => {
+  containerWidth = 400;
+  const root = renderShell(0);
+  try {
+    enterRestoring(root, 400);
+    reportWorkspaceWidth(0);
+    assert.equal(shellLayout(root).visible, true);
+    assert.equal(shellLayout(root).paneOpacity, 0);
+
+    runAnimationFrame();
+    runAnimationFrame();
+    assert.equal(shellLayout(root).visible, true);
+    assert.equal(shellLayout(root).paneOpacity, 1);
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+test('resets a cancelled restore when leaving and re-entering a session', () => {
+  const root = renderShell();
+  try {
+    enterRestoring(root);
+    runAnimationFrame();
+
+    selectedSegment = null;
+    rerenderShell(root);
+    assert.equal(animationFrames.size, 0);
+
+    selectedSegment = 'session';
+    rerenderShell(root);
+    assert.equal(shellLayout(root).visible, true);
+    assert.equal(shellLayout(root).inert, false);
+    assert.equal(shellLayout(root).paneOpacity, 1);
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+test('restores fullscreen state after leaving and re-entering a session', () => {
+  const root = renderShell();
+  try {
+    act(() => panelProps.onFullscreenChange?.(true));
+    assert.equal(shellLayout(root).paneOpacity, 0);
+
+    selectedSegment = null;
+    rerenderShell(root);
+    selectedSegment = 'session';
+    rerenderShell(root);
+
+    assert.equal(shellLayout(root).visible, false);
+    assert.equal(shellLayout(root).inert, true);
+    assert.equal(shellLayout(root).paneOpacity, 0);
+    assert.equal(shellLayout(root).columns, 'minmax(0, 1fr)');
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+test('cancels a pending restore frame on unmount', () => {
+  const root = renderShell();
+  enterRestoring(root);
+  runAnimationFrame();
+  assert.equal(animationFrames.size, 1);
+
+  act(() => root.unmount());
+  assert.equal(animationFrames.size, 0);
+});
+
 test.after(() => {
   if (originalResizeObserver) Object.defineProperty(globalThis, 'ResizeObserver', originalResizeObserver);
   else Reflect.deleteProperty(globalThis, 'ResizeObserver');
+  if (originalRequestAnimationFrame) Object.defineProperty(globalThis, 'requestAnimationFrame', originalRequestAnimationFrame);
+  else Reflect.deleteProperty(globalThis, 'requestAnimationFrame');
+  if (originalCancelAnimationFrame) Object.defineProperty(globalThis, 'cancelAnimationFrame', originalCancelAnimationFrame);
+  else Reflect.deleteProperty(globalThis, 'cancelAnimationFrame');
 });
