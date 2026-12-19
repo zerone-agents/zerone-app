@@ -121,11 +121,26 @@ async function render(element: ReturnType<typeof createElement>) {
 }
 
 function installWindow(innerWidth: number) {
-  globalThis.window = {
-    innerWidth,
-    addEventListener: () => {},
-    removeEventListener: () => {},
+  let currentWidth = innerWidth;
+  const listeners = new Map<string, Set<EventListener>>();
+  const target = {
+    get innerWidth() { return currentWidth; },
+    addEventListener(type: string, listener: EventListener) {
+      const entries = listeners.get(type) ?? new Set<EventListener>();
+      entries.add(listener);
+      listeners.set(type, entries);
+    },
+    removeEventListener(type: string, listener: EventListener) {
+      listeners.get(type)?.delete(listener);
+    },
   } as unknown as Window & typeof globalThis;
+  globalThis.window = target;
+  return {
+    resize(nextWidth: number) {
+      currentWidth = nextWidth;
+      for (const listener of listeners.get('resize') ?? []) listener({ type: 'resize' } as Event);
+    },
+  };
 }
 
 async function renderPanel(state: WorkspaceState, overrides: Partial<RightWorkspaceController> = {}, chatListOpen = true, viewportWidth = 1400, panelOverrides: Partial<PanelContextValue> = {}) {
@@ -382,6 +397,118 @@ test('workspace width respects the actual sidebar and switches to an overlay whe
   const narrowAside = narrow.root.root.findByType('aside');
   assert.equal(narrowAside.props.style.position, 'fixed');
   assert.equal(narrowAside.props.style.maxWidth, 576);
+});
+
+test('workspace width observer reports grid contribution and cleans up', async () => {
+  const originalObserver = Object.getOwnPropertyDescriptor(globalThis, 'ResizeObserver');
+  const observers: FakePanelResizeObserver[] = [];
+  class FakePanelResizeObserver {
+    element: Element | null = null;
+    disconnected = false;
+
+    constructor(private readonly callback: ResizeObserverCallback) {
+      observers.push(this);
+    }
+
+    observe(element: Element) {
+      this.element = element;
+    }
+
+    disconnect() {
+      this.disconnected = true;
+    }
+
+    trigger() {
+      this.callback([], this as unknown as ResizeObserver);
+    }
+  }
+  globalThis.ResizeObserver = FakePanelResizeObserver as unknown as typeof ResizeObserver;
+
+  const mount = async (viewportWidth: number, width: () => number, reports: number[]) => {
+    const windowControls = installWindow(viewportWidth);
+    const panelContext = {
+      rightWorkspace: controllerFor({ ...initialState, open: true, width: 640 }),
+      chatListOpen: true,
+      workingDirectory: '/repo',
+      workspaceDirectory: '',
+      sessionId: 'session',
+      resolveBaseDir: () => '/repo',
+    } as unknown as PanelContextValue;
+    let root!: ReactTestRenderer;
+    await act(async () => {
+      root = create(
+        createElement(
+          PanelContext.Provider,
+          { value: panelContext },
+          createElement(RightWorkspacePanel, { onGridContributionChange: value => reports.push(value) }),
+        ),
+        {
+          createNodeMock: element => element.type === 'aside'
+            ? { getBoundingClientRect: () => ({ width: width() }) }
+            : null,
+        },
+      );
+    });
+    return { root, resize: windowControls.resize };
+  };
+
+  let normalWidth = 640;
+  const reports: number[] = [];
+  let normalRoot: ReactTestRenderer | undefined;
+  let overlayRoot: ReactTestRenderer | undefined;
+  try {
+    const mounted = await mount(1400, () => normalWidth, reports);
+    normalRoot = mounted.root;
+    assert.deepEqual(reports, [640]);
+
+    const expectObserverTransition = async (
+      action: () => void,
+      expectedReports: number[],
+      expectedWidth: number,
+    ) => {
+      const previous = observers.at(-1);
+      const count = observers.length;
+      await act(async () => action());
+      assert.equal(observers.length, count + 1);
+      assert.equal(previous?.disconnected, true);
+      assert.equal(expectedReports.at(-1), expectedWidth);
+    };
+
+    normalWidth = 600;
+    await act(async () => observers[0].trigger());
+    assert.equal(reports.at(-1), 600);
+
+    normalWidth = 1160;
+    await expectObserverTransition(() => {
+      normalRoot!.root.findByProps({ 'aria-label': '全屏' }).props.onClick();
+    }, reports, 1160);
+
+    normalWidth = 640;
+    await expectObserverTransition(() => {
+      normalRoot!.root.findByProps({ 'aria-label': '还原' }).props.onClick();
+    }, reports, 640);
+
+    let overlayPanelWidth = 576;
+    const overlayReports: number[] = [];
+    const { root: narrow, resize } = await mount(600, () => overlayPanelWidth, overlayReports);
+    overlayRoot = narrow;
+    assert.deepEqual(overlayReports, [0]);
+    await expectObserverTransition(() => {
+      overlayPanelWidth = 616;
+      resize(1200);
+    }, overlayReports, 616);
+    await expectObserverTransition(() => {
+      overlayPanelWidth = 576;
+      resize(600);
+    }, overlayReports, 0);
+    assert.equal(observers.at(-1)?.disconnected, false);
+  } finally {
+    if (normalRoot) await act(async () => normalRoot?.unmount());
+    if (overlayRoot) await act(async () => overlayRoot?.unmount());
+    if (originalObserver) Object.defineProperty(globalThis, 'ResizeObserver', originalObserver);
+    else Reflect.deleteProperty(globalThis, 'ResizeObserver');
+  }
+  assert.equal(observers.every(observer => observer.disconnected), true);
 });
 
 test('workspace resize separator provides a full-height pointer hit area', async () => {
