@@ -4,7 +4,7 @@
 
 ## 背景
 
-`ChatSessionShell` 当前在右侧工作区最大化/还原之间直接切换 grid：
+改动前，`ChatSessionShell` 在右侧工作区最大化/还原之间直接切换 grid：
 
 - 最大化：`minmax(0, 1fr)`，会话 CUI 区域 `display: none`。
 - 还原：立即切为 `minmax(320px, 1fr) auto`，CUI `display: contents`。

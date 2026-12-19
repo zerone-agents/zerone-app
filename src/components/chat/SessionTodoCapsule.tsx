@@ -19,6 +19,7 @@ export function SessionTodoCapsule({ sessionId, hidden = false }: { sessionId: s
   const portalAvailable = conversationVisible && !hidden;
   const [open, setOpen] = useState(false);
   const openedByHover = useRef(false);
+  const closedByHover = useRef(false);
   const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -59,13 +60,22 @@ export function SessionTodoCapsule({ sessionId, hidden = false }: { sessionId: s
     openTimer.current = null;
     if (closeTimer.current) clearTimeout(closeTimer.current);
     closeTimer.current = setTimeout(() => {
-      openedByHover.current = false;
+      closedByHover.current = true;
       setOpen(false);
     }, HOVER_DELAY_MS);
   };
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (nextOpen) {
+      openedByHover.current = false;
+      closedByHover.current = false;
+    } else {
+      openedByHover.current = false;
+    }
+    setOpen(nextOpen);
+  };
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={handleOpenChange}>
       <div className="relative z-40 h-9 shrink-0">
         <PopoverTrigger asChild>
           <Button
@@ -73,6 +83,10 @@ export function SessionTodoCapsule({ sessionId, hidden = false }: { sessionId: s
             variant="ghost"
             aria-label={t('todos.title')}
             className="absolute bottom-1 left-1/2 h-auto min-h-0 -translate-x-1/2 cursor-default select-none rounded-full border border-border/40 bg-background px-2.5 py-1 font-mono text-[13px] font-normal text-primary/80 shadow-sm hover:bg-muted"
+            onClick={() => {
+              openedByHover.current = false;
+              closedByHover.current = false;
+            }}
             onMouseEnter={handleMouseEnter}
             onMouseLeave={handleMouseLeave}
           >
@@ -83,11 +97,17 @@ export function SessionTodoCapsule({ sessionId, hidden = false }: { sessionId: s
           side="top"
           align="center"
           sideOffset={4}
+          aria-label={t('todos.title')}
           className="w-[360px] max-w-[calc(100vw-16px)] p-1"
           onMouseEnter={handleMouseEnter}
           onMouseLeave={handleMouseLeave}
           onOpenAutoFocus={(event) => {
             if (openedByHover.current) event.preventDefault();
+          }}
+          onCloseAutoFocus={(event) => {
+            if (closedByHover.current) event.preventDefault();
+            openedByHover.current = false;
+            closedByHover.current = false;
           }}
         >
           <TodoTaskList tasks={tasks} />

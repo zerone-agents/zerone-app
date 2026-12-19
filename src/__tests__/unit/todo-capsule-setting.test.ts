@@ -33,7 +33,10 @@ test('TodoList capsule renders completed over total and uses delayed hover detai
   assert.match(capsule, /rounded-full border border-border\/40 bg-background/);
   assert.doesNotMatch(capsule, /rounded-full bg-primary\//);
   assert.match(capsule, /if \(openedByHover\.current\) event\.preventDefault\(\)/);
-  assert.doesNotMatch(capsule, /onClick|onFocus|tabIndex/);
+  assert.match(capsule, /onClick=\{\(\) => \{/);
+  assert.match(capsule, /onCloseAutoFocus=/);
+  assert.match(capsule, /closedByHover/);
+  assert.doesNotMatch(capsule, /onFocus|tabIndex/);
 });
 
 test('TodoList portal closes when the conversation is not visible', () => {

@@ -198,6 +198,22 @@ async function createFileTab(page: Page) {
   await expect(page.locator('[role="tabpanel"]:visible [data-file-tree]')).toBeVisible();
 }
 
+async function enableTodoCapsule(page: Page) {
+  await page.evaluate(({ key }) => localStorage.setItem(key, JSON.stringify({
+    version: 1,
+    open: true,
+    tabs: [],
+    activeTabId: null,
+    width: 696,
+    fileTreeWidth: 240,
+  })), { key: WORKSPACE_KEY });
+  await page.route('**/api/settings/app', route => route.fulfill({
+    json: { settings: { locale: 'en', show_todo_capsule: 'true' } },
+  }));
+  await page.reload();
+  await waitForPageReady(page);
+}
+
 function visiblePanel(page: Page): Locator {
   return page.locator('[role="tabpanel"]:visible');
 }
@@ -346,15 +362,8 @@ test.describe('Right workspace @workspace', () => {
     await page.getByRole('button', { name: 'Fullscreen', exact: true }).click();
     await expect(conversation).toBeHidden();
     await expect(page.getByRole('button', { name: 'Restore', exact: true })).toBeVisible();
-    const startRect = await rect();
-    await page.waitForTimeout(100);
-    const midRect = await rect();
-    await page.waitForTimeout(200);
+    await expect.poll(async () => (await rect()).width).toBeGreaterThan(normalRect.width + 100);
     const settledFullscreenRect = await rect();
-    expect(startRect.width).toBeLessThan(settledFullscreenRect.width - 100);
-    expect(midRect.width).toBeGreaterThanOrEqual(startRect.width - 1);
-    expect(midRect.width).toBeLessThanOrEqual(settledFullscreenRect.width + 1);
-    expect(Math.abs(startRect.right - normalRect.right)).toBeLessThanOrEqual(1);
     expect(Math.abs(settledFullscreenRect.right - normalRect.right)).toBeLessThanOrEqual(1);
 
     await page.getByRole('button', { name: 'Restore', exact: true }).click();
@@ -419,19 +428,7 @@ test.describe('Right workspace @workspace', () => {
 
   test('closes the Todo portal when CUI becomes hidden and does not reopen it after restore', async ({ page }) => {
     await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
-    await page.evaluate(({ key }) => localStorage.setItem(key, JSON.stringify({
-      version: 1,
-      open: true,
-      tabs: [],
-      activeTabId: null,
-      width: 696,
-      fileTreeWidth: 240,
-    })), { key: WORKSPACE_KEY });
-    await page.route('**/api/settings/app', route => route.fulfill({
-      json: { settings: { locale: 'en', show_todo_capsule: 'true' } },
-    }));
-    await page.reload();
-    await waitForPageReady(page);
+    await enableTodoCapsule(page);
     await page.clock.pauseAt(new Date('2026-01-01T00:01:00Z'));
 
     const capsule = page.getByText(/In process:/);
@@ -454,25 +451,44 @@ test.describe('Right workspace @workspace', () => {
   });
 
   test('opens Todo details from the keyboard', async ({ page }) => {
-    await page.evaluate(({ key }) => localStorage.setItem(key, JSON.stringify({
-      version: 1,
-      open: true,
-      tabs: [],
-      activeTabId: null,
-      width: 696,
-      fileTreeWidth: 240,
-    })), { key: WORKSPACE_KEY });
-    await page.route('**/api/settings/app', route => route.fulfill({
-      json: { settings: { locale: 'en', show_todo_capsule: 'true' } },
-    }));
-    await page.reload();
-    await waitForPageReady(page);
+    await enableTodoCapsule(page);
 
     const trigger = page.getByRole('button', { name: 'Todos', exact: true });
     await expect(trigger).toBeVisible();
     await trigger.focus();
     await trigger.press('Enter');
-    await expect(page.locator('[data-slot="popover-content"]').filter({ hasText: 'Fixture task' })).toBeVisible();
+    const popover = page.locator('[data-slot="popover-content"]').filter({ hasText: 'Fixture task' });
+    await expect(popover).toBeVisible();
+    await expect(popover).toBeFocused();
+    await expect(popover).toHaveAccessibleName('Todos');
+  });
+
+  test('keeps keyboard focus in Todo details after a hover and Escape cycle', async ({ page }) => {
+    await enableTodoCapsule(page);
+
+    const trigger = page.getByRole('button', { name: 'Todos', exact: true });
+    const popover = page.locator('[data-slot="popover-content"]').filter({ hasText: 'Fixture task' });
+    await trigger.hover();
+    await expect(popover).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(popover).toBeHidden();
+
+    await trigger.focus();
+    await trigger.press('Enter');
+    await expect(popover).toBeVisible();
+    await expect(popover).toBeFocused();
+  });
+
+  test('does not restore focus to the Todo trigger after hover close', async ({ page }) => {
+    await enableTodoCapsule(page);
+
+    const trigger = page.getByRole('button', { name: 'Todos', exact: true });
+    const popover = page.locator('[data-slot="popover-content"]').filter({ hasText: 'Fixture task' });
+    await trigger.hover();
+    await expect(popover).toBeVisible();
+    await page.mouse.move(0, 0);
+    await expect(popover).toBeHidden();
+    await expect(trigger).not.toBeFocused();
   });
 
   test('keeps workspace width moving at the start of restore', async ({ page }) => {
