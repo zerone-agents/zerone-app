@@ -14,11 +14,14 @@ export function ChatSessionShell({ children }: { children: ReactNode }) {
   const isSession = segment !== null;
   const [workspaceFullscreen, setWorkspaceFullscreen] = useState(false);
   const [conversationPhase, setConversationPhase] = useState<ConversationPhase>('visible');
+  const [conversationOpacity, setConversationOpacity] = useState(1);
   const shellRef = useRef<HTMLDivElement>(null);
   const workspaceWidthRef = useRef(0);
   const conversationPhaseRef = useRef<ConversationPhase>('visible');
   const workspaceFullscreenRef = useRef(false);
   const committedWorkspaceFullscreenRef = useRef(false);
+  const restoreGenerationRef = useRef(0);
+  const animationFrameRef = useRef<number | null>(null);
 
   const maybeRevealConversation = useCallback(() => {
     if (workspaceFullscreenRef.current || conversationPhaseRef.current !== 'restoring') return;
@@ -31,23 +34,52 @@ export function ChatSessionShell({ children }: { children: ReactNode }) {
     setConversationPhase('visible');
   }, []);
 
+  const cancelRestoreAnimation = useCallback(() => {
+    restoreGenerationRef.current += 1;
+    if (animationFrameRef.current !== null) {
+      cancelAnimationFrame(animationFrameRef.current);
+      animationFrameRef.current = null;
+    }
+  }, []);
+
+  const startRestoreAnimation = useCallback(() => {
+    cancelRestoreAnimation();
+    const generation = restoreGenerationRef.current;
+    setConversationOpacity(0);
+    animationFrameRef.current = requestAnimationFrame(() => {
+      if (restoreGenerationRef.current !== generation) return;
+      animationFrameRef.current = requestAnimationFrame(() => {
+        if (restoreGenerationRef.current !== generation) return;
+        animationFrameRef.current = null;
+        setConversationOpacity(1);
+      });
+    });
+  }, [cancelRestoreAnimation]);
+
   const handleWorkspaceFullscreenChange = useCallback((nextFullscreen: boolean) => {
     const wasFullscreen = workspaceFullscreenRef.current;
     workspaceFullscreenRef.current = nextFullscreen;
     setWorkspaceFullscreen(nextFullscreen);
 
     if (nextFullscreen) {
+      cancelRestoreAnimation();
       conversationPhaseRef.current = 'hidden';
       setConversationPhase('hidden');
+      setConversationOpacity(0);
       return;
     }
 
     if (wasFullscreen) {
       conversationPhaseRef.current = 'restoring';
       setConversationPhase('restoring');
+      if (!committedWorkspaceFullscreenRef.current) {
+        setConversationOpacity(1);
+      } else {
+        startRestoreAnimation();
+      }
       if (!committedWorkspaceFullscreenRef.current) maybeRevealConversation();
     }
-  }, [maybeRevealConversation]);
+  }, [cancelRestoreAnimation, maybeRevealConversation, startRestoreAnimation]);
 
   const handleWorkspaceWidthChange = useCallback((width: number) => {
     workspaceWidthRef.current = width;
@@ -57,6 +89,20 @@ export function ChatSessionShell({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     committedWorkspaceFullscreenRef.current = workspaceFullscreen;
   }, [workspaceFullscreen]);
+
+  /* eslint-disable react-hooks/set-state-in-effect -- reset persisted shell state when leaving a session route */
+  useLayoutEffect(() => {
+    if (isSession) return;
+    cancelRestoreAnimation();
+    workspaceWidthRef.current = 0;
+    const nextPhase = workspaceFullscreenRef.current ? 'hidden' : 'visible';
+    conversationPhaseRef.current = nextPhase;
+    setConversationPhase(nextPhase);
+    setConversationOpacity(workspaceFullscreenRef.current ? 0 : 1);
+  }, [cancelRestoreAnimation, isSession]);
+  /* eslint-enable react-hooks/set-state-in-effect */
+
+  useEffect(() => () => cancelRestoreAnimation(), [cancelRestoreAnimation]);
 
   useEffect(() => {
     if (!isSession) return;
@@ -100,9 +146,10 @@ export function ChatSessionShell({ children }: { children: ReactNode }) {
         className={cn(
           'col-start-1 row-start-1 row-end-3 min-h-0 min-w-0 transition-opacity duration-200 ease-linear motion-reduce:transition-none',
           conversationVisible ? 'overflow-visible' : 'overflow-hidden',
+          conversationVisible && 'relative z-30',
           conversationHidden ? 'hidden' : 'grid',
         )}
-        style={{ gridTemplateRows: 'auto minmax(0, 1fr)', opacity: conversationVisible ? 1 : 0 }}
+        style={{ gridTemplateRows: 'auto minmax(0, 1fr)', opacity: conversationOpacity }}
       >
         {children}
       </div>

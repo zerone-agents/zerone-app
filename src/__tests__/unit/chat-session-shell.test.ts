@@ -174,6 +174,8 @@ test('grows the conversation pane before revealing its content at the minimum wi
     assert.equal(initial.paneOpacity, 1);
     assert.equal(initial.paneClassName.split(/\s+/).includes('overflow-visible'), true);
     assert.equal(initial.paneClassName.split(/\s+/).includes('overflow-hidden'), false);
+    assert.equal(initial.paneClassName.split(/\s+/).includes('relative'), true);
+    assert.equal(initial.paneClassName.split(/\s+/).includes('z-30'), true);
     assert.match(initial.workspaceClassName, /col-start-2/);
 
     enterRestoring(root);

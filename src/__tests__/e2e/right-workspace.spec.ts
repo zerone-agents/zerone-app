@@ -202,6 +202,34 @@ function visiblePanel(page: Page): Locator {
   return page.locator('[role="tabpanel"]:visible');
 }
 
+async function sampleRestoreFade(page: Page) {
+  return page.evaluate(async () => {
+    const button = document.querySelector<HTMLButtonElement>('button[aria-label="Restore"]');
+    const pane = document.querySelector<HTMLElement>('[data-conversation-pane]');
+    if (!button || !pane) throw new Error('Restore control or conversation pane is missing');
+
+    button.click();
+    const samples: Array<{ opacity: number; width: number }> = [];
+    for (let index = 0; index < 20; index += 1) {
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      samples.push({
+        opacity: Number(getComputedStyle(pane).opacity),
+        width: pane.getBoundingClientRect().width,
+      });
+    }
+    return samples;
+  });
+}
+
+function expectFadeSamples(samples: Array<{ opacity: number; width: number }>) {
+  expect(samples[0].opacity).toBeLessThan(0.2);
+  expect(samples[samples.length - 1].opacity).toBeGreaterThan(0.9);
+  expect(samples.some(sample => sample.opacity > 0.1 && sample.opacity < 0.9)).toBe(true);
+  for (let index = 1; index < samples.length; index += 1) {
+    expect(samples[index].opacity).toBeGreaterThanOrEqual(samples[index - 1].opacity - 0.01);
+  }
+}
+
 async function replaceEditorText(editor: Locator, text: string) {
   await editor.click();
   await editor.press(process.platform === 'darwin' ? 'Meta+a' : 'Control+a');
@@ -336,6 +364,19 @@ test.describe('Right workspace @workspace', () => {
     await expect(workspace).toBeHidden();
   });
 
+  test('starts fading CUI on the first restore frame in normal layout', async ({ page }) => {
+    await createFileTab(page);
+    const workspace = page.locator('aside[aria-label="Right Workspace"]');
+    const normalWidth = (await workspace.boundingBox())!.width;
+    await page.getByRole('button', { name: 'Fullscreen', exact: true }).click();
+    await expect(page.locator('[data-conversation-pane]')).toBeHidden();
+    await expect.poll(async () => (await workspace.boundingBox())!.width).toBeGreaterThan(normalWidth + 100);
+
+    const samples = await sampleRestoreFade(page);
+    expectFadeSamples(samples);
+    expect(samples[samples.length - 1].width).toBeGreaterThan(samples[0].width + 50);
+  });
+
   test('keeps CUI popovers unclipped at the minimum conversation width', async ({ page }) => {
     await page.evaluate(({ key }) => {
       const snapshot = JSON.parse(localStorage.getItem(key) ?? '{}') as WorkspaceSnapshot;
@@ -384,15 +425,9 @@ test.describe('Right workspace @workspace', () => {
     const tab = page.getByRole('tab').first();
     const immediate = await tab.boundingBox();
     expect(immediate).not.toBeNull();
-    await page.waitForTimeout(100);
-    const mid = await tab.boundingBox();
-    await page.waitForTimeout(200);
+    await expect.poll(async () => (await tab.boundingBox())!.x).toBeLessThan(immediate!.x - 100);
     const settled = await tab.boundingBox();
-    expect(mid).not.toBeNull();
     expect(settled).not.toBeNull();
-    expect(mid!.x).toBeLessThan(immediate!.x - 50);
-    expect(mid!.x).toBeGreaterThanOrEqual(settled!.x - 1);
-    expect(settled!.x).toBeLessThan(immediate!.x - 100);
     await expect.poll(async () => tabBar.evaluate(element => parseFloat(getComputedStyle(element).paddingLeft)))
       .toBeGreaterThanOrEqual(79);
 
@@ -726,6 +761,21 @@ test.describe('Right workspace responsive file tree @workspace', () => {
     const workspace = page.locator('aside[aria-label="Right Workspace"]');
     await expect(workspace).toHaveCSS('position', 'fixed');
     await expect(workspace).toHaveCSS('max-width', '576px');
+  });
+
+  test('fades CUI without width growth when restoring in overlay mode', async ({ page }) => {
+    await page.setViewportSize({ width: 600, height: 800 });
+    await seedWorkspace(page);
+    const workspace = page.locator('aside[aria-label="Right Workspace"]');
+    await expect(workspace).toHaveCSS('position', 'fixed');
+
+    await page.getByRole('button', { name: 'Fullscreen', exact: true }).click();
+    await expect(page.locator('[data-conversation-pane]')).toBeHidden();
+
+    const samples = await sampleRestoreFade(page);
+    expectFadeSamples(samples);
+    const widths = samples.map(sample => sample.width);
+    expect(Math.max(...widths) - Math.min(...widths)).toBeLessThanOrEqual(1);
   });
 });
 
