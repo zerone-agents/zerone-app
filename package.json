@@ -1,7 +1,7 @@
 {
   "name": "zerone",
   "productName": "Zerone",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "private": true,
   "license": "AGPL-3.0-only",
   "workspaces": [
