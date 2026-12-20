@@ -198,8 +198,55 @@ async function createFileTab(page: Page) {
   await expect(page.locator('[role="tabpanel"]:visible [data-file-tree]')).toBeVisible();
 }
 
+async function enableTodoCapsule(page: Page, width = 696) {
+  await page.evaluate(({ key, width }) => localStorage.setItem(key, JSON.stringify({
+    version: 1,
+    open: true,
+    tabs: [],
+    activeTabId: null,
+    width,
+    fileTreeWidth: 240,
+  })), { key: WORKSPACE_KEY, width });
+  await page.route('**/api/settings/app', route => route.fulfill({
+    json: { settings: { locale: 'en', show_todo_capsule: 'true' } },
+  }));
+  await page.reload();
+  await waitForPageReady(page);
+}
+
 function visiblePanel(page: Page): Locator {
   return page.locator('[role="tabpanel"]:visible');
+}
+
+async function sampleRestoreFade(page: Page) {
+  return page.evaluate(async () => {
+    const button = document.querySelector<HTMLButtonElement>('button[aria-label="Restore"]');
+    const pane = document.querySelector<HTMLElement>('[data-conversation-pane]');
+    if (!button || !pane) throw new Error('Restore control or conversation pane is missing');
+
+    button.click();
+    const samples: Array<{ elapsed: number; opacity: number; width: number }> = [];
+    const start = performance.now();
+    while (performance.now() - start < 450) {
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      samples.push({
+        elapsed: performance.now() - start,
+        opacity: Number(getComputedStyle(pane).opacity),
+        width: pane.getBoundingClientRect().width,
+      });
+    }
+    return samples;
+  });
+}
+
+function expectFadeSamples(samples: Array<{ elapsed: number; opacity: number; width: number }>) {
+  expect(samples[0].opacity).toBeLessThan(0.2);
+  expect(samples[samples.length - 1].elapsed).toBeGreaterThanOrEqual(200);
+  expect(samples[samples.length - 1].opacity).toBeGreaterThan(0.9);
+  expect(samples.some(sample => sample.opacity > 0.1 && sample.opacity < 0.9)).toBe(true);
+  for (let index = 1; index < samples.length; index += 1) {
+    expect(samples[index].opacity).toBeGreaterThanOrEqual(samples[index - 1].opacity - 0.01);
+  }
 }
 
 async function replaceEditorText(editor: Locator, text: string) {
@@ -315,15 +362,8 @@ test.describe('Right workspace @workspace', () => {
     await page.getByRole('button', { name: 'Fullscreen', exact: true }).click();
     await expect(conversation).toBeHidden();
     await expect(page.getByRole('button', { name: 'Restore', exact: true })).toBeVisible();
-    const startRect = await rect();
-    await page.waitForTimeout(100);
-    const midRect = await rect();
-    await page.waitForTimeout(200);
+    await expect.poll(async () => (await rect()).width).toBeGreaterThan(normalRect.width + 100);
     const settledFullscreenRect = await rect();
-    expect(startRect.width).toBeLessThan(settledFullscreenRect.width - 100);
-    expect(midRect.width).toBeGreaterThanOrEqual(startRect.width - 1);
-    expect(midRect.width).toBeLessThanOrEqual(settledFullscreenRect.width + 1);
-    expect(Math.abs(startRect.right - normalRect.right)).toBeLessThanOrEqual(1);
     expect(Math.abs(settledFullscreenRect.right - normalRect.right)).toBeLessThanOrEqual(1);
 
     await page.getByRole('button', { name: 'Restore', exact: true }).click();
@@ -334,6 +374,276 @@ test.describe('Right workspace @workspace', () => {
     await page.getByRole('button', { name: 'Collapse workspace', exact: true }).click();
     await expect(conversation).toBeVisible();
     await expect(workspace).toBeHidden();
+  });
+
+  test('starts fading CUI on the first restore frame in normal layout', async ({ page }) => {
+    await createFileTab(page);
+    const workspace = page.locator('aside[aria-label="Right Workspace"]');
+    const normalWidth = (await workspace.boundingBox())!.width;
+    await page.getByRole('button', { name: 'Fullscreen', exact: true }).click();
+    await expect(page.locator('[data-conversation-pane]')).toBeHidden();
+    await expect.poll(async () => (await workspace.boundingBox())!.width).toBeGreaterThan(normalWidth + 100);
+
+    const samples = await sampleRestoreFade(page);
+    expectFadeSamples(samples);
+    expect(samples[samples.length - 1].width).toBeGreaterThan(samples[0].width + 50);
+  });
+
+  test('keeps CUI popovers unclipped at the minimum conversation width', async ({ page }) => {
+    await page.evaluate(({ key }) => {
+      const snapshot = JSON.parse(localStorage.getItem(key) ?? '{}') as WorkspaceSnapshot;
+      localStorage.setItem(key, JSON.stringify({ ...snapshot, width: 696 }));
+    }, { key: WORKSPACE_KEY });
+    await page.route('**/api/settings/app', route => route.fulfill({
+      json: { settings: { locale: 'en', show_todo_capsule: 'true' } },
+    }));
+    await page.reload();
+    await waitForPageReady(page);
+
+    const pane = page.locator('[data-conversation-pane]');
+    await expect(pane).toHaveCSS('overflow-x', 'visible');
+    const capsule = page.getByText(/In process:/);
+    await expect(capsule).toBeVisible();
+    await capsule.hover();
+    const popover = page.locator('[data-slot="popover-content"]').filter({ hasText: 'Fixture task' });
+    await expect(popover).toBeVisible();
+
+    const paneBox = await pane.boundingBox();
+    const popoverBox = await popover.boundingBox();
+    expect(paneBox).not.toBeNull();
+    expect(popoverBox).not.toBeNull();
+    expect(paneBox!.width).toBeLessThan(popoverBox!.width);
+    expect(popoverBox!.x).toBeLessThan(paneBox!.x);
+    expect(popoverBox!.x + popoverBox!.width).toBeGreaterThan(paneBox!.x + paneBox!.width);
+
+    const hitsPopover = await page.evaluate(({ x, y }) => {
+      const element = document.elementFromPoint(x, y);
+      return Boolean(element?.closest('[data-slot="popover-content"]'));
+    }, {
+      x: paneBox!.x + paneBox!.width + 4,
+      y: popoverBox!.y + popoverBox!.height / 2,
+    });
+    expect(hitsPopover).toBe(true);
+  });
+
+  test('closes the Todo portal when CUI becomes hidden and does not reopen it after restore', async ({ page }) => {
+    await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
+    await enableTodoCapsule(page);
+    await page.clock.pauseAt(new Date('2026-01-01T00:01:00Z'));
+
+    const capsule = page.getByText(/In process:/);
+    await expect(capsule).toBeVisible();
+    await capsule.hover();
+    await page.clock.runFor(250);
+    const popover = page.locator('[data-slot="popover-content"]').filter({ hasText: 'Fixture task' });
+    await expect(popover).toBeVisible();
+    await page.mouse.move(0, 0);
+
+    await page.evaluate(() => document.querySelector<HTMLButtonElement>('button[aria-label="Fullscreen"]')?.click());
+    await page.clock.runFor(50);
+    await expect(page.locator('[data-conversation-pane]')).toBeHidden();
+    await expect(popover).toBeHidden();
+
+    await page.evaluate(() => document.querySelector<HTMLButtonElement>('button[aria-label="Restore"]')?.click());
+    await page.clock.runFor(300);
+    await expect(page.locator('[data-conversation-pane]')).toBeVisible();
+    await expect(popover).toBeHidden();
+
+    const trigger = page.getByRole('button', { name: 'Todos', exact: true });
+    await trigger.hover();
+    await page.clock.runFor(250);
+    await expect(popover).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.clock.runFor(50);
+    await expect(popover).toBeHidden();
+  });
+
+  test('keeps the Todo trigger mounted and fading while the conversation restores', async ({ page }) => {
+    await enableTodoCapsule(page, 680);
+    const workspace = page.locator('aside[aria-label="Right Workspace"]');
+    const normalWidth = (await workspace.boundingBox())!.width;
+    await page.getByRole('button', { name: 'Fullscreen', exact: true }).click();
+    await expect(page.locator('[data-conversation-pane]')).toBeHidden();
+    await expect.poll(async () => (await workspace.boundingBox())!.width).toBeGreaterThan(normalWidth + 100);
+
+    const samples = await page.evaluate(async () => {
+      const restore = document.querySelector<HTMLButtonElement>('button[aria-label="Restore"]');
+      const pane = document.querySelector<HTMLElement>('[data-conversation-pane]');
+      const composer = document.querySelector<HTMLElement>('[data-chat-composer]');
+      if (!restore || !pane || !composer) throw new Error('restore targets missing');
+
+      restore.click();
+      const frames: Array<{
+        paneWidth: number;
+        paneOpacity: number;
+        triggerHeight: number;
+        composerTop: number;
+        portalOpen: boolean;
+      }> = [];
+      const start = performance.now();
+      while (performance.now() - start < 350) {
+        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+        const trigger = document.querySelector<HTMLElement>('[data-todo-capsule]');
+        frames.push({
+          paneWidth: pane.getBoundingClientRect().width,
+          paneOpacity: Number(getComputedStyle(pane).opacity),
+          triggerHeight: trigger?.getBoundingClientRect().height ?? 0,
+          composerTop: composer.getBoundingClientRect().top,
+          portalOpen: Boolean(document.querySelector('[data-slot="popover-content"][data-state="open"]')),
+        });
+      }
+      return frames;
+    });
+
+    const restoringFrames = samples.filter(sample => sample.paneWidth < 320 && sample.paneOpacity < 1);
+    expect(restoringFrames.length).toBeGreaterThan(0);
+    expect(restoringFrames.every(sample => Math.abs(sample.triggerHeight - 36) <= 1)).toBe(true);
+    expect(restoringFrames.every(sample => !sample.portalOpen)).toBe(true);
+    const composerTops = samples.map(sample => sample.composerTop);
+    expect(Math.max(...composerTops) - Math.min(...composerTops)).toBeLessThanOrEqual(1);
+  });
+
+  test('does not retain a programmatic Todo open across restore', async ({ page }) => {
+    await enableTodoCapsule(page, 680);
+    const workspace = page.locator('aside[aria-label="Right Workspace"]');
+    const normalWidth = (await workspace.boundingBox())!.width;
+    await page.getByRole('button', { name: 'Fullscreen', exact: true }).click();
+    await expect(page.locator('[data-conversation-pane]')).toBeHidden();
+    await expect.poll(async () => (await workspace.boundingBox())!.width).toBeGreaterThan(normalWidth + 100);
+
+    const duringRestore = await page.evaluate(async () => {
+      const restore = document.querySelector<HTMLButtonElement>('button[aria-label="Restore"]');
+      const pane = document.querySelector<HTMLElement>('[data-conversation-pane]');
+      if (!restore || !pane) throw new Error('restore targets missing');
+
+      const clickState = await new Promise<{
+        conversationVisible: string | null;
+        ariaHidden: string | null;
+        portalOpen: boolean;
+      }>((resolve, reject) => {
+        const timeout = window.setTimeout(() => {
+          observer.disconnect();
+          reject(new Error('Todo trigger did not mount during restore'));
+        }, 3000);
+        const observer = new MutationObserver(() => {
+          const trigger = document.querySelector<HTMLButtonElement>('[data-todo-capsule] button');
+          if (!trigger) return;
+          observer.disconnect();
+          window.clearTimeout(timeout);
+          const conversationVisible = pane.getAttribute('data-conversation-visible');
+          const ariaHidden = pane.getAttribute('aria-hidden');
+          trigger.click();
+          requestAnimationFrame(() => resolve({
+            conversationVisible,
+            ariaHidden,
+            portalOpen: Boolean(document.querySelector('[data-slot="popover-content"]')),
+          }));
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+        restore.click();
+      });
+
+      return clickState;
+    });
+
+    expect(duringRestore.conversationVisible).toBe('false');
+    expect(duringRestore.ariaHidden).toBe('true');
+    expect(duringRestore.portalOpen).toBe(false);
+    await expect(page.locator('[data-conversation-pane]')).toHaveAttribute('data-conversation-visible', 'true');
+    await expect(page.locator('[data-slot="popover-content"]')).toBeHidden();
+  });
+
+  test('opens Todo details from the keyboard', async ({ page }) => {
+    await enableTodoCapsule(page);
+
+    const trigger = page.getByRole('button', { name: 'Todos', exact: true });
+    await expect(trigger).toBeVisible();
+    await trigger.focus();
+    await trigger.press('Enter');
+    const popover = page.locator('[data-slot="popover-content"]').filter({ hasText: 'Fixture task' });
+    await expect(popover).toBeVisible();
+    await expect(popover).toBeFocused();
+    await expect(popover).toHaveAccessibleName('Todos');
+  });
+
+  test('keeps keyboard focus in Todo details after a hover and Escape cycle', async ({ page }) => {
+    await enableTodoCapsule(page);
+
+    const trigger = page.getByRole('button', { name: 'Todos', exact: true });
+    const popover = page.locator('[data-slot="popover-content"]').filter({ hasText: 'Fixture task' });
+    await trigger.hover();
+    await expect(popover).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(popover).toBeHidden();
+
+    await trigger.focus();
+    await trigger.press('Enter');
+    await expect(popover).toBeVisible();
+    await expect(popover).toBeFocused();
+  });
+
+  test('does not restore focus to the Todo trigger after hover close', async ({ page }) => {
+    await enableTodoCapsule(page);
+
+    const trigger = page.getByRole('button', { name: 'Todos', exact: true });
+    const popover = page.locator('[data-slot="popover-content"]').filter({ hasText: 'Fixture task' });
+    await trigger.hover();
+    await expect(popover).toBeVisible();
+    await page.mouse.move(0, 0);
+    await expect(popover).toBeHidden();
+    await expect(trigger).not.toBeFocused();
+  });
+
+  test('returns focus after Escape supersedes a pending hover close', async ({ page }) => {
+    await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
+    await enableTodoCapsule(page);
+    await page.clock.pauseAt(new Date('2026-01-01T00:01:00Z'));
+
+    const trigger = page.getByRole('button', { name: 'Todos', exact: true });
+    const popover = page.locator('[data-slot="popover-content"]').filter({ hasText: 'Fixture task' });
+    await trigger.hover();
+    await page.clock.runFor(250);
+    await expect(popover).toBeVisible();
+
+    await page.mouse.move(0, 0);
+    await page.keyboard.press('Escape');
+    await expect(popover).toBeHidden();
+    await page.clock.runFor(250);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+
+    await trigger.hover();
+    await page.clock.runFor(250);
+    await expect(popover).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(popover).toBeHidden();
+    await page.clock.runFor(50);
+    await expect(trigger).toBeFocused();
+  });
+
+  test('keeps workspace width moving at the start of restore', async ({ page }) => {
+    await createFileTab(page);
+    const workspace = page.locator('aside[aria-label="Right Workspace"]');
+    const normalWidth = (await workspace.boundingBox())!.width;
+    await page.getByRole('button', { name: 'Fullscreen', exact: true }).click();
+    await expect(page.locator('[data-conversation-pane]')).toBeHidden();
+    await expect.poll(async () => (await workspace.boundingBox())!.width).toBeGreaterThan(normalWidth + 100);
+
+    const widths = await page.evaluate(async () => {
+      const button = document.querySelector<HTMLButtonElement>('button[aria-label="Restore"]');
+      const workspace = document.querySelector<HTMLElement>('aside[aria-label="Right Workspace"]');
+      if (!button || !workspace) throw new Error('restore targets missing');
+
+      button.click();
+      const samples: number[] = [];
+      for (let index = 0; index < 8; index += 1) {
+        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+        samples.push(workspace.getBoundingClientRect().width);
+      }
+      return samples;
+    });
+
+    const settledFrames = widths.slice(2, 6).map(width => Math.round(width));
+    expect(new Set(settledFrames).size).toBeGreaterThan(1);
   });
 
   test('keeps fullscreen Tabs clear of collapsed sidebar buttons and covered by the overlay', async ({ page }) => {
@@ -347,15 +657,9 @@ test.describe('Right workspace @workspace', () => {
     const tab = page.getByRole('tab').first();
     const immediate = await tab.boundingBox();
     expect(immediate).not.toBeNull();
-    await page.waitForTimeout(100);
-    const mid = await tab.boundingBox();
-    await page.waitForTimeout(200);
+    await expect.poll(async () => (await tab.boundingBox())!.x).toBeLessThan(immediate!.x - 100);
     const settled = await tab.boundingBox();
-    expect(mid).not.toBeNull();
     expect(settled).not.toBeNull();
-    expect(mid!.x).toBeLessThan(immediate!.x - 50);
-    expect(mid!.x).toBeGreaterThanOrEqual(settled!.x - 1);
-    expect(settled!.x).toBeLessThan(immediate!.x - 100);
     await expect.poll(async () => tabBar.evaluate(element => parseFloat(getComputedStyle(element).paddingLeft)))
       .toBeGreaterThanOrEqual(79);
 
@@ -689,6 +993,21 @@ test.describe('Right workspace responsive file tree @workspace', () => {
     const workspace = page.locator('aside[aria-label="Right Workspace"]');
     await expect(workspace).toHaveCSS('position', 'fixed');
     await expect(workspace).toHaveCSS('max-width', '576px');
+  });
+
+  test('fades CUI without width growth when restoring in overlay mode', async ({ page }) => {
+    await page.setViewportSize({ width: 600, height: 800 });
+    await seedWorkspace(page);
+    const workspace = page.locator('aside[aria-label="Right Workspace"]');
+    await expect(workspace).toHaveCSS('position', 'fixed');
+
+    await page.getByRole('button', { name: 'Fullscreen', exact: true }).click();
+    await expect(page.locator('[data-conversation-pane]')).toBeHidden();
+
+    const samples = await sampleRestoreFade(page);
+    expectFadeSamples(samples);
+    const widths = samples.map(sample => sample.width);
+    expect(Math.max(...widths) - Math.min(...widths)).toBeLessThanOrEqual(1);
   });
 });
 

@@ -9,7 +9,7 @@ test('TodoList capsule is the default and the sidebar is the exclusive fallback'
 
   assert.match(preference, /useState\(true\)/);
   assert.match(preference, /show_todo_capsule !== 'false'/);
-  assert.match(capsule, /if \(hidden \|\| !showTodoCapsule \|\| tasks\.length === 0\) return null/);
+  assert.match(capsule, /if \(!capsuleAvailable\) return null/);
   assert.match(sidebar, /if \(showTodoCapsule \|\| tasks\.length === 0\) return null/);
 });
 
@@ -22,14 +22,41 @@ test('TodoList capsule renders completed over total and uses delayed hover detai
   assert.match(capsule, /t\('todos\.inProcess'\)/);
   assert.match(capsule, /\{progressLabel\} \{completed\} \/ \{tasks\.length\}/);
   assert.match(capsule, /HOVER_DELAY_MS = 200/);
-  assert.match(capsule, /bottom-full/);
+  assert.match(capsule, /PopoverContent/);
+  assert.match(capsule, /PopoverTrigger asChild/);
+  assert.match(capsule, /type="button"/);
+  assert.match(capsule, /aria-label=\{t\('todos\.title'\)\}/);
+  assert.match(capsule, /side="top"/);
+  assert.match(capsule, /sideOffset=\{4\}/);
   assert.match(capsule, /absolute bottom-1 left-1\/2/);
   assert.match(capsule, /w-\[360px\]/);
   assert.match(capsule, /rounded-full border border-border\/40 bg-background/);
   assert.doesNotMatch(capsule, /rounded-full bg-primary\//);
-  assert.match(capsule, /bottom-full[^\n]*\bpb-1/);
-  assert.doesNotMatch(capsule, /bottom-full[^\n]*\bmb-/);
-  assert.doesNotMatch(capsule, /onClick|onFocus|tabIndex/);
+  assert.match(capsule, /if \(openedByHover\.current\) event\.preventDefault\(\)/);
+  assert.match(capsule, /onClick=\{\(\) => \{/);
+  assert.match(capsule, /onCloseAutoFocus=/);
+  assert.match(capsule, /closedByHover/);
+  assert.doesNotMatch(capsule, /onFocus|tabIndex/);
+});
+
+test('TodoList portal closes when the conversation is not interactive', () => {
+  const capsule = readFileSync('src/components/chat/SessionTodoCapsule.tsx', 'utf8');
+  const shell = readFileSync('src/components/chat/ChatSessionShell.tsx', 'utf8');
+
+  assert.match(capsule, /useConversationVisibility/);
+  assert.match(capsule, /const \{ present, interactive \} = useConversationVisibility\(\)/);
+  assert.match(capsule, /capsulePresent = present && !hidden/);
+  assert.match(capsule, /portalAvailable = interactive && !hidden/);
+  assert.match(capsule, /capsuleAvailable = capsulePresent && showTodoCapsule && tasks\.length > 0/);
+  assert.match(capsule, /setOpen\(nextOpen && portalAvailable\)/);
+  assert.match(capsule, /if \(!capsuleAvailable\) return null/);
+  assert.match(capsule, /data-todo-capsule/);
+  assert.match(capsule, /portalAvailable && \(/);
+  assert.match(capsule, /useLayoutEffect/);
+  assert.match(capsule, /setOpen\(false\)/);
+  assert.match(shell, /const conversationPresent = conversationPhase !== 'hidden'/);
+  assert.match(shell, /present=\{conversationPresent\}/);
+  assert.match(shell, /interactive=\{conversationVisible\}/);
 });
 
 test('general settings persists and broadcasts the TodoList display preference', () => {
@@ -46,7 +73,7 @@ test('chat hides the TodoList capsule while a tool or AskUser request needs inpu
   const capsule = readFileSync('src/components/chat/SessionTodoCapsule.tsx', 'utf8');
 
   assert.match(chat, /hidden=\{!ready \|\| pendingPermission !== null \|\| pendingQuestions\.length > 0\}/);
-  assert.match(capsule, /if \(hidden \|\| !showTodoCapsule \|\| tasks\.length === 0\) return null/);
+  assert.match(capsule, /if \(!capsuleAvailable\) return null/);
 });
 
 test('composer selectors render above the TodoList capsule', () => {
