@@ -110,6 +110,10 @@ describe('cron execution API routes', () => {
   it('creates and lists cron executions for a task', async () => {
     const route = await import('../../app/api/cron/executions/route');
 
+    // Start the scheduler against an empty task set before seeding. Starting it
+    // after seeding lets the scheduler's initial check race the manual fireNow
+    // below and enqueue a second execution for the same task.
+    await cronGlobal.__zerone_cron_service__!.start();
     seedCronTask('cron-task-1', 'Run daily report');
 
     const missing = await route.GET(makeRequest('http://localhost/api/cron/executions'));
