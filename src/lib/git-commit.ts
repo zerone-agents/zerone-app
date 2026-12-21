@@ -51,9 +51,9 @@ function parseNumstat(output: string): Map<string, { additions?: number; deletio
 async function rawCommitDiff(git: SimpleGit, range: CommitRange, args: string[]): Promise<string> {
   const gitConfig = ['-c', 'core.quotePath=false'];
   if (range.parent) {
-    return git.raw([...gitConfig, 'diff', '--find-renames', range.parent, range.commit, ...args]);
+    return git.raw([...gitConfig, 'diff', '--relative', '--find-renames', range.parent, range.commit, ...args]);
   }
-  return git.raw([...gitConfig, 'show', '--format=', '--find-renames', range.commit, ...args]);
+  return git.raw([...gitConfig, 'show', '--relative', '--format=', '--find-renames', range.commit, ...args]);
 }
 
 export async function listCommitFiles(baseDir: string, commit: string): Promise<GitChangedFile[]> {
@@ -87,7 +87,7 @@ export async function getCommitFileDiff(
   const file = files.find((item) => item.path === filePath);
   if (!file) throw new Error('File is not part of commit');
 
-  let diff = await rawCommitDiff(git, range, ['--', filePath]);
+  let diff = await rawCommitDiff(git, range, ['--', `:(literal)${filePath}`]);
   const binary = diff.includes('Binary files');
   let truncated = false;
   if (Buffer.byteLength(diff) > MAX_DIFF_BYTES) {

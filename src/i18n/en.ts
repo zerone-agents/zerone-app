@@ -1068,6 +1068,8 @@ const en = {
   'workspace.newTab': 'New Tab',
   'workspace.files': 'Files',
   'workspace.filesDescription': 'Browse project files and preview them in a separate Tab',
+  'workspace.diffs': 'diffs',
+  'workspace.diffsDescription': 'Review changes in the working tree and recent commits',
   'workspace.openFile': 'Open file',
   'workspace.selectFileHint': 'Select a file from the workspace tree',
   'workspace.memory': 'Memory',

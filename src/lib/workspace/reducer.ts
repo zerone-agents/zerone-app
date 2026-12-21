@@ -9,20 +9,18 @@ export const initialState: WorkspaceState = {
   fileTreeWidth: WORKSPACE_LIMITS.defaultFileTreeWidth,
 };
 
-type FileWorkspaceTab = Extract<WorkspaceTab, { kind: 'file' }>;
-
-function updateFileTab(
+function updateTab(
   state: WorkspaceState,
   tabId: string,
-  update: (tab: FileWorkspaceTab) => FileWorkspaceTab,
+  update: (tab: WorkspaceTab) => WorkspaceTab,
 ): WorkspaceState {
-  let changed = false;
-  const tabs = state.tabs.map(tab => {
-    if (tab.id !== tabId || tab.kind !== 'file') return tab;
-    changed = true;
-    return update(tab);
-  });
-  return changed ? { ...state, tabs } : state;
+  const index = state.tabs.findIndex(tab => tab.id === tabId);
+  if (index < 0) return state;
+  const next = update(state.tabs[index]);
+  if (next === state.tabs[index]) return state;
+  const tabs = [...state.tabs];
+  tabs[index] = next;
+  return { ...state, tabs };
 }
 
 export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction): WorkspaceState {
@@ -54,16 +52,19 @@ export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction)
       return { ...state, tabs, activeTabId };
     }
     case 'file/select':
-      return updateFileTab(state, action.tabId, tab => ({
-        ...tab,
-        title: fileTabTitle(action.selection.currentPath),
-        state: {
-          ...tab.state,
-          ...action.selection,
-        },
-      }));
+      return updateTab(state, action.tabId, tab => {
+        if (tab.kind === 'diffs') {
+          return { ...tab, state: { ...action.selection, mode: 'diff' } };
+        }
+        if (tab.kind !== 'file') return tab;
+        return {
+          ...tab,
+          title: fileTabTitle(action.selection.currentPath),
+          state: { ...tab.state, ...action.selection },
+        };
+      });
     case 'file/tree-visible':
-      return updateFileTab(state, action.tabId, tab => ({
+      return updateTab(state, action.tabId, tab => tab.kind !== 'file' ? tab : ({
         ...tab,
         state: { ...tab.state, treeVisible: action.visible },
       }));

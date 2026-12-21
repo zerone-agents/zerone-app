@@ -6,6 +6,7 @@ import { isPathSafe } from '@/lib/files';
 import { parseUnifiedDiff } from '@/lib/diff-parser';
 import { buildUntrackedDiff } from '@/lib/git-diff';
 import { getCommitFileDiff } from '@/lib/git-commit';
+import { getDirectoryGitStatus } from '@/lib/git-directory-status';
 import type { GitFileDiffResponse, ErrorResponse } from '@/types';
 
 const MAX_DIFF_BYTES = 1024 * 1024;
@@ -70,11 +71,11 @@ export async function GET(request: NextRequest) {
   let statusChar = '';
   let oldPath: string | undefined;
   try {
-    const status = await git.status();
-    const file = status.files.find((f) => f.path === filePath);
+    const { files } = await getDirectoryGitStatus(git);
+    const file = files.find((f) => f.path === filePath);
     if (file) {
       statusChar = resolveStatus(file);
-      oldPath = (file as { from?: string }).from;
+      oldPath = file.from;
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -129,12 +130,12 @@ export async function GET(request: NextRequest) {
     let stagedError: string | undefined;
 
     try {
-      unstagedDiff = await git.diff(['--', filePath]);
+      unstagedDiff = await git.diff(['--relative', '--', `:(literal)${filePath}`]);
     } catch (error) {
       unstagedError = error instanceof Error ? error.message : String(error);
     }
     try {
-      stagedDiff = await git.diff(['--cached', '--', filePath]);
+      stagedDiff = await git.diff(['--cached', '--relative', '--', `:(literal)${filePath}`]);
     } catch (error) {
       stagedError = error instanceof Error ? error.message : String(error);
     }

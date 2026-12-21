@@ -14,6 +14,7 @@ import { useTranslation } from '@/hooks/useTranslation';
 import type { RightWorkspaceController } from '@/hooks/useRightWorkspace';
 import { translate, type TranslationKey } from '@/i18n';
 import { workspaceTabLabel } from '@/lib/workspace/tab-registry';
+import type { WorkspaceState } from '@/lib/workspace/types';
 import { cn } from '@/lib/utils';
 import { buildWorkspaceTabEntries } from './workspace-tab-entries';
 
@@ -22,6 +23,8 @@ const COLLAPSED_SIDEBAR_CONTROLS_WIDTH_MAC = 154;
 
 interface WorkspaceTabBarProps {
   controller: RightWorkspaceController;
+  visibleTabs?: Pick<WorkspaceState, 'tabs' | 'activeTabId'>;
+  gitAvailable?: boolean;
   fullscreen?: boolean;
   onToggleFullscreen?: () => void;
   onCollapse?: () => void;
@@ -29,6 +32,8 @@ interface WorkspaceTabBarProps {
 
 export function WorkspaceTabBar({
   controller,
+  visibleTabs = controller.state,
+  gitAvailable = false,
   fullscreen,
   onToggleFullscreen,
   onCollapse,
@@ -51,7 +56,7 @@ export function WorkspaceTabBar({
   const tabListRef = useRef<HTMLDivElement>(null);
   const [scrollState, setScrollState] = useState({ left: false, right: false });
   const focusAfterActivationRef = useRef(false);
-  const { tabs, activeTabId } = controller.state;
+  const { tabs, activeTabId } = visibleTabs;
 
   const updateScrollState = useCallback(() => {
     const element = tabListRef.current;
@@ -87,12 +92,13 @@ export function WorkspaceTabBar({
 
   const labels = tabs.map(tab => workspaceTabLabel(tab, {
     file: t('workspace.files'),
+    diffs: t('workspace.diffs'),
     memory: t('workspace.memory'),
     browser: number => t('workspace.browserNumbered', { n: number }),
     terminal: number => t('workspace.terminalNumbered', { n: number }),
     diff: name => t('workspace.diffTitle', { name }),
   }));
-  const tabEntries = buildWorkspaceTabEntries({ controller, workingDirectory });
+  const tabEntries = buildWorkspaceTabEntries({ controller, workingDirectory, gitAvailable });
 
   const activateAt = (index: number) => {
     const tab = tabs[index];

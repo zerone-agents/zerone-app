@@ -54,6 +54,7 @@ describe('workspace path helpers', () => {
   it('localizes labels without changing the stored titles', () => {
     const labels = {
       file: '文件',
+      diffs: '改动',
       memory: '记忆',
       browser: (number: number) => `浏览器 ${number}`,
       terminal: (number: number) => `终端 ${number}`,
@@ -73,6 +74,7 @@ describe('workspace path helpers', () => {
   it('rejects unknown Tab kinds instead of treating them as terminal', () => {
     const labels = {
       file: '文件',
+      diffs: '改动',
       memory: '记忆',
       browser: (number: number) => `浏览器 ${number}`,
       terminal: (number: number) => `终端 ${number}`,

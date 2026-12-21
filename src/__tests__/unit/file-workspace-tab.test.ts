@@ -25,7 +25,7 @@ test('file Tab keeps the tree inline and compresses the preview', () => {
 test('file Tab leaves shared panels to the workspace shell', () => {
   const shell = readFileSync('src/components/workspace/RightWorkspacePanel.tsx', 'utf8');
   assert.doesNotMatch(source, /WorkspaceSharedPanels/);
-  assert.match(shell, /<WorkspaceSharedPanels controller=\{controller\} \/>/);
+  assert.match(shell, /<WorkspaceSharedPanels active=\{activeTab\} \/>/);
 });
 
 test('file Tab spans the preview header across the inline tree', () => {

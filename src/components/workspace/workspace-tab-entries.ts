@@ -1,4 +1,4 @@
-import { Brain, File, Globe, Terminal } from '@/components/ui/icon';
+import { Brain, File, GitBranch, Globe, Terminal } from '@/components/ui/icon';
 import type { RightWorkspaceController } from '@/hooks/useRightWorkspace';
 import type { TranslationKey } from '@/i18n';
 import { canOpenWorkspaceMemory, openWorkspaceMemory } from '@/lib/workspace/memory';
@@ -17,12 +17,14 @@ export interface WorkspaceTabEntry {
 interface WorkspaceTabEntryOptions {
   controller: RightWorkspaceController;
   workingDirectory: string;
+  gitAvailable: boolean;
 }
 
 /** One source of truth for launcher cards and the `+` menu. */
 export function buildWorkspaceTabEntries({
   controller,
   workingDirectory,
+  gitAvailable,
 }: WorkspaceTabEntryOptions): WorkspaceTabEntry[] {
   const entries: WorkspaceTabEntry[] = [
     {
@@ -32,14 +34,27 @@ export function buildWorkspaceTabEntries({
       icon: File,
       onSelect: () => controller.createTab('file'),
     },
-    {
-      key: 'browser',
-      label: 'workspace.browser',
-      description: 'workspace.browserDescription',
-      icon: Globe,
-      onSelect: () => controller.createTab('browser'),
-    },
   ];
+  if (gitAvailable) {
+    entries.push({
+      key: 'diffs',
+      label: 'workspace.diffs',
+      description: 'workspace.diffsDescription',
+      icon: GitBranch,
+      onSelect: () => {
+        const existing = controller.state.tabs.find(tab => tab.kind === 'diffs');
+        if (existing) controller.activateTab(existing.id);
+        else controller.createTab('diffs');
+      },
+    });
+  }
+  entries.push({
+    key: 'browser',
+    label: 'workspace.browser',
+    description: 'workspace.browserDescription',
+    icon: Globe,
+    onSelect: () => controller.createTab('browser'),
+  });
   if (canOpenWorkspaceMemory(workingDirectory)) {
     entries.push({
       key: 'memory',

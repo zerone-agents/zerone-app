@@ -12,6 +12,7 @@ export type FileSelection = Pick<FileTabState, 'currentPath' | 'mode' | 'revisio
 
 export interface WorkspaceTabMap {
   file: { id: string; kind: 'file'; title: string; state: FileTabState };
+  diffs: { id: string; kind: 'diffs'; title: string; state: FileSelection & { mode: 'diff' } };
   browser: { id: string; kind: 'browser'; title: string; state: Record<string, never> };
   terminal: { id: string; kind: 'terminal'; title: string; state: Record<string, never> };
 }

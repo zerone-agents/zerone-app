@@ -326,7 +326,7 @@ test('empty workspace renders launcher and file Tab mounts preview and shared pa
   assert.ok(withFile.root.root.findByProps({ 'data-workspace-file-tab': 'file' }));
 });
 
-test('shared Git and Todo mount once and hide while a Browser Tab is active', async () => {
+test('shared Todo mounts once and hides while a Browser Tab is active', async () => {
   const { root } = await renderPanel({
     ...initialState,
     open: true,
@@ -338,6 +338,40 @@ test('shared Git and Todo mount once and hide while a Browser Tab is active', as
   assert.equal(shared[0].props.hidden, true);
   assert.equal(shared[0].props['aria-hidden'], true);
   assert.equal(shared[0].props.inert, true);
+});
+
+test('diffs follows the resolved directory, ignoring late responses after navigation', async t => {
+  const requests: { url: URL; reply: (isRepo: boolean) => void }[] = [];
+  t.mock.method(globalThis, 'fetch', (input: string) => new Promise<Response>(resolve => {
+    requests.push({
+      url: new URL(input, 'http://localhost'),
+      reply: isRepo => resolve(Response.json({ isRepo })),
+    });
+  }));
+  installWindow(1400);
+  const controller = controllerFor({ ...initialState, open: true });
+  const panel = (workingDirectory: string, workspaceDirectory = '') => createElement(PanelContext.Provider, {
+    value: { workingDirectory, workspaceDirectory, rightWorkspace: controller } as PanelContextValue,
+  }, createElement(RightWorkspacePanel));
+  let root!: ReactTestRenderer;
+  await act(async () => { root = create(panel('')); });
+  roots.push(root);
+  const hasDiffs = () => root.root.findAllByProps({ 'aria-label': '改动' }).length > 0;
+  assert.equal(requests.length, 0);
+  assert.equal(hasDiffs(), false);
+  await act(async () => { root.update(panel('', '/repo')); });
+  assert.equal(requests[0].url.searchParams.get('dir'), '/repo');
+  assert.equal(requests[0].url.searchParams.get('probe'), '1');
+  assert.equal(hasDiffs(), false);
+  await act(async () => requests[0].reply(true));
+  assert.equal(hasDiffs(), true);
+  await act(async () => { root.update(panel('/other')); });
+  assert.equal(hasDiffs(), false);
+  await act(async () => { root.update(panel('/repo')); });
+  assert.equal(hasDiffs(), false);
+  await act(async () => requests[2].reply(false));
+  await act(async () => requests[1].reply(true));
+  assert.equal(hasDiffs(), false);
 });
 
 test('terminal Tab receives the active session, resolved cwd, and workspace visibility', async () => {

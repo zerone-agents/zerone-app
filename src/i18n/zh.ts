@@ -1065,6 +1065,8 @@ const zh: Record<TranslationKey, string> = {
   'workspace.newTab': '新建标签页',
   'workspace.files': '文件',
   'workspace.filesDescription': '浏览项目文件，并在独立的标签页中预览',
+  'workspace.diffs': '改动',
+  'workspace.diffsDescription': '查看工作区和最近提交中的文件改动',
   'workspace.openFile': '打开文件',
   'workspace.selectFileHint': '从文件树选择一个文件',
   'workspace.memory': '记忆',

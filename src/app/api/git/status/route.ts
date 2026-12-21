@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
-import simpleGit from 'simple-git';
+import simpleGit, { type SimpleGit } from 'simple-git';
+import { getDirectoryGitStatus } from '@/lib/git-directory-status';
 import type { GitStatusResponse, GitChangedFile, ErrorResponse, GitCommit } from '@/types';
 
 const MAX_LINE_COUNT_BYTES = 1024 * 1024;
@@ -32,10 +33,18 @@ export async function GET(request: NextRequest) {
   }
 
   const resolvedDir = path.resolve(dir);
-  const git = simpleGit({ baseDir: resolvedDir });
+  let git: SimpleGit | undefined;
+  let isRepo = false;
+  try {
+    git = simpleGit({ baseDir: resolvedDir, config: ['core.quotePath=false'] });
+    isRepo = await git.checkIsRepo();
+  } catch {
+    // A session's directory may have been moved or deleted.
+  }
+  if (searchParams.get('probe') === '1') return NextResponse.json({ isRepo });
 
   const result: GitStatusResponse = {
-    isRepo: false,
+    isRepo,
     branch: null,
     localBranches: [],
     detached: false,
@@ -47,16 +56,7 @@ export async function GET(request: NextRequest) {
     recentCommits: [],
   };
 
-  try {
-    const isRepo = await git.checkIsRepo();
-    if (!isRepo) {
-      return NextResponse.json<GitStatusResponse>(result);
-    }
-  } catch {
-    return NextResponse.json<GitStatusResponse>(result);
-  }
-
-  result.isRepo = true;
+  if (!git || !isRepo) return NextResponse.json<GitStatusResponse>(result);
 
   try {
     const branches = await git.branchLocal();
@@ -66,9 +66,11 @@ export async function GET(request: NextRequest) {
   }
 
   let upstreamRef: string | null = null;
+  const recent = ['--max-count=3'];
 
   try {
-    const status = await git.status();
+    const { status, files, prefix } = await getDirectoryGitStatus(git);
+    if (prefix) recent.push('--', '.');
     result.branch = status.detached ? null : (status.current || null);
     result.detached = status.detached;
     result.ahead = status.ahead;
@@ -87,10 +89,10 @@ export async function GET(request: NextRequest) {
         });
       }
     }
-    try { mergeDiff((await git.diffSummary()).files); } catch { /* ignore */ }
-    try { mergeDiff((await git.diffSummary(['--cached'])).files); } catch { /* ignore */ }
+    try { mergeDiff((await git.diffSummary(['--relative'])).files); } catch { /* ignore */ }
+    try { mergeDiff((await git.diffSummary(['--cached', '--relative'])).files); } catch { /* ignore */ }
 
-    result.changedFiles = status.files.map((f) => {
+    result.changedFiles = files.map((f) => {
       const file: GitChangedFile = {
         path: f.path,
         status: f.index === '?' && f.working_dir === '?' ? '?' : (f.working_dir !== ' ' && f.working_dir !== '?' ? f.working_dir : f.index),
@@ -114,11 +116,9 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    let log = upstreamRef
-      ? await git.log([`${upstreamRef}..HEAD`])
-      : await git.log({ maxCount: 3 });
+    let log = await git.log(upstreamRef ? [`${upstreamRef}..HEAD`, ...recent] : recent);
     if (upstreamRef && (log.all?.length ?? 0) === 0) {
-      log = await git.log({ maxCount: 3 });
+      log = await git.log(recent);
     }
     result.recentCommits = (log.all ?? []).slice(0, 3).map((c) => ({
       hash: (c.hash ?? '').slice(0, 7),

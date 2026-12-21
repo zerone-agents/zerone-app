@@ -20,6 +20,8 @@ interface SeedOptions {
   tabs?: WorkspaceTab[];
   activeTabId?: string | null;
   terminalAvailable?: boolean;
+  gitRepo?: boolean;
+  gitProbeReady?: Promise<void>;
   rawSnapshot?: string;
 }
 
@@ -135,27 +137,43 @@ async function seedWorkspace(page: Page, options: SeedOptions = {}) {
   await page.route('**/api/memory/projection?*', route => route.fulfill({
     json: { workspacePath: MEMORY_PATH },
   }));
-  await page.route('**/api/git/status?*', route => route.fulfill({
-    json: {
-      isRepo: true,
-      branch: 'main',
-      localBranches: ['main'],
-      detached: false,
-      dirty: true,
-      changedFiles: [{ path: 'alpha.txt', status: 'M', additions: 1, deletions: 0 }],
-      ahead: 0,
-      behind: 0,
-      hasUpstream: true,
-      recentCommits: [],
-    },
-  }));
+  await page.route('**/api/git/status?*', async route => {
+    const params = new URL(route.request().url()).searchParams;
+    const isRepo = params.get('dir') === '/repo' && options.gitRepo !== false;
+    if (params.get('probe') === '1') await options.gitProbeReady;
+    if (!isRepo || params.get('probe') === '1') return route.fulfill({ json: { isRepo } });
+    return route.fulfill({
+      json: {
+        isRepo,
+        branch: 'main',
+        localBranches: ['main'],
+        detached: false,
+        dirty: true,
+        changedFiles: [{ path: 'alpha.txt', status: 'M', additions: 1, deletions: 0 }],
+        ahead: 0,
+        behind: 0,
+        hasUpstream: true,
+        recentCommits: [{ hash: 'abc1234', subject: 'Update alpha' }],
+      },
+    });
+  });
+  await page.route('**/api/git/commit-files?*', route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get('dir') !== '/repo' || params.get('hash') !== 'abc1234') return route.fulfill({ status: 404 });
+    return route.fulfill({ json: { files: [{ path: 'alpha.txt', status: 'M', additions: 1, deletions: 1 }] } });
+  });
   await page.route('**/api/git/diff?*', route => {
-    const path = new URL(route.request().url()).searchParams.get('path') ?? 'alpha.txt';
+    const params = new URL(route.request().url()).searchParams;
+    const path = params.get('path');
+    if (params.get('dir') !== '/repo' || path !== 'alpha.txt') return route.fulfill({ status: 404 });
+    const commit = params.get('commit');
+    if (commit !== null && commit !== 'abc1234') return route.fulfill({ status: 404 });
+    const added = commit ? 'committed line' : 'working tree line';
     return route.fulfill({
       json: {
         path,
         status: 'M',
-        diff: 'diff --git a/alpha.txt b/alpha.txt\n--- a/alpha.txt\n+++ b/alpha.txt\n@@ -1 +1 @@\n-old\n+new\n',
+        diff: `diff --git a/alpha.txt b/alpha.txt\n--- a/alpha.txt\n+++ b/alpha.txt\n@@ -1 +1 @@\n-old\n+${added}\n`,
         additions: 1,
         deletions: 1,
         binary: false,
@@ -183,7 +201,7 @@ async function seedWorkspace(page: Page, options: SeedOptions = {}) {
   if (open) await expect(page.locator(`aside[aria-label="Right Workspace"]`)).toBeVisible();
 }
 
-async function createTab(page: Page, kind: 'Files' | 'Browser' | 'Terminal') {
+async function createTab(page: Page, kind: 'Files' | 'diffs' | 'Browser' | 'Terminal') {
   const launcher = page.getByRole('button', { name: kind, exact: true });
   if (await launcher.isVisible().catch(() => false)) {
     await launcher.click();
@@ -877,33 +895,53 @@ test('plus creates a second file Tab and keeps both mounted', async ({ page }) =
     await expect(panels.nth(0).locator('[data-file-tree-column]')).toHaveAttribute('aria-hidden', 'false');
   });
 
-  test('opens a Git diff in the active file Tab', async ({ page }) => {
-    await createFileTab(page);
-    const shared = page.locator('[data-workspace-shared-panels]');
-    await expect(shared).toBeVisible();
-    await shared.getByRole('button', { name: /alpha\.txt/ }).click();
-    await expect(page.getByRole('tab')).toContainText('diff');
+  test('opens diffs from the launcher and distinguishes working tree and commit changes to the same file', async ({ page }) => {
+    await page.getByRole('button', { name: 'diffs', exact: true }).click();
+    const panel = visiblePanel(page);
+    await expect(panel.getByText('main', { exact: true })).toBeVisible();
+    await expect(panel.locator('[data-file-tree]')).toHaveCount(0);
+    const rows = panel.getByRole('button', { name: /^M\s*alpha\.txt/ });
+    const preview = panel.locator('[data-preview-panel]');
+    await rows.first().click();
+    await expect(preview.getByText('working tree line', { exact: true })).toBeVisible();
+    await panel.getByRole('button', { name: /Update alpha/ }).click();
+    await rows.nth(1).click();
+    await expect(preview.getByText('committed line', { exact: true })).toBeVisible();
+    await expect(rows.first()).toHaveAttribute('aria-pressed', 'false');
+    await expect(rows.nth(1)).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('tab', { selected: true })).toHaveText('diffs');
     await expect(page.getByRole('tab')).toHaveCount(1);
+    await rows.nth(1).click();
+    await expect(preview).toBeHidden();
   });
 
-  test('shows shared Git and Todo only for an active file Tab', async ({ page }) => {
+  test('opens and reuses diffs from the plus menu without changing the Files selection or Todo', async ({ page }) => {
     await createFileTab(page);
+    await page.getByRole('treeitem', { name: /beta\.txt/ }).click();
+    await openSourceEditor(visiblePanel(page));
+    await replaceEditorText(visiblePanel(page).locator('.cm-content'), 'unsaved beta');
     const shared = page.locator('[data-workspace-shared-panels]');
-    await expect(shared).toBeVisible();
-    await expect(shared).toContainText('main');
     await expect(shared).toContainText('Fixture task');
+    await expect(shared).not.toContainText('main');
+    await expect(shared.getByRole('button', { name: /alpha\.txt/ })).toHaveCount(0);
 
-    await page.getByRole('button', { name: 'New Tab', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Browser', exact: true }).click();
-    await expect(page.locator('[data-workspace-shared-panels]')).toHaveCount(1);
-    await expect(page.locator('[data-workspace-shared-panels]')).toBeHidden();
+    await createTab(page, 'diffs');
+    await expect(shared).toBeHidden();
+    await visiblePanel(page).getByRole('button', { name: /alpha\.txt/ }).click();
+    await expect(visiblePanel(page).getByText('working tree line', { exact: true })).toBeVisible();
 
-    await page.getByRole('tab').nth(0).click();
-    await expect(page.locator('[data-workspace-shared-panels]')).toBeVisible();
-    await expect(page.locator('[data-workspace-shared-panels]')).toHaveCount(1);
+    await page.getByRole('tab').filter({ hasText: 'beta.txt' }).click();
+    await expect(visiblePanel(page).locator('.cm-content')).toHaveText('unsaved beta');
+    await expect(visiblePanel(page).getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
+    await expect(shared).toBeVisible();
+    await expect(shared).toContainText('Fixture task');
+    await createTab(page, 'diffs');
+    await expect(page.getByRole('tab')).toHaveCount(2);
+    await expect(page.getByRole('tab', { selected: true })).toHaveText('diffs');
+    await expect(visiblePanel(page).getByText('working tree line', { exact: true })).toBeVisible();
   });
 
-  test('keeps shared Git and Todo at the workspace bottom across the full width', async ({ page }) => {
+  test('keeps Todo at the workspace bottom across the full width', async ({ page }) => {
     await createFileTab(page);
     await page.getByRole('treeitem', { name: /alpha\.txt/ }).click();
     const tree = page.locator('[role="tabpanel"]:visible [data-file-tree]');
@@ -1049,6 +1087,8 @@ test.describe('Right workspace accessibility @workspace', () => {
     await seedWorkspace(page, { terminalAvailable: true });
     await expect(page.getByRole('button', { name: 'Files', exact: true }))
       .toHaveAccessibleDescription('Browse project files and preview them in a separate Tab');
+    await expect(page.getByRole('button', { name: 'diffs', exact: true }))
+      .toHaveAccessibleDescription('Review changes in the working tree and recent commits');
     await expect(page.getByRole('button', { name: 'Browser', exact: true }))
       .toHaveAccessibleDescription('A placeholder for future web preview and Agent browsing');
     await expect(page.getByRole('button', { name: 'Terminal', exact: true }))
@@ -1061,6 +1101,76 @@ test.describe('Right workspace accessibility @workspace', () => {
 });
 
 test.describe('Right workspace Tab lifecycle @workspace', () => {
+  test('rechecks a clean repository on focus and returns to the launcher when Git disappears', async ({ page }) => {
+    await seedWorkspace(page, { gitRepo: false });
+    await page.route('**/api/git/status?*', route => route.fulfill({
+      json: {
+        isRepo: true, branch: 'main', localBranches: ['main'], detached: false, dirty: false,
+        changedFiles: [], ahead: 0, behind: 0, hasUpstream: false, recentCommits: [],
+      },
+    }));
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await page.getByRole('button', { name: 'diffs', exact: true }).click();
+    await expect(visiblePanel(page).getByText('No changes', { exact: true })).toBeVisible();
+    await page.route('**/api/git/status?*', route => route.fulfill({ json: { isRepo: false } }));
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(page.getByRole('tab')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Files', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'diffs', exact: true })).toHaveCount(0);
+  });
+
+  test('hides diffs from both the launcher and plus menu outside a Git work tree', async ({ page }) => {
+    const probe = page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return url.pathname === '/api/git/status' && url.searchParams.get('probe') === '1';
+    });
+    await seedWorkspace(page, { gitRepo: false });
+    await probe;
+    await expect(page.getByRole('button', { name: 'Files', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'diffs', exact: true })).toHaveCount(0);
+    await createFileTab(page);
+    await page.getByRole('button', { name: 'New Tab', exact: true }).click();
+    await expect(page.getByRole('menuitem', { name: 'Files', exact: true })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'diffs', exact: true })).toHaveCount(0);
+  });
+
+  test('hides a restored diffs Tab and keeps Files available when the directory is no longer a repository', async ({ page }) => {
+    await seedWorkspace(page);
+    await createFileTab(page);
+    await createTab(page, 'diffs');
+    await expect(page.getByRole('tab', { selected: true })).toHaveText('diffs');
+    await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? 'null'), WORKSPACE_KEY))
+      .toMatchObject({ tabs: [{ kind: 'file' }, { kind: 'diffs' }] });
+    await page.route('**/api/git/status?*', route => route.fulfill({ json: { isRepo: false } }));
+    await page.reload();
+    await waitForPageReady(page);
+    await expect(page.getByRole('tab')).toHaveCount(1);
+    await expect(page.getByRole('tab', { selected: true })).toHaveText('Files');
+    await expect(visiblePanel(page).locator('[data-file-tree]')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Close diffs', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Close Files', exact: true }).click();
+    await expect(page.locator('aside[aria-label="Right Workspace"]')).toBeHidden();
+  });
+
+  test('restores a commit diff without activating a background terminal during the repository probe', async ({ page }) => {
+    const tabs: WorkspaceTab[] = [
+      { id: 'term', kind: 'terminal', title: 'terminal:1', state: {} },
+      {
+        id: 'changes', kind: 'diffs', title: 'diffs',
+        state: { currentPath: '/repo/alpha.txt', mode: 'diff', revision: 'abc1234' },
+      },
+    ];
+    let releaseProbe!: () => void;
+    const gitProbeReady = new Promise<void>(resolve => { releaseProbe = resolve; });
+    await seedWorkspace(page, { terminalAvailable: true, tabs, activeTabId: 'changes', gitProbeReady });
+    await expect(page.getByRole('tab', { selected: true })).toHaveCount(0);
+    expect((await terminalMock(page)).created).toHaveLength(0);
+    releaseProbe();
+    await expect(page.getByRole('tab', { selected: true })).toHaveText('diffs');
+    await expect(visiblePanel(page).getByText('committed line', { exact: true })).toBeVisible();
+    expect((await terminalMock(page)).created).toHaveLength(0);
+  });
+
   test('closing the last Tab closes the workspace and the toolbar switch reopens the launcher', async ({ page }) => {
     await seedWorkspace(page);
     await createTab(page, 'Browser');

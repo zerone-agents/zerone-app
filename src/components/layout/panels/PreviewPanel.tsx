@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef, type ReactNode } from "react";
-import path from "path";
 import { useTheme } from "@/components/layout/ThemeProvider";
 import { X, SpinnerGap, FloppyDisk, Code, Eye, DotsThree, ArrowSquareOut, Copy, Check, File, FolderOpen, Brain, PencilSimple } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
@@ -94,7 +93,7 @@ export function PreviewPanel({
   const [isWorkspaceMemoryEditing, setIsWorkspaceMemoryEditing] = useState(false);
   const filePath = filePathProp || "";
   const sourceState = usePreviewSourceState(sessionId, filePath, sourceRevision);
-  const isWorkspaceMemory = isWorkspaceMemoryPath(filePath);
+  const isWorkspaceMemory = !isDiff && isWorkspaceMemoryPath(filePath);
   const capturePreviewOperation = usePreviewOperationIdentity(JSON.stringify([tabId, sessionId, filePath, baseDir, mode, revision]));
   const previewLoadSequence = useRef(0);
   const {
@@ -172,8 +171,7 @@ export function PreviewPanel({
     try {
       if (isDiff) {
         const base = baseDir || "";
-        const resolvedPath = path.resolve(base, filePath);
-        const relPath = path.relative(base, resolvedPath);
+        const relPath = relativeLocalPath(filePath, base).replace(/\\/g, '/');
         const searchParams = new URLSearchParams({ dir: base, path: relPath });
         if (revision) searchParams.set('commit', revision);
         const res = await fetch(`/api/git/diff?${searchParams.toString()}`);
@@ -371,6 +369,11 @@ export function PreviewPanel({
               </Button>
             ) : null}
             {dirty && !isWorkspaceMemory && <span className="inline-block h-1.5 w-1.5 rounded bg-status-warning" />}
+            {isDiff && !directoryLabel && (
+              <span className="truncate font-mono text-[13px]" title={filePath}>
+                {relativeLocalPath(filePath, baseDir)}{revision && ` · ${revision}`}
+              </span>
+            )}
             {isDiff && diffResponse && (
               <span className="flex items-center gap-2 text-xs tabular-nums">
                 {diffResponse.additions > 0 && <span className="text-status-success-foreground">+{diffResponse.additions}</span>}
