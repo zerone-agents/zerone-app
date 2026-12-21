@@ -24,6 +24,7 @@ interface SeedOptions {
   gitRepo?: boolean;
   gitPaths?: string[];
   gitProbeReady?: Promise<void>;
+  gitStatusError?: () => number | undefined;
   rawSnapshot?: string;
 }
 
@@ -145,6 +146,8 @@ async function seedWorkspace(page: Page, options: SeedOptions = {}) {
     const params = new URL(route.request().url()).searchParams;
     const isRepo = params.get('dir') === '/repo' && options.gitRepo !== false;
     if (params.get('probe') === '1') await options.gitProbeReady;
+    const status = options.gitStatusError?.();
+    if (status) return route.fulfill({ status, json: { error: 'Git unavailable' } });
     if (!isRepo || params.get('probe') === '1') return route.fulfill({ json: { isRepo } });
     return route.fulfill({
       json: {
@@ -325,6 +328,20 @@ function browserTab(id: string, title: string): WorkspaceTab {
 
 async function terminalMock(page: Page): Promise<TerminalMock> {
   return page.evaluate(() => (window as unknown as { __terminalMock: TerminalMock }).__terminalMock);
+}
+
+function savedCommitWorkspace(): SeedOptions {
+  return {
+    terminalAvailable: true,
+    activeTabId: 'changes',
+    tabs: [
+      { id: 'term', kind: 'terminal', title: 'terminal:1', state: {} },
+      {
+        id: 'changes', kind: 'diffs', title: 'diffs',
+        state: { currentPath: '/repo/alpha.txt', mode: 'diff', revision: 'abc1234', treeVisible: true },
+      },
+    ],
+  };
 }
 
 test.describe('Right workspace @workspace', () => {
@@ -1439,22 +1456,81 @@ test.describe('Right workspace Tab lifecycle @workspace', () => {
   });
 
   test('restores a commit diff without activating a background terminal during the repository probe', async ({ page }) => {
-    const tabs: WorkspaceTab[] = [
-      { id: 'term', kind: 'terminal', title: 'terminal:1', state: {} },
-      {
-        id: 'changes', kind: 'diffs', title: 'diffs',
-        state: { currentPath: '/repo/alpha.txt', mode: 'diff', revision: 'abc1234', treeVisible: true },
-      },
-    ];
     let releaseProbe!: () => void;
     const gitProbeReady = new Promise<void>(resolve => { releaseProbe = resolve; });
-    await seedWorkspace(page, { terminalAvailable: true, tabs, activeTabId: 'changes', gitProbeReady });
+    await seedWorkspace(page, { ...savedCommitWorkspace(), gitProbeReady });
     await expect(page.getByRole('tab', { selected: true })).toHaveCount(0);
     expect((await terminalMock(page)).created).toHaveLength(0);
     releaseProbe();
     await expect(page.getByRole('tab', { selected: true })).toHaveText('diffs');
     await expect(visiblePanel(page).getByText('committed line', { exact: true })).toBeVisible();
     expect((await terminalMock(page)).created).toHaveLength(0);
+  });
+
+  test('retries a failed Git probe without starting the background terminal or losing the commit', async ({ page }) => {
+    let error: number | undefined = 500;
+    await seedWorkspace(page, { ...savedCommitWorkspace(), gitStatusError: () => error });
+    await expect(page.getByText(/Couldn’t check the Git repository/)).toBeVisible();
+    await expect(page.getByRole('tab', { selected: true })).toHaveCount(0);
+    expect((await terminalMock(page)).created).toEqual([]);
+
+    error = undefined;
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(page.getByRole('tab', { selected: true })).toHaveText('diffs');
+    const panel = visiblePanel(page);
+    await expect(panel.getByText('committed line', { exact: true })).toBeVisible();
+    await expect(panel.getByText('main', { exact: true })).toBeVisible();
+    expect((await terminalMock(page)).created).toEqual([]);
+  });
+
+  test('keeps the saved diff and Git tree state across a failed status refresh and recovery', async ({ page }) => {
+    let error: number | undefined;
+    const gitPaths = ['alpha.txt'];
+    await seedWorkspace(page, { ...savedCommitWorkspace(), gitPaths, gitStatusError: () => error });
+    const panel = visiblePanel(page);
+    await expect(panel.getByText('main', { exact: true })).toBeVisible();
+    await panel.getByRole('button', { name: 'Hide Git tree' }).click();
+    error = 503;
+    const failed = page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return url.pathname === '/api/git/status' && !url.searchParams.has('probe') && response.status() === 503;
+    });
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await failed;
+    await expect(page.getByRole('tab', { selected: true })).toHaveText('diffs');
+    await expect(panel.getByText('committed line', { exact: true })).toBeVisible();
+    await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? 'null'), WORKSPACE_KEY))
+      .toMatchObject({
+        activeTabId: 'changes',
+        tabs: [{ kind: 'terminal' }, {
+          kind: 'diffs', state: { currentPath: '/repo/alpha.txt', revision: 'abc1234', treeVisible: false },
+        }],
+      });
+
+    error = undefined;
+    gitPaths.push('beta.txt');
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await panel.getByRole('button', { name: 'Show Git tree' }).click();
+    await expect(panel.getByRole('treeitem', { name: /^M\s*beta\.txt/ })).toBeVisible();
+    await expect(panel.getByText('committed line', { exact: true })).toBeVisible();
+    expect((await terminalMock(page)).created).toEqual([]);
+  });
+
+  test('honors a manual tab selection while the Git probe is failing', async ({ page }) => {
+    let error: number | undefined = 503;
+    await seedWorkspace(page, { ...savedCommitWorkspace(), gitStatusError: () => error });
+    await expect(page.getByText(/Couldn’t check the Git repository/)).toBeVisible();
+    const terminal = page.getByRole('tab');
+    await expect(terminal).toHaveAttribute('tabindex', '0');
+    await terminal.focus();
+    expect((await terminalMock(page)).created).toEqual([]);
+    await terminal.press('Enter');
+    await expect.poll(async () => (await terminalMock(page)).created.length).toBe(1);
+    error = undefined;
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(page.getByRole('tab', { name: /diffs/ })).toHaveAttribute('aria-selected', 'false');
+    await expect(page.getByRole('tab', { selected: true })).toHaveText('Terminal 1');
+    expect((await terminalMock(page)).created).toHaveLength(1);
   });
 
   test('closing the last Tab closes the workspace and the toolbar switch reopens the launcher', async ({ page }) => {

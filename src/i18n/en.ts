@@ -604,6 +604,7 @@ const en = {
   'git.noUpstream': 'No upstream',
   'git.notRepo': 'Not a git repo',
   'git.loading': 'Loading…',
+  'git.probeFailed': 'Couldn’t check the Git repository. Retrying automatically…',
   'git.binaryFile': 'Binary file',
   'git.noChanges': 'No changes',
   'git.diffTruncated': 'Diff truncated',

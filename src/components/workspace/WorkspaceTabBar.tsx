@@ -108,6 +108,11 @@ export function WorkspaceTabBar({
   const handleTabKeyDown = (event: KeyboardEvent<HTMLDivElement>, index: number) => {
     let nextIndex: number;
     switch (event.key) {
+      case 'Enter':
+      case ' ':
+        if (event.target !== event.currentTarget) return;
+        nextIndex = index;
+        break;
       case 'ArrowRight':
         nextIndex = (index + 1) % tabs.length;
         break;
@@ -167,7 +172,7 @@ export function WorkspaceTabBar({
               id={`workspace-tab-${tab.id}`}
               aria-selected={active}
               aria-controls={`workspace-panel-${tab.id}`}
-              tabIndex={active ? 0 : -1}
+              tabIndex={active || (activeTabId === null && index === 0) ? 0 : -1}
               onClick={() => controller.activateTab(tab.id)}
               onKeyDown={event => handleTabKeyDown(event, index)}
               className={cn(

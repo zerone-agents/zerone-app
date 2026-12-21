@@ -42,13 +42,14 @@ export function RightWorkspacePanel({
   const directory = resolveSessionDirectory(workingDirectory, workspaceDirectory);
   const diffsTab = savedTabs.find(tab => tab.kind === 'diffs');
   const reviewing = diffsTab?.id === savedActiveId;
-  const git = useWorkspaceGit(directory, open, reviewing);
+  const git = useWorkspaceGit(sessionId, directory, open, reviewing);
   const gitAvailable = git?.isRepo === true;
   // A restored tab must pass the same directory check as the launcher and + menu.
   const tabs = diffsTab && !gitAvailable ? savedTabs.filter(tab => tab.kind !== 'diffs') : savedTabs;
-  // Do not start a background terminal while a restored diffs tab is being checked.
-  const checkingDiffs = reviewing && !!directory && git === null;
-  const activeTab = checkingDiffs ? undefined : tabs.find(tab => tab.id === savedActiveId) ?? tabs[0];
+  const checkingDiffs = reviewing && !!directory && git?.isRepo == null;
+  // Filtering out diffs must never activate a background terminal. Only the
+  // controller picks a replacement after a confirmed non-repository closes it.
+  const activeTab = tabs.find(tab => tab.id === savedActiveId);
   const activeTabId = activeTab?.id ?? null;
   const [viewportWidth, setViewportWidth] = useState<number | null>(null);
   const [internalFullscreen, setInternalFullscreen] = useState(false);
@@ -172,11 +173,14 @@ export function RightWorkspacePanel({
 
       <div className="flex min-h-0 flex-1 flex-col">
         {checkingDiffs && (
-          <p role="status" className="p-3 text-sm text-muted-foreground">{t('git.loading')}</p>
+          <p role="status" className="p-3 text-sm text-muted-foreground">
+            {t(git?.isRepo === null ? 'git.probeFailed' : 'git.loading')}
+          </p>
         )}
-        {tabs.length === 0 && !checkingDiffs ? (
+        {!activeTab && !checkingDiffs && (
           <WorkspaceLauncher controller={controller} gitAvailable={gitAvailable} />
-        ) : tabs.map(tab => {
+        )}
+        {tabs.map(tab => {
           const active = tab.id === activeTabId;
           return (
             <div
