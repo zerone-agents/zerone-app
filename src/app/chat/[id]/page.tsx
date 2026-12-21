@@ -9,7 +9,6 @@ import type { TranslationKey } from '@/i18n';
 import type { Message, ChatSession, MessagesResponse } from '@/types';
 import { ChatView } from '@/components/chat/ChatView';
 import { ChatToolbar } from '@/components/chat/ChatToolbar';
-import { WindowControls } from '@/components/layout/WindowControls';
 import { SpinnerGap } from "@/components/ui/icon";
 import { usePanel } from '@/hooks/usePanel';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -256,11 +255,9 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
           enabled={!loading}
           renderHeader={trigger => sessionInfoLoaded && panelSessionId === id
             ? <ChatToolbar>{trigger}</ChatToolbar>
-            : <div data-chat-toolbar className="flex h-11 shrink-0 items-center gap-2 bg-background px-2"
+            : <div data-chat-toolbar className="flex h-11 shrink-0 items-center gap-2 bg-background pl-2 pr-[var(--workspace-controls-width,2.5rem)]"
                 style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
                 <div style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>{trigger}</div>
-                <div className="flex-1" />
-                <WindowControls />
               </div>}
         />
       </div>

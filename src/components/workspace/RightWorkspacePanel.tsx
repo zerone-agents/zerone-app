@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { WindowControls } from '@/components/layout/WindowControls';
 import { ResizeHandle } from '@/components/layout/ResizeHandle';
 import { WorkspaceTabBar } from './WorkspaceTabBar';
 import { WorkspaceLauncher } from './WorkspaceLauncher';
@@ -163,22 +162,13 @@ export function RightWorkspacePanel({
         position: overlay ? 'fixed' : undefined,
       }}
     >
-      <div className="flex shrink-0 items-center">
-        <div className="min-w-0 flex-1">
-          <WorkspaceTabBar
-            controller={controller}
-            visibleTabs={{ tabs, activeTabId }}
-            gitAvailable={gitAvailable}
-            fullscreen={isFullscreen}
-            onToggleFullscreen={() => setFullscreen(!isFullscreen)}
-            onCollapse={() => {
-              setFullscreen(false);
-              controller.closeWorkspace();
-            }}
-          />
-        </div>
-        {open ? <WindowControls /> : null}
-      </div>
+      <WorkspaceTabBar
+        controller={controller}
+        visibleTabs={{ tabs, activeTabId }}
+        gitAvailable={gitAvailable}
+        fullscreen={isFullscreen}
+        onToggleFullscreen={() => setFullscreen(!isFullscreen)}
+      />
 
       <div className="flex min-h-0 flex-1 flex-col">
         {checkingDiffs && (

@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
-import { ArrowsInSimple, ArrowsOutSimple, Plus, SidebarSimple, X } from '@/components/ui/icon';
+import { ArrowsInSimple, ArrowsOutSimple, Plus, X } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -27,7 +27,6 @@ interface WorkspaceTabBarProps {
   gitAvailable?: boolean;
   fullscreen?: boolean;
   onToggleFullscreen?: () => void;
-  onCollapse?: () => void;
 }
 
 export function WorkspaceTabBar({
@@ -36,7 +35,6 @@ export function WorkspaceTabBar({
   gitAvailable = false,
   fullscreen,
   onToggleFullscreen,
-  onCollapse,
 }: WorkspaceTabBarProps) {
   const { workingDirectory, chatListOpen } = usePanel();
   const [isMac] = useState(() => {
@@ -142,7 +140,7 @@ export function WorkspaceTabBar({
   return (
     <div
       data-workspace-tab-bar
-      className="flex h-11 min-w-0 shrink-0 items-center gap-1 border-b border-border/40 bg-sidebar/40 px-1.5 transition-[padding-left] duration-200 ease-out motion-reduce:transition-none"
+      className="flex h-11 min-w-0 shrink-0 items-center gap-1 border-b border-border/40 bg-sidebar/40 pl-1.5 pr-[var(--workspace-controls-width,2.5rem)] transition-[padding-left] duration-200 ease-out motion-reduce:transition-none"
       style={{ paddingLeft: collapsedControlsInset, WebkitAppRegion: 'drag' } as CSSProperties}
     >
       <div className="flex min-w-0 flex-1 self-stretch items-center">
@@ -241,17 +239,6 @@ export function WorkspaceTabBar({
           onClick={toggleFullscreen}
         >
           {fullscreen ? <ArrowsInSimple size={16} /> : <ArrowsOutSimple size={16} />}
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={t('workspace.collapse')}
-          aria-expanded={controller.state.open}
-          className="aria-expanded:bg-primary/10 aria-expanded:text-primary aria-expanded:hover:bg-primary/15 aria-expanded:hover:text-primary"
-          onClick={onCollapse ?? controller.closeWorkspace}
-        >
-          <SidebarSimple size={16} weight={controller.state.open ? 'duotone' : 'regular'} aria-hidden="true" />
         </Button>
       </div>
     </div>

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useSelectedLayoutSegment } from 'next/navigation';
 import { RightWorkspacePanel } from '@/components/workspace/RightWorkspacePanel';
+import { WorkspaceHeaderControls } from '@/components/workspace/WorkspaceHeaderControls';
 import { ConversationVisibilityProvider } from './conversation-visibility';
 import { WORKSPACE_LIMITS } from '@/lib/workspace/types';
 import { cn } from '@/lib/utils';
@@ -134,7 +135,7 @@ export function ChatSessionShell({ children }: { children: ReactNode }) {
     <div
       ref={shellRef}
       data-chat-session-shell
-      className="grid h-full min-h-0 rounded-xl overflow-hidden border border-border/30 bg-background"
+      className="relative grid h-full min-h-0 rounded-xl overflow-hidden border border-border/30 bg-background"
       style={{
         gridTemplateColumns,
         gridTemplateRows: 'auto minmax(0, 1fr)',
@@ -173,6 +174,7 @@ export function ChatSessionShell({ children }: { children: ReactNode }) {
           onGridContributionChange={handleWorkspaceWidthChange}
         />
       </div>
+      <WorkspaceHeaderControls sessionId={segment} onCollapse={() => handleWorkspaceFullscreenChange(false)} />
     </div>
   );
 }

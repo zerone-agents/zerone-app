@@ -14,6 +14,7 @@ interface TerminalMock {
 }
 
 interface SeedOptions {
+  platform?: 'darwin' | 'win32' | 'linux';
   width?: number;
   fileTreeWidth?: number;
   open?: boolean;
@@ -37,7 +38,7 @@ async function seedWorkspace(page: Page, options: SeedOptions = {}) {
     width: options.width ?? 640,
     fileTreeWidth: options.fileTreeWidth ?? WORKSPACE_LIMITS.defaultFileTreeWidth,
   };
-  await page.addInitScript(({ key, snapshot, rawSnapshot, terminalAvailable }) => {
+  await page.addInitScript(({ key, snapshot, rawSnapshot, terminalAvailable, platform }) => {
     if (localStorage.getItem(key) === null) {
       localStorage.setItem(key, rawSnapshot ?? JSON.stringify(snapshot));
     }
@@ -48,7 +49,7 @@ async function seedWorkspace(page: Page, options: SeedOptions = {}) {
     const mock: TerminalMock = { created: [], killed: [], writes: [], previews: [] };
     browserWindow.__terminalMock = mock;
     browserWindow.electronAPI = {
-      versions: { platform: 'linux' },
+      versions: { platform },
       terminal: {
         getCapabilities: async () => ({ available: terminalAvailable }),
         create: async ({ id }: { id: string }) => { mock.created.push(id); },
@@ -67,6 +68,7 @@ async function seedWorkspace(page: Page, options: SeedOptions = {}) {
     snapshot,
     rawSnapshot: options.rawSnapshot,
     terminalAvailable: options.terminalAvailable ?? false,
+    platform: options.platform ?? 'linux',
   });
 
   await page.route('**/api/settings/app', route => route.fulfill({
@@ -372,7 +374,7 @@ test.describe('Right workspace @workspace', () => {
     expect(searchBox!.y).toBeLessThan(inputBox!.y);
   });
 
-  test('keeps search in the right action group and hides the toolbar toggle while open', async ({ page }) => {
+  test('keeps search and export to the left of the persistent workspace toggle', async ({ page }) => {
     await createFileTab(page);
     await expect(page.locator('aside[aria-label="Right Workspace"]')).toHaveCSS('transition-property', /width/);
     const search = page.getByRole('button', { name: 'Search', exact: true });
@@ -397,7 +399,10 @@ test.describe('Right workspace @workspace', () => {
     await expectWorkspaceToggle(toolbarToggle, false);
     const toggleBox = await toolbarToggle.boundingBox();
     expect(toggleBox).not.toBeNull();
-    expect(exportBox!.x).toBeLessThan(toggleBox!.x);
+    await expect.poll(async () => {
+      const box = await exportButton.boundingBox();
+      return box!.x + box!.width;
+    }).toBeLessThanOrEqual(toggleBox!.x);
   });
 
   test('maximizes over the conversation and restores the normal layout', async ({ page }) => {
@@ -1170,6 +1175,48 @@ test.describe('Right workspace launcher shortcut @workspace', () => {
     await expect(workspace).toBeHidden();
   });
 });
+
+for (const platform of ['darwin', 'win32'] as const) {
+  test(`keeps the same workspace button visible and stationary on ${platform} @workspace`, async ({ page }) => {
+    if (platform === 'win32') await page.setViewportSize({ width: 680, height: 800 });
+    await seedWorkspace(page, { open: false, platform });
+    const controls = page.locator('[data-workspace-header-controls]');
+    const toggle = controls.getByRole('button').first();
+    await expect(controls.getByRole('button')).toHaveCount(platform === 'win32' ? 4 : 1);
+    await expect(toggle).toHaveAccessibleName('Right Workspace');
+    await expect(toggle).toBeEnabled();
+    const exportButton = page.getByRole('button', { name: 'Export conversation', exact: true });
+    await expect(exportButton).toBeVisible();
+    const toggleLeft = (await toggle.boundingBox())!.x;
+    await expect.poll(async () => {
+      const box = await exportButton.boundingBox();
+      return box!.x + box!.width;
+    }).toBeLessThanOrEqual(toggleLeft);
+    const stable = await toggle.evaluate(async button => {
+      if (!(button instanceof HTMLButtonElement)) throw new Error('Missing workspace toggle');
+      button.focus();
+      const { x, y, width, height } = button.getBoundingClientRect();
+      for (const expanded of [true, false]) {
+        button.click();
+        const start = performance.now();
+        do {
+          await new Promise(requestAnimationFrame);
+          const rect = button.getBoundingClientRect();
+          if (!button.isConnected || document.activeElement !== button
+            || rect.x !== x || rect.y !== y || rect.width !== width || rect.height !== height
+            || !button.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+            || document.elementFromPoint(x + width / 2, y + height / 2)?.closest('button') !== button) return false;
+        } while (performance.now() - start < 250);
+        if (button.getAttribute('aria-expanded') !== String(expanded)) return false;
+        const actions = document.querySelector('[data-workspace-tab-actions]');
+        if (expanded && actions && actions.getBoundingClientRect().right > x) return false;
+      }
+      return true;
+    });
+    expect(stable).toBe(true);
+    await expect(toggle).toBeFocused();
+  });
+}
 
 test.describe('Right workspace responsive file tree @workspace', () => {
   test('keeps the tree within 60% during an outer drag without losing its preferred width', async ({ page }) => {
