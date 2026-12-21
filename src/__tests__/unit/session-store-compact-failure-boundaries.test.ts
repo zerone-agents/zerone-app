@@ -85,4 +85,5 @@ test('rollback of a steering turn cannot move its failed compaction into earlier
   await rollbackAppMessage(session.id, before[2].sources[0]);
   const after = (await readAppHistory(db, session.id))!.messages;
   assert.equal(after[1].content, 'Retained answer', 'a different turn in the same generation is not a valid fallback owner');
+  assert.equal(after.length, 2, 'the withdrawn failure must not reappear as a standalone card');
 });

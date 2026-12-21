@@ -78,9 +78,9 @@ export function readAppHistorySnapshot(db:Database.Database,appId:string,options
     const sid=state?.session_id,bid=state?.current_branch_id;
     if(!sid||!bid) return {messages:readSessionEvents(db,appId),hasMore:false};
     const revision=state.transcript_revision;
-    const {groups,timestamps,inlineSummaryIds}=indexHistoryPage(db,sid,bid);
+    const {groups,timestamps,inlineSummaryIds,branchRecords}=indexHistoryPage(db,sid,bid);
     type Entry={group:(typeof groups)[number];created_at:string}|{event:Message;created_at:string};
-    const events=groupRuntimeEvents(db,appId,sid,groups,timestamps,readSessionEventEntries(db,appId));
+    const events=groupRuntimeEvents(db,appId,sid,groups,timestamps,readSessionEventEntries(db,appId),branchRecords);
     const entries:Entry[]=groups.map(group=>({group,created_at:[timestamps.get(group.sources[0].recordId)!,...(events.inline.get(group)??[]).map(event=>event.created_at)].sort()[0]}));
     for(const event of events.standalone) {
       const index=entries.findIndex(entry=>entry.created_at>event.created_at);
