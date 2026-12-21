@@ -1,7 +1,11 @@
 Zerone
 ===
 
-**自闭环、本地优先的桌面 Agent 平台** -- 基于 open-agent-sdk 在应用内运行 Agent Loop，提供多 Provider、MCP 扩展、自定义技能、跨平台 Bridge，以及持久化记忆。
+[![CI](https://github.com/zerone-agents/zerone-app/actions/workflows/ci.yml/badge.svg)](https://github.com/zerone-agents/zerone-app/actions/workflows/ci.yml)
+[![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/zerone-agents/zerone-app)](https://github.com/zerone-agents/zerone-app/releases)
+
+**开源、自闭环、本地优先的桌面 Agent 平台** -- 基于 open-agent-sdk 在应用内运行 Agent Loop，提供多 Provider、MCP 扩展、自定义技能、跨平台 Bridge，以及持久化记忆。
 
 [English](./README.md)
 
@@ -29,22 +33,22 @@ Zerone
 
 ### 路径 A：下载发布版（大多数用户）
 
-1. 从 [Releases](https://github.com/zerone-agent/zerone-app/releases) 页面下载对应平台的安装包
+1. 从 [Releases](https://github.com/zerone-agents/zerone-app/releases) 页面下载对应平台的安装包
 2. 启动 Zerone
 3. 前往 **设置 > Providers** 添加 Provider 与 API 凭证
 
 ### 路径 B：源码构建（开发者）
 
-| 前置条件 | 最低版本 |
+| 前置条件 | 版本 |
 |---|---|
-| Node.js | 18+ |
-| npm | 9+（Node 18 自带） |
+| Node.js | 24（与 CI 一致） |
+| npm | 10+ |
 
 > **Windows 原生构建说明：** `npm run electron:dev` / `electron:build` 会通过 node-gyp 编译受限文件预览原生模块（`native/preview-win32.c`），需要 Visual Studio 2022（Community 即可）或独立的 Build Tools，并勾选 **“使用 C++ 的桌面开发”** 工作负载（MSVC v143 + Windows SDK）。缺少该工作负载时构建会快速失败并给出此提示。
 
 ```bash
-git clone https://github.com/zerone-agent/zerone-app.git
-cd Zerone
+git clone https://github.com/zerone-agents/zerone-app.git
+cd zerone-app
 npm install
 npm run dev              # 浏览器模式，访问 http://localhost:3000
 # -- 或者 --
@@ -108,7 +112,7 @@ npm run electron:dev     # 完整桌面应用
 | Windows | .exe (NSIS) | x64 + arm64 |
 | Linux（暂不支持） | .AppImage / .deb / .rpm | x64 + arm64 |
 
-从 [Releases](https://github.com/zerone-agent/zerone-app/releases) 页面下载。Electron 45 要求 macOS 13（Ventura）或更高版本，不再支持 macOS 12。Linux 目前不在承诺支持范围内，且 Linux 自启动不可用。
+从 [Releases](https://github.com/zerone-agents/zerone-app/releases) 页面下载。Electron 45 要求 macOS 13（Ventura）或更高版本，不再支持 macOS 12。Linux 目前不在承诺支持范围内，且 Linux 自启动不可用。
 
 macOS 构建已使用 Developer ID 证书签名，但未进行公证（notarize），因此 Gatekeeper 在首次启动时仍可能弹出提示。Windows 和 Linux 构建未签名。
 
@@ -178,8 +182,8 @@ Zerone 将权威记忆记录保存在本地 SQLite 数据库中。`~/.zerone/mem
 
 ## 社区
 
-- [GitHub Issues](https://github.com/zerone-agent/zerone-app/issues) -- Bug 反馈和功能建议
-- [GitHub Discussions](https://github.com/zerone-agent/zerone-app/discussions) -- 提问和讨论
+- [GitHub Issues](https://github.com/zerone-agents/zerone-app/issues) -- Bug 反馈和功能建议
+- [GitHub Discussions](https://github.com/zerone-agents/zerone-app/discussions) -- 提问和讨论
 
 ---
 
@@ -200,15 +204,15 @@ npm run dev                    # Next.js 开发服务器（浏览器）
 npm run electron:dev           # 完整 Electron 应用（开发模式）
 npm run build                  # 生产构建
 npm run electron:build         # 构建 Electron 可分发包
-npm run electron:pack:mac      # macOS DMG（arm64 + x64），默认 zerone-cloud
-npm run electron:pack:win      # Windows NSIS 安装包，默认 zerone-cloud
-npm run electron:pack:linux    # Linux AppImage、deb、rpm，默认 zerone-cloud
+npm run electron:pack:mac      # macOS DMG（arm64 + x64）
+npm run electron:pack:win      # Windows NSIS 安装包
+npm run electron:pack:linux    # Linux AppImage、deb、rpm
 ```
 
-每个安装包使用 `config/deployments/<id>.yaml` 中的一套部署配置；未指定时使用 `zerone-cloud`。例如，构建心愈 builtin 登录版本：
+每个安装包使用 `config/deployments/<id>.yaml` 中的一套部署配置；未指定 `--deployment` 时使用仓库默认配置。若要使用指定的部署配置：
 
 ```bash
-npm run electron:pack:mac -- --deployment private-ayu
+npm run electron:pack:mac -- --deployment <id>
 ```
 
 **说明：**
@@ -216,6 +220,12 @@ npm run electron:pack:mac -- --deployment private-ayu
 - 聊天数据存储在 `~/.zerone/zerone.db`（开发模式：`./data/`）
 - SQLite 使用 WAL 模式，并发读取性能优秀
 </details>
+
+---
+
+## 安全
+
+请通过 [GitHub Security Advisories](https://github.com/zerone-agents/zerone-app/security/advisories/new) 私下报告安全漏洞。请勿为可利用的漏洞创建公开 Issue。
 
 ---
 

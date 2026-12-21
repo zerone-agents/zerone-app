@@ -1,7 +1,11 @@
 Zerone
 ===
 
-A self-contained, local-first desktop AI agent platform. Zerone runs its Agent Loop through open-agent-sdk, with multi-provider support, MCP extensions, custom skills, cross-platform bridge, and persistent global and workspace memory.
+[![CI](https://github.com/zerone-agents/zerone-app/actions/workflows/ci.yml/badge.svg)](https://github.com/zerone-agents/zerone-app/actions/workflows/ci.yml)
+[![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/zerone-agents/zerone-app)](https://github.com/zerone-agents/zerone-app/releases)
+
+An open-source, self-contained, local-first desktop AI agent platform. Zerone runs its Agent Loop through open-agent-sdk, with multi-provider support, MCP extensions, custom skills, cross-platform bridge, and persistent global and workspace memory.
 
 [中文文档](./README_CN.md)
 
@@ -25,7 +29,7 @@ A self-contained, local-first desktop AI agent platform. Zerone runs its Agent L
 
 ### Download a release
 
-1. Download the installer from [Releases](https://github.com/zerone-agent/zerone-app/releases)
+1. Download the installer from [Releases](https://github.com/zerone-agents/zerone-app/releases)
 2. Launch Zerone
 3. Add a provider and its API credentials in **Settings > Providers**
 
@@ -33,13 +37,14 @@ A self-contained, local-first desktop AI agent platform. Zerone runs its Agent L
 
 | Prerequisite | Version |
 |---|---|
-| Node.js | 18+ |
+| Node.js | 24 (matches CI) |
+| npm | 10+ |
 
 > **Windows native builds:** `npm run electron:dev` / `electron:build` compile the scoped file preview module (`native/preview-win32.c`) via node-gyp. This requires Visual Studio 2022 (Community is fine) or the standalone Build Tools with the **Desktop development with C++** workload (MSVC v143 + Windows SDK). The build fails fast with this guidance when the workload is missing.
 
 ```bash
-git clone https://github.com/zerone-agent/zerone-app.git
-cd Zerone
+git clone https://github.com/zerone-agents/zerone-app.git
+cd zerone-app
 npm install
 npm run dev              # browser at http://localhost:3000
 npm run electron:dev     # full desktop app
@@ -102,7 +107,7 @@ npm run electron:dev     # full desktop app
 | Windows | .exe (NSIS) | x64 + arm64 |
 | Linux (not currently supported) | .AppImage / .deb / .rpm | x64 + arm64 |
 
-Download from [Releases](https://github.com/zerone-agent/zerone-app/releases). Electron 45 requires macOS 13 (Ventura) or newer; macOS 12 is no longer supported. Linux packages are not currently a committed support target, and Linux auto-start is unavailable.
+Download from [Releases](https://github.com/zerone-agents/zerone-app/releases). Electron 45 requires macOS 13 (Ventura) or newer; macOS 12 is no longer supported. Linux packages are not currently a committed support target, and Linux auto-start is unavailable.
 
 <details>
 <summary>macOS: Gatekeeper warning</summary>
@@ -164,8 +169,8 @@ Each Bridge channel (Telegram, Feishu, Discord, or QQ) requires its own bot toke
 
 ## Community
 
-- [GitHub Issues](https://github.com/zerone-agent/zerone-app/issues) — bug reports and feature requests
-- [GitHub Discussions](https://github.com/zerone-agent/zerone-app/discussions) — questions and discussion
+- [GitHub Issues](https://github.com/zerone-agents/zerone-app/issues) — bug reports and feature requests
+- [GitHub Discussions](https://github.com/zerone-agents/zerone-app/discussions) — questions and discussion
 
 ---
 
@@ -182,18 +187,24 @@ npm run electron:dev           # Full Electron app
 npm run build                  # Production build
 npm run test                   # typecheck + unit tests
 npm run lint                   # ESLint
-npm run electron:pack:mac      # macOS DMG; defaults to zerone-cloud
-npm run electron:pack:win      # Windows NSIS; defaults to zerone-cloud
-npm run electron:pack:linux    # Linux AppImage/deb/rpm; defaults to zerone-cloud
+npm run electron:pack:mac      # macOS DMG
+npm run electron:pack:win      # Windows NSIS
+npm run electron:pack:linux    # Linux AppImage/deb/rpm
 ```
 
-Each package uses one `config/deployments/<id>.yaml` deployment; omitting the option selects `zerone-cloud`. For example, to build the private Ayu deployment with builtin login:
+Each package uses one `config/deployments/<id>.yaml` deployment. Omitting `--deployment` uses the repository's default deployment. To build with a specific deployment config:
 
 ```bash
-npm run electron:pack:mac -- --deployment private-ayu
+npm run electron:pack:mac -- --deployment <id>
 ```
 
 Data stored in `~/.zerone/` (SQLite, WAL mode). All data stays on your machine.
+
+---
+
+## Security
+
+Please report security vulnerabilities privately through [GitHub Security Advisories](https://github.com/zerone-agents/zerone-app/security/advisories/new). Do not open a public issue for an exploitable vulnerability.
 
 ---
 
