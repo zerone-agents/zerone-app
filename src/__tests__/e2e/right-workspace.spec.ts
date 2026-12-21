@@ -863,6 +863,7 @@ test.describe('Right workspace @workspace', () => {
     const header = page.locator('[role="tabpanel"]:visible [data-preview-header]');
     const folder = header.getByRole('button', { name: 'repo', exact: true });
     await expect(folder).toBeVisible();
+    await expect(folder).toHaveCSS('padding', '6px 8px');
     await expect(page.locator('[data-file-tree]').getByText('repo', { exact: true })).toHaveCount(0);
 
     await folder.click();
@@ -883,7 +884,9 @@ test.describe('Right workspace @workspace', () => {
 
     const emptyHeader = page.locator('[data-file-empty-header]');
     await expect(emptyHeader).toBeVisible();
-    await expect(emptyHeader.getByRole('button', { name: 'repo', exact: true })).toBeVisible();
+    const folder = emptyHeader.getByRole('button', { name: 'repo', exact: true });
+    await expect(folder).toBeVisible();
+    await expect(folder).toHaveCSS('padding', '6px 8px');
     await expectTreeToggle(emptyHeader.getByRole('button', { name: 'Hide file tree' }), true);
 
     await page.getByRole('treeitem', { name: /alpha\.txt/ }).click();

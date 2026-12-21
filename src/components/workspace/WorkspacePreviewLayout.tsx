@@ -115,7 +115,7 @@ export function WorkspacePreviewLayout({
               size="sm"
               onClick={handleOpenDirectory}
               title={directory}
-              className="h-auto min-w-0 max-w-64 justify-start gap-1.5 px-1 py-0.5 text-[13px] font-medium text-primary/80 hover:bg-primary/5"
+              className="h-auto min-w-0 max-w-64 justify-start gap-1.5 px-2 py-1.5 has-[>svg]:px-2 text-[13px] font-medium text-primary/80 hover:bg-primary/5"
             >
               <FolderOpen size={14} className="shrink-0" />
               <span className="truncate font-mono">{directoryLabel}</span>
