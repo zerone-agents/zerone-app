@@ -10,19 +10,26 @@ import type { GitStatusResponse, GitChangedFile, ErrorResponse, GitCommit } from
 const MAX_LINE_COUNT_BYTES = 1024 * 1024;
 const run = promisify(execFile);
 
-// Git can report "not a git repository" when it cannot traverse .git.
-// Only check for access errors on that negative path, including for nested projects.
-async function gitMetadataBlocked(dir: string) {
+// Git can report "not a git repository" even with a readable HEAD if it cannot
+// traverse objects or refs. A .git directory or worktree file contradicts that
+// diagnosis, so only confirm it when every ancestor is known to lack a marker.
+async function resolveNegativeProbe(dir: string): Promise<false | undefined> {
+  let current: string;
+  try {
+    current = await fs.promises.realpath(dir);
+  } catch {
+    return undefined;
+  }
   for (;;) {
     try {
-      await fs.promises.access(path.join(dir, '.git', 'HEAD'), fs.constants.R_OK);
-      return false;
+      await fs.promises.lstat(path.join(current, '.git'));
+      return undefined;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return true;
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return undefined;
     }
-    const parent = path.dirname(dir);
-    if (parent === dir) return false;
-    dir = parent;
+    const parent = path.dirname(current);
+    if (parent === current) return false;
+    current = parent;
   }
 }
 
@@ -39,7 +46,7 @@ async function probeWorktree(dir: string): Promise<boolean | undefined> {
     // Exit 128 alone can also mean an ownership or configuration error.
     const { code, stderr } = error as ExecFileException;
     if (code === 128 && stderr?.startsWith('fatal: not a git repository (')) {
-      return await gitMetadataBlocked(dir) ? undefined : false;
+      return resolveNegativeProbe(dir);
     }
   }
   return undefined;

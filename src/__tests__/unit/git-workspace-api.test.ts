@@ -35,11 +35,24 @@ function request(route: string, dir: string, params: Record<string, string> = {}
   return new NextRequest(`http://localhost/api/git/${route}?${new URLSearchParams({ dir, ...params })}`);
 }
 
+async function assertRepositoryStatus(dir: string, expected: boolean | 'unavailable') {
+  for (const probe of [true, false]) {
+    const response = await getStatus(request('status', dir, probe ? { probe: '1' } : {}));
+    assert.equal(response.status, expected === 'unavailable' ? 503 : 200, `${probe ? 'probe' : 'status'} in ${dir}`);
+    const body = await response.json();
+    if (expected === 'unavailable') {
+      assert.ok(body.error);
+      assert.ok(!('isRepo' in body));
+    } else {
+      assert.equal(body.isRepo, expected);
+    }
+  }
+}
+
 test('probe distinguishes a non-repository from a new worktree without requiring commits or changes', async t => {
   const { root, dir, git } = repository(t);
   const probe = async (cwd: string) => (await getStatus(request('status', cwd, { probe: '1' }))).json();
-  assert.deepEqual(await probe(dir), { isRepo: false });
-  assert.equal((await (await getStatus(request('status', dir))).json()).isRepo, false);
+  await assertRepositoryStatus(dir, false);
   assert.deepEqual(await probe(path.join(root, 'missing')), { isRepo: false });
   git('init', '-q');
   assert.deepEqual(await probe(root), { isRepo: true });
@@ -48,63 +61,65 @@ test('probe distinguishes a non-repository from a new worktree without requiring
   assert.equal(status.isRepo, true);
   assert.deepEqual(status.changedFiles, []);
   fs.rmdirSync(dir);
-  assert.deepEqual(await probe(dir), { isRepo: false });
-  assert.equal((await (await getStatus(request('status', dir))).json()).isRepo, false);
+  await assertRepositoryStatus(dir, false);
+});
+
+test('a linked subdirectory distinguishes incomplete metadata from a removed repository', async t => {
+  const { root, dir, git } = repository(t);
+  git('init', '-q');
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-workspace-link-'));
+  t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
+  const link = path.join(outside, 'project');
+  fs.symlinkSync(dir, link, process.platform === 'win32' ? 'junction' : 'dir');
+  await assertRepositoryStatus(link, true);
+
+  const metadata = path.join(root, '.git');
+  fs.renameSync(path.join(metadata, 'objects'), path.join(metadata, 'objects.offline'));
+  await assertRepositoryStatus(link, 'unavailable');
+  fs.renameSync(metadata, path.join(root, 'former-metadata'));
+  await assertRepositoryStatus(link, false);
 });
 
 test('probe and full status report temporary Git failures without declaring the workspace non-Git', async t => {
   const { root, dir, git } = repository(t);
   git('init', '-q');
-  const check = async (expected: 200 | 503) => {
-    for (const probe of [true, false]) {
-      const response = await getStatus(request('status', dir, probe ? { probe: '1' } : {}));
-      assert.equal(response.status, expected);
-      const body = await response.json();
-      if (expected === 200) assert.equal(body.isRepo, true);
-      else {
-        assert.ok(body.error);
-        assert.ok(!('isRepo' in body));
-      }
-    }
-  };
-  await check(200);
+  await assertRepositoryStatus(dir, true);
   const originalPath = process.env.PATH;
   assert.ok(originalPath);
   try {
     process.env.PATH = dir;
-    await check(503);
+    await assertRepositoryStatus(dir, 'unavailable');
   } finally {
     process.env.PATH = originalPath;
   }
-  await check(200);
+  await assertRepositoryStatus(dir, true);
 
   // Git can also exit 128 for errors unrelated to repository detection.
   fs.writeFileSync(path.join(root, '.git', 'config'), '[invalid');
-  await check(503);
+  await assertRepositoryStatus(dir, 'unavailable');
 });
 
-test('inaccessible Git metadata is a temporary error in both the root and a subdirectory', {
-  skip: process.platform === 'win32' || process.getuid?.() === 0,
-}, async t => {
-  const { root, dir, git } = repository(t);
-  git('init', '-q');
-  const metadata = path.join(root, '.git');
-  const mode = fs.statSync(metadata).mode;
-  try {
-    fs.chmodSync(metadata, 0);
-    for (const cwd of [root, dir]) {
-      for (const probe of [true, false]) {
-        const response = await getStatus(request('status', cwd, probe ? { probe: '1' } : {}));
-        assert.equal(response.status, 503);
-        assert.ok(!('isRepo' in await response.json()));
-      }
+for (const target of ['.git', '.git/objects', '.git/refs']) {
+  test(`inaccessible ${target} is temporary in both the repository root and a subdirectory`, {
+    skip: process.platform === 'win32' || process.getuid?.() === 0,
+  }, async t => {
+    const { root, dir, git, commit } = repository(t);
+    git('init', '-q');
+    fs.writeFileSync(path.join(dir, 'file.txt'), 'tracked\n');
+    commit('initial');
+    const metadata = path.join(root, target);
+    const mode = fs.statSync(metadata).mode;
+    for (const cwd of [root, dir]) await assertRepositoryStatus(cwd, true);
+    try {
+      fs.chmodSync(metadata, mode & ~0o111);
+      if (target !== '.git') fs.accessSync(path.join(root, '.git', 'HEAD'), fs.constants.R_OK);
+      for (const cwd of [root, dir]) await assertRepositoryStatus(cwd, 'unavailable');
+    } finally {
+      fs.chmodSync(metadata, mode);
     }
-  } finally {
-    fs.chmodSync(metadata, mode);
-  }
-  const restored = await getStatus(request('status', dir, { probe: '1' }));
-  assert.deepEqual(await restored.json(), { isRepo: true });
-});
+    for (const cwd of [root, dir]) await assertRepositoryStatus(cwd, true);
+  });
+}
 
 test('full status does not report a clean tree when the repository exists but its index is unreadable', async t => {
   const { root, dir, git } = repository(t);
