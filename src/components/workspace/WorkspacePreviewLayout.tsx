@@ -43,7 +43,8 @@ export function WorkspacePreviewLayout({
   const treeLimit = Math.floor(maxWidth * WORKSPACE_LIMITS.maxFileTreeWidthRatio);
   const clampTreeWidth = (width: number) =>
     Math.min(treeLimit, Math.max(WORKSPACE_LIMITS.minFileTreeWidth, width));
-  const treeWidth = clampTreeWidth(controller.state.fileTreeWidth);
+  // During an outer drag the live width is owned by the grid, not React.
+  const treeWidth = resizing ? controller.state.fileTreeWidth : clampTreeWidth(controller.state.fileTreeWidth);
   // Let flexbox size the preview on pointer moves. Only commit the workspace
   // snapshot on release, and keep the raw width so reversing at a limit tracks the pointer.
   const startTreeResize = () => {
@@ -171,6 +172,7 @@ export function WorkspacePreviewLayout({
             className={`flex h-full min-h-0 shrink-0 flex-col overflow-hidden bg-background ${treeVisible ? 'border-l border-border/40' : ''} ${spanHeader ? 'pt-11' : ''} ${!resizing && !treeResizing ? 'transition-[width,opacity] duration-200 ease-out motion-reduce:transition-none' : ''}`}
             style={{
               width: treeVisible ? treeWidth : 0,
+              maxWidth: resizing ? `max(${WORKSPACE_LIMITS.minFileTreeWidth}px, ${WORKSPACE_LIMITS.maxFileTreeWidthRatio * 100}%)` : undefined,
               opacity: treeVisible ? 1 : 0,
             }}
           >

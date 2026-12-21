@@ -1,5 +1,6 @@
 'use client';
 
+import { useMemo } from 'react';
 import { SessionGitPanel } from '@/components/chat/SessionGitPanel';
 import type { RightWorkspaceController } from '@/hooks/useRightWorkspace';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -25,6 +26,20 @@ export function DiffsWorkspaceTab({
   const { t } = useTranslation();
   const { currentPath } = tab.state;
   const selection = currentPath && relativeLocalPath(currentPath, directory) !== currentPath ? tab.state : null;
+  const { selectFile } = controller;
+  // Starting or finishing a resize does not change the Git rows.
+  const tree = useMemo(() => status && (
+    <SessionGitPanel
+      directory={directory}
+      status={status}
+      selection={selection}
+      onOpenFile={(path, mode, revision = null) => {
+        selectFile(tab.id, selection?.currentPath === path && selection.revision === revision
+          ? null
+          : createFileSelection(path, mode, revision));
+      }}
+    />
+  ), [directory, selectFile, selection, status, tab.id]);
 
   return (
     <WorkspacePreviewLayout
@@ -37,18 +52,7 @@ export function DiffsWorkspaceTab({
       baseDir={directory}
       onOpenFile={path => controller.createTab('file', { file: { currentPath: path } })}
     >
-      {status ? (
-        <SessionGitPanel
-          directory={directory}
-          status={status}
-          selection={selection}
-          onOpenFile={(path, mode, revision = null) => {
-            controller.selectFile(tab.id, selection?.currentPath === path && selection.revision === revision
-              ? null
-              : createFileSelection(path, mode, revision));
-          }}
-        />
-      ) : (
+      {tree ?? (
         <p role="status" className="p-3 text-sm text-muted-foreground">{t('git.loading')}</p>
       )}
     </WorkspacePreviewLayout>

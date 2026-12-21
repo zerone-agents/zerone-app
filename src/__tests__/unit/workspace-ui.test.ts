@@ -551,7 +551,7 @@ test('workspace resize separator provides a full-height pointer hit area', async
   const separator = root.root.findByProps({ role: 'separator' });
 
   assert.match(aside.props.className, /(?:^| )relative(?: |$)/);
-  assert.equal(separator.props.className, 'absolute inset-y-0 left-0 flex');
+  assert.equal(separator.props.className, 'absolute inset-y-0 left-0 z-40 flex');
   assert.equal(separator.findAll(node => node.type === 'div' && typeof node.props.onPointerDown === 'function').length, 1);
 });
 

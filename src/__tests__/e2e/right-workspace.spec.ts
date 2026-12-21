@@ -753,21 +753,29 @@ test.describe('Right workspace @workspace', () => {
     const previewPanel = page.locator('[role="tabpanel"]:visible [data-preview-panel]');
     const workspace = page.locator('aside[aria-label="Right Workspace"]');
     const separator = page.getByRole('separator', { name: 'Resize workspace', exact: true });
+    await expect(workspace).toHaveCSS('width', '640px');
     const before = await actions.boundingBox();
-    const separatorBox = await separator.boundingBox();
+    const separatorBox = await separator.locator('.cursor-col-resize').boundingBox();
     expect(before).not.toBeNull();
     expect(separatorBox).not.toBeNull();
 
-    const y = separatorBox!.y + separatorBox!.height / 2;
-    await page.mouse.move(separatorBox!.x + separatorBox!.width / 2, y);
+    // The preview header must not cover this portion of the separator.
+    const y = before!.y + before!.height / 2;
+    const x = separatorBox!.x + separatorBox!.width / 2;
+    const savedWidth = () => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '{}').width, WORKSPACE_KEY);
+    await page.mouse.move(x, y);
     await page.mouse.down();
-    await page.mouse.move(separatorBox!.x - 80, y, { steps: 10 });
+    await page.mouse.move(x - 40, y, { steps: 10 });
+    await expect(workspace).toHaveCSS('width', '680px');
+    await expect(separator).toHaveAttribute('aria-valuenow', '680');
+    expect(await savedWidth()).toBe(640);
     const during = await actions.boundingBox();
     expect(during).not.toBeNull();
     expect(Math.abs((during!.x + during!.width) - (before!.x + before!.width))).toBeLessThanOrEqual(2);
     expect(await workspace.evaluate(element => getComputedStyle(element).transitionDuration)).toBe('0s');
     expect(await previewPanel.evaluate(element => getComputedStyle(element).transitionDuration)).toBe('0s');
     await page.mouse.up();
+    await expect.poll(savedWidth).toBe(680);
 
     const after = await actions.boundingBox();
     expect(after).not.toBeNull();
@@ -1164,6 +1172,34 @@ test.describe('Right workspace launcher shortcut @workspace', () => {
 });
 
 test.describe('Right workspace responsive file tree @workspace', () => {
+  test('keeps the tree within 60% during an outer drag without losing its preferred width', async ({ page }) => {
+    await page.setViewportSize({ width: 1500, height: 800 });
+    await seedWorkspace(page, { width: 800, fileTreeWidth: 520 });
+    await createFileTab(page);
+    const workspace = page.locator('aside[aria-label="Right Workspace"]');
+    const column = visiblePanel(page).locator('[data-file-tree-column]');
+    await expect(workspace).toHaveCSS('width', '800px');
+    const handle = page.getByRole('separator', { name: 'Resize workspace' }).locator('.cursor-col-resize');
+    const grip = await handle.boundingBox();
+    if (!grip) throw new Error('Missing workspace resize handle');
+    const x = grip.x + grip.width / 2;
+    const y = grip.y + grip.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 600, y);
+    await expect(workspace).toHaveCSS('width', '320px');
+    await expect(column).toHaveCSS('width', '192px');
+    await page.mouse.move(x - 100, y);
+    await expect(workspace).toHaveCSS('width', '900px');
+    await expect(column).toHaveCSS('width', '520px');
+    await page.mouse.move(x + 200, y);
+    await expect(workspace).toHaveCSS('width', '600px');
+    expect(Math.abs((await column.boundingBox())!.width - 360)).toBeLessThanOrEqual(1);
+    await page.mouse.up();
+    await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '{}'), WORKSPACE_KEY))
+      .toMatchObject({ width: 600, fileTreeWidth: 520 });
+  });
+
   test('fits both trees at 192px in the smallest workspace and restores their 220px default', async ({ page }) => {
     await seedWorkspace(page, { width: 320 });
     await createFileTab(page);

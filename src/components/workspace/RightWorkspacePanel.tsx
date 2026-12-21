@@ -55,6 +55,8 @@ export function RightWorkspacePanel({
   const [internalFullscreen, setInternalFullscreen] = useState(false);
   const [resizing, setResizing] = useState(false);
   const panelRef = useRef<HTMLElement>(null);
+  const separatorRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<{ sessionId: string; initialWidth: number; rawWidth: number } | null>(null);
   const isFullscreen = fullscreen ?? internalFullscreen;
   const setFullscreen = (value: boolean) => {
     if (onFullscreenChange) onFullscreenChange(value);
@@ -103,12 +105,35 @@ export function RightWorkspacePanel({
     return () => observer.disconnect();
   }, [onGridContributionChange, overlay, isFullscreen]);
 
-  const setClampedWidth = (width: number) => {
-    controller.setWidth(Math.min(maxWidth, Math.max(WORKSPACE_LIMITS.minWidth, width)));
+  const clampWidth = (width: number) => Math.min(maxWidth, Math.max(WORKSPACE_LIMITS.minWidth, width));
+
+  // The grid follows the aside's width directly. Updating the controller on
+  // every move would also render the chat and save a session snapshot.
+  const startResize = () => {
+    dragRef.current = { sessionId: controller.sessionId, initialWidth: normalWidth, rawWidth: normalWidth };
+    setResizing(true);
   };
 
   const handleResize = (delta: number) => {
-    setClampedWidth(controller.state.width - delta);
+    const drag = dragRef.current;
+    if (!drag || !panelRef.current || !open || overlay || isFullscreen || drag.sessionId !== controller.sessionId) return;
+    drag.rawWidth -= delta;
+    const width = clampWidth(drag.rawWidth);
+    panelRef.current.style.width = `${width}px`;
+    separatorRef.current?.setAttribute('aria-valuenow', String(Math.round(width)));
+  };
+
+  const endResize = () => {
+    const drag = dragRef.current;
+    dragRef.current = null;
+    setResizing(false);
+    if (!drag || !open || overlay || isFullscreen || drag.sessionId !== controller.sessionId) {
+      if (panelRef.current) panelRef.current.style.width = `${open ? displayWidth : 0}px`;
+      separatorRef.current?.setAttribute('aria-valuenow', String(Math.round(normalWidth)));
+      return;
+    }
+    const width = clampWidth(drag.rawWidth);
+    if (width !== drag.initialWidth) controller.setWidth(width);
   };
 
   const handleResizeKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -116,7 +141,7 @@ export function RightWorkspacePanel({
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     event.preventDefault();
     const direction = event.key === 'ArrowLeft' ? 1 : -1;
-    setClampedWidth(controller.state.width + direction * KEYBOARD_RESIZE_STEP);
+    controller.setWidth(clampWidth(normalWidth + direction * KEYBOARD_RESIZE_STEP));
   };
 
   return (
@@ -193,6 +218,7 @@ export function RightWorkspacePanel({
       <WorkspaceSharedPanels active={activeTab} />
 
       <div
+        ref={separatorRef}
         role="separator"
         aria-orientation="vertical"
         aria-label={t('workspace.resize')}
@@ -200,15 +226,15 @@ export function RightWorkspacePanel({
         aria-valuemax={Math.round(maxWidth)}
         aria-valuenow={Math.round(normalWidth)}
         tabIndex={open && !isFullscreen && !overlay ? 0 : -1}
-        className="absolute inset-y-0 left-0 flex"
+        className="absolute inset-y-0 left-0 z-40 flex"
         onKeyDown={handleResizeKeyDown}
         hidden={isFullscreen || overlay}
       >
         <ResizeHandle
           side="left"
           onResize={handleResize}
-          onResizeStart={() => setResizing(true)}
-          onResizeEnd={() => setResizing(false)}
+          onResizeStart={startResize}
+          onResizeEnd={endResize}
         />
       </div>
     </aside>
