@@ -944,6 +944,64 @@ test('plus creates a second file Tab and keeps both mounted', async ({ page }) =
     await expect(empty).toBeVisible();
   });
 
+  test('expands hidden lines independently above, between and below changes, per revision', async ({ page }) => {
+    await page.route('**/api/git/diff?*', route => {
+      const revision = new URL(route.request().url()).searchParams.has('commit') ? 'commit' : 'working';
+      const tail = revision === 'commit' ? [...Array.from({ length: 20 }, (_, i) => `tail ${i + 1}`), 'last'] : ['last'];
+      return route.fulfill({ json: {
+        path: 'alpha.txt', status: 'M', additions: 3, deletions: 2, binary: false, truncated: false,
+        diff: '@@ -3 +3,2 @@\n-old\n+updated\n+added\n@@ -65 +66 @@\n-later\n+changed\n',
+        context: [
+          { before: { oldStart: 1, newStart: 1, lines: [`${revision} first`, ''] } },
+          {
+            before: { oldStart: 4, newStart: 5, lines: Array.from({ length: 61 }, (_, i) => `line ${i + 4}`) },
+            after: { oldStart: 66, newStart: 67, lines: tail },
+          },
+        ],
+      } });
+    });
+    await createTab(page, 'diffs');
+    const panel = visiblePanel(page);
+    const files = panel.getByRole('treeitem', { name: /^M\s*alpha\.txt/ });
+    await files.first().click();
+    const preview = panel.locator('[data-workspace-preview]');
+    const button = (name: string) => preview.getByRole('button', { name, exact: true });
+    const row = (content: string) => preview.getByRole('row').filter({ has: page.getByText(content, { exact: true }) });
+    await expect(button('Expand 2 hidden lines')).toBeVisible();
+    await expect(row('working first')).toHaveCount(0);
+    await button('Expand 2 hidden lines').press('Enter');
+    await expect(row('working first').getByRole('cell')).toHaveText(['1', '1', 'working first']);
+    await expect(row('last')).toHaveCount(0);
+    await button('Expand 20 lines below').click();
+    await expect(row('line 23').getByRole('cell')).toHaveText(['23', '24', 'line 23']);
+    await expect(row('line 24')).toHaveCount(0);
+    await expect(button('Expand 20 lines above')).toHaveCount(0);
+    await button('Expand all (41 remaining)').click();
+    await expect(row('line 64').getByRole('cell')).toHaveText(['64', '65', 'line 64']);
+    await button('Expand 1 hidden line').click();
+    await expect(row('last').getByRole('cell')).toHaveText(['66', '67', 'last']);
+    await expect(preview.getByRole('row')).toHaveCount(69);
+    await expect(preview.getByRole('button', { name: /^Expand/ })).toHaveCount(0);
+    await expect(preview.locator('[data-preview-header]')).toContainText('+3-2');
+
+    await panel.getByRole('button', { name: /Update alpha/ }).click();
+    await files.nth(1).click();
+    await expect(button('Expand 2 hidden lines')).toBeVisible();
+    await expect(row('working first')).toHaveCount(0);
+    await button('Expand 2 hidden lines').click();
+    await expect(row('commit first')).toBeVisible();
+    await button('Expand 20 lines above').click();
+    await expect(row('line 45').getByRole('cell')).toHaveText(['45', '46', 'line 45']);
+    await expect(row('line 44')).toHaveCount(0);
+    await button('Expand all (41 remaining)').click();
+    await expect(row('line 4').getByRole('cell')).toHaveText(['4', '5', 'line 4']);
+    await button('Expand 20 lines below').click();
+    await expect(row('tail 20')).toBeVisible();
+    await expect(row('last')).toHaveCount(0);
+    await button('Expand all (1 remaining)').click();
+    await expect(row('last').getByRole('cell')).toHaveText(['86', '87', 'last']);
+  });
+
   test('resizes, hides and restores the right Git tree without losing the open diff', async ({ page }) => {
     await createTab(page, 'diffs');
     const panel = visiblePanel(page);

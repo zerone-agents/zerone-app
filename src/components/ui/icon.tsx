@@ -1,6 +1,7 @@
 // Unified icon re-exports + size constants for the project
 export {
   ArrowClockwise,
+  ArrowDown,
   ArrowLeft,
   ArrowRight,
   ArrowUp,
@@ -115,6 +116,7 @@ export {
   GlobeHemisphereWest,
   ArrowsInSimple,
   ArrowsOutSimple,
+  ArrowsOutLineVertical,
   ArrowsInLineVertical,
   Headset,
   Lightbulb,
