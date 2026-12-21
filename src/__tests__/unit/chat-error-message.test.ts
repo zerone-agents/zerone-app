@@ -58,6 +58,21 @@ for (const [status, code, reason, zhReason] of [
   ['401 Unauthorized', 'invalid_api_key', 'Authentication failed. Check your API key.', '认证失败，请检查 API 密钥'],
   ['429 Too Many Requests', 'rate_limit_exceeded', 'Rate limit exceeded. Try again later.', '请求过于频繁，请稍后重试'],
 ] as const) {
+  test(`localized ${status} uses the classified category when error.code is absent`, async () => {
+    const raw = `OpenAI API error: ${status}: ${JSON.stringify({ error: { type: 'api_error', message: 'Request rejected' } })}`;
+    const content = serializeClassifiedError(classifyError({ error: new Error(raw) }));
+    let root!: ReactTestRenderer;
+    await act(async () => { root = create(localizedErrors('zh', content)); });
+    try {
+      const details = root.root.findByType('details');
+      assert.equal(textContent(details.findByType('summary')), `${zhReason} (${status.slice(0, 3)}) 详细信息`);
+      assert.ok(textContent(details.findByType('pre')).includes(raw));
+      if (status.startsWith('401')) assert.equal(root.root.findByType('a').props.href, '/settings#providers');
+      await act(async () => { root.update(localizedErrors('en', content)); });
+      assert.equal(textContent(details.findByType('summary')), `${reason} (${status.slice(0, 3)}) Details`);
+    } finally { await act(async () => root.unmount()); }
+  });
+
   test(`collapsed ${status} retains the classified reason and full diagnostic`, async () => {
     const raw = `OpenAI API error: ${status}: ${JSON.stringify({ error: { code } })}`;
     const content = serializeClassifiedError(classifyError({ error: new Error(raw) }));

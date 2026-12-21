@@ -5,6 +5,7 @@ export type LocalSessionErrorCategory = 'SESSION_RUNTIME_ERROR' | 'SESSION_PERSI
 export interface ChatErrorPresentation {
   text: string;
   reason?: string;
+  category?: string;
   providerDiagnostics: boolean;
 }
 
@@ -70,12 +71,13 @@ export function getChatErrorPresentation(content: string, t: ChatErrorTranslator
   return {
     text: sections.join('\n\n'),
     reason: message,
+    category: local?.category ?? text(data.category),
     providerDiagnostics: !local && typeof data.category === 'string' && DIAGNOSTIC_CATEGORIES.has(data.category),
   };
 }
 
 /** Only the chat card folds diagnostics; keep the original text for expansion. */
-export function chatErrorSummary({ text: message, reason: classified }: ChatErrorPresentation, t: ChatErrorTranslator): string | undefined {
+export function chatErrorSummary({ text: message, reason: classified, category }: ChatErrorPresentation, t: ChatErrorTranslator): string | undefined {
   const http = message.match(/API error:\s*(\d{3})\b[^{\n]*(\{[\s\S]*)/i);
   if (http) {
     let code: unknown;
@@ -84,8 +86,8 @@ export function chatErrorSummary({ text: message, reason: classified }: ChatErro
     let reason = t('chat.error.requestFailed');
     if (code === 'no_candidates') reason = t('chat.error.noCandidates');
     else if (code === 'unsupported_request') reason = t('chat.error.unsupportedRequest');
-    else if (code === 'invalid_api_key') reason = t('chat.error.authenticationFailed');
-    else if (code === 'rate_limit_exceeded') reason = t('chat.error.rateLimited');
+    else if (code === 'invalid_api_key' || (!code && category === 'AUTH_REJECTED')) reason = t('chat.error.authenticationFailed');
+    else if (code === 'rate_limit_exceeded' || (!code && category === 'RATE_LIMITED')) reason = t('chat.error.rateLimited');
     else if (classified && classified.length <= 120 && !/[{\n]|API error:/i.test(classified)) reason = classified;
     return `${reason} (${http[1]})`;
   }
