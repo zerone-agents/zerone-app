@@ -83,6 +83,29 @@ test('probe and full status report temporary Git failures without declaring the 
   await check(503);
 });
 
+test('inaccessible Git metadata is a temporary error in both the root and a subdirectory', {
+  skip: process.platform === 'win32' || process.getuid?.() === 0,
+}, async t => {
+  const { root, dir, git } = repository(t);
+  git('init', '-q');
+  const metadata = path.join(root, '.git');
+  const mode = fs.statSync(metadata).mode;
+  try {
+    fs.chmodSync(metadata, 0);
+    for (const cwd of [root, dir]) {
+      for (const probe of [true, false]) {
+        const response = await getStatus(request('status', cwd, probe ? { probe: '1' } : {}));
+        assert.equal(response.status, 503);
+        assert.ok(!('isRepo' in await response.json()));
+      }
+    }
+  } finally {
+    fs.chmodSync(metadata, mode);
+  }
+  const restored = await getStatus(request('status', dir, { probe: '1' }));
+  assert.deepEqual(await restored.json(), { isRepo: true });
+});
+
 test('full status does not report a clean tree when the repository exists but its index is unreadable', async t => {
   const { root, dir, git } = repository(t);
   git('init', '-q');

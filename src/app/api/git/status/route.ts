@@ -10,6 +10,22 @@ import type { GitStatusResponse, GitChangedFile, ErrorResponse, GitCommit } from
 const MAX_LINE_COUNT_BYTES = 1024 * 1024;
 const run = promisify(execFile);
 
+// Git can report "not a git repository" when it cannot traverse .git.
+// Only check for access errors on that negative path, including for nested projects.
+async function gitMetadataBlocked(dir: string) {
+  for (;;) {
+    try {
+      await fs.promises.access(path.join(dir, '.git', 'HEAD'), fs.constants.R_OK);
+      return false;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return true;
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) return false;
+    dir = parent;
+  }
+}
+
 async function probeWorktree(dir: string): Promise<boolean | undefined> {
   try {
     // A deleted workspace and a missing Git executable can both produce ENOENT.
@@ -22,7 +38,9 @@ async function probeWorktree(dir: string): Promise<boolean | undefined> {
   } catch (error) {
     // Exit 128 alone can also mean an ownership or configuration error.
     const { code, stderr } = error as ExecFileException;
-    if (code === 128 && stderr?.startsWith('fatal: not a git repository (')) return false;
+    if (code === 128 && stderr?.startsWith('fatal: not a git repository (')) {
+      return await gitMetadataBlocked(dir) ? undefined : false;
+    }
   }
   return undefined;
 }
