@@ -39,6 +39,7 @@ test('probe distinguishes a non-repository from a new worktree without requiring
   const { root, dir, git } = repository(t);
   const probe = async (cwd: string) => (await getStatus(request('status', cwd, { probe: '1' }))).json();
   assert.deepEqual(await probe(dir), { isRepo: false });
+  assert.equal((await (await getStatus(request('status', dir))).json()).isRepo, false);
   assert.deepEqual(await probe(path.join(root, 'missing')), { isRepo: false });
   git('init', '-q');
   assert.deepEqual(await probe(root), { isRepo: true });
@@ -46,6 +47,51 @@ test('probe distinguishes a non-repository from a new worktree without requiring
   const status = await (await getStatus(request('status', dir))).json();
   assert.equal(status.isRepo, true);
   assert.deepEqual(status.changedFiles, []);
+  fs.rmdirSync(dir);
+  assert.deepEqual(await probe(dir), { isRepo: false });
+  assert.equal((await (await getStatus(request('status', dir))).json()).isRepo, false);
+});
+
+test('probe and full status report temporary Git failures without declaring the workspace non-Git', async t => {
+  const { root, dir, git } = repository(t);
+  git('init', '-q');
+  const check = async (expected: 200 | 503) => {
+    for (const probe of [true, false]) {
+      const response = await getStatus(request('status', dir, probe ? { probe: '1' } : {}));
+      assert.equal(response.status, expected);
+      const body = await response.json();
+      if (expected === 200) assert.equal(body.isRepo, true);
+      else {
+        assert.ok(body.error);
+        assert.ok(!('isRepo' in body));
+      }
+    }
+  };
+  await check(200);
+  const originalPath = process.env.PATH;
+  assert.ok(originalPath);
+  try {
+    process.env.PATH = dir;
+    await check(503);
+  } finally {
+    process.env.PATH = originalPath;
+  }
+  await check(200);
+
+  // Git can also exit 128 for errors unrelated to repository detection.
+  fs.writeFileSync(path.join(root, '.git', 'config'), '[invalid');
+  await check(503);
+});
+
+test('full status does not report a clean tree when the repository exists but its index is unreadable', async t => {
+  const { root, dir, git } = repository(t);
+  git('init', '-q');
+  fs.writeFileSync(path.join(root, '.git', 'index'), 'invalid');
+  const probe = await getStatus(request('status', dir, { probe: '1' }));
+  assert.deepEqual(await probe.json(), { isRepo: true });
+  const response = await getStatus(request('status', dir));
+  assert.equal(response.status, 503);
+  assert.ok(!('isRepo' in await response.json()));
 });
 
 test('a workspace subdirectory scopes working changes, commit history and both diff previews', async t => {

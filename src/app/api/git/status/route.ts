@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { execFile, type ExecFileException } from 'node:child_process';
+import { promisify } from 'node:util';
 import fs from 'fs';
 import path from 'path';
 import simpleGit, { type SimpleGit } from 'simple-git';
@@ -6,6 +8,28 @@ import { getDirectoryGitStatus } from '@/lib/git-directory-status';
 import type { GitStatusResponse, GitChangedFile, ErrorResponse, GitCommit } from '@/types';
 
 const MAX_LINE_COUNT_BYTES = 1024 * 1024;
+const run = promisify(execFile);
+
+async function probeWorktree(dir: string): Promise<boolean | undefined> {
+  try {
+    // A deleted workspace and a missing Git executable can both produce ENOENT.
+    if (!fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) return false;
+    const { stdout } = await run('git', ['rev-parse', '--is-inside-work-tree'], {
+      cwd: dir, env: { ...process.env, LC_ALL: 'C' }, timeout: 3000,
+    });
+    if (stdout.trim() === 'true') return true;
+    if (stdout.trim() === 'false') return false;
+  } catch (error) {
+    // Exit 128 alone can also mean an ownership or configuration error.
+    const { code, stderr } = error as ExecFileException;
+    if (code === 128 && stderr?.startsWith('fatal: not a git repository (')) return false;
+  }
+  return undefined;
+}
+
+function gitUnavailable() {
+  return NextResponse.json<ErrorResponse>({ error: 'Git status unavailable' }, { status: 503 });
+}
 
 function countFileLines(absPath: string): number {
   try {
@@ -33,14 +57,8 @@ export async function GET(request: NextRequest) {
   }
 
   const resolvedDir = path.resolve(dir);
-  let git: SimpleGit | undefined;
-  let isRepo = false;
-  try {
-    git = simpleGit({ baseDir: resolvedDir, config: ['core.quotePath=false'] });
-    isRepo = await git.checkIsRepo();
-  } catch {
-    // A session's directory may have been moved or deleted.
-  }
+  const isRepo = await probeWorktree(resolvedDir);
+  if (isRepo === undefined) return gitUnavailable();
   if (searchParams.get('probe') === '1') return NextResponse.json({ isRepo });
 
   const result: GitStatusResponse = {
@@ -56,8 +74,14 @@ export async function GET(request: NextRequest) {
     recentCommits: [],
   };
 
-  if (!git || !isRepo) return NextResponse.json<GitStatusResponse>(result);
+  if (!isRepo) return NextResponse.json<GitStatusResponse>(result);
 
+  let git: SimpleGit;
+  try {
+    git = simpleGit({ baseDir: resolvedDir, config: ['core.quotePath=false'] });
+  } catch {
+    return gitUnavailable();
+  }
   try {
     const branches = await git.branchLocal();
     result.localBranches = Object.keys(branches.branches);
@@ -112,7 +136,7 @@ export async function GET(request: NextRequest) {
     });
     result.dirty = result.changedFiles.length > 0;
   } catch {
-    // ignore
+    return gitUnavailable();
   }
 
   try {
