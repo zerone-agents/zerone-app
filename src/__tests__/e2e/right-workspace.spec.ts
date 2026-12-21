@@ -21,6 +21,7 @@ interface SeedOptions {
   activeTabId?: string | null;
   terminalAvailable?: boolean;
   gitRepo?: boolean;
+  gitPaths?: string[];
   gitProbeReady?: Promise<void>;
   rawSnapshot?: string;
 }
@@ -137,6 +138,7 @@ async function seedWorkspace(page: Page, options: SeedOptions = {}) {
   await page.route('**/api/memory/projection?*', route => route.fulfill({
     json: { workspacePath: MEMORY_PATH },
   }));
+  const gitPaths = options.gitPaths ?? ['alpha.txt'];
   await page.route('**/api/git/status?*', async route => {
     const params = new URL(route.request().url()).searchParams;
     const isRepo = params.get('dir') === '/repo' && options.gitRepo !== false;
@@ -149,7 +151,7 @@ async function seedWorkspace(page: Page, options: SeedOptions = {}) {
         localBranches: ['main'],
         detached: false,
         dirty: true,
-        changedFiles: [{ path: 'alpha.txt', status: 'M', additions: 1, deletions: 0 }],
+        changedFiles: gitPaths.map(path => ({ path, status: 'M', additions: 1, deletions: 1 })),
         ahead: 0,
         behind: 0,
         hasUpstream: true,
@@ -165,7 +167,7 @@ async function seedWorkspace(page: Page, options: SeedOptions = {}) {
   await page.route('**/api/git/diff?*', route => {
     const params = new URL(route.request().url()).searchParams;
     const path = params.get('path');
-    if (params.get('dir') !== '/repo' || path !== 'alpha.txt') return route.fulfill({ status: 404 });
+    if (params.get('dir') !== '/repo' || !path || !gitPaths.includes(path)) return route.fulfill({ status: 404 });
     const commit = params.get('commit');
     if (commit !== null && commit !== 'abc1234') return route.fulfill({ status: 404 });
     const added = commit ? 'committed line' : 'working tree line';
@@ -173,7 +175,7 @@ async function seedWorkspace(page: Page, options: SeedOptions = {}) {
       json: {
         path,
         status: 'M',
-        diff: `diff --git a/alpha.txt b/alpha.txt\n--- a/alpha.txt\n+++ b/alpha.txt\n@@ -1 +1 @@\n-old\n+${added}\n`,
+        diff: `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-old\n+${added}\n`,
         additions: 1,
         deletions: 1,
         binary: false,
@@ -234,6 +236,21 @@ async function enableTodoCapsule(page: Page, width = 696) {
 
 function visiblePanel(page: Page): Locator {
   return page.locator('[role="tabpanel"]:visible');
+}
+
+async function expectGitTreeBesidePreview(panel: Locator) {
+  const [bounds, preview, tree] = await Promise.all([
+    panel.boundingBox(),
+    panel.locator('[data-workspace-preview]').boundingBox(),
+    panel.locator('[data-git-tree-column]').boundingBox(),
+  ]);
+  if (!bounds || !preview || !tree) throw new Error('Missing diffs pane or Git tree');
+  expect(preview.width).toBeGreaterThan(0);
+  expect(tree.width).toBeGreaterThan(0);
+  expect(Math.abs(preview.x - bounds.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(preview.x + preview.width - tree.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(tree.x + tree.width - bounds.x - bounds.width)).toBeLessThanOrEqual(1);
+  expect(Math.min(preview.height, tree.height)).toBeGreaterThan(bounds.height * 0.8);
 }
 
 async function sampleRestoreFade(page: Page) {
@@ -898,21 +915,67 @@ test('plus creates a second file Tab and keeps both mounted', async ({ page }) =
   test('opens diffs from the launcher and distinguishes working tree and commit changes to the same file', async ({ page }) => {
     await page.getByRole('button', { name: 'diffs', exact: true }).click();
     const panel = visiblePanel(page);
+    const tree = panel.locator('[data-git-tree]');
+    const left = panel.locator('[data-workspace-preview]');
+    const empty = left.locator('[data-diffs-empty-state]');
     await expect(panel.getByText('main', { exact: true })).toBeVisible();
     await expect(panel.locator('[data-file-tree]')).toHaveCount(0);
-    const rows = panel.getByRole('button', { name: /^M\s*alpha\.txt/ });
-    const preview = panel.locator('[data-preview-panel]');
+    await expect(empty).toBeVisible();
+    await expectGitTreeBesidePreview(panel);
+    const rows = tree.getByRole('treeitem', { name: /^M\s*alpha\.txt/ });
+    const preview = left.locator('[data-preview-panel]');
     await rows.first().click();
     await expect(preview.getByText('working tree line', { exact: true })).toBeVisible();
-    await panel.getByRole('button', { name: /Update alpha/ }).click();
+    await expect(empty).toBeHidden();
+    await expectGitTreeBesidePreview(panel);
+    await tree.getByRole('button', { name: /Update alpha/ }).click();
     await rows.nth(1).click();
     await expect(preview.getByText('committed line', { exact: true })).toBeVisible();
-    await expect(rows.first()).toHaveAttribute('aria-pressed', 'false');
-    await expect(rows.nth(1)).toHaveAttribute('aria-pressed', 'true');
+    await expectGitTreeBesidePreview(panel);
+    await expect(rows.first()).toHaveAttribute('aria-selected', 'false');
+    await expect(rows.nth(1)).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('tab', { selected: true })).toHaveText('diffs');
     await expect(page.getByRole('tab')).toHaveCount(1);
     await rows.nth(1).click();
     await expect(preview).toBeHidden();
+    await expect(empty).toBeVisible();
+  });
+
+  test('resizes, hides and restores the right Git tree without losing the open diff', async ({ page }) => {
+    await createTab(page, 'diffs');
+    const panel = visiblePanel(page);
+    const column = panel.locator('[data-git-tree-column]');
+    const preview = panel.locator('[data-workspace-preview] [data-preview-panel]');
+    const line = preview.getByText('working tree line', { exact: true });
+    await column.getByRole('treeitem', { name: /alpha\.txt/ }).click();
+    await expect(line).toBeVisible();
+
+    const handle = column.locator('.cursor-col-resize');
+    const [grip, initial] = await Promise.all([handle.boundingBox(), column.boundingBox()]);
+    if (!grip || !initial) throw new Error('Missing Git tree resize handle');
+    const x = grip.x + grip.width / 2;
+    const y = grip.y + grip.height / 2;
+    const drag = 40;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - drag, y);
+    await page.mouse.up();
+    const width = (locator: Locator) => locator.evaluate(element => element.getBoundingClientRect().width);
+    const resized = initial.width + drag;
+    await expect.poll(async () => Math.abs(await width(column) - resized)).toBeLessThanOrEqual(1);
+    await expectGitTreeBesidePreview(panel);
+    const fullWidth = await width(panel);
+    await expect.poll(async () => Math.abs(await width(preview) + resized - fullWidth)).toBeLessThanOrEqual(2);
+
+    await panel.getByRole('button', { name: 'Hide Git tree', exact: true }).click();
+    await expect(column).toHaveAttribute('aria-hidden', 'true');
+    await expect.poll(async () => Math.abs(await width(preview) - fullWidth)).toBeLessThanOrEqual(2);
+    await expect(line).toBeVisible();
+    await panel.getByRole('button', { name: 'Show Git tree', exact: true }).click();
+    await expect(column).toHaveAttribute('aria-hidden', 'false');
+    await expect.poll(async () => Math.abs(await width(column) - resized)).toBeLessThanOrEqual(1);
+    await expectGitTreeBesidePreview(panel);
+    await expect(line).toBeVisible();
   });
 
   test('opens and reuses diffs from the plus menu without changing the Files selection or Todo', async ({ page }) => {
@@ -923,11 +986,11 @@ test('plus creates a second file Tab and keeps both mounted', async ({ page }) =
     const shared = page.locator('[data-workspace-shared-panels]');
     await expect(shared).toContainText('Fixture task');
     await expect(shared).not.toContainText('main');
-    await expect(shared.getByRole('button', { name: /alpha\.txt/ })).toHaveCount(0);
+    await expect(shared.getByRole('treeitem', { name: /alpha\.txt/ })).toHaveCount(0);
 
     await createTab(page, 'diffs');
     await expect(shared).toBeHidden();
-    await visiblePanel(page).getByRole('button', { name: /alpha\.txt/ }).click();
+    await visiblePanel(page).getByRole('treeitem', { name: /alpha\.txt/ }).click();
     await expect(visiblePanel(page).getByText('working tree line', { exact: true })).toBeVisible();
 
     await page.getByRole('tab').filter({ hasText: 'beta.txt' }).click();
@@ -1003,6 +1066,28 @@ test.describe('Right workspace launcher shortcut @workspace', () => {
 });
 
 test.describe('Right workspace responsive file tree @workspace', () => {
+  test('keeps same-name changes distinct in collapsed Git folders and in a narrow pane', async ({ page }) => {
+    await seedWorkspace(page, { width: 420, fileTreeWidth: 360, gitPaths: ['src/app/index.ts', 'src/lib/index.ts', 'README.md'] });
+    await createTab(page, 'diffs');
+    const panel = visiblePanel(page);
+    const tree = panel.locator('[data-git-tree]');
+    const header = panel.locator('[data-preview-header]');
+    const files = tree.getByRole('treeitem', { name: /^M\s*index\.ts/ });
+    await expect(files).toHaveCount(2);
+    await files.first().click();
+    await expect(header).toContainText('src/app/index.ts');
+    await tree.getByRole('button', { name: 'app', exact: true }).click();
+    await expect(files).toHaveCount(1);
+    await files.first().click();
+    await expect(header).toContainText('src/lib/index.ts');
+    await expect(panel.getByText('working tree line', { exact: true })).toBeVisible();
+    await expectGitTreeBesidePreview(panel);
+    await tree.getByRole('button', { name: 'app', exact: true }).click();
+    await expect(files).toHaveCount(2);
+    await expect(files.first()).toHaveAttribute('aria-selected', 'false');
+    await expect(files.last()).toHaveAttribute('aria-selected', 'true');
+  });
+
   test('keeps a wide tree inline and compresses the preview to the remaining width', async ({ page }) => {
     await seedWorkspace(page, { width: 600, fileTreeWidth: 360 });
     await createFileTab(page);
@@ -1157,7 +1242,7 @@ test.describe('Right workspace Tab lifecycle @workspace', () => {
       { id: 'term', kind: 'terminal', title: 'terminal:1', state: {} },
       {
         id: 'changes', kind: 'diffs', title: 'diffs',
-        state: { currentPath: '/repo/alpha.txt', mode: 'diff', revision: 'abc1234' },
+        state: { currentPath: '/repo/alpha.txt', mode: 'diff', revision: 'abc1234', treeVisible: true },
       },
     ];
     let releaseProbe!: () => void;

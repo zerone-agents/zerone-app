@@ -53,6 +53,16 @@ describe('workspace Tab kind registry', () => {
     }
   });
 
+  it('restores the Git tree from new and previous diffs snapshots', () => {
+    const tab = createWorkspaceTab('diffs', { id: 'changes', tabs: [] });
+    assert.equal(tab.state.treeVisible, true);
+    const old = { ...tab, state: { currentPath: null, mode: 'diff', revision: null } };
+    assert.deepEqual(parseWorkspaceTab(old), tab);
+    assert.equal(parseWorkspaceTab({ ...tab, state: { ...tab.state, treeVisible: 'yes' } }), undefined);
+    tab.state.treeVisible = false;
+    assert.deepEqual(parseWorkspaceTab(serializeWorkspaceTab(tab)), tab);
+  });
+
   it('rejects unknown snapshot kinds and strips runtime fields before serialization', () => {
     assert.equal(parseWorkspaceTab({ id: 'x', kind: 'unknown', title: 'x', state: {} }), undefined);
     const terminal = {

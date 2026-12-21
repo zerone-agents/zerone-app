@@ -153,6 +153,30 @@ describe('workspace reducer', () => {
     assert.strictEqual(workspaceReducer(next, { type: 'file/tree-visible', tabId: 'missing', visible: true }), next);
   });
 
+  it('keeps the Git tree independent of Files when selecting or closing a diff', () => {
+    const file = fileTab('file', '/repo/a.ts');
+    const diffs: WorkspaceTab = {
+      id: 'changes', kind: 'diffs', title: 'diffs',
+      state: { currentPath: null, mode: 'diff', revision: null, treeVisible: true },
+    };
+    const collapsed = workspaceReducer({ ...initialState, tabs: [file, diffs] }, {
+      type: 'file/tree-visible', tabId: diffs.id, visible: false,
+    });
+    const selected = workspaceReducer(collapsed, {
+      type: 'file/select', tabId: diffs.id,
+      selection: { currentPath: '/repo/a.ts', mode: 'diff', revision: 'abc1234' },
+    });
+    assert.deepEqual(selected.tabs[1].state, {
+      currentPath: '/repo/a.ts', mode: 'diff', revision: 'abc1234', treeVisible: false,
+    });
+    const closed = workspaceReducer(selected, {
+      type: 'file/select', tabId: diffs.id,
+      selection: { currentPath: null, mode: 'file', revision: null },
+    });
+    assert.strictEqual(closed.tabs[0], file);
+    assert.deepEqual(closed.tabs[1].state, { ...diffs.state, treeVisible: false });
+  });
+
   it('clamps each layout width with its own limits', () => {
     let state = workspaceReducer(initialState, { type: 'layout/width', width: 100 });
     assert.equal(state.width, 320);

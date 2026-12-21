@@ -52,22 +52,19 @@ export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction)
       return { ...state, tabs, activeTabId };
     }
     case 'file/select':
+    case 'file/tree-visible':
       return updateTab(state, action.tabId, tab => {
+        const change = action.type === 'file/select' ? action.selection : { treeVisible: action.visible };
         if (tab.kind === 'diffs') {
-          return { ...tab, state: { ...action.selection, mode: 'diff' } };
+          return { ...tab, state: { ...tab.state, ...change, mode: 'diff' } };
         }
         if (tab.kind !== 'file') return tab;
         return {
           ...tab,
-          title: fileTabTitle(action.selection.currentPath),
-          state: { ...tab.state, ...action.selection },
+          title: action.type === 'file/select' ? fileTabTitle(action.selection.currentPath) : tab.title,
+          state: { ...tab.state, ...change },
         };
       });
-    case 'file/tree-visible':
-      return updateTab(state, action.tabId, tab => tab.kind !== 'file' ? tab : ({
-        ...tab,
-        state: { ...tab.state, treeVisible: action.visible },
-      }));
     case 'layout/width':
       return { ...state, width: Math.max(WORKSPACE_LIMITS.minWidth, action.width) };
     case 'layout/file-tree-width':

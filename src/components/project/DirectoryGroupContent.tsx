@@ -239,8 +239,7 @@ export function DirectoryGroupContent({ instanceId, directory, searchQuery, onFi
           expanded={expandedDirs}
           defaultExpanded={expandedDirs}
           onExpandedChange={handleExpandedChange}
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any -- AI Elements FileTree onSelect type conflicts with HTMLAttributes.onSelect
-          onSelect={onFileSelect as any}
+          onSelect={onFileSelect}
           onAdd={onFileAdd}
           className="border-0 rounded-none"
         >

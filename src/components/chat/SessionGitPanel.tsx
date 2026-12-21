@@ -1,8 +1,9 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useMemo, useState, useRef } from 'react';
 import path from 'path';
-import { GitBranch } from '@/components/ui/icon';
+import { CaretRight, GitBranch } from '@/components/ui/icon';
+import { FileTree, FileTreeFile, FileTreeFolder, FileTreeName } from '@/components/ai-elements/file-tree';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
 import { useTranslation } from '@/hooks/useTranslation';
 import { cn } from '@/lib/utils';
@@ -95,7 +96,7 @@ export function SessionGitPanel({ directory, status, selection, onOpenFile }: Se
     : status.branch ?? t('git.detached');
 
   return (
-    <div className="flex min-h-0 flex-col">
+    <div className="flex h-full min-h-0 flex-col">
       <Tooltip delayDuration={500}>
         <TooltipTrigger asChild>
           <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border/40 px-3 font-mono text-[13px] text-primary/80">
@@ -134,16 +135,11 @@ export function SessionGitPanel({ directory, status, selection, onOpenFile }: Se
       </Tooltip>
       <div className="min-h-0 overflow-y-auto px-2 py-1">
         {status.changedFiles.length > 0 ? (
-          <div className="mt-0.5">
-            {status.changedFiles.map((file, i) => (
-              <ChangedFileRow
-                key={`${file.path}-${i}`}
-                file={file}
-                selected={!selection?.revision && selectedPath === file.path}
-                onOpen={() => handleFileClick(file.path)}
-              />
-            ))}
-          </div>
+          <ChangedFileTree
+            files={status.changedFiles}
+            selectedPath={selection?.revision ? null : selectedPath}
+            onOpen={handleFileClick}
+          />
         ) : (
           <p className="px-1 py-3 text-sm text-muted-foreground">{t('git.noChanges')}</p>
         )}
@@ -195,57 +191,74 @@ export function SessionGitPanel({ directory, status, selection, onOpenFile }: Se
   );
 }
 
-function ChangedFileRow({ file, selected, onOpen }: { file: GitChangedFile; selected: boolean; onOpen: () => void }) {
-  const pathRef = useRef<HTMLSpanElement>(null);
-  const [isTruncated, setIsTruncated] = useState(false);
+interface GitDirectory {
+  folders: Map<string, GitDirectory>;
+  files: GitChangedFile[];
+}
 
-  const checkTruncation = () => {
-    if (pathRef.current) {
-      setIsTruncated(pathRef.current.scrollWidth > pathRef.current.clientWidth);
+function groupChanges(files: GitChangedFile[]) {
+  const root: GitDirectory = { folders: new Map(), files: [] };
+  const expanded = new Set<string>();
+  for (const file of files) {
+    let folder = root;
+    let dir = '';
+    for (const name of file.path.split('/').slice(0, -1)) {
+      dir += name + '/';
+      let child = folder.folders.get(dir);
+      if (!child) {
+        child = { folders: new Map(), files: [] };
+        folder.folders.set(dir, child);
+        expanded.add(dir);
+      }
+      folder = child;
     }
-  };
+    folder.files.push(file);
+  }
+  return { root, expanded };
+}
 
-  const row = (
-    <div
-      role="button"
-      aria-pressed={selected}
-      tabIndex={0}
-      onClick={onOpen}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          onOpen();
-        }
-      }}
-      onMouseEnter={checkTruncation}
-      onMouseLeave={() => setIsTruncated(false)}
-      className={cn('flex cursor-pointer items-start gap-1.5 rounded px-1 py-1 font-mono text-[13px] leading-[18px] transition-colors',
-        selected ? 'bg-primary/10' : 'hover:bg-muted/50')}
-    >
-      <span className={cn('shrink-0 w-3 text-center', markerColor(file.status))}>
-        {markerFor(file.status)}
-      </span>
-      <span ref={pathRef} className="flex-1 truncate text-foreground/70">{file.path}</span>
-      <span className="shrink-0 flex items-center gap-1 tabular-nums">
-        {file.additions !== undefined && file.additions > 0 && (
-          <span className="text-status-success-foreground">+{file.additions}</span>
-        )}
-        {file.deletions !== undefined && file.deletions > 0 && (
-          <span className="text-status-error-foreground">-{file.deletions}</span>
-        )}
-      </span>
-    </div>
-  );
-
+function ChangedFileTree({ files, selectedPath, onOpen }: {
+  files: GitChangedFile[];
+  selectedPath?: string | null;
+  onOpen: (path: string) => void;
+}) {
+  const { root, expanded } = useMemo(() => groupChanges(files), [files]);
   return (
-    <Tooltip delayDuration={500}>
-      <TooltipTrigger asChild>{row}</TooltipTrigger>
-      {isTruncated && (
-        <TooltipContent side="left" className="max-w-sm break-words">
-          <span className="font-mono">{file.path}</span>
-        </TooltipContent>
-      )}
-    </Tooltip>
+    <FileTree
+      defaultExpanded={expanded}
+      selectedPath={selectedPath ?? ''}
+      onSelect={onOpen}
+      className="rounded-none border-0"
+    >
+      <ChangedFileNodes directory={root} />
+    </FileTree>
+  );
+}
+
+function ChangedFileNodes({ directory }: { directory: GitDirectory }) {
+  return (
+    <>
+      {Array.from(directory.folders, ([dir, child]) => (
+        <FileTreeFolder key={dir} path={dir} name={path.posix.basename(dir)}>
+          <ChangedFileNodes directory={child} />
+        </FileTreeFolder>
+      ))}
+      {directory.files.map(file => {
+        const name = path.posix.basename(file.path);
+        return (
+          <FileTreeFile key={file.path} path={file.path} name={name} className="aria-selected:bg-primary/10">
+            <span className={cn('w-4 shrink-0 text-center', markerColor(file.status))}>
+              {file.status}
+            </span>
+            <FileTreeName title={file.path} className="flex-1">{name}</FileTreeName>
+            <span className="flex shrink-0 gap-1 text-xs tabular-nums">
+              {!!file.additions && <span className="text-status-success-foreground">+{file.additions}</span>}
+              {!!file.deletions && <span className="text-status-error-foreground">-{file.deletions}</span>}
+            </span>
+          </FileTreeFile>
+        );
+      })}
+    </>
   );
 }
 
@@ -297,6 +310,7 @@ function RecentCommitRow({
       }}
       onMouseLeave={() => setIsTruncated(false)}
     >
+      <CaretRight size={12} className={cn('mt-0.5 shrink-0', expanded && 'rotate-90')} aria-hidden="true" />
       <span className="shrink-0 text-foreground/70">{commit.hash}</span>
       <span ref={subjectRef} className="flex-1 truncate">{commit.subject}</span>
     </div>
@@ -318,14 +332,7 @@ function RecentCommitRow({
         ) : error ? (
           <CommitStateRow>{errorLabel}</CommitStateRow>
         ) : files?.length ? (
-          files.map((file, index) => (
-            <ChangedFileRow
-              key={`${file.path}-${index}`}
-              file={file}
-              selected={selectedPath === file.path}
-              onOpen={() => onFileOpen(file.path)}
-            />
-          ))
+          <ChangedFileTree files={files} selectedPath={selectedPath} onOpen={onFileOpen} />
         ) : (
           <CommitStateRow>{emptyLabel}</CommitStateRow>
         )}
@@ -336,19 +343,6 @@ function RecentCommitRow({
 
 function CommitStateRow({ children }: { children: string }) {
   return <div className="px-1 py-1 text-[11px] text-muted-foreground">{children}</div>;
-}
-
-function markerFor(status: string): string {
-  switch (status) {
-    case 'M': return 'M';
-    case 'A': return 'A';
-    case 'D': return 'D';
-    case 'R': return 'R';
-    case 'C': return 'C';
-    case '?': return '?';
-    case 'U': return 'U';
-    default: return status;
-  }
 }
 
 function markerColor(status: string): string {

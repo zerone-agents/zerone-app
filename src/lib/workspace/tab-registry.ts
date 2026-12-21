@@ -103,15 +103,15 @@ export const workspaceTabHandlers: {
   },
   diffs: {
     create({ id }) {
-      return { id, kind: 'diffs', title: 'diffs', state: { currentPath: null, mode: 'diff', revision: null } };
+      return { id, kind: 'diffs', title: 'diffs', state: { currentPath: null, mode: 'diff', revision: null, treeVisible: true } };
     },
-    parse({ currentPath, mode, revision }, { id }) {
+    parse({ currentPath, mode, revision, treeVisible = true }, { id }) {
       if (mode !== 'diff' || (currentPath !== null && typeof currentPath !== 'string')
-        || (revision !== null && typeof revision !== 'string')) return undefined;
-      return { id, kind: 'diffs', title: 'diffs', state: { currentPath, mode, revision } };
+        || (revision !== null && typeof revision !== 'string') || typeof treeVisible !== 'boolean') return undefined;
+      return { id, kind: 'diffs', title: 'diffs', state: { currentPath, mode, revision, treeVisible } };
     },
-    serialize({ id, state: { currentPath, revision } }) {
-      return { id, kind: 'diffs', title: 'diffs', state: { currentPath, mode: 'diff', revision } };
+    serialize({ id, state: { currentPath, revision, treeVisible } }) {
+      return { id, kind: 'diffs', title: 'diffs', state: { currentPath, mode: 'diff', revision, treeVisible } };
     },
     label(_tab, labels) {
       return labels.diffs;
