@@ -19,7 +19,7 @@ describe('workspace reducer', () => {
       tabs: [],
       activeTabId: null,
       width: 640,
-      fileTreeWidth: 240,
+      fileTreeWidth: 200,
     });
   });
 
@@ -177,16 +177,16 @@ describe('workspace reducer', () => {
     assert.deepEqual(closed.tabs[1].state, { ...diffs.state, treeVisible: false });
   });
 
-  it('clamps each layout width with its own limits', () => {
+  it('enforces layout minimums and retains wide tree preferences', () => {
     let state = workspaceReducer(initialState, { type: 'layout/width', width: 100 });
     assert.equal(state.width, 320);
     state = workspaceReducer(state, { type: 'layout/width', width: 900 });
     assert.equal(state.width, 900);
 
     state = workspaceReducer(state, { type: 'layout/file-tree-width', width: 100 });
-    assert.equal(state.fileTreeWidth, 200);
+    assert.equal(state.fileTreeWidth, 160);
     state = workspaceReducer(state, { type: 'layout/file-tree-width', width: 500 });
-    assert.equal(state.fileTreeWidth, 360);
+    assert.equal(state.fileTreeWidth, 500);
     state = workspaceReducer(state, { type: 'layout/file-tree-width', width: 280 });
     assert.equal(state.fileTreeWidth, 280);
   });

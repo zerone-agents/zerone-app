@@ -70,10 +70,7 @@ export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction)
     case 'layout/file-tree-width':
       return {
         ...state,
-        fileTreeWidth: Math.min(
-          WORKSPACE_LIMITS.maxFileTreeWidth,
-          Math.max(WORKSPACE_LIMITS.minFileTreeWidth, action.width),
-        ),
+        fileTreeWidth: Math.max(WORKSPACE_LIMITS.minFileTreeWidth, action.width),
       };
 
   }

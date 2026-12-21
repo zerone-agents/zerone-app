@@ -1,6 +1,6 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { waitForPageReady } from '../helpers';
-import type { WorkspaceSnapshot, WorkspaceTab } from '../../lib/workspace/types';
+import { WORKSPACE_LIMITS, type WorkspaceSnapshot, type WorkspaceTab } from '../../lib/workspace/types';
 
 const SESSION_ID = 'test-session';
 const WORKSPACE_KEY = `zerone:right-workspace:${SESSION_ID}`;
@@ -35,7 +35,7 @@ async function seedWorkspace(page: Page, options: SeedOptions = {}) {
     tabs,
     activeTabId: options.activeTabId === undefined ? (tabs[0]?.id ?? null) : options.activeTabId,
     width: options.width ?? 640,
-    fileTreeWidth: options.fileTreeWidth ?? 240,
+    fileTreeWidth: options.fileTreeWidth ?? WORKSPACE_LIMITS.defaultFileTreeWidth,
   };
   await page.addInitScript(({ key, snapshot, rawSnapshot, terminalAvailable }) => {
     if (localStorage.getItem(key) === null) {
@@ -221,6 +221,8 @@ async function createFileTab(page: Page) {
 async function expectTreeToggle(toggle: Locator, expanded: boolean) {
   await expect(toggle).toBeVisible();
   await expect(toggle).toHaveAttribute('aria-expanded', String(expanded));
+  // Phosphor renders the secondary layer only for the duotone weight.
+  await expect(toggle.locator('svg [opacity]')).toHaveCount(expanded ? 1 : 0);
   // Check the persistent state independently of the button's hover background.
   await toggle.page().mouse.move(0, 0);
   const transparent = 'rgba(0, 0, 0, 0)';
@@ -1034,7 +1036,8 @@ test('plus creates a second file Tab and keeps both mounted', async ({ page }) =
     const x = grip.x + grip.width / 2;
     const y = grip.y + grip.height / 2;
     const savedWidth = () => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '{}').fileTreeWidth, WORKSPACE_KEY);
-    const resized = initial.width + 40;
+    expect(initial.width).toBe(200);
+    const resized = initial.width + 170;
     await expect.poll(savedWidth).toBe(initial.width);
     await page.mouse.move(x, y);
     await page.mouse.down();
@@ -1044,8 +1047,8 @@ test('plus creates a second file Tab and keeps both mounted', async ({ page }) =
     expect(await savedWidth()).toBe(initial.width);
     // Crossing the lower limit and reversing must keep the divider under the pointer.
     await page.mouse.move(x + 100, y);
-    await expect.poll(() => width(column)).toBe(200);
-    await page.mouse.move(x - 40, y, { steps: 4 });
+    await expect.poll(() => width(column)).toBe(160);
+    await page.mouse.move(x - 170, y, { steps: 4 });
     await page.mouse.up();
     await expect.poll(savedWidth).toBe(resized);
     await expect.poll(async () => Math.abs(await width(column) - resized)).toBeLessThanOrEqual(1);
@@ -1176,19 +1179,26 @@ test.describe('Right workspace responsive file tree @workspace', () => {
     await expect(files.last()).toHaveAttribute('aria-selected', 'true');
   });
 
-  test('keeps a wide tree inline and compresses the preview to the remaining width', async ({ page }) => {
-    await seedWorkspace(page, { width: 600, fileTreeWidth: 360 });
+  test('caps a wide file tree at 60% without overwriting the saved width', async ({ page }) => {
+    await page.setViewportSize({ width: 1500, height: 800 });
+    await seedWorkspace(page, { width: 800, fileTreeWidth: 520 });
     await createFileTab(page);
-    await expect(page.locator('aside[aria-label="Right Workspace"]')).toHaveCSS('width', '600px');
+    await expect(page.locator('aside[aria-label="Right Workspace"]')).toHaveCSS('width', '800px');
     const tree = page.locator('[role="tabpanel"]:visible [data-file-tree]');
     const preview = page.locator('[role="tabpanel"]:visible [data-workspace-preview]');
     await expect(tree).toHaveAttribute('data-tree-overlay', 'false');
     const [treeBox, previewBox] = await Promise.all([tree.boundingBox(), preview.boundingBox()]);
     expect(treeBox).not.toBeNull();
     expect(previewBox).not.toBeNull();
-    expect(Math.abs(treeBox!.width - 360)).toBeLessThanOrEqual(1);
-    expect(Math.abs(previewBox!.width - 240)).toBeLessThanOrEqual(1);
+    expect(Math.abs(treeBox!.width - 480)).toBeLessThanOrEqual(1);
+    expect(Math.abs(previewBox!.width - 320)).toBeLessThanOrEqual(1);
     expect(treeBox!.x).toBeGreaterThan(previewBox!.x);
+    await page.getByRole('button', { name: 'Fullscreen', exact: true }).click();
+    await expect(visiblePanel(page).locator('[data-file-tree-column]')).toHaveCSS('width', '520px');
+    await createTab(page, 'diffs');
+    await expect(visiblePanel(page).locator('[data-git-tree-column]')).toHaveCSS('width', '520px');
+    await page.getByRole('button', { name: 'Restore', exact: true }).click();
+    await expect(visiblePanel(page).locator('[data-git-tree-column]')).toHaveCSS('width', '480px');
   });
 
   test('keeps a narrow tree inline with the remaining preview width', async ({ page }) => {

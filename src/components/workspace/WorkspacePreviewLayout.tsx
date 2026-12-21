@@ -40,7 +40,7 @@ export function WorkspacePreviewLayout({
   const treeEnabled = !isMemory;
   const spanHeader = Boolean(selection.currentPath) && !isMemory;
   // Reserve preview space without overwriting the saved width on a narrow screen.
-  const treeLimit = Math.min(WORKSPACE_LIMITS.maxFileTreeWidth, Math.floor(maxWidth * 0.6));
+  const treeLimit = Math.floor(maxWidth * WORKSPACE_LIMITS.maxFileTreeWidthRatio);
   const clampTreeWidth = (width: number) =>
     Math.min(treeLimit, Math.max(WORKSPACE_LIMITS.minFileTreeWidth, width));
   const treeWidth = clampTreeWidth(controller.state.fileTreeWidth);
@@ -92,7 +92,7 @@ export function WorkspacePreviewLayout({
       onClick={() => controller.setTreeVisible(tab.id, !treeVisible)}
       className="h-7 w-7 aria-expanded:bg-primary/10 aria-expanded:text-primary aria-expanded:hover:bg-primary/15 aria-expanded:hover:text-primary"
     >
-      <TreeView size={15} aria-hidden="true" />
+      <TreeView size={15} weight={treeVisible ? 'duotone' : 'regular'} aria-hidden="true" />
     </Button>
   );
 

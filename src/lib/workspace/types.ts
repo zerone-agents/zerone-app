@@ -55,7 +55,7 @@ export const WORKSPACE_LIMITS = {
   defaultWidth: 640,
   minWidth: 320,
   conversationMinWidth: 320,
-  defaultFileTreeWidth: 240,
-  minFileTreeWidth: 200,
-  maxFileTreeWidth: 360,
+  defaultFileTreeWidth: 200,
+  minFileTreeWidth: 160,
+  maxFileTreeWidthRatio: 0.6,
 } as const;
