@@ -218,6 +218,16 @@ async function createFileTab(page: Page) {
   await expect(page.locator('[role="tabpanel"]:visible [data-file-tree]')).toBeVisible();
 }
 
+async function expectTreeToggle(toggle: Locator, expanded: boolean) {
+  await expect(toggle).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-expanded', String(expanded));
+  // Check the persistent state independently of the button's hover background.
+  await toggle.page().mouse.move(0, 0);
+  const transparent = 'rgba(0, 0, 0, 0)';
+  if (expanded) await expect(toggle).not.toHaveCSS('background-color', transparent);
+  else await expect(toggle).toHaveCSS('background-color', transparent);
+}
+
 async function enableTodoCapsule(page: Page, width = 696) {
   await page.evaluate(({ key, width }) => localStorage.setItem(key, JSON.stringify({
     version: 1,
@@ -804,7 +814,7 @@ test.describe('Right workspace @workspace', () => {
     const search = page.getByPlaceholder('Filter files...');
     const toggle = actions.getByRole('button', { name: 'Hide file tree' });
     await expect(actions.getByRole('button')).toHaveCount(4);
-    await expect(toggle).toBeVisible();
+    await expectTreeToggle(toggle, true);
 
     const [fileTabBox, headerBox, searchBox, toggleBox, closeBox, saveBox] = await Promise.all([
       fileTab.boundingBox(),
@@ -828,7 +838,7 @@ test.describe('Right workspace @workspace', () => {
     const treeColumn = page.locator('[role="tabpanel"]:visible [data-file-tree-column]');
     await expect(treeColumn).toHaveAttribute('aria-hidden', 'true');
     await expect(treeColumn).toHaveCSS('width', '0px');
-    await expect(header.getByRole('button', { name: 'Show file tree' })).toBeVisible();
+    await expectTreeToggle(header.getByRole('button', { name: 'Show file tree' }), false);
   });
 
   test('uses a single border between the conversation and the preview', async ({ page }) => {
@@ -872,7 +882,7 @@ test.describe('Right workspace @workspace', () => {
     const emptyHeader = page.locator('[data-file-empty-header]');
     await expect(emptyHeader).toBeVisible();
     await expect(emptyHeader.getByRole('button', { name: 'repo', exact: true })).toBeVisible();
-    await expect(emptyHeader.getByRole('button', { name: 'Hide file tree' })).toBeVisible();
+    await expectTreeToggle(emptyHeader.getByRole('button', { name: 'Hide file tree' }), true);
 
     await page.getByRole('treeitem', { name: /alpha\.txt/ }).click();
     await expect(emptyState).toBeHidden();
@@ -922,6 +932,7 @@ test('plus creates a second file Tab and keeps both mounted', async ({ page }) =
     const left = panel.locator('[data-workspace-preview]');
     const empty = left.locator('[data-diffs-empty-state]');
     await expect(panel.getByText('main', { exact: true })).toBeVisible();
+    await expectTreeToggle(panel.getByRole('button', { name: 'Hide Git tree' }), true);
     await expect(panel.locator('[data-file-tree]')).toHaveCount(0);
     await expect(empty).toBeVisible();
     await expectGitTreeBesidePreview(panel);
@@ -1011,21 +1022,24 @@ test('plus creates a second file Tab and keeps both mounted', async ({ page }) =
     await column.getByRole('treeitem', { name: /alpha\.txt/ }).click();
     await expect(line).toBeVisible();
 
+    // The diff can be visible before the workspace and preview finish opening.
+    await expect(page.locator('aside[aria-label="Right Workspace"]')).toHaveCSS('width', '640px');
+    const width = (locator: Locator) => locator.evaluate(element => element.getBoundingClientRect().width);
+    const fullWidth = await width(panel);
+    const surface = preview.locator('[data-preview-surface]');
+    await expect.poll(async () => Math.abs(await width(surface) + await width(column) - fullWidth)).toBeLessThanOrEqual(1);
     const handle = column.locator('.cursor-col-resize');
     const [grip, initial] = await Promise.all([handle.boundingBox(), column.boundingBox()]);
     if (!grip || !initial) throw new Error('Missing Git tree resize handle');
     const x = grip.x + grip.width / 2;
     const y = grip.y + grip.height / 2;
-    const width = (locator: Locator) => locator.evaluate(element => element.getBoundingClientRect().width);
     const savedWidth = () => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '{}').fileTreeWidth, WORKSPACE_KEY);
-    const fullWidth = await width(panel);
     const resized = initial.width + 40;
     await expect.poll(savedWidth).toBe(initial.width);
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.mouse.move(x - 64, y, { steps: 8 });
     expect(await width(column)).toBe(initial.width + 64);
-    const surface = preview.locator('[data-preview-surface]');
     expect(Math.abs(await width(surface) + initial.width + 64 - fullWidth)).toBeLessThanOrEqual(2);
     expect(await savedWidth()).toBe(initial.width);
     // Crossing the lower limit and reversing must keep the divider under the pointer.
@@ -1042,8 +1056,11 @@ test('plus creates a second file Tab and keeps both mounted', async ({ page }) =
     await expect(column).toHaveAttribute('aria-hidden', 'true');
     await expect.poll(async () => Math.abs(await width(preview) - fullWidth)).toBeLessThanOrEqual(2);
     await expect(line).toBeVisible();
-    await panel.getByRole('button', { name: 'Show Git tree', exact: true }).click();
+    const showTree = panel.getByRole('button', { name: 'Show Git tree', exact: true });
+    await expectTreeToggle(showTree, false);
+    await showTree.click();
     await expect(column).toHaveAttribute('aria-hidden', 'false');
+    await expectTreeToggle(panel.getByRole('button', { name: 'Hide Git tree' }), true);
     await expect.poll(async () => Math.abs(await width(column) - resized)).toBeLessThanOrEqual(1);
     await expectGitTreeBesidePreview(panel);
     await expect(line).toBeVisible();

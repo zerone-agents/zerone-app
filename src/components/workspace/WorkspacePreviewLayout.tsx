@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState, type ReactNode } from 'react';
-import { Copy, FolderOpen, GitBranch, SidebarSimple } from '@/components/ui/icon';
+import { Copy, FolderOpen, GitBranch, TreeView } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import { PreviewPanel } from '@/components/layout/panels/PreviewPanel';
 import { ResizeHandle } from '@/components/layout/ResizeHandle';
@@ -90,9 +90,9 @@ export function WorkspacePreviewLayout({
       aria-label={treeToggleLabel}
       aria-expanded={treeVisible}
       onClick={() => controller.setTreeVisible(tab.id, !treeVisible)}
-      className="h-7 w-7"
+      className="h-7 w-7 aria-expanded:bg-primary/10 aria-expanded:text-primary aria-expanded:hover:bg-primary/15 aria-expanded:hover:text-primary"
     >
-      <SidebarSimple size={15} />
+      <TreeView size={15} aria-hidden="true" />
     </Button>
   );
 

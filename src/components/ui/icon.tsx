@@ -96,6 +96,7 @@ export {
   TerminalWindow,
   Trash,
   TreeStructure,
+  TreeViewIcon as TreeView,
   UserCircle,
   Warning,
   WarningCircle,
