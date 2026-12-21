@@ -121,7 +121,7 @@ describe('workspace snapshots', () => {
     }));
     assert.ok(parsed);
     assert.equal(parsed.width, 320);
-    assert.equal(parsed.fileTreeWidth, 160);
+    assert.equal(parsed.fileTreeWidth, 192);
     assert.equal(parsed.activeTabId, 'file');
 
     const missingActive = parseWorkspaceSnapshot(JSON.stringify({ ...validSnapshot, activeTabId: 'missing' }));
@@ -137,11 +137,11 @@ describe('workspace snapshots', () => {
     const boundaries = parseWorkspaceSnapshot(JSON.stringify({
       ...validSnapshot,
       width: 320,
-      fileTreeWidth: 160,
+      fileTreeWidth: 192,
     }));
     assert.ok(boundaries);
     assert.equal(boundaries.width, 320);
-    assert.equal(boundaries.fileTreeWidth, 160);
+    assert.equal(boundaries.fileTreeWidth, 192);
 
     const wideTree = parseWorkspaceSnapshot(JSON.stringify({ ...validSnapshot, fileTreeWidth: 520 }));
     assert.ok(wideTree);

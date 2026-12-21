@@ -247,9 +247,11 @@ export function WorkspaceTabBar({
           variant="ghost"
           size="icon-sm"
           aria-label={t('workspace.collapse')}
+          aria-expanded={controller.state.open}
+          className="aria-expanded:bg-primary/10 aria-expanded:text-primary aria-expanded:hover:bg-primary/15 aria-expanded:hover:text-primary"
           onClick={onCollapse ?? controller.closeWorkspace}
         >
-          <SidebarSimple size={16} />
+          <SidebarSimple size={16} weight={controller.state.open ? 'duotone' : 'regular'} aria-hidden="true" />
         </Button>
       </div>
     </div>

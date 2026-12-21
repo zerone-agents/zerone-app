@@ -259,8 +259,9 @@ export function ChatToolbar({ children }: { children?: ReactNode }) {
                 className="text-muted-foreground hover:text-foreground"
                 onClick={() => { rightWorkspace.toggleWorkspace(); }}
                 aria-label={t('workspace.title')}
+                aria-expanded={workspaceOpen}
               >
-                <SidebarSimple size={16} />
+                <SidebarSimple size={16} aria-hidden="true" />
               </Button>
             </TooltipTrigger>
             <TooltipContent side="bottom" className="flex items-center gap-2">

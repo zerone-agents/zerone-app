@@ -19,7 +19,7 @@ describe('workspace reducer', () => {
       tabs: [],
       activeTabId: null,
       width: 640,
-      fileTreeWidth: 200,
+      fileTreeWidth: 220,
     });
   });
 
@@ -184,7 +184,7 @@ describe('workspace reducer', () => {
     assert.equal(state.width, 900);
 
     state = workspaceReducer(state, { type: 'layout/file-tree-width', width: 100 });
-    assert.equal(state.fileTreeWidth, 160);
+    assert.equal(state.fileTreeWidth, 192);
     state = workspaceReducer(state, { type: 'layout/file-tree-width', width: 500 });
     assert.equal(state.fileTreeWidth, 500);
     state = workspaceReducer(state, { type: 'layout/file-tree-width', width: 280 });
