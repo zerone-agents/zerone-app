@@ -693,10 +693,13 @@ test.describe('Right workspace @workspace', () => {
     const immediate = await tab.boundingBox();
     expect(immediate).not.toBeNull();
     await expect.poll(async () => (await tab.boundingBox())!.x).toBeLessThan(immediate!.x - 100);
-    const settled = await tab.boundingBox();
-    expect(settled).not.toBeNull();
     await expect.poll(async () => tabBar.evaluate(element => parseFloat(getComputedStyle(element).paddingLeft)))
       .toBeGreaterThanOrEqual(79);
+    // Both the workspace width and tab bar inset transition before the overlay opens.
+    const workspace = page.locator('aside[aria-label="Right Workspace"]');
+    for (const element of [workspace, tabBar]) {
+      await expect.poll(() => element.evaluate(node => node.getAnimations().length)).toBe(0);
+    }
 
     const fixedControls = page.locator('[data-sidebar-fixed-controls]');
     const [before, controlsBox] = await Promise.all([tab.boundingBox(), fixedControls.boundingBox()]);
