@@ -1016,16 +1016,26 @@ test('plus creates a second file Tab and keeps both mounted', async ({ page }) =
     if (!grip || !initial) throw new Error('Missing Git tree resize handle');
     const x = grip.x + grip.width / 2;
     const y = grip.y + grip.height / 2;
-    const drag = 40;
+    const width = (locator: Locator) => locator.evaluate(element => element.getBoundingClientRect().width);
+    const savedWidth = () => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '{}').fileTreeWidth, WORKSPACE_KEY);
+    const fullWidth = await width(panel);
+    const resized = initial.width + 40;
+    await expect.poll(savedWidth).toBe(initial.width);
     await page.mouse.move(x, y);
     await page.mouse.down();
-    await page.mouse.move(x - drag, y);
+    await page.mouse.move(x - 64, y, { steps: 8 });
+    expect(await width(column)).toBe(initial.width + 64);
+    const surface = preview.locator('[data-preview-surface]');
+    expect(Math.abs(await width(surface) + initial.width + 64 - fullWidth)).toBeLessThanOrEqual(2);
+    expect(await savedWidth()).toBe(initial.width);
+    // Crossing the lower limit and reversing must keep the divider under the pointer.
+    await page.mouse.move(x + 100, y);
+    await expect.poll(() => width(column)).toBe(200);
+    await page.mouse.move(x - 40, y, { steps: 4 });
     await page.mouse.up();
-    const width = (locator: Locator) => locator.evaluate(element => element.getBoundingClientRect().width);
-    const resized = initial.width + drag;
+    await expect.poll(savedWidth).toBe(resized);
     await expect.poll(async () => Math.abs(await width(column) - resized)).toBeLessThanOrEqual(1);
     await expectGitTreeBesidePreview(panel);
-    const fullWidth = await width(panel);
     await expect.poll(async () => Math.abs(await width(preview) + resized - fullWidth)).toBeLessThanOrEqual(2);
 
     await panel.getByRole('button', { name: 'Hide Git tree', exact: true }).click();

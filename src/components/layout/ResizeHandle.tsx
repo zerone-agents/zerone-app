@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 
 interface ResizeHandleProps {
@@ -10,16 +10,24 @@ interface ResizeHandleProps {
   onResizeEnd?: () => void;
 }
 
+function clearDragStyles() {
+  document.body.style.cursor = "";
+  document.body.style.userSelect = "";
+}
+
 export function ResizeHandle({ side, onResize, onResizeStart, onResizeEnd }: ResizeHandleProps) {
   const isDragging = useRef(false);
   const startX = useRef(0);
-  const elementRef = useRef<HTMLElement | null>(null);
+
+  // A session change can unmount the handle before pointerup.
+  useEffect(() => () => {
+    if (isDragging.current) clearDragStyles();
+  }, []);
 
   const cleanup = useCallback(() => {
     if (!isDragging.current) return;
     isDragging.current = false;
-    document.body.style.cursor = "";
-    document.body.style.userSelect = "";
+    clearDragStyles();
     onResizeEnd?.();
   }, [onResizeEnd]);
 
@@ -28,8 +36,7 @@ export function ResizeHandle({ side, onResize, onResizeStart, onResizeEnd }: Res
       e.preventDefault();
       isDragging.current = true;
       startX.current = e.clientX;
-      elementRef.current = e.currentTarget as HTMLElement;
-      elementRef.current.setPointerCapture(e.pointerId);
+      e.currentTarget.setPointerCapture(e.pointerId);
       document.body.style.cursor = "col-resize";
       document.body.style.userSelect = "none";
       onResizeStart?.();

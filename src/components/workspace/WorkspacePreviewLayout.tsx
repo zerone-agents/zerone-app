@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Copy, FolderOpen, GitBranch, SidebarSimple } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import { PreviewPanel } from '@/components/layout/panels/PreviewPanel';
@@ -29,6 +29,8 @@ export function WorkspacePreviewLayout({
   tab, controller, active, maxWidth, resizing = false, selection, baseDir, onOpenFile, children,
 }: WorkspacePreviewLayoutProps) {
   const [treeResizing, setTreeResizing] = useState(false);
+  const treeColumn = useRef<HTMLDivElement>(null);
+  const treeDrag = useRef<{ sessionId: string; initialWidth: number; rawWidth: number } | null>(null);
   const { workingDirectory, workspaceDirectory, sessionId } = usePanel();
   const { t } = useTranslation();
   const isDiffs = tab.kind === 'diffs';
@@ -36,15 +38,34 @@ export function WorkspacePreviewLayout({
   const treeVisible = tab.state.treeVisible ?? true;
   const isMemory = !isDiffs && isWorkspaceMemoryPath(selection.currentPath);
   const treeEnabled = !isMemory;
-  const treeOpen = treeEnabled && treeVisible;
   const spanHeader = Boolean(selection.currentPath) && !isMemory;
   // Reserve preview space without overwriting the saved width on a narrow screen.
   const treeLimit = Math.min(WORKSPACE_LIMITS.maxFileTreeWidth, Math.floor(maxWidth * 0.6));
-  const treeWidth = Math.min(controller.state.fileTreeWidth, treeLimit);
-  const previewWidth = Math.max(0, maxWidth - (treeOpen ? treeWidth : 0));
+  const clampTreeWidth = (width: number) =>
+    Math.min(treeLimit, Math.max(WORKSPACE_LIMITS.minFileTreeWidth, width));
+  const treeWidth = clampTreeWidth(controller.state.fileTreeWidth);
+  // Let flexbox size the preview on pointer moves. Only commit the workspace
+  // snapshot on release, and keep the raw width so reversing at a limit tracks the pointer.
+  const startTreeResize = () => {
+    treeDrag.current = { sessionId: controller.sessionId, initialWidth: treeWidth, rawWidth: treeWidth };
+    setTreeResizing(true);
+  };
   const resizeTree = (delta: number) => {
-    const width = Math.max(WORKSPACE_LIMITS.minFileTreeWidth, Math.min(treeWidth - delta, treeLimit));
-    if (width !== treeWidth) controller.setFileTreeWidth(width);
+    const drag = treeDrag.current;
+    if (!drag || !treeColumn.current) return;
+    drag.rawWidth -= delta;
+    treeColumn.current.style.width = `${clampTreeWidth(drag.rawWidth)}px`;
+  };
+  const endTreeResize = () => {
+    const drag = treeDrag.current;
+    treeDrag.current = null;
+    setTreeResizing(false);
+    if (!drag || drag.sessionId !== controller.sessionId || treeLimit <= WORKSPACE_LIMITS.minFileTreeWidth) {
+      if (treeColumn.current) treeColumn.current.style.width = `${treeVisible ? treeWidth : 0}px`;
+      return;
+    }
+    const width = clampTreeWidth(drag.rawWidth);
+    if (width !== drag.initialWidth) controller.setFileTreeWidth(width);
   };
   const directory = resolveSessionDirectory(workingDirectory, workspaceDirectory);
   const directoryLabel = workingDirectory
@@ -116,9 +137,6 @@ export function WorkspacePreviewLayout({
             baseDir={baseDir}
             active={active}
             open={Boolean(selection.currentPath)}
-            maxWidth={previewWidth}
-            width={previewWidth}
-            resizable={false}
             externalResizing={resizing || treeResizing}
             headerSpansWorkspace={spanHeader}
             directoryLabel={!isDiffs && directory ? directoryLabel : undefined}
@@ -145,6 +163,7 @@ export function WorkspacePreviewLayout({
 
         {treeEnabled ? (
           <div
+            ref={treeColumn}
             data-file-tree-column={isDiffs ? undefined : tab.id}
             data-git-tree-column={isDiffs ? tab.id : undefined}
             aria-hidden={!treeVisible}
@@ -161,12 +180,12 @@ export function WorkspacePreviewLayout({
               data-tree-overlay={false}
               className="relative flex min-h-0 flex-1 overflow-hidden"
             >
-              {treeLimit > WORKSPACE_LIMITS.minFileTreeWidth && (
+              {(treeResizing || treeLimit > WORKSPACE_LIMITS.minFileTreeWidth) && (
                 <ResizeHandle
                   side="left"
                   onResize={resizeTree}
-                  onResizeStart={() => setTreeResizing(true)}
-                  onResizeEnd={() => setTreeResizing(false)}
+                  onResizeStart={startTreeResize}
+                  onResizeEnd={endTreeResize}
                 />
               )}
               <div className="min-w-0 flex-1 overflow-hidden">

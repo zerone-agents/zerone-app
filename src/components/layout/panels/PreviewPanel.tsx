@@ -10,7 +10,6 @@ import { usePanel } from "@/hooks/usePanel";
 import { useFileEdit } from "@/hooks/useFileEdit";
 import { useFileWatcher } from "@/hooks/useFileWatcher";
 import { useTranslation } from "@/hooks/useTranslation";
-import { ResizeHandle } from "@/components/layout/ResizeHandle";
 import { WorkspaceMemoryEditor } from "@/components/memory/MemoryPageContent";
 import type { FilePreview as FilePreviewType, GitFileDiffResponse } from "@/types";
 import { EditView } from "./EditView";
@@ -27,7 +26,7 @@ import { usePreviewSourceState } from '@/hooks/usePreviewSourceState';
 import { usePreviewOperationIdentity } from '@/hooks/usePreviewOperationIdentity';
 import { isWorkspaceMemoryPath } from '@/lib/workspace/path';
 import type { FileSelection } from '@/lib/workspace/types';
-const UNIFIED_PREVIEW = process.env.NEXT_PUBLIC_UNIFIED_PREVIEW === '1'; const PREVIEW_MIN_WIDTH = 280;
+const UNIFIED_PREVIEW = process.env.NEXT_PUBLIC_UNIFIED_PREVIEW === '1';
 const MD_RENDER_LINE_LIMIT = 2000;
 
 export interface FileTabPreviewProps {
@@ -37,16 +36,12 @@ export interface FileTabPreviewProps {
   baseDir?: string;
   active: boolean;
   open: boolean;
-  maxWidth: number;
-  width: number;
   headerAction?: ReactNode;
   headerSpansWorkspace?: boolean;
   directoryLabel?: string;
   directoryPath?: string;
   onOpenDirectory?: () => void;
   externalResizing?: boolean;
-  resizable?: boolean;
-  onWidthChange?: (width: number) => void;
   onOpenExternal: () => void;
   onOpenFile: (path: string) => void;
   onClose: () => void;
@@ -60,16 +55,12 @@ export function PreviewPanel({
   baseDir,
   active,
   open,
-  maxWidth,
-  width,
   headerAction,
   headerSpansWorkspace = false,
   directoryLabel,
   directoryPath,
   onOpenDirectory,
   externalResizing = false,
-  resizable = true,
-  onWidthChange,
   onOpenExternal,
   onOpenFile,
   onClose,
@@ -86,8 +77,6 @@ export function PreviewPanel({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false); const [sourceRevision, setSourceRevision] = useState(0);
-  const [resizing, setResizing] = useState(false);
-  const widthResizing = resizing || externalResizing;
   const [renderedViewMode, setRenderedViewMode] = useState<'preview' | 'source'>('preview');
   const [mdAutoSource, setMdAutoSource] = useState(false); // banner visible?
   const [isWorkspaceMemoryEditing, setIsWorkspaceMemoryEditing] = useState(false);
@@ -142,21 +131,6 @@ export function PreviewPanel({
     const timer = setTimeout(() => setContentOpacity(open ? 1 : 0), 0);
     return () => clearTimeout(timer);
   }, [open]);
-
-  const effectiveMax = Math.max(0, maxWidth);
-  const visibleWidth = Math.max(0, Math.min(width, effectiveMax));
-
-  const handleResize = useCallback((delta: number) => {
-    onWidthChange?.(Math.min(effectiveMax, Math.max(PREVIEW_MIN_WIDTH, visibleWidth - delta)));
-  }, [effectiveMax, onWidthChange, visibleWidth]);
-
-  const handleResizeStart = useCallback(() => {
-    setResizing(true);
-  }, []);
-
-  const handleResizeEnd = useCallback(() => {
-    setResizing(false);
-  }, []);
 
   const loadPreview = useCallback(async () => {
     if (!filePath) return;
@@ -337,14 +311,13 @@ export function PreviewPanel({
   return (
     <div
       data-preview-panel={tabId}
-      className={`flex h-full shrink-0 ${headerSpansWorkspace ? 'overflow-visible' : 'overflow-hidden'} ${widthResizing ? '' : 'transition-[width] duration-200'}`}
-      style={{ width: expanded ? visibleWidth : 0 }}
+      className={`flex h-full shrink-0 ${headerSpansWorkspace ? 'overflow-visible' : 'overflow-hidden'} ${externalResizing ? '' : 'transition-[width] duration-200'}`}
+      style={{ width: expanded ? '100%' : 0 }}
     >
-      {open && resizable && <ResizeHandle side="left" onResize={handleResize} onResizeStart={handleResizeStart} onResizeEnd={handleResizeEnd} />}
       <div
         data-preview-surface={tabId}
-        className={`flex h-full flex-1 flex-col bg-background transition-opacity duration-200 ${headerSpansWorkspace ? 'static overflow-visible pt-11' : 'relative overflow-hidden'}`}
-        style={{ width: visibleWidth, minWidth: visibleWidth, opacity: contentOpacity }}
+        className={`flex h-full min-w-0 flex-1 flex-col bg-background transition-opacity duration-200 ${headerSpansWorkspace ? 'static overflow-visible pt-11' : 'relative overflow-hidden'}`}
+        style={{ opacity: contentOpacity }}
         onPointerDown={() => { if (active) document.body.dataset.searchSurface = 'file'; }}
       >
         {/* Header */}

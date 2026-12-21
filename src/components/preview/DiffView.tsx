@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useState } from 'react';
+import { Fragment, memo, useState } from 'react';
 import { ArrowDown, ArrowUp, ArrowsOutLineVertical } from '@/components/ui/icon';
 import { useTranslation } from '@/hooks/useTranslation';
 import { cn } from '@/lib/utils';
@@ -115,7 +115,7 @@ function ContextGap({ context, header }: { context: GitDiffContext; header?: str
   );
 }
 
-export function DiffView({ diffResponse }: { diffResponse: GitFileDiffResponse }) {
+export const DiffView = memo(function DiffView({ diffResponse }: { diffResponse: GitFileDiffResponse }) {
   const { t } = useTranslation();
   const { diff, binary, truncated, oldPath, path, context } = diffResponse;
   const parsed = parseUnifiedDiff(diff);
@@ -188,4 +188,4 @@ export function DiffView({ diffResponse }: { diffResponse: GitFileDiffResponse }
       </table>
     </div>
   );
-}
+});

@@ -20,7 +20,7 @@ test('file tree selection calls selectFile for the current Tab only', () => {
 });
 
 test('file Tab keeps the tree inline and compresses the preview', () => {
-  assert.match(layout, /const previewWidth = Math\.max\(0, maxWidth - \(treeOpen \? treeWidth : 0\)\)/);
+  assert.match(layout, /data-workspace-preview=\{tab\.id\}\s+className=\{`flex min-w-0 flex-1/);
   assert.match(layout, /data-tree-overlay=\{false\}/);
   assert.match(layout, /setTreeVisible\(tab\.id, !treeVisible\)/);
   assert.doesNotMatch(layout, /absolute inset-y-0|shadow-lg|setTreeVisible\(tab\.id, false\)/);
