@@ -50,6 +50,7 @@ next-env.d.ts
 /dist-electron/
 /release/
 /public/vendor/pdfjs/
+/.pdfjs-prepare-*/
 /native/build/
 
 # test artifacts
