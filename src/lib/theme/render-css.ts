@@ -13,7 +13,14 @@ export function colorKeyToCssVar(key: string): string {
 
 function renderColorBlock(colors: ThemeColors): string {
   const lines: string[] = [];
-  for (const [key, value] of Object.entries(colors)) {
+  // Resolve each mode independently so a missing dark override cannot inherit light colors.
+  const palette = {
+    ...colors,
+    userBubble: colors.userBubble || colors.sidebar,
+    userBubbleForeground: colors.userBubbleForeground || colors.foreground,
+    inlineCodeBackground: colors.inlineCodeBackground || colors.sidebar,
+  };
+  for (const [key, value] of Object.entries(palette)) {
     lines.push(`  ${colorKeyToCssVar(key)}: ${value};`);
   }
   return lines.join('\n');

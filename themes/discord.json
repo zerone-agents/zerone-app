@@ -12,69 +12,115 @@
     "dark": "github-dark"
   },
   "light": {
-    "background": "#ffffff",
-    "foreground": "#2e3338",
-    "card": "#ffffff",
-    "cardForeground": "#2e3338",
-    "popover": "#ffffff",
-    "popoverForeground": "#2e3338",
-    "primary": "#5865f2",
-    "primaryForeground": "#ffffff",
-    "secondary": "#f2f3f5",
-    "secondaryForeground": "#2e3338",
-    "muted": "#ebedef",
-    "mutedForeground": "#747f8d",
-    "accent": "#e3e5e8",
-    "accentForeground": "#2e3338",
-    "destructive": "#ed4245",
-    "border": "#dfe1e5",
-    "input": "#c7ccd1",
-    "ring": "#5865f2",
-    "chart1": "#5865f2",
-    "chart2": "#57f287",
-    "chart3": "#fee75c",
-    "chart4": "#eb459e",
-    "chart5": "#00b0f4",
-    "sidebar": "#f2f3f5",
-    "sidebarForeground": "#2e3338",
-    "sidebarPrimary": "#5865f2",
-    "sidebarPrimaryForeground": "#ffffff",
-    "sidebarAccent": "#e3e5e8",
-    "sidebarAccentForeground": "#2e3338",
-    "sidebarBorder": "#dfe1e5",
-    "sidebarRing": "#5865f2"
+    "page": {
+      "background": "#ffffff",
+      "text": "#2e3338"
+    },
+    "chat": {
+      "userMessageBackground": "#f2f3f5",
+      "userMessageText": "#2e3338",
+      "inlineCodeBackground": "#f2f3f5"
+    },
+    "card": {
+      "background": "#ffffff",
+      "text": "#2e3338"
+    },
+    "popover": {
+      "background": "#ffffff",
+      "text": "#2e3338"
+    },
+    "actions": {
+      "primaryBackground": "#5865f2",
+      "primaryText": "#ffffff",
+      "secondaryBackground": "#f2f3f5",
+      "secondaryText": "#2e3338"
+    },
+    "subtle": {
+      "background": "#ebedef",
+      "text": "#747f8d"
+    },
+    "highlight": {
+      "background": "#e3e5e8",
+      "text": "#2e3338"
+    },
+    "controls": {
+      "destructiveAction": "#ed4245",
+      "defaultBorder": "#dfe1e5",
+      "inputBorder": "#c7ccd1",
+      "focusRing": "#5865f2"
+    },
+    "chart": {
+      "series1": "#5865f2",
+      "series2": "#57f287",
+      "series3": "#fee75c",
+      "series4": "#eb459e",
+      "series5": "#00b0f4"
+    },
+    "sidebar": {
+      "background": "#f2f3f5",
+      "text": "#2e3338",
+      "primaryActionBackground": "#5865f2",
+      "primaryActionText": "#ffffff",
+      "itemHoverBackground": "#e3e5e8",
+      "itemHoverText": "#2e3338",
+      "border": "#dfe1e5",
+      "focusRing": "#5865f2"
+    }
   },
   "dark": {
-    "background": "#313338",
-    "foreground": "#f2f3f5",
-    "card": "#2b2d31",
-    "cardForeground": "#f2f3f5",
-    "popover": "#2b2d31",
-    "popoverForeground": "#f2f3f5",
-    "primary": "#5865f2",
-    "primaryForeground": "#ffffff",
-    "secondary": "#1e1f22",
-    "secondaryForeground": "#f2f3f5",
-    "muted": "#1e1f22",
-    "mutedForeground": "#b5bac1",
-    "accent": "#404249",
-    "accentForeground": "#f2f3f5",
-    "destructive": "#ff6b6b",
-    "border": "#45474e",
-    "input": "#45474e",
-    "ring": "#aab1ff",
-    "chart1": "#5865f2",
-    "chart2": "#57f287",
-    "chart3": "#fee75c",
-    "chart4": "#eb459e",
-    "chart5": "#00b0f4",
-    "sidebar": "#2b2d31",
-    "sidebarForeground": "#f2f3f5",
-    "sidebarPrimary": "#5865f2",
-    "sidebarPrimaryForeground": "#ffffff",
-    "sidebarAccent": "#404249",
-    "sidebarAccentForeground": "#f2f3f5",
-    "sidebarBorder": "#45474e",
-    "sidebarRing": "#aab1ff"
+    "page": {
+      "background": "#313338",
+      "text": "#f2f3f5"
+    },
+    "chat": {
+      "userMessageBackground": "#2b2d31",
+      "userMessageText": "#f2f3f5",
+      "inlineCodeBackground": "#2b2d31"
+    },
+    "card": {
+      "background": "#2b2d31",
+      "text": "#f2f3f5"
+    },
+    "popover": {
+      "background": "#2b2d31",
+      "text": "#f2f3f5"
+    },
+    "actions": {
+      "primaryBackground": "#5865f2",
+      "primaryText": "#ffffff",
+      "secondaryBackground": "#1e1f22",
+      "secondaryText": "#f2f3f5"
+    },
+    "subtle": {
+      "background": "#1e1f22",
+      "text": "#b5bac1"
+    },
+    "highlight": {
+      "background": "#404249",
+      "text": "#f2f3f5"
+    },
+    "controls": {
+      "destructiveAction": "#ff6b6b",
+      "defaultBorder": "#45474e",
+      "inputBorder": "#45474e",
+      "focusRing": "#aab1ff"
+    },
+    "chart": {
+      "series1": "#5865f2",
+      "series2": "#57f287",
+      "series3": "#fee75c",
+      "series4": "#eb459e",
+      "series5": "#00b0f4"
+    },
+    "sidebar": {
+      "background": "#2b2d31",
+      "text": "#f2f3f5",
+      "primaryActionBackground": "#5865f2",
+      "primaryActionText": "#ffffff",
+      "itemHoverBackground": "#404249",
+      "itemHoverText": "#f2f3f5",
+      "border": "#45474e",
+      "focusRing": "#aab1ff"
+    }
   }
 }

@@ -45,7 +45,7 @@ function escapeHtmlTags(md: string, escapeAll: boolean): string {
   }).join('');
 }
 
-const BASE_CLASS = '[&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_ul]:pl-3 [&_ol]:pl-3 [&_p]:mb-4 [&_li_p]:mb-0';
+const BASE_CLASS = '[&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_ul]:pl-3 [&_ol]:pl-3 [&_p]:mb-4 [&_li_p]:mb-0 [&_:not(pre)>code]:[--ant-color-fill-secondary:var(--inline-code-background)]';
 
 export interface MarkdownContentProps {
   variant?: 'full' | 'simple';
