@@ -12,75 +12,115 @@
     "dark": "github-dark-default"
   },
   "light": {
-    "background": "oklch(1.000 0 0)",
-    "foreground": "oklch(0.254 0.011 254.0)",
-    "userBubble": "oklch(0.978 0.003 247.9)",
-    "userBubbleForeground": "oklch(0.254 0.011 254.0)",
-    "inlineCodeBackground": "oklch(0.978 0.003 247.9)",
-    "card": "oklch(1.000 0 0)",
-    "cardForeground": "oklch(0.254 0.011 254.0)",
-    "popover": "oklch(1.000 0 0)",
-    "popoverForeground": "oklch(0.254 0.011 254.0)",
-    "primary": "oklch(0.540 0.191 257.5)",
-    "primaryForeground": "oklch(1.000 0 0)",
-    "secondary": "oklch(0.947 0.007 247.9)",
-    "secondaryForeground": "oklch(0.338 0.015 252.3)",
-    "muted": "oklch(0.947 0.007 247.9)",
-    "mutedForeground": "oklch(0.531 0.017 251.3)",
-    "accent": "oklch(0.978 0.003 247.9)",
-    "accentForeground": "oklch(0.338 0.015 252.3)",
-    "destructive": "oklch(0.552 0.205 24.5)",
-    "border": "oklch(0.876 0.012 248.0)",
-    "input": "oklch(0.876 0.012 248.0)",
-    "ring": "oklch(0.540 0.191 257.5)",
-    "chart1": "oklch(0.540 0.191 257.5)",
-    "chart2": "oklch(0.546 0.147 146.3)",
-    "chart3": "oklch(0.700 0.160 48.0)",
-    "chart4": "oklch(0.620 0.165 310.0)",
-    "chart5": "oklch(0.600 0.120 185.0)",
-    "sidebar": "oklch(0.978 0.003 247.9)",
-    "sidebarForeground": "oklch(0.254 0.011 254.0)",
-    "sidebarPrimary": "oklch(0.540 0.191 257.5)",
-    "sidebarPrimaryForeground": "oklch(1.000 0 0)",
-    "sidebarAccent": "oklch(0.947 0.007 247.9)",
-    "sidebarAccentForeground": "oklch(0.338 0.015 252.3)",
-    "sidebarBorder": "oklch(0.876 0.012 248.0)",
-    "sidebarRing": "oklch(0.540 0.191 257.5)"
+    "page": {
+      "background": "oklch(1.000 0 0)",
+      "text": "oklch(0.254 0.011 254.0)"
+    },
+    "chat": {
+      "userMessageBackground": "oklch(0.978 0.003 247.9)",
+      "userMessageText": "oklch(0.254 0.011 254.0)",
+      "inlineCodeBackground": "oklch(0.978 0.003 247.9)"
+    },
+    "card": {
+      "background": "oklch(1.000 0 0)",
+      "text": "oklch(0.254 0.011 254.0)"
+    },
+    "popover": {
+      "background": "oklch(1.000 0 0)",
+      "text": "oklch(0.254 0.011 254.0)"
+    },
+    "actions": {
+      "primaryBackground": "oklch(0.540 0.191 257.5)",
+      "primaryText": "oklch(1.000 0 0)",
+      "secondaryBackground": "oklch(0.947 0.007 247.9)",
+      "secondaryText": "oklch(0.338 0.015 252.3)"
+    },
+    "subtle": {
+      "background": "oklch(0.947 0.007 247.9)",
+      "text": "oklch(0.531 0.017 251.3)"
+    },
+    "highlight": {
+      "background": "oklch(0.978 0.003 247.9)",
+      "text": "oklch(0.338 0.015 252.3)"
+    },
+    "controls": {
+      "destructiveAction": "oklch(0.552 0.205 24.5)",
+      "defaultBorder": "oklch(0.876 0.012 248.0)",
+      "inputBorder": "oklch(0.876 0.012 248.0)",
+      "focusRing": "oklch(0.540 0.191 257.5)"
+    },
+    "chart": {
+      "series1": "oklch(0.540 0.191 257.5)",
+      "series2": "oklch(0.546 0.147 146.3)",
+      "series3": "oklch(0.700 0.160 48.0)",
+      "series4": "oklch(0.620 0.165 310.0)",
+      "series5": "oklch(0.600 0.120 185.0)"
+    },
+    "sidebar": {
+      "background": "oklch(0.978 0.003 247.9)",
+      "text": "oklch(0.254 0.011 254.0)",
+      "primaryActionBackground": "oklch(0.540 0.191 257.5)",
+      "primaryActionText": "oklch(1.000 0 0)",
+      "itemHoverBackground": "oklch(0.947 0.007 247.9)",
+      "itemHoverText": "oklch(0.338 0.015 252.3)",
+      "border": "oklch(0.876 0.012 248.0)",
+      "focusRing": "oklch(0.540 0.191 257.5)"
+    }
   },
   "dark": {
-    "background": "oklch(0.176 0.014 258.4)",
-    "foreground": "oklch(0.943 0.011 243.7)",
-    "userBubble": "oklch(0.104 0.019 248.3)",
-    "userBubbleForeground": "oklch(0.943 0.011 243.7)",
-    "inlineCodeBackground": "oklch(0.104 0.019 248.3)",
-    "card": "oklch(0.220 0.016 256.8)",
-    "cardForeground": "oklch(0.943 0.011 243.7)",
-    "popover": "oklch(0.220 0.016 256.8)",
-    "popoverForeground": "oklch(0.943 0.011 243.7)",
-    "primary": "oklch(0.569 0.202 259.7)",
-    "primaryForeground": "oklch(1.000 0 0)",
-    "secondary": "oklch(0.267 0.015 256.8)",
-    "secondaryForeground": "oklch(0.857 0.014 248.0)",
-    "muted": "oklch(0.267 0.015 256.8)",
-    "mutedForeground": "oklch(0.662 0.018 250.9)",
-    "accent": "oklch(0.246 0.015 256.8)",
-    "accentForeground": "oklch(0.943 0.011 243.7)",
-    "destructive": "oklch(0.665 0.205 27.0)",
-    "border": "oklch(0.330 0.015 252.3)",
-    "input": "oklch(0.330 0.015 252.3)",
-    "ring": "oklch(0.569 0.202 259.7)",
-    "chart1": "oklch(0.569 0.202 259.7)",
-    "chart2": "oklch(0.600 0.140 146.0)",
-    "chart3": "oklch(0.750 0.150 48.0)",
-    "chart4": "oklch(0.680 0.170 310.0)",
-    "chart5": "oklch(0.650 0.120 185.0)",
-    "sidebar": "oklch(0.104 0.019 248.3)",
-    "sidebarForeground": "oklch(0.943 0.011 243.7)",
-    "sidebarPrimary": "oklch(0.569 0.202 259.7)",
-    "sidebarPrimaryForeground": "oklch(1.000 0 0)",
-    "sidebarAccent": "oklch(0.267 0.015 256.8)",
-    "sidebarAccentForeground": "oklch(0.943 0.011 243.7)",
-    "sidebarBorder": "oklch(0.330 0.015 252.3)",
-    "sidebarRing": "oklch(0.569 0.202 259.7)"
+    "page": {
+      "background": "oklch(0.176 0.014 258.4)",
+      "text": "oklch(0.943 0.011 243.7)"
+    },
+    "chat": {
+      "userMessageBackground": "oklch(0.104 0.019 248.3)",
+      "userMessageText": "oklch(0.943 0.011 243.7)",
+      "inlineCodeBackground": "oklch(0.104 0.019 248.3)"
+    },
+    "card": {
+      "background": "oklch(0.220 0.016 256.8)",
+      "text": "oklch(0.943 0.011 243.7)"
+    },
+    "popover": {
+      "background": "oklch(0.220 0.016 256.8)",
+      "text": "oklch(0.943 0.011 243.7)"
+    },
+    "actions": {
+      "primaryBackground": "oklch(0.569 0.202 259.7)",
+      "primaryText": "oklch(1.000 0 0)",
+      "secondaryBackground": "oklch(0.267 0.015 256.8)",
+      "secondaryText": "oklch(0.857 0.014 248.0)"
+    },
+    "subtle": {
+      "background": "oklch(0.267 0.015 256.8)",
+      "text": "oklch(0.662 0.018 250.9)"
+    },
+    "highlight": {
+      "background": "oklch(0.246 0.015 256.8)",
+      "text": "oklch(0.943 0.011 243.7)"
+    },
+    "controls": {
+      "destructiveAction": "oklch(0.665 0.205 27.0)",
+      "defaultBorder": "oklch(0.330 0.015 252.3)",
+      "inputBorder": "oklch(0.330 0.015 252.3)",
+      "focusRing": "oklch(0.569 0.202 259.7)"
+    },
+    "chart": {
+      "series1": "oklch(0.569 0.202 259.7)",
+      "series2": "oklch(0.600 0.140 146.0)",
+      "series3": "oklch(0.750 0.150 48.0)",
+      "series4": "oklch(0.680 0.170 310.0)",
+      "series5": "oklch(0.650 0.120 185.0)"
+    },
+    "sidebar": {
+      "background": "oklch(0.104 0.019 248.3)",
+      "text": "oklch(0.943 0.011 243.7)",
+      "primaryActionBackground": "oklch(0.569 0.202 259.7)",
+      "primaryActionText": "oklch(1.000 0 0)",
+      "itemHoverBackground": "oklch(0.267 0.015 256.8)",
+      "itemHoverText": "oklch(0.943 0.011 243.7)",
+      "border": "oklch(0.330 0.015 252.3)",
+      "focusRing": "oklch(0.569 0.202 259.7)"
+    }
   }
 }

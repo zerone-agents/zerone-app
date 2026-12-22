@@ -71,6 +71,50 @@ const FALLBACK_DARK: ThemeColors = {
   sidebarRing: 'oklch(0.623 0.214 259.815)',
 };
 
+/** Keep the flat CSS tokens internal. Older custom palettes already use that format. */
+function normalizePalette(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || !('page' in value) || 'background' in value) {
+    return value;
+  }
+  const groups = value as Record<string, Record<string, unknown>>;
+  return {
+    background: groups.page?.background,
+    foreground: groups.page?.text,
+    userBubble: groups.chat?.userMessageBackground,
+    userBubbleForeground: groups.chat?.userMessageText,
+    inlineCodeBackground: groups.chat?.inlineCodeBackground,
+    card: groups.card?.background,
+    cardForeground: groups.card?.text,
+    popover: groups.popover?.background,
+    popoverForeground: groups.popover?.text,
+    primary: groups.actions?.primaryBackground,
+    primaryForeground: groups.actions?.primaryText,
+    secondary: groups.actions?.secondaryBackground,
+    secondaryForeground: groups.actions?.secondaryText,
+    muted: groups.subtle?.background,
+    mutedForeground: groups.subtle?.text,
+    accent: groups.highlight?.background,
+    accentForeground: groups.highlight?.text,
+    destructive: groups.controls?.destructiveAction,
+    border: groups.controls?.defaultBorder,
+    input: groups.controls?.inputBorder,
+    ring: groups.controls?.focusRing,
+    chart1: groups.chart?.series1,
+    chart2: groups.chart?.series2,
+    chart3: groups.chart?.series3,
+    chart4: groups.chart?.series4,
+    chart5: groups.chart?.series5,
+    sidebar: groups.sidebar?.background,
+    sidebarForeground: groups.sidebar?.text,
+    sidebarPrimary: groups.sidebar?.primaryActionBackground,
+    sidebarPrimaryForeground: groups.sidebar?.primaryActionText,
+    sidebarAccent: groups.sidebar?.itemHoverBackground,
+    sidebarAccentForeground: groups.sidebar?.itemHoverText,
+    sidebarBorder: groups.sidebar?.border,
+    sidebarRing: groups.sidebar?.focusRing,
+  } satisfies Record<keyof ThemeColors, unknown>;
+}
+
 /** Chat colors are optional for existing custom themes. */
 const REQUIRED_COLOR_KEYS: (keyof ThemeColors)[] = [
   'background', 'foreground', 'card', 'cardForeground',
@@ -87,6 +131,8 @@ function isValidThemeColors(obj: unknown): obj is ThemeColors {
   const record = obj as Record<string, unknown>;
   return REQUIRED_COLOR_KEYS.every(
     (key) => typeof record[key] === 'string' && record[key] !== ''
+  ) && ['userBubble', 'userBubbleForeground', 'inlineCodeBackground'].every(
+    (key) => record[key] === undefined || typeof record[key] === 'string'
   );
 }
 
@@ -165,6 +211,10 @@ export function getAllThemeFamilies(): ThemeFamily[] {
           const themePath = path.join(/* turbopackIgnore: true */ themesDir, file);
           const raw = fs.readFileSync(/* turbopackIgnore: true */ themePath, 'utf-8');
           const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') {
+            parsed.light = normalizePalette(parsed.light);
+            parsed.dark = normalizePalette(parsed.dark);
+          }
 
           if (isValidThemeFamily(parsed)) {
             sanitizeThemeMappings(parsed);

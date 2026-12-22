@@ -61,6 +61,28 @@ describe('theme-loader: getAllThemeFamilies', () => {
     assert.equal(families[2].id, 'beta');
   });
 
+  it('maps grouped theme colors independently alongside legacy flat themes', () => {
+    const theme = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../themes/default.json'), 'utf8'));
+    theme.light.chat.userMessageBackground = '#111111';
+    theme.light.chat.userMessageText = '#222222';
+    theme.light.chat.inlineCodeBackground = '#333333';
+    theme.dark.sidebar.itemHoverBackground = '#444444';
+    const legacy = makeTheme('legacy', 1);
+    fs.writeFileSync(path.join(tmpDir, 'themes/default.json'), JSON.stringify(theme));
+    fs.writeFileSync(path.join(tmpDir, 'themes/legacy.json'), JSON.stringify(legacy));
+
+    const [loaded, custom] = getAllThemeFamilies();
+    assert.deepEqual(custom, legacy);
+    assert.equal(loaded.light.userBubble, '#111111');
+    assert.equal(loaded.light.userBubbleForeground, '#222222');
+    assert.equal(loaded.light.inlineCodeBackground, '#333333');
+    assert.equal(loaded.dark.sidebarAccent, '#444444');
+    assert.equal(loaded.dark.userBubble, theme.dark.chat.userMessageBackground);
+    assert.equal(loaded.light.input, theme.light.controls.inputBorder);
+    assert.equal(loaded.dark.ring, theme.dark.controls.focusRing);
+    assert.equal(getThemeFamilyMetas()[0].previewColors?.primaryLight, theme.light.actions.primaryBackground);
+  });
+
   it('skips invalid JSON files and still loads valid ones', () => {
     fs.writeFileSync(path.join(tmpDir, 'themes', 'good.json'), JSON.stringify(makeTheme('good', 1)));
     fs.writeFileSync(path.join(tmpDir, 'themes', 'bad.json'), 'not valid json {{{');
