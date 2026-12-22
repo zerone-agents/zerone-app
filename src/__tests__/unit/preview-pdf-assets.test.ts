@@ -12,6 +12,8 @@ describe('local PDF runtime assets', () => {
   it('does not lint generated third-party worker bundles as application source', async () => {
     const eslint = new ESLint();
     assert.equal(await eslint.isPathIgnored('public/vendor/pdfjs/pdf.worker.min.mjs'), true);
+    assert.equal(await eslint.isPathIgnored('.pdfjs-prepare-ABC123/pdf.worker.min.mjs'), true);
+    assert.equal(await eslint.isPathIgnored('.pdfjs-prepare-ABC123/wasm/quickjs-eval.js'), true);
     assert.equal(await eslint.isPathIgnored('src/lib/preview-pdf-assets.ts'), false);
   });
   it('configures worker, character maps, fonts and wasm without a CDN', () => {
