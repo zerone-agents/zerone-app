@@ -1,11 +1,10 @@
 import path from 'path';
 import simpleGit, { type SimpleGit } from 'simple-git';
-import { parseUnifiedDiff } from '@/lib/diff-parser';
+import { filePatchArgs, trackedFileDiff } from '@/lib/git-diff-context';
 import { isPathSafe } from '@/lib/files';
 import type { GitChangedFile, GitFileDiffResponse } from '@/types';
 
 const COMMIT_PATTERN = /^[0-9a-fA-F]{7,40}$/;
-const MAX_DIFF_BYTES = 1024 * 1024;
 
 interface CommitRange {
   commit: string;
@@ -49,11 +48,11 @@ function parseNumstat(output: string): Map<string, { additions?: number; deletio
 }
 
 async function rawCommitDiff(git: SimpleGit, range: CommitRange, args: string[]): Promise<string> {
-  const gitConfig = ['-c', 'core.quotePath=false'];
+  const gitConfig = ['--no-replace-objects', '-c', 'core.quotePath=false'];
   if (range.parent) {
-    return git.raw([...gitConfig, 'diff', '--find-renames', range.parent, range.commit, ...args]);
+    return git.raw([...gitConfig, 'diff', '--relative', '--find-renames', range.parent, range.commit, ...args]);
   }
-  return git.raw([...gitConfig, 'show', '--format=', '--find-renames', range.commit, ...args]);
+  return git.raw([...gitConfig, 'show', '--relative', '--format=', '--find-renames', range.commit, ...args]);
 }
 
 export async function listCommitFiles(baseDir: string, commit: string): Promise<GitChangedFile[]> {
@@ -87,21 +86,10 @@ export async function getCommitFileDiff(
   const file = files.find((item) => item.path === filePath);
   if (!file) throw new Error('File is not part of commit');
 
-  let diff = await rawCommitDiff(git, range, ['--', filePath]);
-  const binary = diff.includes('Binary files');
-  let truncated = false;
-  if (Buffer.byteLength(diff) > MAX_DIFF_BYTES) {
-    diff = Buffer.from(diff).subarray(0, MAX_DIFF_BYTES).toString('utf8');
-    truncated = true;
-  }
-  const parsed = binary || !diff ? { additions: 0, deletions: 0 } : parseUnifiedDiff(diff);
+  const patch = await rawCommitDiff(git, range, filePatchArgs(filePath));
   return {
     path: filePath,
     status: file.status,
-    diff,
-    additions: parsed.additions,
-    deletions: parsed.deletions,
-    binary,
-    truncated,
+    ...await trackedFileDiff(baseDir, filePath, [patch]),
   };
 }

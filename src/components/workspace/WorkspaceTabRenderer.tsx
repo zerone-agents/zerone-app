@@ -3,7 +3,9 @@
 import type { RightWorkspaceController } from '@/hooks/useRightWorkspace';
 import { assertNeverWorkspaceTab } from '@/lib/workspace/tab-registry';
 import type { WorkspaceTab } from '@/lib/workspace/types';
+import type { GitStatusResponse } from '@/types';
 import { BrowserWorkspaceTab } from './BrowserWorkspaceTab';
+import { DiffsWorkspaceTab } from './DiffsWorkspaceTab';
 import { FileWorkspaceTab } from './FileWorkspaceTab';
 import { TerminalWorkspaceTab } from './TerminalWorkspaceTab';
 
@@ -15,6 +17,7 @@ export interface WorkspaceTabRendererProps {
   maxWidth: number;
   resizing: boolean;
   cwd: string;
+  gitStatus: GitStatusResponse | null;
   sessionId: string;
 }
 
@@ -27,6 +30,7 @@ export function WorkspaceTabRenderer({
   maxWidth,
   resizing,
   cwd,
+  gitStatus,
   sessionId,
 }: WorkspaceTabRendererProps) {
   switch (tab.kind) {
@@ -35,6 +39,19 @@ export function WorkspaceTabRenderer({
         <FileWorkspaceTab
           tab={tab}
           controller={controller}
+          active={active}
+          maxWidth={maxWidth}
+          resizing={resizing}
+        />
+      );
+    case 'diffs':
+      return (
+        <DiffsWorkspaceTab
+          key={cwd}
+          tab={tab}
+          controller={controller}
+          directory={cwd}
+          status={gitStatus}
           active={active}
           maxWidth={maxWidth}
           resizing={resizing}

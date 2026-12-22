@@ -10,10 +10,11 @@ type TabStateRecord = Record<string, unknown>;
 
 export type WorkspaceTabLabels = {
   file: string;
+  diffs: string;
   memory: string;
   diff: (name: string) => string;
 } & {
-  [K in Exclude<WorkspaceTabKind, 'file'>]: (number: number) => string;
+  [K in Exclude<WorkspaceTabKind, 'file' | 'diffs'>]: (number: number) => string;
 };
 
 export interface CreateWorkspaceTabContext {
@@ -98,6 +99,22 @@ export const workspaceTabHandlers: {
       if (!tab.state.currentPath) return labels.file;
       if (isWorkspaceMemoryPath(tab.state.currentPath)) return labels.memory;
       return tab.state.mode === 'diff' ? labels.diff(tab.title) : tab.title;
+    },
+  },
+  diffs: {
+    create({ id }) {
+      return { id, kind: 'diffs', title: 'diffs', state: { currentPath: null, mode: 'diff', revision: null, treeVisible: true } };
+    },
+    parse({ currentPath, mode, revision, treeVisible = true }, { id }) {
+      if (mode !== 'diff' || (currentPath !== null && typeof currentPath !== 'string')
+        || (revision !== null && typeof revision !== 'string') || typeof treeVisible !== 'boolean') return undefined;
+      return { id, kind: 'diffs', title: 'diffs', state: { currentPath, mode, revision, treeVisible } };
+    },
+    serialize({ id, state: { currentPath, revision, treeVisible } }) {
+      return { id, kind: 'diffs', title: 'diffs', state: { currentPath, mode: 'diff', revision, treeVisible } };
+    },
+    label(_tab, labels) {
+      return labels.diffs;
     },
   },
   browser: {

@@ -12,6 +12,7 @@ export type FileSelection = Pick<FileTabState, 'currentPath' | 'mode' | 'revisio
 
 export interface WorkspaceTabMap {
   file: { id: string; kind: 'file'; title: string; state: FileTabState };
+  diffs: { id: string; kind: 'diffs'; title: string; state: FileTabState & { mode: 'diff' } };
   browser: { id: string; kind: 'browser'; title: string; state: Record<string, never> };
   terminal: { id: string; kind: 'terminal'; title: string; state: Record<string, never> };
 }
@@ -54,7 +55,7 @@ export const WORKSPACE_LIMITS = {
   defaultWidth: 640,
   minWidth: 320,
   conversationMinWidth: 320,
-  defaultFileTreeWidth: 240,
-  minFileTreeWidth: 200,
-  maxFileTreeWidth: 360,
+  defaultFileTreeWidth: 220,
+  minFileTreeWidth: 192,
+  maxFileTreeWidthRatio: 0.6,
 } as const;

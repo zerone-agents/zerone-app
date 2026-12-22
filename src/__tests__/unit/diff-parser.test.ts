@@ -46,6 +46,22 @@ describe('diff-parser', () => {
     assert.equal(parsed.hunks.length, 2);
   });
 
+  it('keeps staged and unstaged headers outside the preceding hunk', () => {
+    const patch = `diff --git a/file b/file
+--- a/file
++++ b/file
+@@ -3 +3 @@
+--- removed
++++ added
+`;
+    const parsed = parseUnifiedDiff(patch + '\n' + patch);
+    assert.equal(parsed.additions, 2);
+    assert.equal(parsed.deletions, 2);
+    assert.deepEqual(parsed.hunks.map(h => h.lines.map(line => line.content)), [
+      ['-- removed', '++ added'], ['-- removed', '++ added'],
+    ]);
+  });
+
   it('aligns adds and removes', () => {
     const diff = `@@ -1,3 +1,3 @@
  a

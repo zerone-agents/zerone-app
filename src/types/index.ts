@@ -708,11 +708,20 @@ export interface GitStatusResponse {
   recentCommits: GitCommit[];
 }
 
+/** Unchanged lines omitted from a patch, with one-based coordinates on both sides. */
+export interface GitDiffContext {
+  oldStart: number;
+  newStart: number;
+  lines: string[];
+}
+
 export interface GitFileDiffResponse {
   path: string;
   oldPath?: string;
   status: string;
   diff: string;
+  /** Indexed by hunk. A gap between hunks belongs to the following hunk. */
+  context?: { before?: GitDiffContext; after?: GitDiffContext }[];
   additions: number;
   deletions: number;
   binary: boolean;

@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { WindowControls } from '@/components/layout/WindowControls';
 import { ResizeHandle } from '@/components/layout/ResizeHandle';
 import { WorkspaceTabBar } from './WorkspaceTabBar';
 import { WorkspaceLauncher } from './WorkspaceLauncher';
@@ -9,6 +8,7 @@ import { WorkspaceTabRenderer } from './WorkspaceTabRenderer';
 import { WorkspaceSharedPanels } from './WorkspaceSharedPanels';
 import { useTranslation } from '@/hooks/useTranslation';
 import { usePanel } from '@/hooks/usePanel';
+import { useWorkspaceGit } from '@/hooks/useWorkspaceGit';
 import { translate, type TranslationKey } from '@/i18n';
 import { resolveSessionDirectory } from '@/lib/session-directory';
 import { WORKSPACE_LIMITS } from '@/lib/workspace/types';
@@ -38,11 +38,25 @@ export function RightWorkspacePanel({
   } = usePanel();
   const { locale } = useTranslation();
   const t = (key: TranslationKey) => translate(locale, key);
-  const { open, tabs, activeTabId } = controller.state;
+  const { open, tabs: savedTabs, activeTabId: savedActiveId } = controller.state;
+  const directory = resolveSessionDirectory(workingDirectory, workspaceDirectory);
+  const diffsTab = savedTabs.find(tab => tab.kind === 'diffs');
+  const reviewing = diffsTab?.id === savedActiveId;
+  const git = useWorkspaceGit(sessionId, directory, open, reviewing);
+  const gitAvailable = git?.isRepo === true;
+  // A restored tab must pass the same directory check as the launcher and + menu.
+  const tabs = diffsTab && !gitAvailable ? savedTabs.filter(tab => tab.kind !== 'diffs') : savedTabs;
+  const checkingDiffs = reviewing && !!directory && git?.isRepo == null;
+  // Filtering out diffs must never activate a background terminal. Only the
+  // controller picks a replacement after a confirmed non-repository closes it.
+  const activeTab = tabs.find(tab => tab.id === savedActiveId);
+  const activeTabId = activeTab?.id ?? null;
   const [viewportWidth, setViewportWidth] = useState<number | null>(null);
   const [internalFullscreen, setInternalFullscreen] = useState(false);
   const [resizing, setResizing] = useState(false);
   const panelRef = useRef<HTMLElement>(null);
+  const separatorRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<{ sessionId: string; initialWidth: number; rawWidth: number } | null>(null);
   const isFullscreen = fullscreen ?? internalFullscreen;
   const setFullscreen = (value: boolean) => {
     if (onFullscreenChange) onFullscreenChange(value);
@@ -60,6 +74,13 @@ export function RightWorkspacePanel({
     if (!open && isFullscreen) onFullscreenChange?.(false);
   }, [open, isFullscreen, onFullscreenChange]);
 
+  useEffect(() => {
+    if (!open || !diffsTab || git?.isRepo !== false || controller.sessionId !== sessionId) return;
+    // Only discard a saved tab after a definitive negative check. Keep the launcher
+    // open if this was the only tab, just as for an empty workspace.
+    if (controller.requestCloseTab(diffsTab.id) && savedTabs.length === 1) controller.openWorkspace();
+  }, [controller, diffsTab, git?.isRepo, open, savedTabs.length, sessionId]);
+
   const resolvedViewportWidth = viewportWidth ?? (typeof window === 'undefined' ? 1024 : window.innerWidth);
   const actualLeftSidebarWidth = chatListOpen ? LEFT_SIDEBAR_WIDTH : 0;
   const fullscreenWidth = Math.max(0, resolvedViewportWidth - actualLeftSidebarWidth);
@@ -72,7 +93,6 @@ export function RightWorkspacePanel({
     : overlay ? Math.max(0, resolvedViewportWidth - WORKSPACE_GAP) : maxWidth;
   const normalWidth = Math.min(controller.state.width, availableWidth);
   const displayWidth = isFullscreen ? availableWidth : normalWidth;
-  const directory = resolveSessionDirectory(workingDirectory, workspaceDirectory);
 
   useEffect(() => {
     if (!onGridContributionChange) return;
@@ -85,12 +105,35 @@ export function RightWorkspacePanel({
     return () => observer.disconnect();
   }, [onGridContributionChange, overlay, isFullscreen]);
 
-  const setClampedWidth = (width: number) => {
-    controller.setWidth(Math.min(maxWidth, Math.max(WORKSPACE_LIMITS.minWidth, width)));
+  const clampWidth = (width: number) => Math.min(maxWidth, Math.max(WORKSPACE_LIMITS.minWidth, width));
+
+  // The grid follows the aside's width directly. Updating the controller on
+  // every move would also render the chat and save a session snapshot.
+  const startResize = () => {
+    dragRef.current = { sessionId: controller.sessionId, initialWidth: normalWidth, rawWidth: normalWidth };
+    setResizing(true);
   };
 
   const handleResize = (delta: number) => {
-    setClampedWidth(controller.state.width - delta);
+    const drag = dragRef.current;
+    if (!drag || !panelRef.current || !open || overlay || isFullscreen || drag.sessionId !== controller.sessionId) return;
+    drag.rawWidth -= delta;
+    const width = clampWidth(drag.rawWidth);
+    panelRef.current.style.width = `${width}px`;
+    separatorRef.current?.setAttribute('aria-valuenow', String(Math.round(width)));
+  };
+
+  const endResize = () => {
+    const drag = dragRef.current;
+    dragRef.current = null;
+    setResizing(false);
+    if (!drag || !open || overlay || isFullscreen || drag.sessionId !== controller.sessionId) {
+      if (panelRef.current) panelRef.current.style.width = `${open ? displayWidth : 0}px`;
+      separatorRef.current?.setAttribute('aria-valuenow', String(Math.round(normalWidth)));
+      return;
+    }
+    const width = clampWidth(drag.rawWidth);
+    if (width !== drag.initialWidth) controller.setWidth(width);
   };
 
   const handleResizeKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -98,7 +141,7 @@ export function RightWorkspacePanel({
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     event.preventDefault();
     const direction = event.key === 'ArrowLeft' ? 1 : -1;
-    setClampedWidth(controller.state.width + direction * KEYBOARD_RESIZE_STEP);
+    controller.setWidth(clampWidth(normalWidth + direction * KEYBOARD_RESIZE_STEP));
   };
 
   return (
@@ -120,25 +163,24 @@ export function RightWorkspacePanel({
         position: overlay ? 'fixed' : undefined,
       }}
     >
-      <div className="flex shrink-0 items-center">
-        <div className="min-w-0 flex-1">
-          <WorkspaceTabBar
-            controller={controller}
-            fullscreen={isFullscreen}
-            onToggleFullscreen={() => setFullscreen(!isFullscreen)}
-            onCollapse={() => {
-              setFullscreen(false);
-              controller.closeWorkspace();
-            }}
-          />
-        </div>
-        {open ? <WindowControls /> : null}
-      </div>
+      <WorkspaceTabBar
+        controller={controller}
+        visibleTabs={{ tabs, activeTabId }}
+        gitAvailable={gitAvailable}
+        fullscreen={isFullscreen}
+        onToggleFullscreen={() => setFullscreen(!isFullscreen)}
+      />
 
       <div className="flex min-h-0 flex-1 flex-col">
-        {tabs.length === 0 ? (
-          <WorkspaceLauncher controller={controller} />
-        ) : tabs.map(tab => {
+        {checkingDiffs && (
+          <p role="status" className="p-3 text-sm text-muted-foreground">
+            {t(git?.isRepo === null ? 'git.probeFailed' : 'git.loading')}
+          </p>
+        )}
+        {!activeTab && !checkingDiffs && (
+          <WorkspaceLauncher controller={controller} gitAvailable={gitAvailable} />
+        )}
+        {tabs.map(tab => {
           const active = tab.id === activeTabId;
           return (
             <div
@@ -159,6 +201,7 @@ export function RightWorkspacePanel({
                 maxWidth={displayWidth}
                 resizing={resizing}
                 cwd={directory}
+                gitStatus={git?.status ?? null}
                 sessionId={sessionId}
               />
             </div>
@@ -166,9 +209,10 @@ export function RightWorkspacePanel({
         })}
       </div>
 
-      <WorkspaceSharedPanels controller={controller} />
+      <WorkspaceSharedPanels active={activeTab} />
 
       <div
+        ref={separatorRef}
         role="separator"
         aria-orientation="vertical"
         aria-label={t('workspace.resize')}
@@ -176,15 +220,15 @@ export function RightWorkspacePanel({
         aria-valuemax={Math.round(maxWidth)}
         aria-valuenow={Math.round(normalWidth)}
         tabIndex={open && !isFullscreen && !overlay ? 0 : -1}
-        className="absolute inset-y-0 left-0 flex"
+        className="absolute inset-y-0 left-0 z-40 flex"
         onKeyDown={handleResizeKeyDown}
         hidden={isFullscreen || overlay}
       >
         <ResizeHandle
           side="left"
           onResize={handleResize}
-          onResizeStart={() => setResizing(true)}
-          onResizeEnd={() => setResizing(false)}
+          onResizeStart={startResize}
+          onResizeEnd={endResize}
         />
       </div>
     </aside>

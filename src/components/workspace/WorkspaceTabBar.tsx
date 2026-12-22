@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
-import { ArrowsInSimple, ArrowsOutSimple, Plus, SidebarSimple, X } from '@/components/ui/icon';
+import { ArrowsInSimple, ArrowsOutSimple, Plus, X } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -14,6 +14,7 @@ import { useTranslation } from '@/hooks/useTranslation';
 import type { RightWorkspaceController } from '@/hooks/useRightWorkspace';
 import { translate, type TranslationKey } from '@/i18n';
 import { workspaceTabLabel } from '@/lib/workspace/tab-registry';
+import type { WorkspaceState } from '@/lib/workspace/types';
 import { cn } from '@/lib/utils';
 import { buildWorkspaceTabEntries } from './workspace-tab-entries';
 
@@ -22,16 +23,18 @@ const COLLAPSED_SIDEBAR_CONTROLS_WIDTH_MAC = 154;
 
 interface WorkspaceTabBarProps {
   controller: RightWorkspaceController;
+  visibleTabs?: Pick<WorkspaceState, 'tabs' | 'activeTabId'>;
+  gitAvailable?: boolean;
   fullscreen?: boolean;
   onToggleFullscreen?: () => void;
-  onCollapse?: () => void;
 }
 
 export function WorkspaceTabBar({
   controller,
+  visibleTabs = controller.state,
+  gitAvailable = false,
   fullscreen,
   onToggleFullscreen,
-  onCollapse,
 }: WorkspaceTabBarProps) {
   const { workingDirectory, chatListOpen } = usePanel();
   const [isMac] = useState(() => {
@@ -51,7 +54,7 @@ export function WorkspaceTabBar({
   const tabListRef = useRef<HTMLDivElement>(null);
   const [scrollState, setScrollState] = useState({ left: false, right: false });
   const focusAfterActivationRef = useRef(false);
-  const { tabs, activeTabId } = controller.state;
+  const { tabs, activeTabId } = visibleTabs;
 
   const updateScrollState = useCallback(() => {
     const element = tabListRef.current;
@@ -87,12 +90,13 @@ export function WorkspaceTabBar({
 
   const labels = tabs.map(tab => workspaceTabLabel(tab, {
     file: t('workspace.files'),
+    diffs: t('workspace.diffs'),
     memory: t('workspace.memory'),
     browser: number => t('workspace.browserNumbered', { n: number }),
     terminal: number => t('workspace.terminalNumbered', { n: number }),
     diff: name => t('workspace.diffTitle', { name }),
   }));
-  const tabEntries = buildWorkspaceTabEntries({ controller, workingDirectory });
+  const tabEntries = buildWorkspaceTabEntries({ controller, workingDirectory, gitAvailable });
 
   const activateAt = (index: number) => {
     const tab = tabs[index];
@@ -104,6 +108,11 @@ export function WorkspaceTabBar({
   const handleTabKeyDown = (event: KeyboardEvent<HTMLDivElement>, index: number) => {
     let nextIndex: number;
     switch (event.key) {
+      case 'Enter':
+      case ' ':
+        if (event.target !== event.currentTarget) return;
+        nextIndex = index;
+        break;
       case 'ArrowRight':
         nextIndex = (index + 1) % tabs.length;
         break;
@@ -136,7 +145,7 @@ export function WorkspaceTabBar({
   return (
     <div
       data-workspace-tab-bar
-      className="flex h-11 min-w-0 shrink-0 items-center gap-1 border-b border-border/40 bg-sidebar/40 px-1.5 transition-[padding-left] duration-200 ease-out motion-reduce:transition-none"
+      className="flex h-11 min-w-0 shrink-0 items-center gap-1 border-b border-border/40 bg-sidebar/40 pl-1.5 pr-[var(--workspace-controls-width,2.5rem)] transition-[padding-left] duration-200 ease-out motion-reduce:transition-none"
       style={{ paddingLeft: collapsedControlsInset, WebkitAppRegion: 'drag' } as CSSProperties}
     >
       <div className="flex min-w-0 flex-1 self-stretch items-center">
@@ -163,7 +172,7 @@ export function WorkspaceTabBar({
               id={`workspace-tab-${tab.id}`}
               aria-selected={active}
               aria-controls={`workspace-panel-${tab.id}`}
-              tabIndex={active ? 0 : -1}
+              tabIndex={active || (activeTabId === null && index === 0) ? 0 : -1}
               onClick={() => controller.activateTab(tab.id)}
               onKeyDown={event => handleTabKeyDown(event, index)}
               className={cn(
@@ -235,15 +244,6 @@ export function WorkspaceTabBar({
           onClick={toggleFullscreen}
         >
           {fullscreen ? <ArrowsInSimple size={16} /> : <ArrowsOutSimple size={16} />}
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={t('workspace.collapse')}
-          onClick={onCollapse ?? controller.closeWorkspace}
-        >
-          <SidebarSimple size={16} />
         </Button>
       </div>
     </div>

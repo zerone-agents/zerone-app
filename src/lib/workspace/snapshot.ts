@@ -59,10 +59,7 @@ export function parseWorkspaceSnapshot(raw: string | null | undefined): Workspac
       tabs,
       activeTabId,
       width: Math.max(WORKSPACE_LIMITS.minWidth, value.width),
-      fileTreeWidth: Math.min(
-        WORKSPACE_LIMITS.maxFileTreeWidth,
-        Math.max(WORKSPACE_LIMITS.minFileTreeWidth, value.fileTreeWidth),
-      ),
+      fileTreeWidth: Math.max(WORKSPACE_LIMITS.minFileTreeWidth, value.fileTreeWidth),
     };
   } catch {
     return undefined;

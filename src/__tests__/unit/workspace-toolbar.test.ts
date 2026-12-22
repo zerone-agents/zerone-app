@@ -3,11 +3,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const toolbar = readFileSync('src/components/chat/ChatToolbar.tsx', 'utf8');
+const controls = readFileSync('src/components/workspace/WorkspaceHeaderControls.tsx', 'utf8');
 const shell = readFileSync('src/components/layout/AppShell.tsx', 'utf8');
 const context = readFileSync('src/hooks/usePanel.ts', 'utf8');
 
-test('workspace toolbar toggles the new controller', () => {
-  assert.match(toolbar, /rightWorkspace\.toggleWorkspace\(\)/);
+test('the session header owns a single workspace toggle', () => {
+  const session = readFileSync('src/components/chat/ChatSessionShell.tsx', 'utf8');
+  assert.match(session, /<WorkspaceHeaderControls/);
+  assert.match(controls, /rightWorkspace\.toggleWorkspace\(\)/);
   assert.doesNotMatch(toolbar, /fileTreeOpen|setFileTreeOpen/);
 });
 
@@ -31,8 +34,9 @@ test('workspace toolbar no longer uses hover overlays or global preview state', 
 test('workspace toolbar keeps search in the right action group and hides duplicate window controls', () => {
   assert.equal((toolbar.match(/\{searchControl\}/g) ?? []).length, 1);
   assert.equal((toolbar.match(/\{memoryControl\}/g) ?? []).length, 0);
-  assert.match(toolbar, /!workspaceOpen\s*&&\s*\(/);
-  assert.match(toolbar, /!workspaceOpen\s*&&\s*<WindowControls\s*\/>/);
+  assert.match(controls, /<WindowControls\s*\/>/);
+  assert.doesNotMatch(toolbar, /SidebarSimple|WindowControls/);
+  assert.doesNotMatch(readFileSync('src/components/workspace/WorkspaceTabBar.tsx', 'utf8'), /SidebarSimple/);
 });
 
 test('fullscreen and restore use directional arrows', () => {

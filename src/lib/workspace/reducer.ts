@@ -9,20 +9,18 @@ export const initialState: WorkspaceState = {
   fileTreeWidth: WORKSPACE_LIMITS.defaultFileTreeWidth,
 };
 
-type FileWorkspaceTab = Extract<WorkspaceTab, { kind: 'file' }>;
-
-function updateFileTab(
+function updateTab(
   state: WorkspaceState,
   tabId: string,
-  update: (tab: FileWorkspaceTab) => FileWorkspaceTab,
+  update: (tab: WorkspaceTab) => WorkspaceTab,
 ): WorkspaceState {
-  let changed = false;
-  const tabs = state.tabs.map(tab => {
-    if (tab.id !== tabId || tab.kind !== 'file') return tab;
-    changed = true;
-    return update(tab);
-  });
-  return changed ? { ...state, tabs } : state;
+  const index = state.tabs.findIndex(tab => tab.id === tabId);
+  if (index < 0) return state;
+  const next = update(state.tabs[index]);
+  if (next === state.tabs[index]) return state;
+  const tabs = [...state.tabs];
+  tabs[index] = next;
+  return { ...state, tabs };
 }
 
 export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction): WorkspaceState {
@@ -54,28 +52,25 @@ export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction)
       return { ...state, tabs, activeTabId };
     }
     case 'file/select':
-      return updateFileTab(state, action.tabId, tab => ({
-        ...tab,
-        title: fileTabTitle(action.selection.currentPath),
-        state: {
-          ...tab.state,
-          ...action.selection,
-        },
-      }));
     case 'file/tree-visible':
-      return updateFileTab(state, action.tabId, tab => ({
-        ...tab,
-        state: { ...tab.state, treeVisible: action.visible },
-      }));
+      return updateTab(state, action.tabId, tab => {
+        const change = action.type === 'file/select' ? action.selection : { treeVisible: action.visible };
+        if (tab.kind === 'diffs') {
+          return { ...tab, state: { ...tab.state, ...change, mode: 'diff' } };
+        }
+        if (tab.kind !== 'file') return tab;
+        return {
+          ...tab,
+          title: action.type === 'file/select' ? fileTabTitle(action.selection.currentPath) : tab.title,
+          state: { ...tab.state, ...change },
+        };
+      });
     case 'layout/width':
       return { ...state, width: Math.max(WORKSPACE_LIMITS.minWidth, action.width) };
     case 'layout/file-tree-width':
       return {
         ...state,
-        fileTreeWidth: Math.min(
-          WORKSPACE_LIMITS.maxFileTreeWidth,
-          Math.max(WORKSPACE_LIMITS.minFileTreeWidth, action.width),
-        ),
+        fileTreeWidth: Math.max(WORKSPACE_LIMITS.minFileTreeWidth, action.width),
       };
 
   }

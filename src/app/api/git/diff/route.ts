@@ -5,10 +5,11 @@ import simpleGit from 'simple-git';
 import { isPathSafe } from '@/lib/files';
 import { parseUnifiedDiff } from '@/lib/diff-parser';
 import { buildUntrackedDiff } from '@/lib/git-diff';
+import { filePatchArgs, trackedFileDiff } from '@/lib/git-diff-context';
 import { getCommitFileDiff } from '@/lib/git-commit';
+import { getDirectoryGitStatus } from '@/lib/git-directory-status';
 import type { GitFileDiffResponse, ErrorResponse } from '@/types';
 
-const MAX_DIFF_BYTES = 1024 * 1024;
 const MAX_UNTRACKED_BYTES = 512 * 1024;
 const BINARY_SCAN_BYTES = 8192;
 
@@ -70,11 +71,11 @@ export async function GET(request: NextRequest) {
   let statusChar = '';
   let oldPath: string | undefined;
   try {
-    const status = await git.status();
-    const file = status.files.find((f) => f.path === filePath);
+    const { files } = await getDirectoryGitStatus(git);
+    const file = files.find((f) => f.path === filePath);
     if (file) {
       statusChar = resolveStatus(file);
-      oldPath = (file as { from?: string }).from;
+      oldPath = file.from;
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -129,12 +130,12 @@ export async function GET(request: NextRequest) {
     let stagedError: string | undefined;
 
     try {
-      unstagedDiff = await git.diff(['--', filePath]);
+      unstagedDiff = await git.raw(['--no-replace-objects', 'diff', '--relative', ...filePatchArgs(filePath)]);
     } catch (error) {
       unstagedError = error instanceof Error ? error.message : String(error);
     }
     try {
-      stagedDiff = await git.diff(['--cached', '--', filePath]);
+      stagedDiff = await git.raw(['--no-replace-objects', 'diff', '--cached', '--relative', ...filePatchArgs(filePath)]);
     } catch (error) {
       stagedError = error instanceof Error ? error.message : String(error);
     }
@@ -146,12 +147,12 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    diffText = [unstagedDiff, stagedDiff].filter(Boolean).join('\n');
-    if (diffText.length > MAX_DIFF_BYTES) {
-      diffText = diffText.slice(0, MAX_DIFF_BYTES);
-      truncated = true;
-    }
-    binary = diffText.includes('Binary files');
+    return NextResponse.json<GitFileDiffResponse>({
+      path: filePath,
+      oldPath,
+      status: statusChar,
+      ...await trackedFileDiff(resolvedDir, filePath, [unstagedDiff, stagedDiff]),
+    });
   }
 
   let additions = 0;

@@ -19,7 +19,7 @@ describe('workspace reducer', () => {
       tabs: [],
       activeTabId: null,
       width: 640,
-      fileTreeWidth: 240,
+      fileTreeWidth: 220,
     });
   });
 
@@ -153,16 +153,40 @@ describe('workspace reducer', () => {
     assert.strictEqual(workspaceReducer(next, { type: 'file/tree-visible', tabId: 'missing', visible: true }), next);
   });
 
-  it('clamps each layout width with its own limits', () => {
+  it('keeps the Git tree independent of Files when selecting or closing a diff', () => {
+    const file = fileTab('file', '/repo/a.ts');
+    const diffs: WorkspaceTab = {
+      id: 'changes', kind: 'diffs', title: 'diffs',
+      state: { currentPath: null, mode: 'diff', revision: null, treeVisible: true },
+    };
+    const collapsed = workspaceReducer({ ...initialState, tabs: [file, diffs] }, {
+      type: 'file/tree-visible', tabId: diffs.id, visible: false,
+    });
+    const selected = workspaceReducer(collapsed, {
+      type: 'file/select', tabId: diffs.id,
+      selection: { currentPath: '/repo/a.ts', mode: 'diff', revision: 'abc1234' },
+    });
+    assert.deepEqual(selected.tabs[1].state, {
+      currentPath: '/repo/a.ts', mode: 'diff', revision: 'abc1234', treeVisible: false,
+    });
+    const closed = workspaceReducer(selected, {
+      type: 'file/select', tabId: diffs.id,
+      selection: { currentPath: null, mode: 'file', revision: null },
+    });
+    assert.strictEqual(closed.tabs[0], file);
+    assert.deepEqual(closed.tabs[1].state, { ...diffs.state, treeVisible: false });
+  });
+
+  it('enforces layout minimums and retains wide tree preferences', () => {
     let state = workspaceReducer(initialState, { type: 'layout/width', width: 100 });
     assert.equal(state.width, 320);
     state = workspaceReducer(state, { type: 'layout/width', width: 900 });
     assert.equal(state.width, 900);
 
     state = workspaceReducer(state, { type: 'layout/file-tree-width', width: 100 });
-    assert.equal(state.fileTreeWidth, 200);
+    assert.equal(state.fileTreeWidth, 192);
     state = workspaceReducer(state, { type: 'layout/file-tree-width', width: 500 });
-    assert.equal(state.fileTreeWidth, 360);
+    assert.equal(state.fileTreeWidth, 500);
     state = workspaceReducer(state, { type: 'layout/file-tree-width', width: 280 });
     assert.equal(state.fileTreeWidth, 280);
   });

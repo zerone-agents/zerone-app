@@ -34,6 +34,13 @@ export function parseUnifiedDiff(diff: string): ParsedDiff {
   let deletions = 0;
 
   for (const rawLine of lines) {
+    // Staged and unstaged patches can be concatenated in a single preview.
+    // Their --- / +++ file headers are not lines of the preceding hunk.
+    if (rawLine.startsWith('diff --git ')) {
+      if (currentHunk) hunks.push(currentHunk);
+      currentHunk = null;
+      continue;
+    }
     if (rawLine.startsWith('@@')) {
       const match = HUNK_HEADER_RE.exec(rawLine);
       if (match) {

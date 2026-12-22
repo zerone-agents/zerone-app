@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef, type ReactNode } from "react";
-import path from "path";
 import { useTheme } from "@/components/layout/ThemeProvider";
 import { X, SpinnerGap, FloppyDisk, Code, Eye, DotsThree, ArrowSquareOut, Copy, Check, File, FolderOpen, Brain, PencilSimple } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
@@ -11,7 +10,6 @@ import { usePanel } from "@/hooks/usePanel";
 import { useFileEdit } from "@/hooks/useFileEdit";
 import { useFileWatcher } from "@/hooks/useFileWatcher";
 import { useTranslation } from "@/hooks/useTranslation";
-import { ResizeHandle } from "@/components/layout/ResizeHandle";
 import { WorkspaceMemoryEditor } from "@/components/memory/MemoryPageContent";
 import type { FilePreview as FilePreviewType, GitFileDiffResponse } from "@/types";
 import { EditView } from "./EditView";
@@ -28,7 +26,7 @@ import { usePreviewSourceState } from '@/hooks/usePreviewSourceState';
 import { usePreviewOperationIdentity } from '@/hooks/usePreviewOperationIdentity';
 import { isWorkspaceMemoryPath } from '@/lib/workspace/path';
 import type { FileSelection } from '@/lib/workspace/types';
-const UNIFIED_PREVIEW = process.env.NEXT_PUBLIC_UNIFIED_PREVIEW === '1'; const PREVIEW_MIN_WIDTH = 280;
+const UNIFIED_PREVIEW = process.env.NEXT_PUBLIC_UNIFIED_PREVIEW === '1';
 const MD_RENDER_LINE_LIMIT = 2000;
 
 export interface FileTabPreviewProps {
@@ -38,16 +36,12 @@ export interface FileTabPreviewProps {
   baseDir?: string;
   active: boolean;
   open: boolean;
-  maxWidth: number;
-  width: number;
   headerAction?: ReactNode;
   headerSpansWorkspace?: boolean;
   directoryLabel?: string;
   directoryPath?: string;
   onOpenDirectory?: () => void;
   externalResizing?: boolean;
-  resizable?: boolean;
-  onWidthChange?: (width: number) => void;
   onOpenExternal: () => void;
   onOpenFile: (path: string) => void;
   onClose: () => void;
@@ -61,16 +55,12 @@ export function PreviewPanel({
   baseDir,
   active,
   open,
-  maxWidth,
-  width,
   headerAction,
   headerSpansWorkspace = false,
   directoryLabel,
   directoryPath,
   onOpenDirectory,
   externalResizing = false,
-  resizable = true,
-  onWidthChange,
   onOpenExternal,
   onOpenFile,
   onClose,
@@ -87,14 +77,12 @@ export function PreviewPanel({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false); const [sourceRevision, setSourceRevision] = useState(0);
-  const [resizing, setResizing] = useState(false);
-  const widthResizing = resizing || externalResizing;
   const [renderedViewMode, setRenderedViewMode] = useState<'preview' | 'source'>('preview');
   const [mdAutoSource, setMdAutoSource] = useState(false); // banner visible?
   const [isWorkspaceMemoryEditing, setIsWorkspaceMemoryEditing] = useState(false);
   const filePath = filePathProp || "";
   const sourceState = usePreviewSourceState(sessionId, filePath, sourceRevision);
-  const isWorkspaceMemory = isWorkspaceMemoryPath(filePath);
+  const isWorkspaceMemory = !isDiff && isWorkspaceMemoryPath(filePath);
   const capturePreviewOperation = usePreviewOperationIdentity(JSON.stringify([tabId, sessionId, filePath, baseDir, mode, revision]));
   const previewLoadSequence = useRef(0);
   const {
@@ -144,21 +132,6 @@ export function PreviewPanel({
     return () => clearTimeout(timer);
   }, [open]);
 
-  const effectiveMax = Math.max(0, maxWidth);
-  const visibleWidth = Math.max(0, Math.min(width, effectiveMax));
-
-  const handleResize = useCallback((delta: number) => {
-    onWidthChange?.(Math.min(effectiveMax, Math.max(PREVIEW_MIN_WIDTH, visibleWidth - delta)));
-  }, [effectiveMax, onWidthChange, visibleWidth]);
-
-  const handleResizeStart = useCallback(() => {
-    setResizing(true);
-  }, []);
-
-  const handleResizeEnd = useCallback(() => {
-    setResizing(false);
-  }, []);
-
   const loadPreview = useCallback(async () => {
     if (!filePath) return;
     if (UNIFIED_PREVIEW && !isDiff) return;
@@ -172,8 +145,7 @@ export function PreviewPanel({
     try {
       if (isDiff) {
         const base = baseDir || "";
-        const resolvedPath = path.resolve(base, filePath);
-        const relPath = path.relative(base, resolvedPath);
+        const relPath = relativeLocalPath(filePath, base).replace(/\\/g, '/');
         const searchParams = new URLSearchParams({ dir: base, path: relPath });
         if (revision) searchParams.set('commit', revision);
         const res = await fetch(`/api/git/diff?${searchParams.toString()}`);
@@ -339,14 +311,13 @@ export function PreviewPanel({
   return (
     <div
       data-preview-panel={tabId}
-      className={`flex h-full shrink-0 ${headerSpansWorkspace ? 'overflow-visible' : 'overflow-hidden'} ${widthResizing ? '' : 'transition-[width] duration-200'}`}
-      style={{ width: expanded ? visibleWidth : 0 }}
+      className={`flex h-full shrink-0 ${headerSpansWorkspace ? 'overflow-visible' : 'overflow-hidden'} ${externalResizing ? '' : 'transition-[width] duration-200'}`}
+      style={{ width: expanded ? '100%' : 0 }}
     >
-      {open && resizable && <ResizeHandle side="left" onResize={handleResize} onResizeStart={handleResizeStart} onResizeEnd={handleResizeEnd} />}
       <div
         data-preview-surface={tabId}
-        className={`flex h-full flex-1 flex-col bg-background transition-opacity duration-200 ${headerSpansWorkspace ? 'static overflow-visible pt-11' : 'relative overflow-hidden'}`}
-        style={{ width: visibleWidth, minWidth: visibleWidth, opacity: contentOpacity }}
+        className={`flex h-full min-w-0 flex-1 flex-col bg-background transition-opacity duration-200 ${headerSpansWorkspace ? 'static overflow-visible pt-11' : 'relative overflow-hidden'}`}
+        style={{ opacity: contentOpacity }}
         onPointerDown={() => { if (active) document.body.dataset.searchSurface = 'file'; }}
       >
         {/* Header */}
@@ -364,13 +335,18 @@ export function PreviewPanel({
                 size="sm"
                 onClick={onOpenDirectory}
                 title={directoryPath}
-                className="h-auto min-w-0 max-w-64 justify-start gap-1.5 px-1 py-0.5 text-[13px] font-medium text-primary/80 hover:bg-primary/5"
+                className="h-auto min-w-0 max-w-64 justify-start gap-1.5 px-2 py-1.5 has-[>svg]:px-2 text-[13px] font-medium text-primary/80 hover:bg-primary/5"
               >
                 <FolderOpen size={14} className="shrink-0" />
                 <span className="truncate font-mono">{directoryLabel}</span>
               </Button>
             ) : null}
             {dirty && !isWorkspaceMemory && <span className="inline-block h-1.5 w-1.5 rounded bg-status-warning" />}
+            {isDiff && !directoryLabel && (
+              <span className="truncate font-mono text-[13px]" title={filePath}>
+                {relativeLocalPath(filePath, baseDir)}{revision && ` · ${revision}`}
+              </span>
+            )}
             {isDiff && diffResponse && (
               <span className="flex items-center gap-2 text-xs tabular-nums">
                 {diffResponse.additions > 0 && <span className="text-status-success-foreground">+{diffResponse.additions}</span>}

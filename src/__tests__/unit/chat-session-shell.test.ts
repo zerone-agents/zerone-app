@@ -31,6 +31,9 @@ moduleLoader._load = (request, parent, isMain) => {
   if (request === '@/components/workspace/RightWorkspacePanel') {
     return { RightWorkspacePanel };
   }
+  if (request === '@/components/workspace/WorkspaceHeaderControls') {
+    return { WorkspaceHeaderControls: () => null };
+  }
   return originalLoad.call(moduleLoader, request, parent, isMain);
 };
 

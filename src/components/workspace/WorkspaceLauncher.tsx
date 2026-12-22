@@ -8,13 +8,14 @@ import { buildWorkspaceTabEntries } from './workspace-tab-entries';
 
 interface WorkspaceLauncherProps {
   controller: RightWorkspaceController;
+  gitAvailable?: boolean;
 }
 
-export function WorkspaceLauncher({ controller }: WorkspaceLauncherProps) {
+export function WorkspaceLauncher({ controller, gitAvailable = false }: WorkspaceLauncherProps) {
   const { workingDirectory } = usePanel();
   const { locale } = useTranslation();
   const t = (key: TranslationKey, params?: Record<string, string | number>) => translate(locale, key, params);
-  const options = buildWorkspaceTabEntries({ controller, workingDirectory });
+  const options = buildWorkspaceTabEntries({ controller, workingDirectory, gitAvailable });
 
   return (
     <section

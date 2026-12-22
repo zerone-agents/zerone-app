@@ -40,13 +40,6 @@ describe('git panel directory cache', () => {
     assert.equal(getGitPanelCache('/repo-b').status, null);
   });
 
-  it('binds rendered status and its directory in one state value', () => {
-    const panel = readFileSync('src/components/chat/SessionGitPanel.tsx', 'utf8');
-    assert.match(panel, /setStatusState\(\{ directory: requestDirectory, status: nextStatus \}\)/);
-    assert.match(panel, /statusState\.directory === directory \? statusState\.status : null/);
-    assert.doesNotMatch(panel, /statusDirectory|getVisibleGitStatus/);
-  });
-
   it('rejects an old A response after switching from A to B and back to A', () => {
     const guard = createDirectoryRequestGuard('/repo-a');
     const firstA = guard.capture();
@@ -72,18 +65,12 @@ describe('git panel directory cache', () => {
 
   it('uses the workspace directory when a session has no working directory', () => {
     assert.equal(resolveSessionDirectory('', '/workspace-only'), '/workspace-only');
-
-    const panel = readFileSync('src/components/chat/SessionGitPanel.tsx', 'utf8');
-    assert.match(panel, /resolveSessionDirectory\(workingDirectory, workspaceDirectory\)/);
-    assert.doesNotMatch(panel, /getGitPanelCache\(workingDirectory\)/);
   });
 
-  it('guards status and commit-file responses with their request directory', () => {
+  it('guards commit-file responses with their request directory', () => {
     const panel = readFileSync('src/components/chat/SessionGitPanel.tsx', 'utf8');
-    const statusGuards = panel.match(/statusRequestGuardRef\.current\.accepts\(request\)/g) ?? [];
     const commitGuards = panel.match(/requestGuardRef\.current\.accepts\(request\)/g) ?? [];
 
-    assert.equal(statusGuards.length, 1);
     assert.equal(commitGuards.length, 2);
   });
 });

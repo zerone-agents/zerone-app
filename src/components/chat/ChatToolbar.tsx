@@ -2,7 +2,6 @@
 
 import { useState, useCallback, useEffect, useRef, type ReactNode } from 'react';
 import {
-  SidebarSimple,
   PencilSimple,
   MagnifyingGlass,
 } from '@/components/ui/icon';
@@ -16,7 +15,6 @@ import {
 import { usePanel } from '@/hooks/usePanel';
 import { useTranslation } from '@/hooks/useTranslation';
 import { showToast } from '@/hooks/useToast';
-import { WindowControls } from '@/components/layout/WindowControls';
 import { cn } from '@/lib/utils';
 import { updateCachedSessionTitle } from '@/lib/session-cache';
 import { canOpenWorkspaceMemory, openWorkspaceMemory } from '@/lib/workspace/memory';
@@ -154,8 +152,8 @@ export function ChatToolbar({ children }: { children?: ReactNode }) {
     <div
       data-chat-toolbar
       className={cn(
-        "flex h-11 shrink-0 items-center gap-2 bg-background px-2 border-b",
-        workspaceOpen ? "border-border/40" : "border-transparent",
+        "flex h-11 shrink-0 items-center gap-2 bg-background pl-2 border-b transition-[padding-right] duration-200 ease-out motion-reduce:transition-none",
+        workspaceOpen ? "border-border/40 pr-2" : "border-transparent pr-[var(--workspace-controls-width,2.5rem)]",
       )}
       style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
     >
@@ -247,30 +245,7 @@ export function ChatToolbar({ children }: { children?: ReactNode }) {
         style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
       >
         {searchControl}
-
         {sessionId && <SessionExportMenu key={sessionId} sessionId={sessionId} />}
-
-        {!workspaceOpen && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className="text-muted-foreground hover:text-foreground"
-                onClick={() => { rightWorkspace.toggleWorkspace(); }}
-                aria-label={t('workspace.title')}
-              >
-                <SidebarSimple size={16} />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom" className="flex items-center gap-2">
-              <span>{t('workspace.title')}</span>
-              <span className="text-muted-foreground">{isMac ? '⌘T' : 'Ctrl+T'}</span>
-            </TooltipContent>
-          </Tooltip>
-        )}
-
-        {!workspaceOpen && <WindowControls />}
       </div>
     </div>
     </>

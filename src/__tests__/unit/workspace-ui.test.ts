@@ -82,6 +82,13 @@ function terminalTab(id = 'terminal'): WorkspaceTab {
   return { id, kind: 'terminal', title: 'terminal:1', state: {} };
 }
 
+function diffsTab(): WorkspaceTab {
+  return {
+    id: 'changes', kind: 'diffs', title: 'diffs',
+    state: { currentPath: '/repo/a.ts', mode: 'diff', revision: 'abc1234', treeVisible: false },
+  };
+}
+
 function controllerFor(state: WorkspaceState, overrides: Partial<RightWorkspaceController> = {}): RightWorkspaceController {
   return {
     sessionId: 'session',
@@ -326,7 +333,7 @@ test('empty workspace renders launcher and file Tab mounts preview and shared pa
   assert.ok(withFile.root.root.findByProps({ 'data-workspace-file-tab': 'file' }));
 });
 
-test('shared Git and Todo mount once and hide while a Browser Tab is active', async () => {
+test('shared Todo mounts once and hides while a Browser Tab is active', async () => {
   const { root } = await renderPanel({
     ...initialState,
     open: true,
@@ -338,6 +345,74 @@ test('shared Git and Todo mount once and hide while a Browser Tab is active', as
   assert.equal(shared[0].props.hidden, true);
   assert.equal(shared[0].props['aria-hidden'], true);
   assert.equal(shared[0].props.inert, true);
+});
+
+test('diffs follows the resolved directory, ignoring late responses after navigation', async t => {
+  const requests: { url: URL; reply: (isRepo: boolean) => void }[] = [];
+  t.mock.method(globalThis, 'fetch', (input: string) => new Promise<Response>(resolve => {
+    requests.push({
+      url: new URL(input, 'http://localhost'),
+      reply: isRepo => resolve(Response.json({ isRepo })),
+    });
+  }));
+  installWindow(1400);
+  const controller = controllerFor({ ...initialState, open: true });
+  const panel = (workingDirectory: string, workspaceDirectory = '') => createElement(PanelContext.Provider, {
+    value: { workingDirectory, workspaceDirectory, rightWorkspace: controller } as PanelContextValue,
+  }, createElement(RightWorkspacePanel));
+  let root!: ReactTestRenderer;
+  await act(async () => { root = create(panel('')); });
+  roots.push(root);
+  const hasDiffs = () => root.root.findAllByProps({ 'aria-label': '改动' }).length > 0;
+  assert.equal(requests.length, 0);
+  assert.equal(hasDiffs(), false);
+  await act(async () => { root.update(panel('', '/repo')); });
+  assert.equal(requests[0].url.searchParams.get('dir'), '/repo');
+  assert.equal(requests[0].url.searchParams.get('probe'), '1');
+  assert.equal(hasDiffs(), false);
+  await act(async () => requests[0].reply(true));
+  assert.equal(hasDiffs(), true);
+  await act(async () => { root.update(panel('/other')); });
+  assert.equal(hasDiffs(), false);
+  await act(async () => { root.update(panel('/repo')); });
+  assert.equal(hasDiffs(), false);
+  await act(async () => requests[2].reply(false));
+  await act(async () => requests[1].reply(true));
+  assert.equal(hasDiffs(), false);
+});
+
+test('a failed Git probe keeps the restored selection pending without activating a terminal', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ error: 'unavailable' }, { status: 500 }));
+  const close = t.mock.fn(() => true);
+  const { root } = await renderPanel({
+    ...initialState,
+    open: true,
+    tabs: [terminalTab(), diffsTab()],
+    activeTabId: 'changes',
+  }, { requestCloseTab: close });
+  assert.equal(root.root.findByType(terminalWorkspaceTab).props.active, false);
+  assert.equal(root.root.findByProps({ role: 'tab' }).props['aria-selected'], false);
+  assert.equal(close.mock.callCount(), 0);
+});
+
+test('a negative probe cannot close a restored diff in another session using the same directory', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ error: 'unavailable' }, { status: 503 }));
+  fetch.mock.mockImplementationOnce(async () => Response.json({ isRepo: false }));
+  const close = t.mock.fn(() => true);
+  installWindow(1400);
+  const panel = (controller: RightWorkspaceController) => createElement(PanelContext.Provider, {
+    value: { workingDirectory: '/repo', sessionId: controller.sessionId, rightWorkspace: controller } as PanelContextValue,
+  }, createElement(RightWorkspacePanel));
+  let root!: ReactTestRenderer;
+  await act(async () => { root = create(panel(controllerFor({ ...initialState, open: true }))); });
+  roots.push(root);
+  const controller = controllerFor({
+    ...initialState, open: true, tabs: [terminalTab(), diffsTab()], activeTabId: 'changes',
+  }, { sessionId: 'other', requestCloseTab: close });
+  await act(async () => { root.update(panel(controller)); });
+  assert.equal(close.mock.callCount(), 0);
+  assert.equal(fetch.mock.callCount(), 2);
+  assert.equal(root.root.findByType(terminalWorkspaceTab).props.active, false);
 });
 
 test('terminal Tab receives the active session, resolved cwd, and workspace visibility', async () => {
@@ -517,7 +592,7 @@ test('workspace resize separator provides a full-height pointer hit area', async
   const separator = root.root.findByProps({ role: 'separator' });
 
   assert.match(aside.props.className, /(?:^| )relative(?: |$)/);
-  assert.equal(separator.props.className, 'absolute inset-y-0 left-0 flex');
+  assert.equal(separator.props.className, 'absolute inset-y-0 left-0 z-40 flex');
   assert.equal(separator.findAll(node => node.type === 'div' && typeof node.props.onPointerDown === 'function').length, 1);
 });
 

@@ -1,10 +1,60 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { execFile, type ExecFileException } from 'node:child_process';
+import { promisify } from 'node:util';
 import fs from 'fs';
 import path from 'path';
-import simpleGit from 'simple-git';
+import simpleGit, { type SimpleGit } from 'simple-git';
+import { getDirectoryGitStatus } from '@/lib/git-directory-status';
 import type { GitStatusResponse, GitChangedFile, ErrorResponse, GitCommit } from '@/types';
 
 const MAX_LINE_COUNT_BYTES = 1024 * 1024;
+const run = promisify(execFile);
+
+// Git can report "not a git repository" even with a readable HEAD if it cannot
+// traverse objects or refs. A .git directory or worktree file contradicts that
+// diagnosis, so only confirm it when every ancestor is known to lack a marker.
+async function resolveNegativeProbe(dir: string): Promise<false | undefined> {
+  let current: string;
+  try {
+    current = await fs.promises.realpath(dir);
+  } catch {
+    return undefined;
+  }
+  for (;;) {
+    try {
+      await fs.promises.lstat(path.join(current, '.git'));
+      return undefined;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return undefined;
+    }
+    const parent = path.dirname(current);
+    if (parent === current) return false;
+    current = parent;
+  }
+}
+
+async function probeWorktree(dir: string): Promise<boolean | undefined> {
+  try {
+    // A deleted workspace and a missing Git executable can both produce ENOENT.
+    if (!fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) return false;
+    const { stdout } = await run('git', ['rev-parse', '--is-inside-work-tree'], {
+      cwd: dir, env: { ...process.env, LC_ALL: 'C' }, timeout: 3000,
+    });
+    if (stdout.trim() === 'true') return true;
+    if (stdout.trim() === 'false') return false;
+  } catch (error) {
+    // Exit 128 alone can also mean an ownership or configuration error.
+    const { code, stderr } = error as ExecFileException;
+    if (code === 128 && stderr?.startsWith('fatal: not a git repository (')) {
+      return resolveNegativeProbe(dir);
+    }
+  }
+  return undefined;
+}
+
+function gitUnavailable() {
+  return NextResponse.json<ErrorResponse>({ error: 'Git status unavailable' }, { status: 503 });
+}
 
 function countFileLines(absPath: string): number {
   try {
@@ -32,10 +82,12 @@ export async function GET(request: NextRequest) {
   }
 
   const resolvedDir = path.resolve(dir);
-  const git = simpleGit({ baseDir: resolvedDir });
+  const isRepo = await probeWorktree(resolvedDir);
+  if (isRepo === undefined) return gitUnavailable();
+  if (searchParams.get('probe') === '1') return NextResponse.json({ isRepo });
 
   const result: GitStatusResponse = {
-    isRepo: false,
+    isRepo,
     branch: null,
     localBranches: [],
     detached: false,
@@ -47,17 +99,14 @@ export async function GET(request: NextRequest) {
     recentCommits: [],
   };
 
+  if (!isRepo) return NextResponse.json<GitStatusResponse>(result);
+
+  let git: SimpleGit;
   try {
-    const isRepo = await git.checkIsRepo();
-    if (!isRepo) {
-      return NextResponse.json<GitStatusResponse>(result);
-    }
+    git = simpleGit({ baseDir: resolvedDir, config: ['core.quotePath=false'] });
   } catch {
-    return NextResponse.json<GitStatusResponse>(result);
+    return gitUnavailable();
   }
-
-  result.isRepo = true;
-
   try {
     const branches = await git.branchLocal();
     result.localBranches = Object.keys(branches.branches);
@@ -66,9 +115,11 @@ export async function GET(request: NextRequest) {
   }
 
   let upstreamRef: string | null = null;
+  const recent = ['--max-count=3'];
 
   try {
-    const status = await git.status();
+    const { status, files, prefix } = await getDirectoryGitStatus(git);
+    if (prefix) recent.push('--', '.');
     result.branch = status.detached ? null : (status.current || null);
     result.detached = status.detached;
     result.ahead = status.ahead;
@@ -87,10 +138,10 @@ export async function GET(request: NextRequest) {
         });
       }
     }
-    try { mergeDiff((await git.diffSummary()).files); } catch { /* ignore */ }
-    try { mergeDiff((await git.diffSummary(['--cached'])).files); } catch { /* ignore */ }
+    try { mergeDiff((await git.diffSummary(['--relative'])).files); } catch { /* ignore */ }
+    try { mergeDiff((await git.diffSummary(['--cached', '--relative'])).files); } catch { /* ignore */ }
 
-    result.changedFiles = status.files.map((f) => {
+    result.changedFiles = files.map((f) => {
       const file: GitChangedFile = {
         path: f.path,
         status: f.index === '?' && f.working_dir === '?' ? '?' : (f.working_dir !== ' ' && f.working_dir !== '?' ? f.working_dir : f.index),
@@ -110,15 +161,13 @@ export async function GET(request: NextRequest) {
     });
     result.dirty = result.changedFiles.length > 0;
   } catch {
-    // ignore
+    return gitUnavailable();
   }
 
   try {
-    let log = upstreamRef
-      ? await git.log([`${upstreamRef}..HEAD`])
-      : await git.log({ maxCount: 3 });
+    let log = await git.log(upstreamRef ? [`${upstreamRef}..HEAD`, ...recent] : recent);
     if (upstreamRef && (log.all?.length ?? 0) === 0) {
-      log = await git.log({ maxCount: 3 });
+      log = await git.log(recent);
     }
     result.recentCommits = (log.all ?? []).slice(0, 3).map((c) => ({
       hash: (c.hash ?? '').slice(0, 7),

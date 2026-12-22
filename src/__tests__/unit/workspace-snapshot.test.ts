@@ -117,11 +117,11 @@ describe('workspace snapshots', () => {
       ...validSnapshot,
       activeTabId: null,
       width: -100,
-      fileTreeWidth: 99_999,
+      fileTreeWidth: 100,
     }));
     assert.ok(parsed);
     assert.equal(parsed.width, 320);
-    assert.equal(parsed.fileTreeWidth, 360);
+    assert.equal(parsed.fileTreeWidth, 192);
     assert.equal(parsed.activeTabId, 'file');
 
     const missingActive = parseWorkspaceSnapshot(JSON.stringify({ ...validSnapshot, activeTabId: 'missing' }));
@@ -133,19 +133,19 @@ describe('workspace snapshots', () => {
     assert.equal(empty.activeTabId, null);
   });
 
-  it('accepts width boundaries and clamps values beyond them', () => {
+  it('preserves the minimum and wide tree preferences independently of the current workspace size', () => {
     const boundaries = parseWorkspaceSnapshot(JSON.stringify({
       ...validSnapshot,
       width: 320,
-      fileTreeWidth: 200,
+      fileTreeWidth: 192,
     }));
     assert.ok(boundaries);
     assert.equal(boundaries.width, 320);
-    assert.equal(boundaries.fileTreeWidth, 200);
+    assert.equal(boundaries.fileTreeWidth, 192);
 
-    const upperTree = parseWorkspaceSnapshot(JSON.stringify({ ...validSnapshot, fileTreeWidth: 360 }));
-    assert.ok(upperTree);
-    assert.equal(upperTree.fileTreeWidth, 360);
+    const wideTree = parseWorkspaceSnapshot(JSON.stringify({ ...validSnapshot, fileTreeWidth: 520 }));
+    assert.ok(wideTree);
+    assert.equal(wideTree.fileTreeWidth, 520);
   });
 
   it('rejects incomplete or invalid file state', () => {
