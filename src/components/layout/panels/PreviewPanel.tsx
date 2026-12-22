@@ -9,7 +9,7 @@ import { DiffView } from "@/components/preview/DiffView";
 import { usePanel } from "@/hooks/usePanel";
 import { useFileEdit } from "@/hooks/useFileEdit";
 import { useFileWatcher } from "@/hooks/useFileWatcher";
-import { RENAME_PATCH_UNAVAILABLE } from "@/lib/git-diff";
+import { previewErrorMessage, type PreviewError } from "@/lib/preview-error";
 import { useTranslation } from "@/hooks/useTranslation";
 import { WorkspaceMemoryEditor } from "@/components/memory/MemoryPageContent";
 import type { FilePreview as FilePreviewType, GitFileDiffResponse } from "@/types";
@@ -76,7 +76,8 @@ export function PreviewPanel({
   const [preview, setPreview] = useState<FilePreviewType | null>(null);
   const [diffResponse, setDiffResponse] = useState<GitFileDiffResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [previewError, setError] = useState<PreviewError>(null);
+  const error = previewErrorMessage(previewError, t);
   const [copied, setCopied] = useState(false); const [sourceRevision, setSourceRevision] = useState(0);
   const [renderedViewMode, setRenderedViewMode] = useState<'preview' | 'source'>('preview');
   const [mdAutoSource, setMdAutoSource] = useState(false); // banner visible?
@@ -151,15 +152,11 @@ export function PreviewPanel({
         if (revision) searchParams.set('commit', revision);
         const res = await fetch(`/api/git/diff?${searchParams.toString()}`);
         if (!isCurrent()) { await res.body?.cancel().catch(() => {}); return; }
-        if (!res.ok) {
-          const data = await res.json();
-          if (data.code === RENAME_PATCH_UNAVAILABLE) {
-            if (isCurrent()) setError(RENAME_PATCH_UNAVAILABLE);
-            return;
-          }
-          throw new Error(data.error || "Failed to load diff");
-        }
         const data = await res.json();
+        if (!res.ok) {
+          if (isCurrent()) setError({ diff: data });
+          return;
+        }
         if (isCurrent()) setDiffResponse(data);
       } else {
         const res = await fetch(
@@ -560,9 +557,7 @@ export function PreviewPanel({
               </div>
             ) : (
               <div className="px-4 py-8 text-center">
-                <p className="text-sm text-destructive">
-                  {error === RENAME_PATCH_UNAVAILABLE ? t('git.renamePatchUnavailable') : error}
-                </p>
+                <p className="text-sm text-destructive">{error}</p>
               </div>
             )
           ) : isDiff ? (
