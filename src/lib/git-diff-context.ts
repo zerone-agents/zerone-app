@@ -11,21 +11,36 @@ type Context = NonNullable<GitFileDiffResponse['context']>;
 
 // -z separates Git's raw file records from the patch with a double NUL. This
 // gives us the exact preimage of each diff without trusting text in the patch.
-export function filePatchArgs(filePath: string, oldPath?: string) {
-  // Git applies pathspecs before detecting renames. Both sides must be in scope.
-  const paths = [`:(literal)${filePath}`];
-  if (oldPath) {
-    paths.push(`:(literal)${oldPath}`);
-    // A literal path also matches descendants when the other side is a directory.
-    // Never exclude the rename itself when a file moves into or out of that directory.
-    if (!filePath.startsWith(oldPath + '/')) paths.push(`:(exclude,literal)${oldPath}/`);
-    if (!oldPath.startsWith(filePath + '/')) paths.push(`:(exclude,literal)${filePath}/`);
-  }
-  return [
-    '--patch-with-raw', '-z', '--no-abbrev', '--no-color', '--no-textconv', '--no-ext-diff',
-    ...(oldPath ? ['--diff-filter=R'] : []),
-    '--', ...paths,
+export async function readFilePatch(
+  runDiff: (args: string[]) => Promise<string>,
+  filePath: string,
+  oldPath?: string,
+) {
+  const args = ['--patch-with-raw', '-z', '--no-abbrev', '--no-color', '--no-textconv', '--no-ext-diff'];
+  if (!oldPath) return runDiff([...args, '--', `:(literal)${filePath}`]);
+
+  // When one path contains the other, a pathspec would include siblings but
+  // exclude their rename sources. Keep the workspace-wide pairing in that case.
+  const nested = filePath.startsWith(oldPath + '/') || oldPath.startsWith(filePath + '/');
+  const paths = nested ? ['.'] : [
+    `:(literal)${oldPath}`, `:(literal)${filePath}`,
+    `:(exclude,literal)${oldPath}/`, `:(exclude,literal)${filePath}/`,
   ];
+  const raw = await runDiff([...args, '--diff-filter=R', '--', ...paths]);
+  const boundary = raw.indexOf('\0\0');
+  if (boundary < 0) throw new Error('Missing rename patch');
+  const fields = raw.slice(0, boundary).split('\0');
+  // Git emits patches in raw record order. Hunk lines always carry a prefix.
+  const patches = raw.slice(boundary + 2).split(/(?=^diff --git )/m);
+  if (fields.length !== patches.length * 3) throw new Error('Invalid rename patch');
+  for (let i = 0; i < fields.length; i += 3) {
+    const record = fields[i];
+    if (!/ R\d{3}$/.test(record)) throw new Error('Invalid rename record');
+    if (fields[i + 1] === oldPath && fields[i + 2] === filePath) {
+      return [record, oldPath, filePath, '', patches[i / 3]].join('\0');
+    }
+  }
+  throw new Error('Rename paths changed');
 }
 
 function unpackPatch(raw: string, filePath: string, oldPath?: string) {

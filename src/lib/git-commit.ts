@@ -1,7 +1,7 @@
 import path from 'path';
 import simpleGit, { type SimpleGit } from 'simple-git';
 import { parseGitNumstat } from '@/lib/git-diff';
-import { filePatchArgs, trackedFileDiff } from '@/lib/git-diff-context';
+import { readFilePatch, trackedFileDiff } from '@/lib/git-diff-context';
 import { isPathSafe } from '@/lib/files';
 import type { GitChangedFile, GitFileDiffResponse } from '@/types';
 
@@ -75,7 +75,7 @@ export async function getCommitFileDiff(
   if (!file) throw new Error('File is not part of commit');
 
   const oldPath = file.status === 'R' ? file.oldPath : undefined;
-  const patch = await rawCommitDiff(git, range, filePatchArgs(filePath, oldPath));
+  const patch = await readFilePatch(args => rawCommitDiff(git, range, args), filePath, oldPath);
   return {
     path: filePath,
     oldPath,

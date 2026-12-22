@@ -216,6 +216,71 @@ for (const edited of [false, true]) {
   });
 }
 
+test('NUL-delimited status retains tracking and detached branch metadata', async t => {
+  const { dir, git, commit } = repository(t);
+  git('init', '-q', '-b', 'topic');
+  fs.writeFileSync(path.join(dir, 'file'), 'initial\n');
+  commit('initial');
+  git('branch', 'base');
+  git('branch', '--set-upstream-to=base');
+  fs.appendFileSync(path.join(dir, 'file'), 'edit\n');
+  commit('edit');
+  const status = async () => (await getStatus(request('status', dir))).json();
+  const tracked = await status();
+  assert.deepEqual([tracked.branch, tracked.hasUpstream, tracked.ahead, tracked.behind], ['topic', true, 1, 0]);
+  git('checkout', '--detach', '-q');
+  const detached = await status();
+  assert.deepEqual([detached.branch, detached.detached, detached.hasUpstream], [null, true, false]);
+});
+
+test('nested renames preserve the full Git pairing even when a sibling is more similar', async t => {
+  const { dir, git, commit, diff } = repository(t);
+  git('init', '-q');
+  const original = Array.from({ length: 30 }, (_, i) => `original ${i}\n`).join('');
+  fs.writeFileSync(path.join(dir, 'a'), original);
+  fs.writeFileSync(path.join(dir, 'b'), original + 'other\n');
+  commit('base');
+  fs.renameSync(path.join(dir, 'a'), path.join(dir, 'temp'));
+  fs.mkdirSync(path.join(dir, 'a'));
+  fs.renameSync(path.join(dir, 'temp'), path.join(dir, 'a/new'));
+  fs.renameSync(path.join(dir, 'b'), path.join(dir, 'a/other'));
+  fs.appendFileSync(path.join(dir, 'a/new'), 'new1\nnew2\nnew3\n');
+  git('add', '-A');
+  const verify = async (revision?: string) => {
+    const preview = await diff('a/new', revision);
+    assert.equal(preview.oldPath, 'a');
+    assert.match(preview.diff, /rename to a\/new/);
+    assert.match(preview.diff, /\+new1/);
+    assert.doesNotMatch(preview.diff, /other/);
+    assert.deepEqual([preview.additions, preview.deletions], [3, 0]);
+    assert.equal(preview.context?.[0].before?.lines[0], 'original 0');
+    const sibling = await diff('a/other', revision);
+    assert.equal(sibling.oldPath, 'b');
+    assert.equal(sibling.additions, 0);
+  };
+  await verify();
+  await verify(commit('move both'));
+});
+
+test('a newline in a renamed path stays intact in status and both previews', {
+  skip: process.platform === 'win32',
+}, async t => {
+  const { dir, git, commit, diff } = repository(t);
+  git('init', '-q');
+  const name = 'new\nname';
+  fs.writeFileSync(path.join(dir, 'old'), 'original\n'.repeat(30));
+  commit('base');
+  git('-C', dir, 'mv', 'old', name);
+  const status = await (await getStatus(request('status', dir))).json();
+  assert.deepEqual(status.changedFiles, [{ path: name, status: 'R', additions: 0, deletions: 0 }]);
+  const staged = await diff(name);
+  const revision = commit('rename');
+  for (const preview of [staged, await diff(name, revision)]) {
+    assert.deepEqual([preview.path, preview.oldPath, preview.status], [name, 'old', 'R']);
+    assert.deepEqual([preview.additions, preview.deletions], [0, 0]);
+  }
+});
+
 test('unstaged edits after a staged rename count only the edits at the new path', async t => {
   const { dir, git, commit, diff } = repository(t);
   git('init', '-q');

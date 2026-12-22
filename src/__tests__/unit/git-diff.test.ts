@@ -1,8 +1,16 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildUntrackedDiff, parseGitNumstat } from '../../lib/git-diff';
+import { readFilePatch } from '../../lib/git-diff-context';
 
 describe('git-diff', () => {
+  it('rejects stale rename pairs instead of forwarding another file’s patch', async () => {
+    const record = `:100644 100644 ${'a'.repeat(40)} ${'b'.repeat(40)} R090`;
+    const patch = [record, 'a', 'a/other', '', 'diff --git a/a b/a/other\n+other\n'].join('\0');
+    await assert.rejects(readFilePatch(async () => patch, 'a/new', 'a'), /Rename paths changed/);
+    await assert.rejects(readFilePatch(async () => patch, 'a/other', 'b'), /Rename paths changed/);
+  });
+
   it('merges NUL-delimited rename counts without treating path characters as separators', () => {
     const target = 'new\tname\nwith => text';
     const staged = ['-\t-\t', 'binary', 'moved.bin', '2\t1\t', 'old.txt', target, '0\t0\t', 'a', 'b', ''].join('\0');
