@@ -16,7 +16,7 @@ function renderColorBlock(colors: ThemeColors): string {
   // Resolve each mode independently so a missing dark override cannot inherit light colors.
   const palette = {
     ...colors,
-    userBubble: colors.userBubble || colors.sidebarAccent,
+    userBubble: colors.userBubble || colors.sidebar,
     userBubbleForeground: colors.userBubbleForeground || colors.foreground,
     inlineCodeBackground: colors.inlineCodeBackground || colors.sidebar,
   };

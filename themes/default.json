@@ -14,7 +14,7 @@
   "light": {
     "background": "#f3f1ed",
     "foreground": "#211f1d",
-    "userBubble": "#dfdad3",
+    "userBubble": "#eae7e2",
     "userBubbleForeground": "#211f1d",
     "inlineCodeBackground": "#eae7e2",
     "card": "#fbfaf8",
@@ -50,7 +50,7 @@
   "dark": {
     "background": "#1b1917",
     "foreground": "#f2eee9",
-    "userBubble": "#3a332e",
+    "userBubble": "#211e1b",
     "userBubbleForeground": "#f2eee9",
     "inlineCodeBackground": "#211e1b",
     "card": "#24211e",
