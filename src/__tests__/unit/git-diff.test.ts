@@ -5,10 +5,21 @@ import { GitRenamePatchError, readFilePatch } from '../../lib/git-diff-context';
 
 describe('git-diff', () => {
   it('identifies missing and malformed rename patches for the diff API', async () => {
-    for (const raw of ['', 'record\0\0patch', 'record\0old\0new\0\0patch']) {
+    for (const raw of ['', 'record\0\0diff --git a/old b/new\n', 'record\0old\0new\0\0diff --git a/old b/new\n']) {
       await assert.rejects(readFilePatch(async () => raw, 'new', 'old'), GitRenamePatchError);
     }
   });
+
+  for (const body of ['', 'invalid']) {
+    it(`rejects a valid rename record with ${body || 'empty'} patch content`, async () => {
+      const record = `:100644 100644 ${'a'.repeat(40)} ${'b'.repeat(40)} R090`;
+      const raw = [record, 'old', 'new', '', body].join('\0');
+      await assert.rejects(readFilePatch(async () => raw, 'new', 'old'), {
+        constructor: GitRenamePatchError,
+        message: 'Invalid rename patch',
+      });
+    });
+  }
 
   it('rejects stale rename pairs instead of forwarding another file’s patch', async () => {
     const record = `:100644 100644 ${'a'.repeat(40)} ${'b'.repeat(40)} R090`;

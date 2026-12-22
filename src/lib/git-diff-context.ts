@@ -31,10 +31,12 @@ export async function readFilePatch(
   const raw = await runDiff([...args, '--diff-filter=R', '--', ...paths]);
   const boundary = raw.indexOf('\0\0');
   if (boundary < 0) throw new GitRenamePatchError('Missing rename patch');
+  const body = raw.slice(boundary + 2);
+  if (!body.startsWith('diff --git ')) throw new GitRenamePatchError('Invalid rename patch');
   const fields = raw.slice(0, boundary).split('\0');
   // Git emits patches in raw record order. Only LF starts a new line.
   // A bare CR in hunk content also matches JS multiline ^, but is file data.
-  const patches = raw.slice(boundary + 2).split(/(?<=\n)(?=diff --git )/);
+  const patches = body.split(/(?<=\n)(?=diff --git )/);
   if (fields.length !== patches.length * 3) throw new GitRenamePatchError('Invalid rename patch');
   for (let i = 0; i < fields.length; i += 3) {
     const record = fields[i];
