@@ -233,6 +233,24 @@ test('NUL-delimited status retains tracking and detached branch metadata', async
   assert.deepEqual([detached.branch, detached.detached, detached.hasUpstream], [null, true, false]);
 });
 
+test('rename patches preserve embedded carriage returns in staged and committed content', async t => {
+  const { dir, git, commit, diff } = repository(t);
+  git('init', '-q');
+  fs.writeFileSync(path.join(dir, 'old'), 'line\n'.repeat(30));
+  commit('base');
+  git('-C', dir, 'mv', 'old', 'new');
+  const line = 'message\rdiff --git example\n';
+  fs.appendFileSync(path.join(dir, 'new'), line);
+  git('add', '-A');
+  const staged = await diff('new');
+  const revision = commit('rename');
+  for (const preview of [staged, await diff('new', revision)]) {
+    assert.equal(preview.oldPath, 'old');
+    assert.ok(preview.diff.includes('+' + line));
+    assert.deepEqual([preview.additions, preview.deletions], [1, 0]);
+  }
+});
+
 test('nested renames preserve the full Git pairing even when a sibling is more similar', async t => {
   const { dir, git, commit, diff } = repository(t);
   git('init', '-q');

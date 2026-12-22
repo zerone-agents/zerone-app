@@ -4,14 +4,21 @@ import path from 'path';
 import simpleGit from 'simple-git';
 import { isPathSafe } from '@/lib/files';
 import { parseUnifiedDiff } from '@/lib/diff-parser';
-import { buildUntrackedDiff } from '@/lib/git-diff';
-import { readFilePatch, trackedFileDiff } from '@/lib/git-diff-context';
+import { buildUntrackedDiff, RENAME_PATCH_UNAVAILABLE } from '@/lib/git-diff';
+import { GitRenamePatchError, readFilePatch, trackedFileDiff } from '@/lib/git-diff-context';
 import { getCommitFileDiff } from '@/lib/git-commit';
 import { getDirectoryGitStatus } from '@/lib/git-directory-status';
 import type { GitFileDiffResponse, ErrorResponse } from '@/types';
 
 const MAX_UNTRACKED_BYTES = 512 * 1024;
 const BINARY_SCAN_BYTES = 8192;
+
+function renamePatchError(error: GitRenamePatchError) {
+  return NextResponse.json<ErrorResponse>(
+    { code: RENAME_PATCH_UNAVAILABLE, error: error.message },
+    { status: 500 },
+  );
+}
 
 function resolveStatus(f: { index: string; working_dir: string }): string {
   if (f.index === '?' && f.working_dir === '?') return '?';
@@ -62,6 +69,7 @@ export async function GET(request: NextRequest) {
         await getCommitFileDiff(resolvedDir, commit, filePath)
       );
     } catch (error) {
+      if (error instanceof GitRenamePatchError) return renamePatchError(error);
       const message = error instanceof Error ? error.message : String(error);
       const status = message === 'Invalid commit' || message === 'Path outside repository' || message === 'File is not part of commit' ? 400 : 500;
       return NextResponse.json<ErrorResponse>({ error: message }, { status });
@@ -136,11 +144,13 @@ export async function GET(request: NextRequest) {
     try {
       unstagedDiff = await readFilePatch(opts => git.raw([...args, ...opts]), filePath, stagedRename ? undefined : oldPath);
     } catch (error) {
+      if (error instanceof GitRenamePatchError) return renamePatchError(error);
       unstagedError = error instanceof Error ? error.message : String(error);
     }
     try {
       stagedDiff = await readFilePatch(opts => git.raw([...args, '--cached', ...opts]), filePath, stagedRename ? oldPath : undefined);
     } catch (error) {
+      if (error instanceof GitRenamePatchError) return renamePatchError(error);
       stagedError = error instanceof Error ? error.message : String(error);
     }
 
