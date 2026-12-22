@@ -18,7 +18,7 @@ import { SpinnerGap, FloppyDisk, Code, Eye, DotsThree, ArrowSquareOut, Copy, Che
 import { Popover, PopoverTrigger, PopoverContent, PopoverClose } from '@/components/ui/popover';
 import { useFileEdit } from '@/hooks/useFileEdit';
 import { useFileWatcher } from '@/hooks/useFileWatcher';
-import { RENAME_PATCH_UNAVAILABLE } from '@/lib/git-diff';
+import { previewErrorMessage, type PreviewError } from '@/lib/preview-error';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { FilePreview, GitFileDiffResponse } from '@/types';
 import { confirmPreviewDiscard } from '@/lib/preview-discard';
@@ -58,7 +58,8 @@ export function PreviewStandalone({
   const [preview, setPreview] = useState<FilePreview | null>(null);
   const [diffResponse, setDiffResponse] = useState<GitFileDiffResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [previewError, setError] = useState<PreviewError>(null);
+  const error = previewErrorMessage(previewError, t);
   const [copied, setCopied] = useState(false);
   const [sourceRevision, setSourceRevision] = useState(0);
   const sourceState = usePreviewSourceState(sessionId, filePath, sourceRevision);
@@ -124,15 +125,11 @@ export function PreviewStandalone({
         const relPath = path.relative(base, resolvedPath);
         const res = await fetch(`/api/git/diff?dir=${encodeURIComponent(base)}&path=${encodeURIComponent(relPath)}`);
         if (!isCurrent()) { await res.body?.cancel().catch(() => {}); return; }
-        if (!res.ok) {
-          const data = await res.json();
-          if (data.code === RENAME_PATCH_UNAVAILABLE) {
-            if (isCurrent()) setError(RENAME_PATCH_UNAVAILABLE);
-            return;
-          }
-          throw new Error(data.error || 'Failed to load diff');
-        }
         const data = await res.json();
+        if (!res.ok) {
+          if (isCurrent()) setError({ diff: data });
+          return;
+        }
         if (isCurrent()) setDiffResponse(data);
       } else {
         const res = await fetch(
@@ -381,9 +378,7 @@ export function PreviewStandalone({
           </div>
         ) : error && filePath ? (
           <div className="px-4 py-8 text-center">
-            <p className="text-sm text-destructive">
-              {error === RENAME_PATCH_UNAVAILABLE ? t('git.renamePatchUnavailable') : error}
-            </p>
+            <p className="text-sm text-destructive">{error}</p>
           </div>
         ) : isDiff ? (
           diffResponse ? <DiffView diffResponse={diffResponse} /> : null

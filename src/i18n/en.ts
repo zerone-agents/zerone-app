@@ -611,6 +611,7 @@ const en = {
   'git.loading': 'Loading…',
   'git.probeFailed': 'Couldn’t check the Git repository. Retrying automatically…',
   'git.binaryFile': 'Binary file',
+  'git.diffLoadFailed': 'Failed to load diff',
   'git.renamePatchUnavailable': 'Could not load the diff for the renamed file. Refresh and try again.',
   'git.noChanges': 'No changes',
   'git.diffTruncated': 'Diff truncated',
