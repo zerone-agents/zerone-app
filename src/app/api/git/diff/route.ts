@@ -5,7 +5,7 @@ import simpleGit from 'simple-git';
 import { isPathSafe } from '@/lib/files';
 import { parseUnifiedDiff } from '@/lib/diff-parser';
 import { buildUntrackedDiff } from '@/lib/git-diff';
-import { filePatchArgs, trackedFileDiff } from '@/lib/git-diff-context';
+import { readFilePatch, trackedFileDiff } from '@/lib/git-diff-context';
 import { getCommitFileDiff } from '@/lib/git-commit';
 import { getDirectoryGitStatus } from '@/lib/git-directory-status';
 import type { GitFileDiffResponse, ErrorResponse } from '@/types';
@@ -70,12 +70,14 @@ export async function GET(request: NextRequest) {
 
   let statusChar = '';
   let oldPath: string | undefined;
+  let stagedRename = false;
   try {
     const { files } = await getDirectoryGitStatus(git);
     const file = files.find((f) => f.path === filePath);
     if (file) {
       statusChar = resolveStatus(file);
       oldPath = file.from;
+      stagedRename = file.index === 'R';
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -129,20 +131,22 @@ export async function GET(request: NextRequest) {
     let unstagedError: string | undefined;
     let stagedError: string | undefined;
 
+    // A staged rename can have further edits at its destination in the worktree.
+    const args = ['--no-replace-objects', 'diff', '--relative', '--find-renames'];
     try {
-      unstagedDiff = await git.raw(['--no-replace-objects', 'diff', '--relative', ...filePatchArgs(filePath)]);
+      unstagedDiff = await readFilePatch(opts => git.raw([...args, ...opts]), filePath, stagedRename ? undefined : oldPath);
     } catch (error) {
       unstagedError = error instanceof Error ? error.message : String(error);
     }
     try {
-      stagedDiff = await git.raw(['--no-replace-objects', 'diff', '--cached', '--relative', ...filePatchArgs(filePath)]);
+      stagedDiff = await readFilePatch(opts => git.raw([...args, '--cached', ...opts]), filePath, stagedRename ? oldPath : undefined);
     } catch (error) {
       stagedError = error instanceof Error ? error.message : String(error);
     }
 
-    if (unstagedError && stagedError) {
+    if ((unstagedError && stagedError) || (oldPath && (stagedRename ? stagedError : unstagedError))) {
       return NextResponse.json<ErrorResponse>(
-        { error: `Failed to get diff: ${unstagedError}; ${stagedError}` },
+        { error: `Failed to get diff: ${[unstagedError, stagedError].filter(Boolean).join('; ')}` },
         { status: 500 }
       );
     }
@@ -151,7 +155,7 @@ export async function GET(request: NextRequest) {
       path: filePath,
       oldPath,
       status: statusChar,
-      ...await trackedFileDiff(resolvedDir, filePath, [unstagedDiff, stagedDiff]),
+      ...await trackedFileDiff(resolvedDir, filePath, [unstagedDiff, stagedDiff], oldPath),
     });
   }
 

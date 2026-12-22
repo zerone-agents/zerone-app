@@ -11,22 +11,50 @@ type Context = NonNullable<GitFileDiffResponse['context']>;
 
 // -z separates Git's raw file records from the patch with a double NUL. This
 // gives us the exact preimage of each diff without trusting text in the patch.
-export function filePatchArgs(filePath: string) {
-  return [
-    '--patch-with-raw', '-z', '--no-abbrev', '--no-color', '--no-textconv', '--no-ext-diff',
-    '--', `:(literal)${filePath}`,
+export async function readFilePatch(
+  runDiff: (args: string[]) => Promise<string>,
+  filePath: string,
+  oldPath?: string,
+) {
+  const args = ['--patch-with-raw', '-z', '--no-abbrev', '--no-color', '--no-textconv', '--no-ext-diff'];
+  if (!oldPath) return runDiff([...args, '--', `:(literal)${filePath}`]);
+
+  // When one path contains the other, a pathspec would include siblings but
+  // exclude their rename sources. Keep the workspace-wide pairing in that case.
+  const nested = filePath.startsWith(oldPath + '/') || oldPath.startsWith(filePath + '/');
+  const paths = nested ? ['.'] : [
+    `:(literal)${oldPath}`, `:(literal)${filePath}`,
+    `:(exclude,literal)${oldPath}/`, `:(exclude,literal)${filePath}/`,
   ];
+  const raw = await runDiff([...args, '--diff-filter=R', '--', ...paths]);
+  const boundary = raw.indexOf('\0\0');
+  if (boundary < 0) throw new Error('Missing rename patch');
+  const fields = raw.slice(0, boundary).split('\0');
+  // Git emits patches in raw record order. Hunk lines always carry a prefix.
+  const patches = raw.slice(boundary + 2).split(/(?=^diff --git )/m);
+  if (fields.length !== patches.length * 3) throw new Error('Invalid rename patch');
+  for (let i = 0; i < fields.length; i += 3) {
+    const record = fields[i];
+    if (!/ R\d{3}$/.test(record)) throw new Error('Invalid rename record');
+    if (fields[i + 1] === oldPath && fields[i + 2] === filePath) {
+      return [record, oldPath, filePath, '', patches[i / 3]].join('\0');
+    }
+  }
+  throw new Error('Rename paths changed');
 }
 
-function unpackPatch(raw: string, filePath: string) {
+function unpackPatch(raw: string, filePath: string, oldPath?: string) {
   const boundary = raw.indexOf('\0\0');
   if (boundary < 0) return { diff: raw };
   const diff = raw.slice(boundary + 2);
-  const [record, name, extra] = raw.slice(0, boundary).split('\0');
-  // Require a single regular-file modification for precisely the requested path.
-  if (name !== filePath || extra !== undefined) return { diff };
-  const match = /^:100(?:644|755) 100(?:644|755) ([a-f0-9]{40}|[a-f0-9]{64}) (?:[a-f0-9]{40}|[a-f0-9]{64}) M$/.exec(record);
-  return { diff, blob: match?.[1] };
+  const [record, first, second, extra] = raw.slice(0, boundary).split('\0');
+  // Only read the preimage of a single regular file with the expected path(s).
+  const match = /^:100(?:644|755) 100(?:644|755) ([a-f0-9]{40}|[a-f0-9]{64}) (?:[a-f0-9]{40}|[a-f0-9]{64}) (M|R\d{3})$/.exec(record);
+  if (!match || extra !== undefined) return { diff };
+  const matchesPath = match[2] === 'M'
+    ? first === filePath && second === undefined
+    : first === oldPath && second === filePath;
+  return { diff, blob: matchesPath ? match[1] : undefined };
 }
 
 async function readBlobLines(baseDir: string, blob: string) {
@@ -68,8 +96,8 @@ function hiddenLines(lines: string[], hunks: ParsedDiffHunk[]): Context | undefi
 }
 
 /** Staged and unstaged patches have independent preimages and line numbers. */
-export async function trackedFileDiff(baseDir: string, filePath: string, rawPatches: string[]) {
-  const patches = rawPatches.filter(Boolean).map(raw => unpackPatch(raw, filePath));
+export async function trackedFileDiff(baseDir: string, filePath: string, rawPatches: string[], oldPath?: string) {
+  const patches = rawPatches.filter(Boolean).map(raw => unpackPatch(raw, filePath, oldPath));
   let diff = patches.map(patch => patch.diff).join('\n');
   const truncated = Buffer.byteLength(diff) > MAX_DIFF_BYTES;
   if (truncated) {
