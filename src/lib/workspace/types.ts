@@ -10,10 +10,16 @@ export interface FileTabState {
 /** The identity needed to load, watch, edit, or diff a file preview. */
 export type FileSelection = Pick<FileTabState, 'currentPath' | 'mode' | 'revision'>;
 
+/** Browsing activity is session-local. Only the numbered Tab survives a restart. */
+export interface BrowserTabState {
+  initialUrl?: string;
+  pageTitle?: string;
+}
+
 export interface WorkspaceTabMap {
   file: { id: string; kind: 'file'; title: string; state: FileTabState };
   diffs: { id: string; kind: 'diffs'; title: string; state: FileTabState & { mode: 'diff' } };
-  browser: { id: string; kind: 'browser'; title: string; state: Record<string, never> };
+  browser: { id: string; kind: 'browser'; title: string; state: BrowserTabState };
   terminal: { id: string; kind: 'terminal'; title: string; state: Record<string, never> };
 }
 
@@ -36,6 +42,7 @@ export interface WorkspaceSnapshot extends WorkspaceState {
 export interface CreateTabOptions {
   title?: string;
   file?: Partial<FileTabState>;
+  url?: string;
 }
 
 export type WorkspaceAction =
@@ -46,6 +53,7 @@ export type WorkspaceAction =
   | { type: 'tab/create'; tab: WorkspaceTab }
   | { type: 'tab/activate'; tabId: string }
   | { type: 'tab/close'; tabId: string }
+  | { type: 'browser/title'; tabId: string; title: string }
   | { type: 'file/select'; tabId: string; selection: FileSelection }
   | { type: 'file/tree-visible'; tabId: string; visible: boolean }
   | { type: 'layout/width'; width: number }

@@ -58,7 +58,16 @@ export function WorkspaceTabRenderer({
         />
       );
     case 'browser':
-      return <BrowserWorkspaceTab />;
+      return (
+        <BrowserWorkspaceTab
+          key={JSON.stringify([sessionId, cwd])}
+          tab={tab}
+          controller={controller}
+          sessionId={sessionId}
+          active={active && workspaceOpen && controller.sessionId === sessionId}
+          directory={cwd}
+        />
+      );
     case 'terminal':
       return (
         <TerminalWorkspaceTab

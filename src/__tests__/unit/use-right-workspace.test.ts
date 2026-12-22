@@ -124,6 +124,59 @@ test('controller guards file selection and checks every navigation guard until o
   assert.equal(harness.controller.state.tabs[0].kind === 'file' && harness.controller.state.tabs[0].state.currentPath, '/repo/a.ts');
 });
 
+test('browser links and page titles stay in memory without changing the saved Tab', async () => {
+  const harness = await renderHarness();
+  const url = 'https://example.com/reports?temporary=secret';
+  let tabId = '';
+  await act(async () => {
+    tabId = harness.controller.createTab('browser', { url });
+    harness.controller.setBrowserTitle(tabId, ' Report\n\u202e' + '📈'.repeat(150));
+  });
+  const { state } = harness.controller;
+  assert.equal(state.activeTabId, tabId);
+  const tab = state.tabs[0];
+  assert.equal(tab.kind, 'browser');
+  assert.equal(tab.state.initialUrl, url);
+  assert.equal(tab.state.pageTitle, 'Report  ' + '📈'.repeat(112));
+  assert.deepEqual(JSON.parse(harness.storage.getItem(workspaceStorageKey('session-a'))!).tabs, [
+    { id: tabId, kind: 'browser', title: 'browser:1', state: {} },
+  ]);
+  await act(async () => {
+    harness.controller.setBrowserTitle(tabId, tab.state.pageTitle!);
+    harness.controller.setBrowserTitle('gone', 'ignored');
+  });
+  assert.strictEqual(harness.controller.state, state);
+  await harness.update('session-b');
+  await harness.update('session-a');
+  assert.strictEqual(harness.controller.state.tabs[0], tab);
+});
+
+test('only explicit browser closure or session deletion releases the native page', async () => {
+  const harness = await renderHarness('');
+  const events: unknown[] = [];
+  Object.defineProperty(window, 'electronAPI', { value: { browser: {
+    send: (...args: unknown[]) => events.push(args),
+    clearSession: (id: string) => events.push(id),
+  } } });
+  let tabId = '';
+  await act(async () => {
+    tabId = harness.controller.createTab('browser');
+    harness.controller.requestCloseTab(harness.controller.createTab('file'));
+    harness.controller.closeWorkspace();
+    harness.controller.registerDiscardGuard(tabId, () => false);
+    assert.equal(harness.controller.requestCloseTab(tabId), false);
+  });
+  await harness.update('session-b');
+  await harness.update('');
+  assert.deepEqual(events, []);
+  await act(async () => {
+    harness.controller.requestCloseTab(tabId);
+    harness.controller.requestCloseTab(tabId);
+    evictRightWorkspaceSession('session-b');
+  });
+  assert.deepEqual(events, [[{ sessionId: '', tabId }, { type: 'close' }], 'session-b']);
+});
+
 test('controller caches sessions and clears guards when switching sessions', async () => {
   const harness = await renderHarness('session-a');
   let id = '';
@@ -166,6 +219,7 @@ test('controller keeps method identities stable across renders', async () => {
     harness.controller.createTab,
     harness.controller.activateTab,
     harness.controller.requestCloseTab,
+    harness.controller.setBrowserTitle,
     harness.controller.selectFile,
     harness.controller.setTreeVisible,
     harness.controller.setWidth,
@@ -181,6 +235,7 @@ test('controller keeps method identities stable across renders', async () => {
     harness.controller.createTab,
     harness.controller.activateTab,
     harness.controller.requestCloseTab,
+    harness.controller.setBrowserTitle,
     harness.controller.selectFile,
     harness.controller.setTreeVisible,
     harness.controller.setWidth,

@@ -51,6 +51,15 @@ export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction)
         : state.activeTabId;
       return { ...state, tabs, activeTabId };
     }
+    case 'browser/title':
+      return updateTab(state, action.tabId, tab => {
+        if (tab.kind !== 'browser') return tab;
+        // Titles are supplied by arbitrary pages. Keep controls and bidi overrides out of the Tab strip.
+        const text = action.title.replace(/[\p{Cc}\p{Bidi_Control}]/gu, ' ').trim();
+        const pageTitle = Array.from(text).slice(0, 120).join('') || undefined;
+        if (tab.state.pageTitle === pageTitle) return tab;
+        return { ...tab, state: { ...tab.state, pageTitle } };
+      });
     case 'file/select':
     case 'file/tree-visible':
       return updateTab(state, action.tabId, tab => {

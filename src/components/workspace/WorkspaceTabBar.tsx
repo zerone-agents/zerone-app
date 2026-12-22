@@ -182,7 +182,7 @@ export function WorkspaceTabBar({
                   : 'border-transparent text-muted-foreground hover:bg-muted/60 hover:text-foreground',
               )}
             >
-              <span className="truncate">{label}</span>
+              <span className="truncate" title={tab.kind === 'browser' ? tab.state.pageTitle : undefined}>{label}</span>
               <button
                 type="button"
                 aria-label={t('workspace.closeTab', { title: label })}

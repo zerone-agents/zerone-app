@@ -13,6 +13,7 @@ export const rightWorkspace: PanelContextValue['rightWorkspace'] = {
   createTab: () => 'tab',
   activateTab: noop,
   requestCloseTab: () => true,
+  setBrowserTitle: noop,
   selectFile: () => true,
   setTreeVisible: noop,
   setWidth: noop,

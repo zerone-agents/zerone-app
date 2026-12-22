@@ -123,7 +123,7 @@ export const workspaceTabHandlers: {
         id,
         kind: 'browser',
         title: options.title ?? nextNumberedTabTitle(tabs, 'browser'),
-        state: {},
+        state: options.url ? { initialUrl: options.url } : {},
       };
     },
     parse(_state, identity) {
@@ -133,7 +133,7 @@ export const workspaceTabHandlers: {
       return { id: tab.id, kind: 'browser', title: tab.title, state: {} };
     },
     label(tab, labels) {
-      return numberedTabLabel(tab.title, 'browser', labels.browser);
+      return tab.state.pageTitle || numberedTabLabel(tab.title, 'browser', labels.browser);
     },
   },
   terminal: {

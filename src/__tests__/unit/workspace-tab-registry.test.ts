@@ -30,6 +30,15 @@ describe('workspace Tab kind registry', () => {
     assert.throws(() => getWorkspaceTabHandler('unknown' as WorkspaceTabKind), /Unsupported workspace tab kind/);
   });
 
+  it('uses the live page title while discarding browser state in both snapshot directions', () => {
+    const browser = createWorkspaceTab('browser', { id: 'web', tabs: [] }, { url: 'https://example.org/' });
+    browser.state.pageTitle = 'Example';
+    assert.equal(workspaceTabLabel(browser, labels), 'Example');
+    const saved = { id: 'web', kind: 'browser', title: 'browser:1', state: {} };
+    assert.deepEqual(serializeWorkspaceTab(browser), saved);
+    assert.deepEqual(parseWorkspaceTab(browser), saved);
+  });
+
   it('creates, parses, serializes, and labels each kind through the registry', () => {
     const file = createWorkspaceTab('file', { id: 'file', tabs: [] }, {
       file: { currentPath: '/repo/a.ts', mode: 'diff', revision: 'r1', treeVisible: false },

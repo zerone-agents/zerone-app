@@ -1,5 +1,6 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { waitForPageReady } from '../helpers';
+import type { BrowserEvent, WorkspaceBrowserAPI } from '../../lib/workspace/browser-api';
 import { WORKSPACE_LIMITS, type WorkspaceSnapshot, type WorkspaceTab } from '../../lib/workspace/types';
 
 const SESSION_ID = 'test-session';
@@ -354,6 +355,119 @@ test.describe('Right workspace @workspace', () => {
     await expect(page.getByRole('button', { name: 'Browser', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Files', exact: true })).toHaveCSS('cursor', 'pointer');
     await expect(page.getByRole('button', { name: 'Browser', exact: true })).toHaveCSS('cursor', 'pointer');
+  });
+
+  async function installBrowserMock(page: Page) {
+    return page.evaluateHandle(() => {
+      const listeners = new Set<(event: BrowserEvent) => void>();
+      const emit = (event: BrowserEvent) => { for (const listen of listeners) listen(event); };
+      const urls = new Map<string, string>();
+      const api: WorkspaceBrowserAPI = {
+        send(target, command) {
+          const { dataset } = document.body;
+          if (command.type === 'bounds' || command.type === 'hide') dataset.browserView = command.type;
+          if (command.type !== 'mount' && command.type !== 'navigate' && command.type !== 'reload') return;
+          const url = command.type === 'navigate' ? command.url
+            : urls.get(target.tabId) ?? (command.type === 'mount' ? command.initialUrl : undefined);
+          if (!url) return;
+          urls.set(target.tabId, url);
+          dataset.browserUrl = url;
+          const error = command.type === 'navigate' && url.endsWith('/offline') ? 'load' : null;
+          emit({
+            ...target, type: 'state',
+            page: { url, title: new URL(url).hostname, loading: false, muted: true, zoom: 100, error, canGoBack: false, canGoForward: false },
+          });
+        },
+        onEvent(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+        clearSession() {},
+        capture: async () => null,
+      };
+      window.electronAPI!.browser = api;
+      return emit;
+    });
+  }
+
+  test('browser validates addresses, covers the native view for menus and restores it after an error', async ({ page }) => {
+    await installBrowserMock(page);
+    await createTab(page, 'Browser');
+    const address = page.getByRole('textbox', { name: 'Address', exact: true });
+    const body = page.locator('body');
+    await expect(address).toBeFocused();
+    await address.fill('file:///private/no');
+    await address.press('Enter');
+    await expect(page.getByText('Enter a valid HTTP or HTTPS address')).toBeVisible();
+    await expect(body).not.toHaveAttribute('data-browser-url');
+    await address.fill('localhost:8099/offline');
+    await address.press('Enter');
+    await expect(body).toHaveAttribute('data-browser-url', 'http://localhost:8099/offline');
+    await expect(page.getByRole('alert', { name: 'Could not open page' })).toBeVisible();
+    await expect(body).toHaveAttribute('data-browser-view', 'hide');
+    await page.getByRole('button', { name: 'Reload page' }).click();
+    await expect(body).toHaveAttribute('data-browser-view', 'bounds');
+    await expect(address).toHaveValue('http://localhost:8099/offline');
+    await address.fill('unsaved draft');
+    await address.press('Escape');
+    await expect(address).toHaveValue('http://localhost:8099/offline');
+    await page.locator('[data-browser-tab]').getByRole('button', { name: 'More actions', exact: true }).click();
+    await expect(body).toHaveAttribute('data-browser-view', 'hide');
+    await expect(page.getByRole('button', { name: 'Unmute', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(body).toHaveAttribute('data-browser-view', 'bounds');
+    await page.getByRole('button', { name: 'New Tab', exact: true }).click();
+    await expect(body).toHaveAttribute('data-browser-view', 'hide');
+    await page.keyboard.press('Escape');
+    await expect(body).toHaveAttribute('data-browser-view', 'bounds');
+    await page.getByRole('button', { name: 'Collapse workspace', exact: true }).click();
+    await expect(body).toHaveAttribute('data-browser-view', 'hide');
+    expect(await page.evaluate(key => localStorage.getItem(key), WORKSPACE_KEY)).not.toContain('8099');
+    await page.getByRole('button', { name: 'Right Workspace', exact: true }).click();
+    await expect(body).toHaveAttribute('data-browser-view', 'bounds');
+    await page.keyboard.press('Control+b');
+    await page.getByRole('button', { name: 'Fullscreen', exact: true }).click();
+    await expect.poll(async () => (await page.locator('[data-browser-tab]').boundingBox())?.x).toBeLessThan(10);
+    await page.mouse.move(4, 200);
+    await expect(body).toHaveAttribute('data-browser-view', 'hide');
+    await page.mouse.move(480, 200);
+    await expect(body).toHaveAttribute('data-browser-view', 'bounds');
+    await address.focus();
+    await address.press('Control+w');
+    await expect(page.locator('[data-browser-tab]')).toHaveCount(0);
+  });
+
+  test('browser links open a new active Tab without confirmation and ignore stale requests', async ({ page }) => {
+    const bridge = await installBrowserMock(page);
+    await createTab(page, 'Browser');
+    const address = page.getByRole('textbox', { name: 'Address', exact: true });
+    const tabs = page.getByRole('tab');
+    const active = page.getByRole('tab', { selected: true });
+    const source = 'https://source.example/search?q=demo';
+    await address.fill(source);
+    await address.press('Enter');
+    await expect(active).toHaveText('source.example');
+    const activeId = () => active.evaluate(tab => tab.id.replace(/^workspace-tab-/, ''));
+    const openTab = (tabId: string, url: string, sessionId = SESSION_ID) =>
+      bridge.evaluate((emit, event) => emit(event), { type: 'openTab' as const, sessionId, tabId, url });
+
+    const sourceId = await activeId();
+    await openTab(sourceId, 'https://result.example/article');
+    await expect(tabs).toHaveCount(2);
+    await expect(active).toHaveText('result.example');
+    await expect(address).toHaveValue('https://result.example/article');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Open in new tab', exact: true })).toHaveCount(0);
+
+    const resultId = await activeId();
+    await openTab(sourceId, 'https://background.example/');
+    await openTab(resultId, 'https://stale.example/', 'previous-session');
+    await openTab(resultId, 'https://third.example/');
+    await expect(active).toHaveText('third.example');
+    await openTab(await activeId(), 'https://fourth.example/');
+    await expect(active).toHaveText('fourth.example');
+    await expect(tabs).toHaveText(['source.example', 'result.example', 'third.example', 'fourth.example']);
+    await tabs.first().click();
+    await expect(address).toHaveValue(source);
+    expect(await page.evaluate(key => localStorage.getItem(key), WORKSPACE_KEY)).not.toContain('.example');
+    await bridge.dispose();
   });
 
   test('opens workspace memory from the launcher alongside Files and Browser', async ({ page }) => {
@@ -1410,7 +1524,7 @@ test.describe('Right workspace accessibility @workspace', () => {
     await expect(page.getByRole('button', { name: 'diffs', exact: true }))
       .toHaveAccessibleDescription('Review changes in the working tree and recent commits');
     await expect(page.getByRole('button', { name: 'Browser', exact: true }))
-      .toHaveAccessibleDescription('A placeholder for future web preview and Agent browsing');
+      .toHaveAccessibleDescription('Browse websites or preview a local server');
     await expect(page.getByRole('button', { name: 'Terminal', exact: true }))
       .toHaveAccessibleDescription('Open a terminal in this session');
     await expect(page.getByRole('button', { name: 'Fullscreen', exact: true })).toBeVisible();
