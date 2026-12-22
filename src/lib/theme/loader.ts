@@ -71,7 +71,7 @@ const FALLBACK_DARK: ThemeColors = {
   sidebarRing: 'oklch(0.623 0.214 259.815)',
 };
 
-/** Every key in ThemeColors is required — must match types.ts exactly. */
+/** Chat colors are optional for existing custom themes. */
 const REQUIRED_COLOR_KEYS: (keyof ThemeColors)[] = [
   'background', 'foreground', 'card', 'cardForeground',
   'popover', 'popoverForeground', 'primary', 'primaryForeground',

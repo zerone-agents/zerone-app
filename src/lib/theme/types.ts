@@ -9,6 +9,9 @@
 export interface ThemeColors {
   background: string;
   foreground: string;
+  userBubble?: string;
+  userBubbleForeground?: string;
+  inlineCodeBackground?: string;
   card: string;
   cardForeground: string;
   popover: string;

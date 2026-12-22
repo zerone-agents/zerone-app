@@ -14,6 +14,9 @@
   "light": {
     "background": "#f3f1ed",
     "foreground": "#211f1d",
+    "userBubble": "#dfdad3",
+    "userBubbleForeground": "#211f1d",
+    "inlineCodeBackground": "#eae7e2",
     "card": "#fbfaf8",
     "cardForeground": "#211f1d",
     "popover": "#fffdfa",
@@ -47,6 +50,9 @@
   "dark": {
     "background": "#1b1917",
     "foreground": "#f2eee9",
+    "userBubble": "#3a332e",
+    "userBubbleForeground": "#f2eee9",
+    "inlineCodeBackground": "#211e1b",
     "card": "#24211e",
     "cardForeground": "#f2eee9",
     "popover": "#292521",
