@@ -8,6 +8,8 @@ const serverOutput = path.join(projectRoot, '.next', 'server');
 const standaloneOutput = path.join(projectRoot, '.next', 'standalone');
 const docsRoot = path.join(projectRoot, 'docs') + path.sep;
 const sourceRoot = path.join(projectRoot, 'src') + path.sep;
+const gitRoot = path.join(projectRoot, '.git') + path.sep;
+const standaloneGitMetadata = path.join(standaloneOutput, '.git');
 const maxTracedSourceFiles = 20;
 const requiredStandaloneFiles = [
   'node_modules/next/dist/build/output/log.js',
@@ -80,11 +82,18 @@ if (missingRuntimeFiles.length > 0) {
   process.exit(1);
 }
 
+if (fs.existsSync(standaloneGitMetadata)) {
+  console.error('[nft-trace] Standalone output contains repository .git metadata.');
+  process.exit(1);
+}
+
 for (const manifestPath of collectNftManifests(serverOutput)) {
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
   const tracedFiles = Array.isArray(manifest.files) ? manifest.files : [];
   const absoluteFiles = tracedFiles.map((file) => path.resolve(path.dirname(manifestPath), file));
-  const forbidden = absoluteFiles.filter((file) => forbiddenFiles.has(file) || file.startsWith(docsRoot));
+  const forbidden = absoluteFiles.filter(
+    (file) => forbiddenFiles.has(file) || file.startsWith(docsRoot) || file.startsWith(gitRoot),
+  );
   const tracedSourceFiles = absoluteFiles.filter((file) => file.startsWith(sourceRoot));
   if (tracedSourceFiles.length > maxTracedSourceFiles) {
     forbidden.push(...tracedSourceFiles);

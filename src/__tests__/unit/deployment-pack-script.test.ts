@@ -73,6 +73,18 @@ describe('deployment-aware Electron packaging', () => {
     );
   });
 
+  it('excludes repository git metadata from packaged standalone resources', () => {
+    const builder = parseDocument(
+      readFileSync(path.join(root, 'electron-builder.yml'), 'utf8'),
+    ).toJS() as { extraResources?: Array<{ from?: string; filter?: string[] }> };
+    const standalone = builder.extraResources?.find(
+      (resource) => resource.from === '.next/standalone/',
+    );
+
+    assert.ok(standalone?.filter?.includes('!**/.git'));
+    assert.ok(standalone?.filter?.includes('!**/.git/**'));
+  });
+
   it('generates a temporary builder config containing only the selected deployment', () => {
     const temporaryDir = mkdtempSync(path.join(os.tmpdir(), 'zerone-builder-config-'));
     const outputPath = path.join(temporaryDir, 'electron-builder.yml');
