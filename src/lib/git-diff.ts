@@ -1,3 +1,26 @@
+/** Read Git's --numstat -z output, adding staged and unstaged counts by destination. */
+export function parseGitNumstat(...outputs: string[]) {
+  const stats = new Map<string, { additions: number; deletions: number }>();
+  for (const output of outputs) {
+    const fields = output.split('\0');
+    for (let i = 0; i < fields.length; i++) {
+      const match = /^(\d+|-)\t(\d+|-)\t([\s\S]*)$/.exec(fields[i]);
+      if (!match) continue;
+      const [, added, deleted, name] = match;
+      // Renames and copies have an empty name followed by separate old and new paths.
+      if (!name) i += 2;
+      const destination = name || fields[i];
+      if (!destination || added === '-' || deleted === '-') continue;
+      const previous = stats.get(destination);
+      stats.set(destination, {
+        additions: (previous?.additions ?? 0) + Number(added),
+        deletions: (previous?.deletions ?? 0) + Number(deleted),
+      });
+    }
+  }
+  return stats;
+}
+
 /**
  * Builds a unified diff for an untracked file.
  *

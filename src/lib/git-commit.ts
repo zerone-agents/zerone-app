@@ -1,5 +1,6 @@
 import path from 'path';
 import simpleGit, { type SimpleGit } from 'simple-git';
+import { parseGitNumstat } from '@/lib/git-diff';
 import { filePatchArgs, trackedFileDiff } from '@/lib/git-diff-context';
 import { isPathSafe } from '@/lib/files';
 import type { GitChangedFile, GitFileDiffResponse } from '@/types';
@@ -22,31 +23,6 @@ async function resolveCommitRange(git: SimpleGit, commit: string): Promise<Commi
   return { commit: resolved, parent: parents[1] };
 }
 
-function parseNameStatus(output: string): Array<{ path: string; oldPath?: string; status: string }> {
-  return output.trim().split('\n').filter(Boolean).map((line) => {
-    const [rawStatus, ...paths] = line.split('\t');
-    const status = rawStatus.charAt(0);
-    if ((status === 'R' || status === 'C') && paths.length >= 2) {
-      return { status, oldPath: paths[0], path: paths[1] };
-    }
-    return { status, path: paths[0] };
-  });
-}
-
-function parseNumstat(output: string): Map<string, { additions?: number; deletions?: number }> {
-  const stats = new Map<string, { additions?: number; deletions?: number }>();
-  for (const line of output.trim().split('\n').filter(Boolean)) {
-    const [added, deleted, ...pathParts] = line.split('\t');
-    const filePath = pathParts.at(-1);
-    if (!filePath) continue;
-    stats.set(filePath, {
-      additions: added === '-' ? undefined : Number(added),
-      deletions: deleted === '-' ? undefined : Number(deleted),
-    });
-  }
-  return stats;
-}
-
 async function rawCommitDiff(git: SimpleGit, range: CommitRange, args: string[]): Promise<string> {
   const gitConfig = ['--no-replace-objects', '-c', 'core.quotePath=false'];
   if (range.parent) {
@@ -55,16 +31,28 @@ async function rawCommitDiff(git: SimpleGit, range: CommitRange, args: string[])
   return git.raw([...gitConfig, 'show', '--relative', '--format=', '--find-renames', range.commit, ...args]);
 }
 
+async function commitPaths(git: SimpleGit, range: CommitRange) {
+  const output = await rawCommitDiff(git, range, ['--name-status', '-z']);
+  const fields = output.split('\0');
+  const files: { path: string; oldPath?: string; status: string }[] = [];
+  for (let i = 0; i < fields.length && fields[i];) {
+    const status = fields[i++].charAt(0);
+    const oldPath = status === 'R' || status === 'C' ? fields[i++] : undefined;
+    files.push({ status, oldPath, path: fields[i++] });
+  }
+  return files;
+}
+
 export async function listCommitFiles(baseDir: string, commit: string): Promise<GitChangedFile[]> {
   const git = simpleGit({ baseDir });
   if (!(await git.checkIsRepo())) throw new Error('Not a git repository');
   const range = await resolveCommitRange(git, commit);
-  const [nameStatus, numstat] = await Promise.all([
-    rawCommitDiff(git, range, ['--name-status']),
-    rawCommitDiff(git, range, ['--numstat']),
+  const [files, numstat] = await Promise.all([
+    commitPaths(git, range),
+    rawCommitDiff(git, range, ['--numstat', '-z']),
   ]);
-  const stats = parseNumstat(numstat);
-  return parseNameStatus(nameStatus).map((file) => ({
+  const stats = parseGitNumstat(numstat);
+  return files.map((file) => ({
     path: file.path,
     status: file.status,
     ...stats.get(file.path),
@@ -82,14 +70,16 @@ export async function getCommitFileDiff(
   const git = simpleGit({ baseDir });
   if (!(await git.checkIsRepo())) throw new Error('Not a git repository');
   const range = await resolveCommitRange(git, commit);
-  const files = await listCommitFiles(baseDir, range.commit);
+  const files = await commitPaths(git, range);
   const file = files.find((item) => item.path === filePath);
   if (!file) throw new Error('File is not part of commit');
 
-  const patch = await rawCommitDiff(git, range, filePatchArgs(filePath));
+  const oldPath = file.status === 'R' ? file.oldPath : undefined;
+  const patch = await rawCommitDiff(git, range, filePatchArgs(filePath, oldPath));
   return {
     path: filePath,
+    oldPath,
     status: file.status,
-    ...await trackedFileDiff(baseDir, filePath, [patch]),
+    ...await trackedFileDiff(baseDir, filePath, [patch], oldPath),
   };
 }

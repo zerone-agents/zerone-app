@@ -3,7 +3,7 @@ import type { SimpleGit } from 'simple-git';
 /** Git's porcelain status always returns repository-relative paths, even with a pathspec. */
 export async function getDirectoryGitStatus(git: SimpleGit) {
   const [status, rawPrefix] = await Promise.all([
-    git.status(['--', '.']),
+    git.status(['--find-renames', '--', '.']),
     git.raw(['rev-parse', '--show-prefix']),
   ]);
   const prefix = rawPrefix.replace(/\r?\n$/, '');

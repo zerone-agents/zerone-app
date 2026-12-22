@@ -11,22 +11,35 @@ type Context = NonNullable<GitFileDiffResponse['context']>;
 
 // -z separates Git's raw file records from the patch with a double NUL. This
 // gives us the exact preimage of each diff without trusting text in the patch.
-export function filePatchArgs(filePath: string) {
+export function filePatchArgs(filePath: string, oldPath?: string) {
+  // Git applies pathspecs before detecting renames. Both sides must be in scope.
+  const paths = [`:(literal)${filePath}`];
+  if (oldPath) {
+    paths.push(`:(literal)${oldPath}`);
+    // A literal path also matches descendants when the other side is a directory.
+    // Never exclude the rename itself when a file moves into or out of that directory.
+    if (!filePath.startsWith(oldPath + '/')) paths.push(`:(exclude,literal)${oldPath}/`);
+    if (!oldPath.startsWith(filePath + '/')) paths.push(`:(exclude,literal)${filePath}/`);
+  }
   return [
     '--patch-with-raw', '-z', '--no-abbrev', '--no-color', '--no-textconv', '--no-ext-diff',
-    '--', `:(literal)${filePath}`,
+    ...(oldPath ? ['--diff-filter=R'] : []),
+    '--', ...paths,
   ];
 }
 
-function unpackPatch(raw: string, filePath: string) {
+function unpackPatch(raw: string, filePath: string, oldPath?: string) {
   const boundary = raw.indexOf('\0\0');
   if (boundary < 0) return { diff: raw };
   const diff = raw.slice(boundary + 2);
-  const [record, name, extra] = raw.slice(0, boundary).split('\0');
-  // Require a single regular-file modification for precisely the requested path.
-  if (name !== filePath || extra !== undefined) return { diff };
-  const match = /^:100(?:644|755) 100(?:644|755) ([a-f0-9]{40}|[a-f0-9]{64}) (?:[a-f0-9]{40}|[a-f0-9]{64}) M$/.exec(record);
-  return { diff, blob: match?.[1] };
+  const [record, first, second, extra] = raw.slice(0, boundary).split('\0');
+  // Only read the preimage of a single regular file with the expected path(s).
+  const match = /^:100(?:644|755) 100(?:644|755) ([a-f0-9]{40}|[a-f0-9]{64}) (?:[a-f0-9]{40}|[a-f0-9]{64}) (M|R\d{3})$/.exec(record);
+  if (!match || extra !== undefined) return { diff };
+  const matchesPath = match[2] === 'M'
+    ? first === filePath && second === undefined
+    : first === oldPath && second === filePath;
+  return { diff, blob: matchesPath ? match[1] : undefined };
 }
 
 async function readBlobLines(baseDir: string, blob: string) {
@@ -68,8 +81,8 @@ function hiddenLines(lines: string[], hunks: ParsedDiffHunk[]): Context | undefi
 }
 
 /** Staged and unstaged patches have independent preimages and line numbers. */
-export async function trackedFileDiff(baseDir: string, filePath: string, rawPatches: string[]) {
-  const patches = rawPatches.filter(Boolean).map(raw => unpackPatch(raw, filePath));
+export async function trackedFileDiff(baseDir: string, filePath: string, rawPatches: string[], oldPath?: string) {
+  const patches = rawPatches.filter(Boolean).map(raw => unpackPatch(raw, filePath, oldPath));
   let diff = patches.map(patch => patch.diff).join('\n');
   const truncated = Buffer.byteLength(diff) > MAX_DIFF_BYTES;
   if (truncated) {

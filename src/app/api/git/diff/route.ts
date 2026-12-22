@@ -70,12 +70,14 @@ export async function GET(request: NextRequest) {
 
   let statusChar = '';
   let oldPath: string | undefined;
+  let stagedRename = false;
   try {
     const { files } = await getDirectoryGitStatus(git);
     const file = files.find((f) => f.path === filePath);
     if (file) {
       statusChar = resolveStatus(file);
       oldPath = file.from;
+      stagedRename = file.index === 'R';
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -129,13 +131,15 @@ export async function GET(request: NextRequest) {
     let unstagedError: string | undefined;
     let stagedError: string | undefined;
 
+    // A staged rename can have further edits at its destination in the worktree.
+    const args = ['--no-replace-objects', 'diff', '--relative', '--find-renames'];
     try {
-      unstagedDiff = await git.raw(['--no-replace-objects', 'diff', '--relative', ...filePatchArgs(filePath)]);
+      unstagedDiff = await git.raw([...args, ...filePatchArgs(filePath, stagedRename ? undefined : oldPath)]);
     } catch (error) {
       unstagedError = error instanceof Error ? error.message : String(error);
     }
     try {
-      stagedDiff = await git.raw(['--no-replace-objects', 'diff', '--cached', '--relative', ...filePatchArgs(filePath)]);
+      stagedDiff = await git.raw([...args, '--cached', ...filePatchArgs(filePath, stagedRename ? oldPath : undefined)]);
     } catch (error) {
       stagedError = error instanceof Error ? error.message : String(error);
     }
@@ -151,7 +155,7 @@ export async function GET(request: NextRequest) {
       path: filePath,
       oldPath,
       status: statusChar,
-      ...await trackedFileDiff(resolvedDir, filePath, [unstagedDiff, stagedDiff]),
+      ...await trackedFileDiff(resolvedDir, filePath, [unstagedDiff, stagedDiff], oldPath),
     });
   }
 

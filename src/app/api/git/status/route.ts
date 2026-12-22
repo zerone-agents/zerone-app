@@ -5,6 +5,7 @@ import fs from 'fs';
 import path from 'path';
 import simpleGit, { type SimpleGit } from 'simple-git';
 import { getDirectoryGitStatus } from '@/lib/git-directory-status';
+import { parseGitNumstat } from '@/lib/git-diff';
 import type { GitStatusResponse, GitChangedFile, ErrorResponse, GitCommit } from '@/types';
 
 const MAX_LINE_COUNT_BYTES = 1024 * 1024;
@@ -127,19 +128,12 @@ export async function GET(request: NextRequest) {
     result.hasUpstream = !!status.tracking;
     upstreamRef = status.tracking || null;
 
-    const diffMap = new Map<string, { additions: number; deletions: number }>();
-    function mergeDiff(files: Array<{ file: string; insertions?: number; deletions?: number; binary?: boolean }>) {
-      for (const f of files) {
-        if (f.binary || f.insertions === undefined || f.deletions === undefined) continue;
-        const prev = diffMap.get(f.file) ?? { additions: 0, deletions: 0 };
-        diffMap.set(f.file, {
-          additions: prev.additions + f.insertions,
-          deletions: prev.deletions + f.deletions,
-        });
-      }
-    }
-    try { mergeDiff((await git.diffSummary(['--relative'])).files); } catch { /* ignore */ }
-    try { mergeDiff((await git.diffSummary(['--cached', '--relative'])).files); } catch { /* ignore */ }
+    const options = ['--relative', '--find-renames', '--numstat', '-z'];
+    const [unstaged, staged] = await Promise.all([
+      git.raw(['diff', ...options]).catch(() => ''),
+      git.raw(['diff', '--cached', ...options]).catch(() => ''),
+    ]);
+    const diffMap = parseGitNumstat(unstaged, staged);
 
     result.changedFiles = files.map((f) => {
       const file: GitChangedFile = {

@@ -173,6 +173,128 @@ test('a workspace subdirectory scopes working changes, commit history and both d
   assert.equal((await getDiff(request('diff', dir, { path: '../file.txt' }))).status, 400);
 });
 
+for (const edited of [false, true]) {
+  test(`${edited ? 'edited' : 'pure'} rename counts agree in the staged and committed lists and previews`, async t => {
+    const { dir, git, commit, diff } = repository(t);
+    git('init', '-q');
+    const oldPath = '旧 [1].txt';
+    const newPath = 'moved/new name.txt';
+    const lines = Array.from({ length: 30 }, (_, i) => `line ${i + 1}\n`);
+    fs.writeFileSync(path.join(dir, oldPath), lines.join(''));
+    commit('base');
+    fs.mkdirSync(path.join(dir, 'moved'));
+    git('-C', dir, 'mv', oldPath, newPath);
+    if (edited) {
+      lines.splice(14, 1, 'replacement\n', 'another line\n');
+      fs.writeFileSync(path.join(dir, newPath), lines.join(''));
+      git('-C', dir, 'add', newPath);
+    }
+    const additions = edited ? 2 : 0;
+    const deletions = edited ? 1 : 0;
+    const expected = { path: newPath, status: 'R', additions, deletions };
+    const verify = async (revision?: string) => {
+      const preview = await diff(newPath, revision);
+      assert.equal(preview.status, 'R');
+      assert.equal(preview.additions, additions);
+      assert.equal(preview.deletions, deletions);
+      assert.equal(preview.oldPath, oldPath);
+      assert.match(preview.diff, /rename from /);
+      assert.doesNotMatch(preview.diff, /new file mode|deleted file mode/);
+      if (edited) {
+        assert.match(preview.diff, /-line 15\n\+replacement\n\+another line/);
+        assert.equal(preview.context?.[0].before?.lines[0], 'line 1');
+      } else {
+        assert.doesNotMatch(preview.diff, /^@@/m);
+      }
+      const files = revision
+        ? (await (await getCommitFiles(request('commit-files', dir, { hash: revision }))).json()).files
+        : (await (await getStatus(request('status', dir))).json()).changedFiles;
+      assert.deepEqual(files, [expected]);
+    };
+    await verify();
+    await verify(commit('rename'));
+  });
+}
+
+test('unstaged edits after a staged rename count only the edits at the new path', async t => {
+  const { dir, git, commit, diff } = repository(t);
+  git('init', '-q');
+  git('config', 'diff.renames', 'false');
+  git('config', 'status.renames', 'true');
+  fs.writeFileSync(path.join(dir, 'old.txt'), 'original\n');
+  commit('base');
+  git('-C', dir, 'mv', 'old.txt', 'new.txt');
+  fs.appendFileSync(path.join(dir, 'new.txt'), 'extra\n');
+  fs.writeFileSync(path.join(dir, 'old.txt'), 'unrelated\n');
+  const preview = await diff('new.txt');
+  assert.equal(preview.oldPath, 'old.txt');
+  assert.equal(preview.additions, 1);
+  assert.equal(preview.deletions, 0);
+  assert.match(preview.diff, /\+extra/);
+  assert.doesNotMatch(preview.diff, /unrelated|\+original/);
+  const status: GitStatusResponse = await (await getStatus(request('status', dir))).json();
+  assert.deepEqual(status.changedFiles.find(file => file.path === 'new.txt'),
+    { path: 'new.txt', status: 'M', additions: 1, deletions: 0 });
+});
+
+test('swapping a file and directory excludes other renames under the same names', async t => {
+  const { dir, git, commit, diff } = repository(t);
+  git('init', '-q');
+  fs.writeFileSync(path.join(dir, 'before'), 'original\n');
+  fs.mkdirSync(path.join(dir, 'after'));
+  fs.writeFileSync(path.join(dir, 'after/other'), 'sibling\n'.repeat(20));
+  commit('base');
+  fs.renameSync(path.join(dir, 'before'), path.join(dir, 'temp'));
+  fs.renameSync(path.join(dir, 'after'), path.join(dir, 'before'));
+  fs.renameSync(path.join(dir, 'temp'), path.join(dir, 'after'));
+  fs.appendFileSync(path.join(dir, 'before/other'), 'unrelated\n');
+  git('-C', dir, 'add', '.');
+  const staged = await diff('after');
+  const revision = commit('reuse old name');
+  for (const preview of [staged, await diff('after', revision)]) {
+    assert.equal(preview.oldPath, 'before');
+    assert.equal(preview.additions, 0);
+    assert.equal(preview.deletions, 0);
+    assert.match(preview.diff, /rename to after/);
+    assert.doesNotMatch(preview.diff, /unrelated|before\/other/);
+  }
+});
+
+test('a file moved inside a folder with its old name excludes new sibling files', async t => {
+  const { dir, git, commit, diff } = repository(t);
+  git('init', '-q');
+  fs.writeFileSync(path.join(dir, 'before'), 'original\n');
+  commit('base');
+  fs.renameSync(path.join(dir, 'before'), path.join(dir, 'temp'));
+  fs.mkdirSync(path.join(dir, 'before'));
+  fs.renameSync(path.join(dir, 'temp'), path.join(dir, 'before/new'));
+  fs.writeFileSync(path.join(dir, 'before/other'), 'unrelated\n');
+  git('-C', dir, 'add', '.');
+  const preview = await diff('before/new');
+  assert.equal(preview.oldPath, 'before');
+  assert.equal(preview.additions, 0);
+  assert.match(preview.diff, /rename to before\/new/);
+  assert.doesNotMatch(preview.diff, /unrelated/);
+});
+
+test('moves into the workspace never include an old path from outside it', async t => {
+  const { root, dir, git, commit, diff } = repository(t);
+  git('init', '-q');
+  fs.writeFileSync(path.join(root, 'outside.txt'), 'moved\n');
+  commit('base');
+  git('mv', 'outside.txt', 'sub dir/inside.txt');
+  const staged = await diff('inside.txt');
+  const revision = commit('move into project');
+  for (const preview of [staged, await diff('inside.txt', revision)]) {
+    assert.equal(preview.status, 'A');
+    assert.equal(preview.oldPath, undefined);
+    assert.equal(preview.additions, 1);
+    assert.doesNotMatch(preview.diff, /outside\.txt/);
+  }
+  const { files } = await (await getCommitFiles(request('commit-files', dir, { hash: revision }))).json();
+  assert.deepEqual(files, [{ path: 'inside.txt', status: 'A', additions: 1, deletions: 0 }]);
+});
+
 test('mixed changes use the index and HEAD independently for hidden lines and coordinates', async t => {
   const { dir, git, commit, diff } = repository(t);
   git('init', '-q');
