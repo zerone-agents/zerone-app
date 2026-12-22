@@ -9,6 +9,8 @@ const MAX_CONTEXT_BYTES = 512 * 1024;
 const MAX_CONTEXT_LINES = 20_000;
 type Context = NonNullable<GitFileDiffResponse['context']>;
 
+export class GitRenamePatchError extends Error {}
+
 // -z separates Git's raw file records from the patch with a double NUL. This
 // gives us the exact preimage of each diff without trusting text in the patch.
 export async function readFilePatch(
@@ -28,19 +30,20 @@ export async function readFilePatch(
   ];
   const raw = await runDiff([...args, '--diff-filter=R', '--', ...paths]);
   const boundary = raw.indexOf('\0\0');
-  if (boundary < 0) throw new Error('Missing rename patch');
+  if (boundary < 0) throw new GitRenamePatchError('Missing rename patch');
   const fields = raw.slice(0, boundary).split('\0');
-  // Git emits patches in raw record order. Hunk lines always carry a prefix.
-  const patches = raw.slice(boundary + 2).split(/(?=^diff --git )/m);
-  if (fields.length !== patches.length * 3) throw new Error('Invalid rename patch');
+  // Git emits patches in raw record order. Only LF starts a new line.
+  // A bare CR in hunk content also matches JS multiline ^, but is file data.
+  const patches = raw.slice(boundary + 2).split(/(?<=\n)(?=diff --git )/);
+  if (fields.length !== patches.length * 3) throw new GitRenamePatchError('Invalid rename patch');
   for (let i = 0; i < fields.length; i += 3) {
     const record = fields[i];
-    if (!/ R\d{3}$/.test(record)) throw new Error('Invalid rename record');
+    if (!/ R\d{3}$/.test(record)) throw new GitRenamePatchError('Invalid rename record');
     if (fields[i + 1] === oldPath && fields[i + 2] === filePath) {
       return [record, oldPath, filePath, '', patches[i / 3]].join('\0');
     }
   }
-  throw new Error('Rename paths changed');
+  throw new GitRenamePatchError('Rename paths changed');
 }
 
 function unpackPatch(raw: string, filePath: string, oldPath?: string) {

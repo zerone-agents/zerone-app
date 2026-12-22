@@ -608,6 +608,7 @@ const zh: Record<TranslationKey, string> = {
   'git.loading': '读取中…',
   'git.probeFailed': '暂时无法检测 Git 仓库，稍后会自动重试。',
   'git.binaryFile': '二进制文件',
+  'git.renamePatchUnavailable': '无法加载重命名文件的差异，请刷新后重试。',
   'git.noChanges': '无变更',
   'git.diffTruncated': '差异已截断',
   'git.expandLine': '展开 1 行',

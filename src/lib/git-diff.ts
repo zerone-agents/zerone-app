@@ -1,3 +1,5 @@
+export const RENAME_PATCH_UNAVAILABLE = 'GIT_RENAME_PATCH_UNAVAILABLE';
+
 /** Read Git's --numstat -z output, adding staged and unstaged counts by destination. */
 export function parseGitNumstat(...outputs: string[]) {
   const stats = new Map<string, { additions: number; deletions: number }>();

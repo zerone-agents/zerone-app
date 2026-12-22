@@ -1,14 +1,20 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildUntrackedDiff, parseGitNumstat } from '../../lib/git-diff';
-import { readFilePatch } from '../../lib/git-diff-context';
+import { GitRenamePatchError, readFilePatch } from '../../lib/git-diff-context';
 
 describe('git-diff', () => {
+  it('identifies missing and malformed rename patches for the diff API', async () => {
+    for (const raw of ['', 'record\0\0patch', 'record\0old\0new\0\0patch']) {
+      await assert.rejects(readFilePatch(async () => raw, 'new', 'old'), GitRenamePatchError);
+    }
+  });
+
   it('rejects stale rename pairs instead of forwarding another file’s patch', async () => {
     const record = `:100644 100644 ${'a'.repeat(40)} ${'b'.repeat(40)} R090`;
     const patch = [record, 'a', 'a/other', '', 'diff --git a/a b/a/other\n+other\n'].join('\0');
-    await assert.rejects(readFilePatch(async () => patch, 'a/new', 'a'), /Rename paths changed/);
-    await assert.rejects(readFilePatch(async () => patch, 'a/other', 'b'), /Rename paths changed/);
+    await assert.rejects(readFilePatch(async () => patch, 'a/new', 'a'), { constructor: GitRenamePatchError, message: 'Rename paths changed' });
+    await assert.rejects(readFilePatch(async () => patch, 'a/other', 'b'), { constructor: GitRenamePatchError, message: 'Rename paths changed' });
   });
 
   it('merges NUL-delimited rename counts without treating path characters as separators', () => {

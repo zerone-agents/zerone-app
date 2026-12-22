@@ -964,6 +964,23 @@ test('plus creates a second file Tab and keeps both mounted', async ({ page }) =
     await expect(panels.nth(0).locator('[data-file-tree-column]')).toHaveAttribute('aria-hidden', 'false');
   });
 
+  test('localizes rename patch errors in the workspace and standalone preview', async ({ page }) => {
+    await page.route('**/api/git/diff?*', route => route.fulfill({
+      status: 500,
+      json: { code: 'GIT_RENAME_PATCH_UNAVAILABLE', error: 'Invalid rename patch' },
+    }));
+    await page.getByRole('button', { name: 'diffs', exact: true }).click();
+    const panel = visiblePanel(page);
+    await panel.getByRole('treeitem', { name: /^M\s*alpha\.txt/ }).first().click();
+    await expect(panel.getByText('Could not load the diff for the renamed file. Refresh and try again.')).toBeVisible();
+    await expect(panel.getByText('Invalid rename patch')).toHaveCount(0);
+
+    await page.route('**/api/settings/app', route => route.fulfill({ json: { settings: { locale: 'zh' } } }));
+    await page.goto('/preview?path=/repo/alpha.txt&baseDir=/repo&mode=diff');
+    await expect(page.getByText('无法加载重命名文件的差异，请刷新后重试。')).toBeVisible();
+    await expect(page.getByText('Invalid rename patch')).toHaveCount(0);
+  });
+
   test('opens diffs from the launcher and distinguishes working tree and commit changes to the same file', async ({ page }) => {
     await page.getByRole('button', { name: 'diffs', exact: true }).click();
     const panel = visiblePanel(page);
