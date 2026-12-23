@@ -1,7 +1,7 @@
 import { readFile } from 'fs/promises';
 import path from 'path';
 import { loadSkillsFromFilesystem, SkillRegistry } from '@zerone-agent/agent-sdk';
-import { getAgentSkills, getAllCloudSkills } from '@/lib/db';
+import { getInstalledAgentSkills, getAllCloudSkills } from '@/lib/db';
 import { getZeroneSkillsDir } from '@/lib/skill-scanner';
 
 export interface ResolvedSkill {
@@ -18,6 +18,7 @@ export interface ResolveSkillsOptions {
   agentId?: string;
   enabledOnly?: boolean;
   includeContent?: boolean;
+  view?: 'settings' | 'invocation';
   /** Additional user-level directories. Primarily useful for isolated callers and tests. */
   extraUserSkillDirs?: string[];
 }
@@ -46,6 +47,7 @@ export async function resolveSkills(options: ResolveSkillsOptions = {}): Promise
     agentId,
     enabledOnly = false,
     includeContent = false,
+    view = 'settings',
     extraUserSkillDirs = [getZeroneSkillsDir()],
   } = options;
 
@@ -59,11 +61,14 @@ export async function resolveSkills(options: ResolveSkillsOptions = {}): Promise
   const cloudRecords = getAllCloudSkills();
   const cloudNames = new Set(cloudRecords.map(record => record.skillName));
 
-  const dbSkillMap = agentId
-    ? new Map(getAgentSkills(agentId).map((s) => [s.skillName, s.enabled]))
-    : new Map<string, boolean>();
-
-  const skillMap = new Map<string, { name: string; description: string; source: ResolvedSkill['source']; filePath?: string }>();
+  const installations = new Map<string, string>();
+  const skillMap = new Map<string, {
+    name: string;
+    installationName: string;
+    description: string;
+    source: ResolvedSkill['source'];
+    filePath?: string;
+  }>();
   const normalizedExtraDirs = extraUserSkillDirs.map((dir) => path.resolve(dir));
 
   for (const skill of registry.getAll()) {
@@ -72,23 +77,34 @@ export async function resolveSkills(options: ResolveSkillsOptions = {}): Promise
     const isExtraUserSkill = resolvedFilePath
       ? normalizedExtraDirs.some((dir) => resolvedFilePath === dir || resolvedFilePath.startsWith(`${dir}${path.sep}`))
       : false;
-    const name = skillInstallationName(skill, cloudNames);
+    const installationName = skillInstallationName(skill, cloudNames);
+    installations.set(skill.name, installationName);
+    const name = view === 'invocation' ? skill.name : installationName;
     skillMap.set(name, {
       name,
+      installationName,
       description: skill.description,
       source: isExtraUserSkill ? 'zerone' : 'global',
       filePath,
     });
   }
 
-  for (const rec of cloudRecords) {
-    if (!skillMap.has(rec.skillName)) {
-      skillMap.set(rec.skillName, { name: rec.skillName, description: `云端技能: ${rec.skillName}`, source: 'cloud' });
+  if (view === 'settings') {
+    for (const { skillName } of cloudRecords) {
+      if (!skillMap.has(skillName)) {
+        skillMap.set(skillName, {
+          name: skillName, installationName: skillName, description: `云端技能: ${skillName}`, source: 'cloud',
+        });
+      }
     }
   }
 
+  const dbSkillMap = agentId
+    ? new Map(getInstalledAgentSkills(agentId, installations, cloudNames).map(s => [s.skillName, s.enabled]))
+    : new Map<string, boolean>();
+
   let results: ResolvedSkill[] = await Promise.all(Array.from(skillMap.values()).map(async (skill) => {
-    const dbEnabled = dbSkillMap.get(skill.name);
+    const dbEnabled = dbSkillMap.get(skill.installationName);
     const enabled = dbEnabled ?? false;
     const hasDbRecord = dbEnabled !== undefined;
     const base: ResolvedSkill = { name: skill.name, description: skill.description, source: skill.source, enabled, hasDbRecord };

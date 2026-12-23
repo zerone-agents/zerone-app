@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { NextRequest } from 'next/server';
+import { createElement, createRef, useImperativeHandle } from 'react';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { useSkillsPopover } from '../../hooks/useSkillsPopover';
+import type { CliBadge, PopoverItem } from '../../types';
+import { DefaultToolServices, loadSkillsFromFilesystem, SkillRegistry, SkillTool } from '@zerone-agent/agent-sdk';
+import { GET as listSkills } from '../../app/api/skills/route';
+import { POST as toggle } from '../../app/api/agents/[id]/skills/route';
+import { addAgentSkill, getAgentSkills, saveAgentConfigs, upsertCloudSkill } from '../../lib/db';
+import { resolveAgentStreamConfig } from '../../lib/agent-client/resolve-config';
+import { FileMemoryProvider } from '../../lib/memory/file-provider';
+import { buildBadgeAppend } from '../../lib/message-input-logic';
+import { resolveSkills } from '../../lib/skill-resolver';
+
+const root = path.join(os.homedir(), '.zerone', 'skills');
+
+function install(agentId: string, pkg: string, names: string[]) {
+  assert.equal(process.env.ZERONE_TEST_DATA_DIR_OWNER_PID, String(process.pid));
+  assert.equal(os.homedir(), process.env.HOME);
+  for (const name of names) {
+    const dir = path.join(root, pkg, name);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: Example\n---\nBody`, { flag: 'wx' });
+  }
+  upsertCloudSkill(pkg, null, 'expert');
+  saveAgentConfigs([{ id: agentId, config: { defaultSkills: [pkg] } }]);
+  addAgentSkill(agentId, pkg, true);
+}
+
+async function setEnabled(id: string, skillName: string, enabled: boolean) {
+  const res = await toggle(new NextRequest('http://localhost/api/agents/' + id + '/skills', {
+    method: 'POST', body: JSON.stringify({ skillName, enabled }),
+  }), { params: Promise.resolve({ id }) });
+  assert.equal(res.status, 200);
+}
+
+test('legacy disabled declaration wins once, then the package switch controls queries', async () => {
+  const agentId = 'upgrade';
+  install(agentId, 'cloud', ['local']);
+  addAgentSkill(agentId, 'local', false);
+  const query = async () => (await resolveAgentStreamConfig({
+    agentId, sessionId: 'upgrade', prompt: 'continue', workingDirectory: process.env.ZERONE_DATA_DIR,
+  }, new FileMemoryProvider(), () => {})).agentOptions.agent?.availableSkills;
+  assert.ok(!(await query())?.includes('local'));
+  assert.deepEqual(getAgentSkills(agentId), [{ skillName: 'cloud', enabled: false }]);
+  await setEnabled(agentId, 'cloud', true);
+  assert.ok((await query())?.includes('local'));
+  addAgentSkill(agentId, 'local', false);
+  const settings = await resolveSkills({ agentId });
+  assert.equal(settings.find(s => s.name === 'cloud')?.enabled, false);
+  assert.ok(!settings.some(s => s.name === 'local'));
+  await setEnabled(agentId, 'cloud', true);
+  assert.ok((await query())?.includes('local'));
+});
+
+test('chat returns every callable declaration and settings expose one package switch', async t => {
+  const agentId = 'menu';
+  install(agentId, 'bundle', ['first', 'second']);
+  t.mock.method(globalThis, 'fetch', (url: string) => listSkills(new NextRequest('http://localhost' + url)));
+  const noop = () => {};
+  let items: PopoverItem[] = [];
+  let badge: CliBadge | null = null;
+  const ref = createRef<ReturnType<typeof useSkillsPopover>>();
+  function Menu() {
+    const popover = useSkillsPopover({
+      agentId, textareaRef: { current: { selectionStart: 1, focus: noop } as HTMLTextAreaElement },
+      inputValue: '/', popoverMode: 'skill', popoverFilter: '', triggerPos: 0,
+      setPopoverItems: value => { items = value; }, setCliBadge: value => { badge = value; },
+      setInputValue: noop, setPopoverMode: noop, setPopoverFilter: noop, setSelectedIndex: noop,
+      setTriggerPos: noop, closePopover: noop, onCompactTrigger: noop, onUndoTrigger: noop,
+    });
+    useImperativeHandle(ref, () => popover);
+    return null;
+  }
+  const actFlag = Object.getOwnPropertyDescriptor(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
+  Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true });
+  let renderer!: ReactTestRenderer;
+  await act(async () => { renderer = create(createElement(Menu)); });
+  t.after(async () => {
+    await act(async () => renderer.unmount());
+    if (actFlag) Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', actFlag);
+    else Reflect.deleteProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
+  });
+  const popover = ref.current;
+  assert.ok(popover);
+  const menu = async () => {
+    await popover.handleInputChange('/');
+    return items.filter(item => !item.action);
+  };
+  const entries = await menu();
+  assert.deepEqual(entries.map(item => item.value), ['/first', '/second']);
+  const skillRegistry = new SkillRegistry();
+  await loadSkillsFromFilesystem(root, ['user'], { extraUserSkillDirs: [root] }, skillRegistry);
+  const context = {
+    cwd: root, agentId, services: new DefaultToolServices(), subprocessEnv: {},
+    skillRegistry, resolvedSkills: skillRegistry.getUserInvocable(),
+  };
+  for (const entry of entries) {
+    popover.insertItem(entry);
+    const append = buildBadgeAppend(badge);
+    const skill = append?.match(/"([^"]+)"/)?.[1];
+    assert.equal(skill, entry.label);
+    const result = await SkillTool.call({ skill }, context);
+    assert.ok(!result.is_error, String(result.content));
+  }
+  const settings = await resolveSkills({ agentId, enabledOnly: true });
+  assert.deepEqual(settings.map(s => s.name), ['bundle']);
+  await setEnabled(agentId, 'bundle', false);
+  assert.deepEqual(await menu(), []);
+});

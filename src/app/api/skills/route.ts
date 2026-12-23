@@ -10,6 +10,7 @@ export async function GET(request: NextRequest) {
       agentId: agentId || undefined,
       enabledOnly,
       includeContent: true,
+      view: request.nextUrl.searchParams.get('scope') === 'global' ? 'settings' : 'invocation',
     })).filter((s) => s.content);
 
     return NextResponse.json({ skills });
