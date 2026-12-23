@@ -90,6 +90,38 @@ describe('live browser runtime', () => {
     assert.equal(control.sent.some(message => message.type === 'stream.reconciled'), false);
   });
 
+  it('reconciles a checkpointed input without a recovery card or consuming its same-text retry', async t => {
+    const saved = { ...original, id: 'sdk-record', _clientMessageId: original.id, sdk_message_id: 'sdk-user' };
+    t.mock.method(globalThis, 'fetch', async (url: string) =>
+      Response.json(url.includes('/messages?') ? { messages: [saved, history.messages[1]] } : { session: { id: 's' } }));
+    addPendingUserMessage(original);
+    addPendingUserMessage({ ...original, id: 'temp-next' });
+    subscribeLiveSession('s', () => {}); setLiveForeground('s');
+    const [control, data] = FakeSocket.instances; control.open(); data.open();
+    control.receive(inventory('s'));
+    control.receive(interrupted);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(getSessionCache('s')?.messages.map(m => m.id), ['sdk-record', 'event:failure', 'temp-next']);
+    assert.deepEqual(getPendingUserMessages('s').map(m => m.id), ['temp-next']);
+    assert.equal(getSessionSnapshot('s'), null);
+    assert.equal(control.sent.some(message => message.type === 'stream.reconciled'), false);
+  });
+
+  it('loads the failure even if navigation already acknowledged the early input checkpoint', async t => {
+    const saved = { ...original, id: 'sdk-record', _clientMessageId: original.id, sdk_message_id: 'sdk-user' };
+    setSessionCache('s', { messages: [saved], hasMore: false, cachedAt: 0,
+      sessionInfo: { title: 'test', model: '', providerId: '', workspaceDirectory: '', workingDirectory: '',
+        permissionProfile: 'default', agentId: '', isUserBound: false } });
+    t.mock.method(globalThis, 'fetch', async () => Response.json({ messages: [saved, history.messages[1]] }));
+    subscribeLiveSession('s', () => {}); setLiveForeground('s');
+    const [control, data] = FakeSocket.instances; control.open(); data.open();
+    control.receive(inventory('s'));
+    control.receive(interrupted);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(getSessionCache('s')?.messages.map(m => m.id), ['sdk-record', 'event:failure']);
+    assert.equal(getSessionSnapshot('s'), null);
+  });
+
   it('finishes the original session in the background after switching away during recovery', async t => {
     t.mock.method(globalThis, 'fetch', async (url: string) =>
       Response.json(url.includes('/messages?') ? history : { session: { id: 's' } }));

@@ -70,6 +70,7 @@ async function setup(page: Page, options: {
   blockNewChatConfig?: boolean;
   installClock?: boolean;
   recoveredInput?: string;
+  checkpointed?: boolean;
   hasAttachments?: boolean;
 } = {}) {
   const pageErrors: string[] = [];
@@ -124,7 +125,10 @@ async function setup(page: Page, options: {
       if (id === blockedSession) { historyRequested = true; await gate; }
       if (historyFailures.has(id)) { await route.fulfill({ status: 503, json: { error: 'temporarily unavailable' } }); return; }
       const messages = options.recoveredInput && id === 'A' ? [
-        { id: 'recovery:1', role: 'user', content: options.recoveredInput,
+        options.checkpointed ? { id: 'sdk-record', role: 'user', content: options.recoveredInput,
+          _clientMessageId: 'temp-1', sdk_message_id: 'sdk-user',
+          sources: [{ sessionId: 'sdk', branchId: 'main', messageId: 'sdk-user', recordId: 'sdk-record' }] }
+        : { id: 'recovery:1', role: 'user', content: options.recoveredInput,
           _recoveredInput: { clientMessageId: 'temp-1', hasAttachments: options.hasAttachments } },
         { id: 'error-1', role: 'error', content: 'Stream interrupted' },
         { id: 'next', role: 'user', content: '继续' },
@@ -187,6 +191,20 @@ test('interrupted input stays in its session; restoring it does not send until c
   await expect.poll(() => sends).toMatchObject([{
     session_id: 'A', content: '原始指令', clientMessageId: expect.stringMatching(/^temp-[a-f0-9-]{36}$/),
   }]);
+});
+
+test('a saved interrupted send survives navigation without a restore action or automatic resend', async ({ page }) => {
+  const { sends } = await setup(page, { recoveredInput: '原始指令', checkpointed: true });
+  const messages = page.locator('[id^="msg-"]');
+  const expected = [/原始指令/, /Stream interrupted/, /继续/, /已完成/];
+  await expect(messages).toHaveText(expected);
+  await page.getByRole('button', { name: 'Open B', exact: true }).click();
+  await expect(messages).toHaveCount(0);
+  await page.getByRole('button', { name: 'Open A', exact: true }).click();
+  await expect(messages).toHaveText(expected);
+  await expect(page.getByRole('button', { name: 'Restore to input' })).toHaveCount(0);
+  await expect(page.getByText('Kept locally, not saved to the conversation.')).toHaveCount(0);
+  expect(sends).toEqual([]);
 });
 
 test('restoring never replaces draft text or inserts a second copy', async ({ page }) => {

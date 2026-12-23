@@ -49,10 +49,27 @@ test('SDK init logs the observed date separately from the host day, without prom
   assert.equal(entries.length, 1);
   assert.deepEqual(entries[0].metadata, {
     sessionId: 'date-check', sdkVersion: '4.2.8',
-    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'local time',
     localDate: '2026-12-19', promptDate: '2026-12-12', status: 'mismatch',
   });
   assert.doesNotMatch(JSON.stringify(entries), /private|memories|Dec 11/);
+});
+
+test('SDK 4.2.9 dates are local calendar days, including the fixed-offset fallback', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 19, 0, 5).getTime() });
+  const before = readDates().length;
+  for (const zone of ['Asia/Shanghai, UTC+08:00', 'local time, UTC-03:30']) {
+    const prompt = [
+      '<environment>', `Today's date: 2026-12-12 (${zone})`, '</environment>',
+      '<memories>', "Today's date: 2026-12-11 (UTC, UTC+00:00)", '</memories>',
+    ].join('\n');
+    systemHandler({ type: 'system', subtype: 'init', system_prompt: prompt }, context);
+  }
+  const entries = readDates().slice(before);
+  assert.deepEqual(entries.map(({ metadata }) => [metadata.promptDate, metadata.status]), [
+    ['2026-12-12', 'mismatch'], ['2026-12-12', 'mismatch'],
+  ]);
+  assert.doesNotMatch(JSON.stringify(entries), /UTC\+08:00|UTC-03:30|memories|2026-12-11/);
 });
 
 test('missing, invalid and ambiguous SDK dates stay unknown rather than using a guessed date', () => {
@@ -60,6 +77,8 @@ test('missing, invalid and ambiguous SDK dates stay unknown rather than using a 
   const block = `<environment>\n${date}\n</environment>`;
   const prompts = [
     undefined, date, block.replace('Dec 12', 'Feb 31'),
+    block.replace(date, "Today's date: 2026-02-29 (UTC, UTC+00:00)"),
+    block.replace(date, "Today's date: 2026-12-12 (UTC, UTC+00:00) private instructions"),
     block.replace(date, "Today's date: private instructions"),
     block.replace(date, `${date}\n${date}`), `${block}\n${block}`,
   ];
@@ -125,11 +144,11 @@ test('resuming SQLite history refreshes the date in the model request and its di
   const { send } = offlineChat(t);
   const before = readDates().length;
   const first = await send('first', 'original question');
-  assert.match(first[0].content, /Today's date: Sat Dec 12 2026/);
+  assert.match(first[0].content, /^Today's date: 2026-12-12 \(/m);
   t.mock.timers.setTime(new Date(2026, 11, 19, 0, 5).getTime());
   const resumed = await send('resumed', 'continue');
   assert.equal(resumed[0].role, 'system');
-  assert.match(resumed[0].content, /Today's date: Sat Dec 19 2026/);
+  assert.match(resumed[0].content, /^Today's date: 2026-12-19 \(/m);
   assert.ok(resumed.some(message => message.role === 'user' && message.content === 'original question'));
   assert.deepEqual(readDates().slice(before).map(({ metadata }) =>
     [metadata.generationId, metadata.promptDate, metadata.status]), [
@@ -159,8 +178,8 @@ test('a dated summary survives compaction without replacing the new query date',
   t.mock.timers.setTime(new Date(2026, 11, 13, 0, 5).getTime());
   const messages = await send('after-compact', 'continue');
   assert.ok(messages.some(m => m.role === 'user' && m.content.includes(summary)));
-  assert.match(messages[0].content, /Today's date: Sun Dec 13 2026/);
-  assert.doesNotMatch(messages[0].content, /Dec 12 2026/);
+  assert.match(messages[0].content, /^Today's date: 2026-12-13 \(/m);
+  assert.doesNotMatch(messages[0].content, /Dec 12 2026|2026-12-12/);
   assert.equal(readDates().at(-1).metadata.promptDate, '2026-12-13');
 });
 
@@ -180,7 +199,7 @@ test('Steer takes the date at dispatch, not when queued before midnight', { time
     },
   });
   assert.equal(controller.signal.aborted, true);
-  assert.match(first[0].content, /Today's date: Sat Dec 12 2026/);
+  assert.match(first[0].content, /^Today's date: 2026-12-12 \(/m);
   t.mock.timers.setTime(new Date(2026, 11, 13, 0, 5).getTime());
   const steered = new Promise<Awaited<ReturnType<typeof send>>>(resolve => {
     registerSendFn(sessionId, (content, _files, appendSystemPrompt) => {
@@ -191,7 +210,7 @@ test('Steer takes the date at dispatch, not when queued before midnight', { time
   });
   const messages = await steered;
   assert.ok(messages[0].content.includes(STEER_MESSAGE_PROMPT));
-  assert.match(messages[0].content, /Today's date: Sun Dec 13 2026/);
+  assert.match(messages[0].content, /^Today's date: 2026-12-13 \(/m);
   assert.equal(messages.at(-1)?.content, 'adjust the plan');
   assert.equal(readDates().at(-1).metadata.promptDate, '2026-12-13');
 });

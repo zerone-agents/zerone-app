@@ -331,6 +331,8 @@ export interface Message {
   _rowid?: number; // SQLite rowid, used for cursor pagination
   /** Client-only send boundary: these existing user IDs cannot acknowledge this optimistic input. */
   _optimisticBaselineUserIds?: string[];
+  /** UI send acknowledged by an SDK input checkpoint, independently of the reply. */
+  _clientMessageId?: string;
   /** Local copy of an accepted input missing from the SDK transcript. Never replay automatically. */
   _recoveredInput?: { clientMessageId: string; hasAttachments?: boolean };
   token_usage?: TokenUsage | null;

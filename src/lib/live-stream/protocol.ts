@@ -42,7 +42,7 @@ export interface GenerationDescriptor {
   startedAt: number;
   /** Durable interruption marker for an uncommitted generation. */
   interruptedAt?: number;
-  /** An interrupted UI send has a local recovery copy, not an SDK commit. */
+  /** An interrupted send can be reconciled from history (SDK input or local copy). */
   recoveredInputId?: string;
   persistedProof: Pick<PersistedProof, 'committedThroughSeq' | 'commitToken'> | null;
 }

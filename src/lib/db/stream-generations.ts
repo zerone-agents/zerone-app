@@ -222,8 +222,9 @@ export class StreamGenerationStore {
     this.mutate(sessionId, () => {
       const result = this.db.prepare(`UPDATE stream_generations SET interrupted_at=?
         WHERE session_id=? AND generation_id=? AND commit_token IS NULL AND interrupted_at IS NULL
-          AND EXISTS (SELECT 1 FROM session_input_recovery WHERE app_session_id=? AND generation_id=?)`)
-        .run(Date.now(), sessionId, generationId, sessionId, generationId);
+          AND (EXISTS (SELECT 1 FROM session_input_recovery WHERE app_session_id=? AND generation_id=?)
+            OR EXISTS (SELECT 1 FROM session_input_receipts WHERE app_session_id=? AND generation_id=?))`)
+        .run(Date.now(), sessionId, generationId, sessionId, generationId, sessionId, generationId);
       if (result.changes) this.advance(sessionId);
     });
   }
@@ -303,8 +304,9 @@ export class StreamGenerationStore {
     return this.db.transaction((): StreamGenerationInventory => {
       const version = this.db.prepare('SELECT revision, active_generation_id FROM stream_session_revisions WHERE session_id = ?')
         .get(sessionId) as { revision: number; active_generation_id: string | null } | undefined;
-      const rows = this.db.prepare(`SELECT g.*, i.client_message_id AS recovered_input_id FROM stream_generations g
+      const rows = this.db.prepare(`SELECT g.*, coalesce(i.client_message_id, r.client_message_id) AS recovered_input_id FROM stream_generations g
         LEFT JOIN session_input_recovery i ON g.interrupted_at IS NOT NULL AND i.app_session_id=g.session_id AND i.generation_id=g.generation_id
+        LEFT JOIN session_input_receipts r ON g.interrupted_at IS NOT NULL AND r.app_session_id=g.session_id AND r.generation_id=g.generation_id
         WHERE g.session_id = ? AND g.state != 'reconciled' ORDER BY g.started_at, g.generation_id`)
         .all(sessionId) as GenerationRow[];
       const descriptor = (row: GenerationRow): GenerationDescriptor => ({

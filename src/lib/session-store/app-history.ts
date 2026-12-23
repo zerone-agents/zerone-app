@@ -2,13 +2,13 @@ import type Database from 'better-sqlite3';
 import { createHash } from 'node:crypto';
 import type { MessageRecord } from '@zerone-agent/agent-sdk/store';
 import type { Message } from '@/types';
-import { orderHistoryForDisplay, projectHistory } from './history';
+import { foldEffectiveHistory, orderHistoryForDisplay, projectHistory } from './history';
 import { indexHistoryPage } from './history-page-index';
 import { prepareAppSessionAccess } from './first-access';
 import { assertSessionStoreReady } from './cutover';
 import { readAnnotation, type MessageAnnotation } from './annotations';
 import { readSessionEventEntries } from './events';
-import { historyEventOrder, readRecoveredInputs } from './input-recovery';
+import { attachInputReceipts, historyEventOrder, readRecoveredInputs } from './input-recovery';
 import { StreamGenerationStore } from '../db/stream-generations';
 import { requireRecord } from './reads';
 import type { MessageIdentity } from './types';
@@ -126,6 +126,7 @@ export function readAppHistorySnapshot(db:Database.Database,appId:string,options
       const parts=records.map(record=>({created_at:record.createdAt,blocks:recordBlocks(record)}));
       return messages.map(message=>interleaveRuntimeEvents(message,parts,failures));
     });
+    if(options.includeRecoveredInputs) attachInputReceipts(db,appId,messages);
     return {messages,hasMore:start>0,nextCursor:start?Buffer.from(JSON.stringify({sid,bid,revision,inventory,end:start})).toString('base64url'):undefined};
   })();
 }
@@ -141,7 +142,15 @@ export function readGenerationMessages(db:Database.Database,appId:string,generat
     const messages:Message[]=[];
     // A generation can switch branch during rollback; never group across branches.
     let group:typeof rows=[];
-    const flush=()=>{if(group.length) messages.push(...projectAppRecords(db,appId,sid,group[0].branch_id,orderHistoryForDisplay(group.map(row=>requireRecord(db,sid,row.record_id)))));group=[];};
+    const flush=()=>{
+      if(!group.length) return;
+      const records=group.map(row=>requireRecord(db,sid,row.record_id));
+      // A revision (e.g. image stripping) can follow the early user checkpoint.
+      // Fold only these certified versions, never pull a later generation into this proof.
+      const effective=foldEffectiveHistory(records, records.map(record=>record.recordId));
+      messages.push(...projectAppRecords(db,appId,sid,group[0].branch_id,effective));
+      group=[];
+    };
     for(const row of rows){if(group.length&&group[0].branch_id!==row.branch_id) flush();group.push(row);}flush();
     const timestamps=new Map(rows.map(row=>{
       const record=orderHistoryForDisplay([requireRecord(db,sid,row.record_id)])[0];
@@ -159,6 +168,7 @@ export function readGenerationMessages(db:Database.Database,appId:string,generat
       const index=projected.findIndex(message=>message.created_at>event.created_at);
       projected.splice(index<0?projected.length:index,0,event);
     }
+    attachInputReceipts(db,appId,projected);
     return {status:200,body:{messages:projected,hasMore:false,proof:persisted.proof}};
   })();
 }

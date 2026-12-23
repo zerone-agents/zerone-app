@@ -23,6 +23,14 @@ export function readRecoveredInputs(
 ) {
   const inputs = new Map<string, RecoveredTurn>();
   const discarded = new Set<string>();
+  // Failed handoff has no generation records. The early checkpoint still
+  // identifies the exact input whose error must disappear on rollback.
+  const accepted = db.prepare(`SELECT r.generation_id, r.record_id FROM session_input_receipts r
+    JOIN stream_generations g ON g.session_id=r.app_session_id AND g.generation_id=r.generation_id
+    WHERE r.app_session_id=? AND g.interrupted_at IS NOT NULL`).all(appId) as { generation_id: string; record_id: string }[];
+  for (const row of accepted) {
+    if (!branchRecords.has(row.record_id)) discarded.add(row.generation_id);
+  }
   const rows = db.prepare(`SELECT i.generation_id, i.client_message_id, i.anchor_record_id, i.has_attachments,
       CASE WHEN ? THEN i.content END AS content, g.started_at
     FROM session_input_recovery i JOIN stream_generations g
@@ -43,6 +51,16 @@ export function readRecoveredInputs(
     }
   }
   return { inputs, discarded };
+}
+
+/** Client IDs are presentation metadata only; don't add them to exports or SDK history. */
+export function attachInputReceipts(db: Database.Database, appId: string, messages: Message[]): void {
+  const lookup = db.prepare('SELECT client_message_id FROM session_input_receipts WHERE app_session_id=? AND message_id=?').pluck();
+  for (const message of messages) {
+    if (message.role !== 'user' || !message.sdk_message_id) continue;
+    const id = lookup.get(appId, message.sdk_message_id) as string | undefined;
+    if (id) message._clientMessageId = id;
+  }
 }
 
 /** For clock ties, keep an interrupted turn's events together, immediately

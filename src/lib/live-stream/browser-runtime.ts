@@ -76,10 +76,11 @@ class BrowserRuntime {
       phase: 'error', completedAt: generation.interruptedAt!, statusText: undefined,
       pendingPermission: null, permissionResolved: null, pendingQuestions: [],
       errorCode: snapshot.errorCode ?? (snapshot.error ? null : 'chat.error.responseInterrupted') }, getSessionSequence(sessionId));
-    if (!pending) return this.reconciled(identity);
+    // Navigation may have acknowledged the early checkpoint before the reply
+    // failed. Still fetch the terminal history for the active generation.
     const abort = new AbortController();
     this.recoveries.set(sessionId, abort);
-    void refreshInterruptedInput(identity, pending, abort.signal).then(updated => {
+    void refreshInterruptedInput(identity, generation.recoveredInputId, pending, abort.signal).then(updated => {
       if (updated && !abort.signal.aborted) this.reconciled(identity);
     }).catch(() => {
       // Keep the failed view and pending input for the next inventory or history load.
