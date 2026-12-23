@@ -27,18 +27,16 @@ export interface CloudSkillRecord {
 export function upsertCloudSkill(skillName: string, fileHash: string | null, type?: string | null): void {
   ensureTable();
   const db = getDb();
-  // A pre-existing key can belong to a local skill even if its file is
-  // currently missing. Updates keep the package's original key.
+  // Reserve the bare name for local skills, even when the package arrives first.
+  // Updates retain the original key, including NULL for pre-migration packages.
   db.prepare(`
     INSERT INTO cloud_skills (skill_name, file_hash, type, setting_key, installed_at, updated_at)
-    VALUES (?, ?, ?, CASE WHEN EXISTS (
-      SELECT 1 FROM agent_skills WHERE skill_name = ?
-    ) THEN ? END, datetime('now'), datetime('now'))
+    VALUES (?, ?, ?, ?, datetime('now'), datetime('now'))
     ON CONFLICT(skill_name) DO UPDATE SET
       file_hash = COALESCE(excluded.file_hash, cloud_skills.file_hash),
       type = COALESCE(excluded.type, cloud_skills.type),
       updated_at = datetime('now')
-  `).run(skillName, fileHash, type ?? null, skillName, `cloud:${randomUUID()}`);
+  `).run(skillName, fileHash, type ?? null, `cloud:${randomUUID()}`);
 }
 
 const selectCloudSkills = `

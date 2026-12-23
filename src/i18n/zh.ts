@@ -516,6 +516,7 @@ const zh: Record<TranslationKey, string> = {
   'extensions.mcpServers': 'MCP',
 
   // ── Skills ──────────────────────────────────────────────────
+  'skills.cloudPlaceholder': '云端技能：{name}',
   'skills.expertSkills': '专家技能',
   'skills.expert': '专家',
   'skills.community': '社区',
@@ -527,6 +528,7 @@ const zh: Record<TranslationKey, string> = {
   'skills.mySkills': '已安装技能',
   'skills.agentSkills': '智能体技能',
   'skills.uninstallSkill': '卸载技能',
+  'skills.uninstallFailed': '无法卸载此技能，请刷新列表后重试。',
   'skills.uninstallSkillDesc': '确定要卸载技能 "{name}" 吗？',
   'skills.uninstallSkillWarning': '此技能正在被以下智能体使用：',
   'skills.uninstallSkillConfirm': '确认卸载',

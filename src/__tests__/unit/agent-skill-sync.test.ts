@@ -5,13 +5,13 @@ import path from 'node:path';
 import test from 'node:test';
 import { NextRequest } from 'next/server';
 import { GET as menu } from '../../app/api/skills/route';
-import { DELETE as uninstall } from '../../app/api/skills/[name]/route';
+import { DELETE as uninstall, GET as usage } from '../../app/api/skills/[name]/route';
 import { POST as addDefault } from '../../app/api/agents/add-skill-default/route';
 import { POST as initialize } from '../../app/api/agents/[id]/initialize-skills/route';
 import { POST as toggle } from '../../app/api/agents/[id]/skills/route';
 import { createAgent, type AgentOptions } from '@zerone-agent/agent-sdk';
 import { resolveAgentStreamConfig } from '../../lib/agent-client/resolve-config';
-import { addAgentSkill, getAgentSkills, saveAgentConfigs, setAgentActivationState, setAgentSkillEnabled, upsertCloudSkill } from '../../lib/db';
+import { addAgentSkill, getAgentSkills, getCloudSkill, saveAgentConfigs, setAgentActivationState, setAgentSkillEnabled, upsertCloudSkill } from '../../lib/db';
 import { resolveSkills } from '../../lib/skill-resolver';
 import { FileMemoryProvider } from '../../lib/memory/file-provider';
 
@@ -59,8 +59,9 @@ test('the next query discovers user skills without overriding per-agent choices'
   upsertCloudSkill('expert', null, 'expert');
   install(path.join(os.homedir(), '.zerone'), 'expert-cloud', 'expert-local');
   upsertCloudSkill('expert-cloud', null, 'expert');
-  addAgentSkill('parent', 'expert-cloud', false);
-  addAgentSkill('child', 'expert-cloud', false);
+  const expertKey = getCloudSkill('expert-cloud')!.settingKey;
+  addAgentSkill('parent', expertKey, false);
+  addAgentSkill('child', expertKey, false);
   const settings = await resolveSkills({ agentId: 'parent' });
   assert.equal(settings.find(s => s.name === 'expert-cloud')?.enabled, false);
   assert.ok(!settings.some(s => s.name === 'expert-local'));
@@ -84,13 +85,13 @@ test('the next query discovers user skills without overriding per-agent choices'
   assert.ok(!child?.includes('bound-local'));
   assert.ok(child?.includes('local-only'));
 
-  setAgentSkillEnabled('parent', 'expert-cloud', true);
+  setAgentSkillEnabled('parent', expertKey, true);
   assert.match(await systemPrompt(await query()), /<name>expert-local<\/name>/);
-  setAgentSkillEnabled('parent', 'expert-cloud', false);
+  setAgentSkillEnabled('parent', expertKey, false);
   // A stale alias from an earlier sync must not bypass the disabled installation.
   addAgentSkill('parent', 'expert-local', true);
   setAgentSkillEnabled('parent', 'fresh', false);
-  setAgentSkillEnabled('parent', 'expert', false);
+  setAgentSkillEnabled('parent', getCloudSkill('expert')!.settingKey, false);
   install(path.join(os.homedir(), '.agents'), 'later');
   const again = await query();
   const prompt = await systemPrompt(again);
@@ -127,17 +128,18 @@ test('a disabled local skill survives a cloud package shadowing its declaration'
 
   writeSkill(path.join(os.homedir(), '.zerone', 'skills', pkg), 'Cloud copy');
   upsertCloudSkill(pkg, null, 'expert');
-  addAgentSkill(agentId, pkg, true);
+  const cloudKey = getCloudSkill(pkg)!.settingKey;
+  addAgentSkill(agentId, cloudKey, true);
   const response = await menu(new NextRequest('http://localhost/api/skills?agent_id=collision'));
   assert.equal(response.status, 200);
   assert.equal(enabled(name), false);
-  assert.equal(enabled(pkg), true);
+  assert.equal(enabled(cloudKey), true);
   const settings = await resolveSkills({ agentId });
   assert.equal(settings.find(s => s.name === name)?.enabled, false);
   assert.equal(settings.find(s => s.name === pkg)?.enabled, true);
   assert.match(await systemPrompt(await query()), /<description>Cloud copy<\/description>/);
   assert.equal(enabled(name), false);
-  assert.equal(enabled(pkg), true);
+  assert.equal(enabled(cloudKey), true);
 
   const removed = await uninstall(new NextRequest('http://localhost/api/skills/' + pkg, {
     method: 'DELETE',
@@ -227,4 +229,87 @@ test('a local declaration cannot grant a cloud package with the same installatio
   assert.equal(removed.status, 200);
   assert.ok(fs.existsSync(local));
   assert.ok((await query(parent)).agent?.availableSkills?.includes(pkg));
+  assert.equal(getCloudSkill(pkg), null);
+  assert.ok(!fs.existsSync(path.join(os.homedir(), '.zerone', 'skills', pkg)));
+  assert.ok(!getAgentSkills(parent).some(s => s.skillName === cloud.settingKey));
+  const params = { params: Promise.resolve({ name: pkg }) };
+  const url = 'http://localhost/api/skills/' + pkg;
+  const retry = await uninstall(new NextRequest(url + '?settingKey=' + encodeURIComponent(cloud.settingKey), {
+    method: 'DELETE',
+  }), params);
+  assert.equal(retry.status, 404);
+  assert.ok(fs.existsSync(local));
+  const remaining = await usage(new NextRequest(url), params);
+  const { agents, settingKey } = await remaining.json();
+  assert.ok(agents.includes(parent));
+  assert.equal(settingKey, pkg);
+  const second = await uninstall(new NextRequest(url + '?settingKey=' + settingKey, { method: 'DELETE' }), params);
+  assert.equal(second.status, 200);
+  assert.ok(!fs.existsSync(local));
+  assert.ok(!getAgentSkills(parent).some(s => s.skillName === pkg));
+});
+
+test('cloud-first installation preserves manual and default choices when a local namesake appears', async () => {
+  assert.equal(process.env.ZERONE_TEST_DATA_DIR_OWNER_PID, String(process.pid));
+  assert.equal(os.homedir(), process.env.HOME);
+  const pkg = 'cloud-first';
+  const sdkName = 'cloud-first-expert';
+  const ids = ['manual-on', 'manual-off', 'default-off'];
+  saveAgentConfigs(ids.map(id => ({ id, config: { defaultSkills: id === 'manual-off' ? [pkg] : [] } })));
+  for (const id of ids) setAgentActivationState(id, true);
+  const install = (root: string, name: string) => {
+    const dir = path.join(os.homedir(), root, 'skills', pkg);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: Example\n---\nBody`, { flag: 'wx' });
+  };
+  install('.zerone', sdkName);
+  upsertCloudSkill(pkg, 'v1', 'expert');
+  const seeded = await addDefault(new NextRequest('http://localhost/api/agents/add-skill-default', {
+    method: 'POST', body: JSON.stringify({ skillName: pkg }),
+  }));
+  assert.equal(seeded.status, 200);
+  const key = getCloudSkill(pkg)!.settingKey;
+  for (const id of ['manual-on', 'manual-off']) {
+    const response = await toggle(new NextRequest('http://localhost/api/agents/' + id + '/skills', {
+      method: 'POST', body: JSON.stringify({ skillName: key, enabled: id === 'manual-on' }),
+    }), { params: Promise.resolve({ id }) });
+    assert.equal(response.status, 200);
+  }
+  upsertCloudSkill(pkg, 'v2', 'expert');
+  assert.equal(getCloudSkill(pkg)?.settingKey, key);
+  install('.agents', pkg);
+  for (const agentId of ids) {
+    const options = (await resolveAgentStreamConfig({
+      agentId, sessionId: agentId, prompt: 'continue', workingDirectory: process.env.ZERONE_DATA_DIR,
+    }, new FileMemoryProvider(), () => {})).agentOptions;
+    const prompt = await systemPrompt(options);
+    assert.ok(prompt.includes('<name>' + pkg + '</name>'), agentId);
+    assert.equal(prompt.includes('<name>' + sdkName + '</name>'), agentId === 'manual-on', agentId);
+    const response = await menu(new NextRequest('http://localhost/api/skills?agent_id=' + agentId));
+    const names = (await response.json()).skills.map((s: { name: string }) => s.name);
+    assert.ok(names.includes(pkg));
+    assert.equal(names.includes(sdkName), agentId === 'manual-on');
+  }
+  assert.notEqual(key, pkg);
+});
+
+test('old cloud metadata without a directory does not mask the local uninstall target', async () => {
+  assert.equal(process.env.ZERONE_TEST_DATA_DIR_OWNER_PID, String(process.pid));
+  assert.equal(os.homedir(), process.env.HOME);
+  const name = 'orphan-package';
+  const dir = path.join(os.homedir(), '.agents', 'skills', name);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: Local\n---\nBody`, { flag: 'wx' });
+  upsertCloudSkill(name, 'stale', 'expert');
+  addAgentSkill('local-owner', name, true);
+  const url = 'http://localhost/api/skills/' + name;
+  const params = { params: Promise.resolve({ name }) };
+  const response = await usage(new NextRequest(url), params);
+  const { agents, settingKey } = await response.json();
+  assert.deepEqual(agents, ['local-owner']);
+  assert.equal(settingKey, name);
+  const removed = await uninstall(new NextRequest(url, { method: 'DELETE' }), params);
+  assert.equal(removed.status, 200);
+  assert.ok(!fs.existsSync(dir));
+  assert.deepEqual(getAgentSkills('local-owner'), []);
 });

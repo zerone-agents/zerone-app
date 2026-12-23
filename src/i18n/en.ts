@@ -519,6 +519,7 @@ const en = {
   'extensions.mcpServers': 'MCP',
 
   // ── Skills ──────────────────────────────────────────────────
+  'skills.cloudPlaceholder': 'Cloud skill “{name}”',
   'skills.expertSkills': 'Expert Skills',
   'skills.expert': 'Expert',
   'skills.community': 'Community',
@@ -530,6 +531,7 @@ const en = {
   'skills.mySkills': 'Installed Skills',
   'skills.agentSkills': 'Agent Skills',
   'skills.uninstallSkill': 'Uninstall Skill',
+  'skills.uninstallFailed': 'Could not uninstall this skill. Refresh the list and try again.',
   'skills.uninstallSkillDesc': 'Are you sure you want to uninstall skill "{name}"?',
   'skills.uninstallSkillWarning': 'This skill is being used by the following agents:',
   'skills.uninstallSkillConfirm': 'Confirm Uninstall',

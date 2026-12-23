@@ -121,10 +121,11 @@ export function AgentSkillDialog({
       const { skills: cloudMap, error: cloudError } = cloudResult;
 
       const mergedSkills = data.skills.map((skill) => {
+        const fallback = skill.source === 'cloud' ? t('skills.cloudPlaceholder', { name: skill.name }) : skill.description;
         const cloudMeta = skill.isCloud ? cloudMap.get(skill.name) : undefined;
         return {
           ...skill,
-          description: cloudMeta ? resolveLocalizedField(cloudMeta.description, cloudMeta.descriptionEn, locale) : skill.description,
+          description: cloudMeta ? resolveLocalizedField(cloudMeta.description, cloudMeta.descriptionEn, locale) : fallback,
         };
       });
 

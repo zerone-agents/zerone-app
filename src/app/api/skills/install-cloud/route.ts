@@ -23,10 +23,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Skip if already installed with matching hash (check DB first)
+    const skillsDir = path.join(os.homedir(), ".zerone", "skills");
+    const skillDir = path.join(skillsDir, name);
+
+    // Older uninstallers could leave a matching hash without an installation.
     if (fileHash) {
       const existing = getCloudSkill(name);
-      if (existing?.fileHash === fileHash) {
+      if (existing?.fileHash === fileHash && fs.existsSync(skillDir)) {
         return NextResponse.json({
           success: true,
           skillName: name,
@@ -34,9 +37,6 @@ export async function POST(request: NextRequest) {
         });
       }
     }
-
-    const skillsDir = path.join(os.homedir(), ".zerone", "skills");
-    const skillDir = path.join(skillsDir, name);
 
     // Download zip from CDN URL
     const zipRes = await fetch(url);

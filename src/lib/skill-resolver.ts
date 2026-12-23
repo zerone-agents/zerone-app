@@ -76,6 +76,8 @@ export class UserSkillRegistry extends SkillRegistry {
     }
     const legacyAliases = new Map<string, string>();
     for (const [name, installation] of installations) {
+      // Only legacy packages stored settings under an unqualified name.
+      if (!cloudNames.has(installation)) continue;
       if (name !== installation && !cloudNames.has(name) && !ambiguous.has(name)) {
         legacyAliases.set(name, installation);
       }
@@ -136,7 +138,7 @@ export async function resolveSkills(options: ResolveSkillsOptions = {}): Promise
     for (const [skillName, settingKey] of packages) {
       if (!skillMap.has(settingKey)) {
         skillMap.set(settingKey, {
-          name: skillName, settingKey, isCloud: true, description: `云端技能: ${skillName}`, source: 'cloud',
+          name: skillName, settingKey, isCloud: true, description: '', source: 'cloud',
         });
       }
     }

@@ -11,7 +11,7 @@ import type { CliBadge, PopoverItem } from '../../types';
 import { DefaultToolServices, loadSkillsFromFilesystem, SkillRegistry, SkillTool } from '@zerone-agent/agent-sdk';
 import { GET as listSkills } from '../../app/api/skills/route';
 import { POST as toggle } from '../../app/api/agents/[id]/skills/route';
-import { addAgentSkill, getAgentSkills, saveAgentConfigs, upsertCloudSkill } from '../../lib/db';
+import { addAgentSkill, getAgentSkills, getCloudSkill, getDb, saveAgentConfigs, upsertCloudSkill } from '../../lib/db';
 import { resolveAgentStreamConfig } from '../../lib/agent-client/resolve-config';
 import { FileMemoryProvider } from '../../lib/memory/file-provider';
 import { buildBadgeAppend } from '../../lib/message-input-logic';
@@ -19,7 +19,7 @@ import { resolveSkills } from '../../lib/skill-resolver';
 
 const root = path.join(os.homedir(), '.zerone', 'skills');
 
-function install(agentId: string, pkg: string, names: string[]) {
+function install(agentId: string, pkg: string, names: string[], legacy = false) {
   assert.equal(process.env.ZERONE_TEST_DATA_DIR_OWNER_PID, String(process.pid));
   assert.equal(os.homedir(), process.env.HOME);
   for (const name of names) {
@@ -27,9 +27,13 @@ function install(agentId: string, pkg: string, names: string[]) {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: Example\n---\nBody`, { flag: 'wx' });
   }
-  upsertCloudSkill(pkg, null, 'expert');
+  if (legacy) {
+    getDb().prepare("INSERT INTO cloud_skills (skill_name, type) VALUES (?, 'expert')").run(pkg);
+  } else {
+    upsertCloudSkill(pkg, null, 'expert');
+  }
   saveAgentConfigs([{ id: agentId, config: { defaultSkills: [pkg] } }]);
-  addAgentSkill(agentId, pkg, true);
+  addAgentSkill(agentId, getCloudSkill(pkg)!.settingKey, true);
 }
 
 async function setEnabled(id: string, skillName: string, enabled: boolean) {
@@ -41,7 +45,7 @@ async function setEnabled(id: string, skillName: string, enabled: boolean) {
 
 test('legacy disabled declaration wins once, then the package switch controls queries', async () => {
   const agentId = 'upgrade';
-  install(agentId, 'cloud', ['local']);
+  install(agentId, 'cloud', ['local'], true);
   addAgentSkill(agentId, 'local', false);
   const query = async () => (await resolveAgentStreamConfig({
     agentId, sessionId: 'upgrade', prompt: 'continue', workingDirectory: process.env.ZERONE_DATA_DIR,
@@ -110,7 +114,7 @@ test('chat returns every callable declaration and settings expose one package sw
   }
   const settings = await resolveSkills({ agentId, enabledOnly: true });
   assert.deepEqual(settings.map(s => s.name), ['bundle']);
-  await setEnabled(agentId, 'bundle', false);
+  await setEnabled(agentId, settings[0].settingKey, false);
   assert.deepEqual(await menu(), []);
 });
 
@@ -118,7 +122,7 @@ test('legacy shared keys cannot grant an expert or erase an explicit disable', a
   const pkg = 'legacy-bundle';
   const agentId = 'legacy-unbound';
   const bound = 'legacy-bound';
-  install(agentId, pkg, ['legacy-expert']);
+  install(agentId, pkg, ['legacy-expert'], true);
   saveAgentConfigs([{ id: agentId, config: {} }, { id: bound, config: { defaultSkills: [pkg] } }]);
   addAgentSkill(bound, pkg, false);
   const dir = path.join(os.homedir(), '.agents', 'skills', pkg);
