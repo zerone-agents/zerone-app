@@ -1,7 +1,7 @@
 import type { AgentDefinition, AgentOptions } from '@zerone-agent/agent-sdk';
 import { defaultRegistry, filterSkillsByAllowlist, getContextWindowSize, loadSkillsFromFilesystem, SkillRegistry } from '@zerone-agent/agent-sdk';
 import type { AgentRuntimeEvent, AgentStreamOptions } from '@/types';
-import { addAgentSkill, getAgentConfig, getAgentSkills, getAllCloudSkills, getInstalledAgentSkills, getSetting } from '../db';
+import { addAgentSkill, getAgentConfig, getAgentSkills, getAllCloudSkills, getSetting } from '../db';
 import { resolveForAgentRuntime } from '../provider-resolver';
 import type { ResolvedProvider } from '../provider-resolver';
 import { resolveWorkingDirectory } from '../working-directory';
@@ -29,7 +29,6 @@ const SUBAGENT_DELEGATION_TOOLS = new Set(['Task', 'MultiTask']);
 
 interface UserSkillDiscovery {
   installations: Map<string, string>; // SDK name to Agent setting key
-  legacyAliases: Map<string, string>;
   experts: Map<string, string>;
 }
 
@@ -38,9 +37,7 @@ export function resolveAvailableSkills(
   discovered?: UserSkillDiscovery,
   defaultSkills?: unknown,
 ): string[] {
-  let records = discovered
-    ? getInstalledAgentSkills(agentId, discovered.legacyAliases)
-    : getAgentSkills(agentId);
+  let records = getAgentSkills(agentId);
   if (discovered) {
     // A disabled record is an explicit choice. Only seed previously unknown names.
     const known = new Set(records.map(skill => skill.skillName));

@@ -223,9 +223,17 @@ test('a local declaration cannot grant a cloud package with the same installatio
   assert.ok(!(await query(parent)).agent?.availableSkills?.includes(sdkName));
   assert.ok(!(await query(child)).agent?.availableSkills?.includes(sdkName));
   fs.renameSync(local + '.hidden', local);
-  const removed = await uninstall(new NextRequest('http://localhost/api/skills/' + pkg, {
-    method: 'DELETE',
-  }), { params: Promise.resolve({ name: pkg }) });
+  const endpoint = 'http://localhost/api/skills/' + pkg;
+  const context = { params: Promise.resolve({ name: pkg }) };
+  assert.equal((await usage(new NextRequest(endpoint), context)).status, 409);
+  assert.equal((await uninstall(new NextRequest(endpoint, { method: 'DELETE' }), context)).status, 409);
+  const installed = await resolveSkills({ includeContent: true });
+  const selected = installed.find(s => s.name === pkg && s.isCloud)!;
+  assert.ok(selected.targetId);
+  const previewUrl = endpoint + '?targetId=' + encodeURIComponent(selected.targetId);
+  const preview = await (await usage(new NextRequest(previewUrl), context)).json();
+  assert.equal(preview.targetId, selected.targetId);
+  const removed = await uninstall(new NextRequest(previewUrl, { method: 'DELETE' }), context);
   assert.equal(removed.status, 200);
   assert.ok(fs.existsSync(local));
   assert.ok((await query(parent)).agent?.availableSkills?.includes(pkg));

@@ -51,15 +51,21 @@ test('legacy disabled declaration wins once, then the package switch controls qu
     agentId, sessionId: 'upgrade', prompt: 'continue', workingDirectory: process.env.ZERONE_DATA_DIR,
   }, new FileMemoryProvider(), () => {})).agentOptions.agent?.availableSkills;
   assert.ok(!(await query())?.includes('local'));
-  assert.deepEqual(getAgentSkills(agentId), [{ skillName: 'cloud', enabled: false }]);
-  await setEnabled(agentId, 'cloud', true);
+  const key = getCloudSkill('cloud')!.settingKey;
+  assert.notEqual(key, 'cloud');
+  assert.deepEqual(getAgentSkills(agentId), [{ skillName: key, enabled: false }]);
+  await setEnabled(agentId, key, true);
   assert.ok((await query())?.includes('local'));
-  addAgentSkill(agentId, 'local', false);
+
+  // Independently exercise settings-first migration with a legacy package.
+  install(agentId, 'settings-first', ['declared-first'], true);
+  addAgentSkill(agentId, 'declared-first', false);
   const settings = await resolveSkills({ agentId });
-  assert.equal(settings.find(s => s.name === 'cloud')?.enabled, false);
-  assert.ok(!settings.some(s => s.name === 'local'));
-  await setEnabled(agentId, 'cloud', true);
-  assert.ok((await query())?.includes('local'));
+  const item = settings.find(s => s.name === 'settings-first')!;
+  assert.equal(item.enabled, false);
+  assert.ok(!settings.some(s => s.name === 'declared-first'));
+  await setEnabled(agentId, item.settingKey, true);
+  assert.ok((await query())?.includes('declared-first'));
 });
 
 test('chat returns every callable declaration and settings expose one package switch', async t => {

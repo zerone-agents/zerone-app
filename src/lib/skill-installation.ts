@@ -1,0 +1,25 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { getGlobalSkillsDir, getZeroneSkillsDir } from './skill-scanner';
+
+export type SkillInstallation = { dir: string; source: 'cloud' | 'global' | 'zerone' };
+
+// Only a top-level installation below a known skill root may be removed.
+// Never derive a deletion path from a route parameter or a client-supplied ID.
+export function locateSkillInstallation(file: string | undefined, cloud: boolean): SkillInstallation | undefined {
+  if (!file) return;
+  for (const [root, source] of [
+    [getGlobalSkillsDir(), 'global'], [getZeroneSkillsDir(), cloud ? 'cloud' : 'zerone'],
+  ] as const) {
+    const relative = path.relative(root, file);
+    const [folder, child] = relative.split(path.sep);
+    if (!child || folder === '..' || path.isAbsolute(relative)) continue;
+    return { dir: path.join(root, folder), source };
+  }
+}
+
+export function skillTargetId({ dir, source }: SkillInstallation) {
+  const stat = fs.lstatSync(dir, { bigint: true, throwIfNoEntry: false });
+  if (!stat || (!stat.isDirectory() && !stat.isSymbolicLink())) return;
+  return JSON.stringify([source, path.basename(dir), String(stat.dev), String(stat.ino), String(stat.birthtimeNs)]);
+}

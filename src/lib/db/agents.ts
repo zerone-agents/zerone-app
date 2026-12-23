@@ -45,31 +45,6 @@ export function getAgentSkills(agentId: string): AgentSkill[] {
   return rows.map(r => ({ skillName: r.skill_name, enabled: r.enabled === 1 }));
 }
 
-/** Fold legacy SDK-name settings into their package once, before reading the allowlist. */
-export function getInstalledAgentSkills(
-  agentId: string,
-  legacyAliases: ReadonlyMap<string, string>,
-): AgentSkill[] {
-  const records = getAgentSkills(agentId);
-  const aliases = records.filter(({ skillName }) => legacyAliases.has(skillName));
-  if (!aliases.length) return records;
-
-  return getDb().transaction(() => {
-    const current = new Map(getAgentSkills(agentId).map(row => [row.skillName, row.enabled]));
-    for (const { skillName } of aliases) {
-      const pkg = legacyAliases.get(skillName)!;
-      if (!current.has(skillName)) continue;
-      // Never grant access from a stale enabled alias (e.g. an unbound expert).
-      if (!current.get(skillName)) {
-        addAgentSkill(agentId, pkg, false);
-        setAgentSkillEnabled(agentId, pkg, false);
-      }
-      removeAgentSkill(agentId, skillName);
-    }
-    return getAgentSkills(agentId);
-  }).immediate();
-}
-
 export function addAgentSkill(agentId: string, skillName: string, defaultEnabled: boolean = true): void {
   const db = getDb();
   db.prepare(

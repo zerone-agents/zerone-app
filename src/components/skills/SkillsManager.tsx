@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { MagnifyingGlass, Lightning, SpinnerGap, ArrowSquareOut, Warning, Robot } from "@/components/ui/icon";
 import { SkillListItem, type SkillItem, type SkillCategory } from "./SkillListItem";
-import { SkillPreview, type SkillPreviewItem } from "./SkillPreview";
+import { SkillPreview } from "./SkillPreview";
 import { MarketplacePlaceholder } from "./MarketplacePlaceholder";
 import { UninstallSkillDialog } from "./UninstallSkillDialog";
 import { useTranslation } from "@/hooks/useTranslation";
@@ -32,7 +32,7 @@ export function SkillsManager() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [viewTab, setViewTab] = useState<ViewTab>("local");
-  const [uninstallSkill, setUninstallSkill] = useState<string | null>(null);
+  const [uninstallSkill, setUninstallSkill] = useState<Pick<SkillItem, "name" | "targetId"> | null>(null);
   const [cloudDescError, setCloudDescError] = useState<string | null>(null);
 
   const fetchSkills = useCallback(async () => {
@@ -84,12 +84,17 @@ export function SkillsManager() {
 
   useEffect(() => {
     const handleUninstallSkill = (e: Event) => {
-      const customEvent = e as CustomEvent;
-      setUninstallSkill(customEvent.detail);
+      const { detail } = e as CustomEvent<string | Pick<SkillItem, "name" | "targetId">>;
+      if (typeof detail !== "string") {
+        setUninstallSkill(detail);
+        return;
+      }
+      const matches = skills.filter(skill => skill.name === detail);
+      setUninstallSkill(matches.length === 1 ? matches[0] : { name: detail });
     };
     window.addEventListener("uninstall-skill", handleUninstallSkill);
     return () => window.removeEventListener("uninstall-skill", handleUninstallSkill);
-  }, []);
+  }, [skills]);
 
   const groupByCategory = (skillList: SkillItem[]) => {
     const grouped = new Map<SkillCategory, SkillItem[]>();
@@ -144,10 +149,10 @@ export function SkillsManager() {
               </span>
               {items.map((skill) => (
                 <SkillListItem
-                  key={skill.settingKey}
+                  key={JSON.stringify([skill.targetId, skill.settingKey])}
                   skill={skill}
                   category={category}
-                  selected={selectedSkill?.settingKey === skill.settingKey}
+                  selected={selectedSkill?.settingKey === skill.settingKey && selectedSkill.targetId === skill.targetId}
                   onSelect={() => onSelect(skill)}
                 />
               ))}
@@ -249,7 +254,10 @@ export function SkillsManager() {
 
           <div className="flex-1 min-w-0 border border-border rounded-lg overflow-hidden">
             {selected ? (
-              <SkillPreview skill={selected as SkillPreviewItem} />
+              <SkillPreview
+                skill={selected}
+                onUninstall={selected.targetId ? () => setUninstallSkill(selected) : undefined}
+              />
             ) : (
               <div className="flex flex-col items-center justify-center h-full text-muted-foreground gap-3">
                 <Lightning size={48} className="opacity-30" />
@@ -264,7 +272,9 @@ export function SkillsManager() {
       <UninstallSkillDialog
         open={uninstallSkill !== null}
         onOpenChange={(open) => { if (!open) setUninstallSkill(null); }}
-        skillName={uninstallSkill || ""}
+        key={JSON.stringify([uninstallSkill?.name, uninstallSkill?.targetId])}
+        skillName={uninstallSkill?.name || ""}
+        targetId={uninstallSkill?.targetId}
         onConfirm={() => {
           fetchSkills();
           setSelected(null);

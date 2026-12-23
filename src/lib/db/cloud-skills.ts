@@ -46,7 +46,7 @@ export function removeCloudSkill(skillName: string): void {
 
 // Keep the split even if the local file later disappears. Its old bare-name
 // setting must never become a grant for the package.
-export function separateCloudSkillSetting(name: string, aliases: readonly string[]): string {
+export function separateCloudSkillSetting(name: string, aliases: readonly string[], shared: boolean): string {
   const db = getDb();
   return db.transaction(() => {
     const current = getCloudSkill(name);
@@ -60,13 +60,23 @@ export function separateCloudSkillSetting(name: string, aliases: readonly string
       INSERT OR IGNORE INTO agent_skills (agent_id, skill_name, enabled)
       SELECT agent_id, ?, 0 FROM agent_skills WHERE skill_name = ? AND enabled = 0
     `);
-    copyDisabled.run(key, name);
     // A global listing may split the key before any agent is queried. Fold
     // every unambiguous declaration into it before the new key is visible.
     const removeAlias = db.prepare('DELETE FROM agent_skills WHERE skill_name = ?');
     for (const alias of aliases) {
       copyDisabled.run(key, alias);
       removeAlias.run(alias);
+    }
+    if (shared) {
+      copyDisabled.run(key, name);
+    } else {
+      // An unambiguous package owns the old switch. Move both explicit values,
+      // leaving the bare name free for a future local copy. Alias opt-outs win.
+      db.prepare(`
+        INSERT OR IGNORE INTO agent_skills (agent_id, skill_name, enabled)
+        SELECT agent_id, ?, enabled FROM agent_skills WHERE skill_name = ?
+      `).run(key, name);
+      removeAlias.run(name);
     }
     return key;
   }).immediate();

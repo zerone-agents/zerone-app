@@ -17,6 +17,7 @@ interface UninstallSkillDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   skillName: string;
+  targetId?: string;
   onConfirm: () => void;
 }
 
@@ -24,30 +25,35 @@ export function UninstallSkillDialog({
   open,
   onOpenChange,
   skillName,
+  targetId,
   onConfirm,
 }: UninstallSkillDialogProps) {
   const { t } = useTranslation();
-  const [target, setTarget] = useState<{ targetId: string; agents: string[] } | null>(null);
+  const [target, setTarget] = useState<{ targetId: string; agents: string[]; directory: string } | null>(null);
   const [loading, setLoading] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<"skills.uninstallFailed" | "skills.selectInstallation" | null>(null);
   const url = `/api/skills/${encodeURIComponent(skillName)}`;
 
   useEffect(() => {
     if (!open || !skillName) return;
     const controller = new AbortController();
     setTarget(null);
-    setFailed(false);
-    fetch(url, { signal: controller.signal })
+    setFailure(null);
+    fetch(targetId ? `${url}?targetId=${encodeURIComponent(targetId)}` : url, { signal: controller.signal })
       .then(async res => {
+        if (res.status === 409) {
+          if (!controller.signal.aborted) setFailure("skills.selectInstallation");
+          return;
+        }
         if (!res.ok) throw new Error('Skill usage unavailable');
         const data = await res.json();
         if (!controller.signal.aborted) setTarget(data);
       })
       .catch(() => {
-        if (!controller.signal.aborted) setFailed(true);
+        if (!controller.signal.aborted) setFailure("skills.uninstallFailed");
       });
     return () => controller.abort();
-  }, [open, skillName, url]);
+  }, [open, skillName, url, targetId]);
 
   const handleConfirm = async () => {
     if (!target) return;
@@ -60,7 +66,7 @@ export function UninstallSkillDialog({
       onConfirm();
       onOpenChange(false);
     } catch {
-      setFailed(true);
+      setFailure("skills.uninstallFailed");
     } finally {
       setLoading(false);
     }
@@ -76,8 +82,11 @@ export function UninstallSkillDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {failed ? (
-          <p role="alert">{t('skills.uninstallFailed')}</p>
+        {target && !failure && (
+          <p className="text-sm break-all">{t('skills.uninstallDirectory', { directory: target.directory })}</p>
+        )}
+        {failure ? (
+          <p role="alert">{t(failure)}</p>
         ) : !target ? (
           <div className="flex items-center justify-center py-4">
             <SpinnerGap size={16} className="animate-spin text-muted-foreground" />
@@ -105,7 +114,7 @@ export function UninstallSkillDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>
             {t("common.cancel")}
           </Button>
-          <Button variant="destructive" onClick={handleConfirm} disabled={loading || !target || failed}>
+          <Button variant="destructive" onClick={handleConfirm} disabled={loading || !target || !!failure}>
             {loading ? (
               <>
                 <SpinnerGap size={14} className="animate-spin mr-1.5" />

@@ -6,6 +6,7 @@ import test from 'node:test';
 import { NextRequest } from 'next/server';
 import { createAgent } from '@zerone-agent/agent-sdk';
 import { GET, DELETE } from '../../app/api/skills/[name]/route';
+import { GET as settings, POST as toggle } from '../../app/api/agents/[id]/skills/route';
 import { GET as list } from '../../app/api/skills/route';
 import { resolveAgentStreamConfig } from '../../lib/agent-client/resolve-config';
 import { addAgentSkill, closeDb, getAgentSkills, getCloudSkill, getDb, saveAgentConfigs, setAgentSkillEnabled } from '../../lib/db';
@@ -105,7 +106,10 @@ test('usage preview is read-only when only the directory names match', async () 
   const name = 'preview';
   const pkg = legacyPackage(name, false);
   pkg.local('different-declaration');
+  assert.deepEqual((await pkg.usage()).agents, [pkg.agentId]);
+  assert.equal(getCloudSkill(name)?.settingKey, name);
   const before = await prompt(pkg.agentId);
+  const key = getCloudSkill(name)?.settingKey;
   assert.ok(before.includes('<name>' + pkg.sdkName + '</name>'));
   const settings = getAgentSkills(pkg.agentId);
   const changes = () => getDb().prepare('SELECT total_changes()').pluck().get();
@@ -113,7 +117,7 @@ test('usage preview is read-only when only the directory names match', async () 
   const result = await pkg.usage();
   assert.deepEqual(result.agents, [pkg.agentId]);
   assert.equal(changes(), count);
-  assert.equal(getCloudSkill(name)?.settingKey, name);
+  assert.equal(getCloudSkill(name)?.settingKey, key);
   assert.deepEqual(getAgentSkills(pkg.agentId), settings);
   const after = await prompt(pkg.agentId);
   assert.ok(after.includes('<name>different-declaration</name>'));
@@ -131,4 +135,103 @@ test('confirmation expires when the cloud directory is replaced at the same path
   assert.ok([404, 409].includes(result.status));
   assert.equal(fs.readFileSync(pkg.cloudFile, 'utf8'), 'replacement');
   assert.ok(getCloudSkill('replacement'));
+});
+
+function localSkill(root: string, folder: string, name: string) {
+  assert.equal(process.env.ZERONE_TEST_DATA_DIR_OWNER_PID, String(process.pid));
+  assert.equal(os.homedir(), process.env.HOME);
+  const dir = path.join(os.homedir(), root, 'skills', folder);
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, 'SKILL.md');
+  fs.writeFileSync(file, `---\nname: ${name}\ndescription: Example\n---\nBody`, { flag: 'wx' });
+  return file;
+}
+
+function routes(name: string) {
+  const url = 'http://localhost/api/skills/' + name;
+  const params = { params: Promise.resolve({ name }) };
+  const request = (id?: string) => new NextRequest(id ? url + '?targetId=' + encodeURIComponent(id) : url);
+  return {
+    preview: (id?: string) => GET(request(id), params),
+    remove: (id: string) => DELETE(request(id), params),
+  };
+}
+
+test('a directory basename cannot select a different declaration for uninstall', async () => {
+  const name = 'same-folder';
+  const keep = localSkill('.agents', name, 'other-skill');
+  const remove = localSkill('.zerone', name, name);
+  addAgentSkill('keep', 'other-skill', false);
+  const api = routes(name);
+  const preview = await (await api.preview()).json();
+  const res = await api.remove(preview.targetId);
+  assert.equal(res.status, 200);
+  assert.ok(fs.existsSync(keep));
+  assert.ok(!fs.existsSync(remove));
+  assert.deepEqual(getAgentSkills('keep'), [{ skillName: 'other-skill', enabled: false }]);
+  assert.equal((await routes('other-skill').preview()).status, 200);
+});
+
+test('removing a local bundle preserves the disabled switch of an external copy', async () => {
+  const name = 'local-bundle';
+  const shared = 'local-shared';
+  const keep = localSkill('.zerone', shared, shared);
+  localSkill('.agents', name + '/one', name);
+  localSkill('.agents', name + '/two', shared);
+  addAgentSkill('exclusive', name, true);
+  addAgentSkill('shared', shared, false);
+  const api = routes(name);
+  const preview = await (await api.preview()).json();
+  assert.deepEqual(preview.agents, ['exclusive']);
+  assert.equal((await api.remove(preview.targetId)).status, 200);
+  assert.ok(fs.existsSync(keep));
+  assert.deepEqual(getAgentSkills('exclusive'), []);
+  assert.deepEqual(getAgentSkills('shared'), [{ skillName: shared, enabled: false }]);
+  assert.ok(!(await prompt('shared')).includes('<name>' + shared + '</name>'));
+});
+
+for (const enabled of [true, false]) {
+  test('a post-upgrade cloud toggle stays independent of a later local copy: ' + enabled, async () => {
+    const name = 'legacy-choice-' + enabled;
+    const pkg = legacyPackage(name, !enabled);
+    setAgentSkillEnabled(pkg.agentId, name, !enabled);
+    const url = 'http://localhost/api/agents/' + pkg.agentId + '/skills';
+    const params = { params: Promise.resolve({ id: pkg.agentId }) };
+    const data = await (await settings(new NextRequest(url), params)).json();
+    const item = data.skills.find((s: { name: string }) => s.name === name);
+    const result = await toggle(new NextRequest(url, {
+      method: 'POST', body: JSON.stringify({ skillName: item.settingKey, enabled }),
+    }), params);
+    assert.equal(result.status, 200);
+    assert.equal((await prompt(pkg.agentId)).includes('<name>' + pkg.sdkName + '</name>'), enabled);
+    pkg.local();
+    closeDb();
+    const after = await prompt(pkg.agentId);
+    assert.ok(after.includes('<name>' + name + '</name>'));
+    assert.equal(after.includes('<name>' + pkg.sdkName + '</name>'), enabled);
+    assert.equal(getCloudSkill(name)?.settingKey, item.settingKey);
+    assert.notEqual(item.settingKey, name);
+  });
+}
+
+test('global listing selects an exact local copy and ambiguous names fail closed', async () => {
+  const name = 'duplicate-local';
+  const keep = localSkill('.agents', 'first-copy', name);
+  const remove = localSkill('.zerone', 'second-copy', name);
+  addAgentSkill('duplicate-owner', name, false);
+  const response = await list(new NextRequest('http://localhost/api/skills?scope=global'));
+  const copies = (await response.json()).skills.filter((s: { name: string }) => s.name === name);
+  assert.equal(copies.length, 2);
+  assert.notEqual(copies[0].targetId, copies[1].targetId);
+  const api = routes(name);
+  assert.equal((await api.preview()).status, 409);
+  const selected = copies.find((s: { source: string }) => s.source === 'zerone');
+  const preview = await (await api.preview(selected.targetId)).json();
+  assert.equal(preview.directory, path.dirname(remove));
+  assert.equal(preview.targetId, selected.targetId);
+  assert.equal((await api.remove(preview.targetId)).status, 200);
+  assert.equal((await api.remove(preview.targetId)).status, 404);
+  assert.ok(fs.existsSync(keep));
+  assert.ok(!fs.existsSync(remove));
+  assert.deepEqual(getAgentSkills('duplicate-owner'), [{ skillName: name, enabled: false }]);
 });
