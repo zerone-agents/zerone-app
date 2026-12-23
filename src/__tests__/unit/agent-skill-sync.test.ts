@@ -240,10 +240,10 @@ test('a local declaration cannot grant a cloud package with the same installatio
   assert.equal(retry.status, 404);
   assert.ok(fs.existsSync(local));
   const remaining = await usage(new NextRequest(url), params);
-  const { agents, settingKey } = await remaining.json();
+  const { agents, settingKey, targetId } = await remaining.json();
   assert.ok(agents.includes(parent));
   assert.equal(settingKey, pkg);
-  const second = await uninstall(new NextRequest(url + '?settingKey=' + settingKey, { method: 'DELETE' }), params);
+  const second = await uninstall(new NextRequest(url + '?targetId=' + encodeURIComponent(targetId), { method: 'DELETE' }), params);
   assert.equal(second.status, 200);
   assert.ok(!fs.existsSync(local));
   assert.ok(!getAgentSkills(parent).some(s => s.skillName === pkg));

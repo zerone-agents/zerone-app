@@ -55,32 +55,50 @@ export class UserSkillRegistry extends SkillRegistry {
     super.register(...args);
   }
 
-  resolveInstallations(cloud: CloudSkillRecord[]) {
+  // Read-only inventory shared by uninstall previews and settings migration.
+  // Track ownership before SDK overrides and before assigning any new keys.
+  inspectInstallations(cloud: CloudSkillRecord[]) {
     const cloudNames = new Set(cloud.map(record => record.skillName));
-    const packages = new Map(cloud.map(record => [record.skillName, record.settingKey]));
     const declarations = this.declarations.map(skill => ({ skill, pkg: cloudPackageName(skill, cloudNames) }));
-    // The bare key may already be an independent local preference. Never
-    // inherit it as package authorization, even for a different SDK name.
+    const localNames = new Set<string>();
+    const owners = new Map<string, string | null>();
     for (const { skill, pkg } of declarations) {
-      if (!pkg && packages.get(skill.name) === skill.name) {
-        packages.set(skill.name, separateCloudSkillSetting(skill.name));
+      if (!pkg) localNames.add(skill.name);
+      // null marks a local declaration or competing packages. Neither can
+      // be treated as a legacy alias for a single cloud installation.
+      const previous = owners.get(skill.name);
+      if (previous === undefined) owners.set(skill.name, pkg ?? null);
+      else if (previous !== pkg) owners.set(skill.name, null);
+    }
+    const aliases = new Map<string, string[]>();
+    for (const [name, pkg] of owners) {
+      if (!pkg || cloudNames.has(name)) continue;
+      const names = aliases.get(pkg) ?? [];
+      names.push(name);
+      aliases.set(pkg, names);
+    }
+    return { declarations, localNames, aliases };
+  }
+
+  resolveInstallations(cloud: CloudSkillRecord[]) {
+    const { declarations, localNames, aliases } = this.inspectInstallations(cloud);
+    const packages = new Map<string, string>();
+    const legacyAliases = new Map<string, string>();
+    for (const { skillName, settingKey } of cloud) {
+      let key = settingKey;
+      if (key === skillName) {
+        const names = aliases.get(skillName) ?? [];
+        if (localNames.has(skillName)) {
+          key = separateCloudSkillSetting(skillName, names);
+        } else {
+          for (const name of names) legacyAliases.set(name, key);
+        }
       }
+      packages.set(skillName, key);
     }
     const installations = new Map<string, string>();
-    const ambiguous = new Set<string>();
     for (const { skill, pkg } of declarations) {
-      const installation = pkg ? packages.get(pkg)! : skill.name;
-      const previous = installations.get(skill.name);
-      if (previous !== undefined && previous !== installation) ambiguous.add(skill.name);
-      installations.set(skill.name, installation);
-    }
-    const legacyAliases = new Map<string, string>();
-    for (const [name, installation] of installations) {
-      // Only legacy packages stored settings under an unqualified name.
-      if (!cloudNames.has(installation)) continue;
-      if (name !== installation && !cloudNames.has(name) && !ambiguous.has(name)) {
-        legacyAliases.set(name, installation);
-      }
+      installations.set(skill.name, pkg ? packages.get(pkg)! : skill.name);
     }
     const experts = new Map(cloud.filter(record => record.type === 'expert')
       .map(record => [packages.get(record.skillName)!, record.skillName]));

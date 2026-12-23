@@ -27,7 +27,7 @@ export function UninstallSkillDialog({
   onConfirm,
 }: UninstallSkillDialogProps) {
   const { t } = useTranslation();
-  const [target, setTarget] = useState<{ settingKey: string; agents: string[] } | null>(null);
+  const [target, setTarget] = useState<{ targetId: string; agents: string[] } | null>(null);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   const url = `/api/skills/${encodeURIComponent(skillName)}`;
@@ -53,7 +53,7 @@ export function UninstallSkillDialog({
     if (!target) return;
     setLoading(true);
     try {
-      const res = await fetch(`${url}?settingKey=${encodeURIComponent(target.settingKey)}`, {
+      const res = await fetch(`${url}?targetId=${encodeURIComponent(target.targetId)}`, {
         method: "DELETE",
       });
       if (!res.ok) throw new Error('Skill uninstall failed');

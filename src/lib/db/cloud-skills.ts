@@ -1,20 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { getDb } from './connection';
 
-function ensureTable(): void {
-  const db = getDb();
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS cloud_skills (
-      skill_name TEXT PRIMARY KEY,
-      setting_key TEXT,
-      file_hash TEXT,
-      type TEXT,
-      installed_at TEXT NOT NULL DEFAULT (datetime('now')),
-      updated_at TEXT
-    );
-  `);
-}
-
 export interface CloudSkillRecord {
   skillName: string;
   settingKey: string;
@@ -25,7 +11,6 @@ export interface CloudSkillRecord {
 }
 
 export function upsertCloudSkill(skillName: string, fileHash: string | null, type?: string | null): void {
-  ensureTable();
   const db = getDb();
   // Reserve the bare name for local skills, even when the package arrives first.
   // Updates retain the original key, including NULL for pre-migration packages.
@@ -46,25 +31,22 @@ const selectCloudSkills = `
 `;
 
 export function getCloudSkill(skillName: string): CloudSkillRecord | null {
-  ensureTable();
   const row = getDb().prepare(`${selectCloudSkills} WHERE skill_name = ?`).get(skillName);
   return (row as CloudSkillRecord | undefined) ?? null;
 }
 
 export function getAllCloudSkills(): CloudSkillRecord[] {
-  ensureTable();
   return getDb().prepare(selectCloudSkills).all() as CloudSkillRecord[];
 }
 
 export function removeCloudSkill(skillName: string): void {
-  ensureTable();
   const db = getDb();
   db.prepare('DELETE FROM cloud_skills WHERE skill_name = ?').run(skillName);
 }
 
 // Keep the split even if the local file later disappears. Its old bare-name
 // setting must never become a grant for the package.
-export function separateCloudSkillSetting(name: string): string {
+export function separateCloudSkillSetting(name: string, aliases: readonly string[]): string {
   const db = getDb();
   return db.transaction(() => {
     const current = getCloudSkill(name);
@@ -74,10 +56,18 @@ export function separateCloudSkillSetting(name: string): string {
     db.prepare('UPDATE cloud_skills SET setting_key = ? WHERE skill_name = ?').run(key, name);
     // Old installations have no source information. Preserve a possible
     // explicit disable, but never copy an ambiguous grant to an expert.
-    db.prepare(`
-      INSERT INTO agent_skills (agent_id, skill_name, enabled)
+    const copyDisabled = db.prepare(`
+      INSERT OR IGNORE INTO agent_skills (agent_id, skill_name, enabled)
       SELECT agent_id, ?, 0 FROM agent_skills WHERE skill_name = ? AND enabled = 0
-    `).run(key, name);
+    `);
+    copyDisabled.run(key, name);
+    // A global listing may split the key before any agent is queried. Fold
+    // every unambiguous declaration into it before the new key is visible.
+    const removeAlias = db.prepare('DELETE FROM agent_skills WHERE skill_name = ?');
+    for (const alias of aliases) {
+      copyDisabled.run(key, alias);
+      removeAlias.run(alias);
+    }
     return key;
   }).immediate();
 }
