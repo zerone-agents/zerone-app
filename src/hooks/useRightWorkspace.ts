@@ -31,6 +31,7 @@ export interface RightWorkspaceController {
   createTab: (kind: WorkspaceTabKind, options?: CreateTabOptions) => string;
   activateTab: (tabId: string) => void;
   requestCloseTab: (tabId: string) => boolean;
+  setBrowserTitle: (tabId: string, title: string) => void;
   selectFile: (tabId: string, selection: FileSelection | null) => boolean;
   setTreeVisible: (tabId: string, visible: boolean) => void;
   setWidth: (width: number) => void;
@@ -56,6 +57,7 @@ export function useRightWorkspace(sessionId: string): RightWorkspaceController {
 
   const dispatch = useCallback((action: WorkspaceAction) => {
     const next = workspaceReducer(stateRef.current, action);
+    if (stateRef.current === next) return;
     stateRef.current = next;
     cache.set(sessionRef.current, next);
     replaceController({ sessionId: sessionRef.current, state: next });
@@ -76,9 +78,15 @@ export function useRightWorkspace(sessionId: string): RightWorkspaceController {
   const requestCloseTab = useCallback((tabId: string) => {
     if (guards.get(tabId)?.() === false) return false;
     guards.delete(tabId);
+    if (stateRef.current.tabs.some(tab => tab.id === tabId && tab.kind === 'browser')) {
+      window.electronAPI?.browser?.send({ sessionId: sessionRef.current, tabId }, { type: 'close' });
+    }
     dispatch({ type: 'tab/close', tabId });
     return true;
-  }, [dispatch, guards]);
+  }, [dispatch, guards, sessionRef, stateRef]);
+  const setBrowserTitle = useCallback((tabId: string, title: string) => {
+    dispatch({ type: 'browser/title', tabId, title });
+  }, [dispatch]);
   const selectFile = useCallback((tabId: string, selection: FileSelection | null) => {
     if (guards.get(tabId)?.() === false) return false;
     dispatch({ type: 'file/select', tabId, selection: selection ?? createFileSelection(null) });
@@ -102,6 +110,7 @@ export function useRightWorkspace(sessionId: string): RightWorkspaceController {
     createTab,
     activateTab,
     requestCloseTab,
+    setBrowserTitle,
     selectFile,
     setTreeVisible,
     setWidth,

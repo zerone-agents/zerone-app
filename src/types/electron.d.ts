@@ -159,6 +159,7 @@ interface ElectronAPI {
     fetchAvatar: (url: string) => Promise<string | null>;
     onStateChanged: (callback: (state: import('./index').AuthState) => void) => () => void;
   };
+  browser?: import('../lib/workspace/browser-api').WorkspaceBrowserAPI;
   terminal?: ElectronTerminalAPI;
   theme?: ElectronThemeAPI;
   window?: ElectronWindowAPI;

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { ArrowsInSimple, ArrowsOutSimple, Plus, X } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import {
@@ -20,6 +20,19 @@ import { buildWorkspaceTabEntries } from './workspace-tab-entries';
 
 const COLLAPSED_SIDEBAR_CONTROLS_WIDTH = 80;
 const COLLAPSED_SIDEBAR_CONTROLS_WIDTH_MAC = 154;
+const TAB_FADE_WIDTH = 24;
+
+function revealTab(list: HTMLElement, tab: HTMLElement) {
+  if (!list.clientWidth || list.scrollWidth <= list.clientWidth) return;
+  const viewport = list.getBoundingClientRect();
+  const item = tab.getBoundingClientRect();
+  // Keep the close button clear of the fade without moving focus out of the page.
+  const inset = Math.min(TAB_FADE_WIDTH, Math.max(0, (viewport.width - item.width) / 2));
+  const right = item.right - viewport.right + inset;
+  const left = item.left - viewport.left - inset;
+  if (right > 0) list.scrollLeft += right;
+  else if (left < 0) list.scrollLeft += left;
+}
 
 interface WorkspaceTabBarProps {
   controller: RightWorkspaceController;
@@ -51,10 +64,13 @@ export function WorkspaceTabBar({
     ? isMac ? COLLAPSED_SIDEBAR_CONTROLS_WIDTH_MAC : COLLAPSED_SIDEBAR_CONTROLS_WIDTH
     : undefined;
   const tabRefs = useRef(new Map<string, HTMLDivElement>());
+  const tabViewportRef = useRef<HTMLDivElement>(null);
   const tabListRef = useRef<HTMLDivElement>(null);
   const [scrollState, setScrollState] = useState({ left: false, right: false });
   const focusAfterActivationRef = useRef(false);
   const { tabs, activeTabId } = visibleTabs;
+  // Title updates replace the tabs array but leave the observed elements intact.
+  const tabOrder = JSON.stringify(tabs.map(tab => tab.id));
 
   const updateScrollState = useCallback(() => {
     const element = tabListRef.current;
@@ -66,20 +82,43 @@ export function WorkspaceTabBar({
     ));
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = tabListRef.current;
-    if (!element) return;
-    const frame = requestAnimationFrame(updateScrollState);
-    const observer = new ResizeObserver(updateScrollState);
-    observer.observe(element);
+    const viewport = tabViewportRef.current;
+    if (!element || !viewport) return;
+    const active = activeTabId && tabRefs.current.get(activeTabId);
+    let lastRevealOffset = element.scrollLeft;
+    let followActive = true;
+    const onScroll = () => {
+      // A shrinking title can clamp the offset, even all the way to zero.
+      // Preserve the user's previous intent across that automatic adjustment.
+      const maxOffset = Math.max(0, element.scrollWidth - element.clientWidth);
+      const expectedOffset = Math.min(lastRevealOffset, maxOffset);
+      if (Math.abs(element.scrollLeft - lastRevealOffset) <= 1) followActive = true;
+      else if (Math.abs(element.scrollLeft - expectedOffset) > 1) followActive = false;
+      updateScrollState();
+    };
+    const observer = new ResizeObserver(entries => {
+      if (entries.some(entry => entry.target === viewport || entry.target === active)) followActive = true;
+      if (active && followActive) {
+        revealTab(element, active);
+        lastRevealOffset = element.scrollLeft;
+      }
+      updateScrollState();
+    });
+    // Only the outer viewport measures available space. The list itself can
+    // shrink to fit its titles when there is no overflow.
+    observer.observe(viewport);
+    for (const tab of tabRefs.current.values()) observer.observe(tab);
+    element.addEventListener('scroll', onScroll);
     return () => {
-      cancelAnimationFrame(frame);
+      element.removeEventListener('scroll', onScroll);
       observer.disconnect();
     };
-  }, [tabs, activeTabId, locale, updateScrollState]);
+  }, [tabOrder, activeTabId, updateScrollState]);
 
   const tabMask = scrollState.left || scrollState.right
-    ? `linear-gradient(to right, ${scrollState.left ? 'transparent' : 'black'} 0, black 24px, black calc(100% - 24px), ${scrollState.right ? 'transparent' : 'black'} 100%)`
+    ? `linear-gradient(to right, ${scrollState.left ? 'transparent' : 'black'} 0, black ${TAB_FADE_WIDTH}px, black calc(100% - ${TAB_FADE_WIDTH}px), ${scrollState.right ? 'transparent' : 'black'} 100%)`
     : undefined;
 
   useEffect(() => {
@@ -148,12 +187,11 @@ export function WorkspaceTabBar({
       className="flex h-11 min-w-0 shrink-0 items-center gap-1 border-b border-border/40 bg-sidebar/40 pl-1.5 pr-[var(--workspace-controls-width,2.5rem)] transition-[padding-left] duration-200 ease-out motion-reduce:transition-none"
       style={{ paddingLeft: collapsedControlsInset, WebkitAppRegion: 'drag' } as CSSProperties}
     >
-      <div className="flex min-w-0 flex-1 self-stretch items-center">
+      <div ref={tabViewportRef} className="flex min-w-0 flex-1 self-stretch items-center">
         <div
           ref={tabListRef}
           role="tablist"
           aria-label={t('workspace.title')}
-          onScroll={updateScrollState}
           className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
           style={{ maskImage: tabMask, WebkitMaskImage: tabMask, WebkitAppRegion: 'no-drag' } as CSSProperties}
         >
@@ -176,13 +214,13 @@ export function WorkspaceTabBar({
               onClick={() => controller.activateTab(tab.id)}
               onKeyDown={event => handleTabKeyDown(event, index)}
               className={cn(
-                'group flex h-8 min-w-0 max-w-48 shrink-0 cursor-pointer items-center gap-1 rounded-md border px-2 text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50',
+                'group flex h-8 min-w-0 max-w-[min(12rem,100%)] shrink-0 cursor-pointer items-center gap-1 rounded-md border px-2 text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50',
                 active
                   ? 'border-border bg-background text-foreground shadow-sm'
                   : 'border-transparent text-muted-foreground hover:bg-muted/60 hover:text-foreground',
               )}
             >
-              <span className="truncate">{label}</span>
+              <span className="truncate" title={tab.kind === 'browser' ? tab.state.pageTitle : undefined}>{label}</span>
               <button
                 type="button"
                 aria-label={t('workspace.closeTab', { title: label })}

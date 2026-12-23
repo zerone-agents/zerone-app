@@ -16,6 +16,8 @@ import {
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { MarkdownContent } from "@/components/ui/markdown-content";
+import { Link as MarkdownLink, type LinkProps } from "@lobehub/ui/mdx";
+import { OpenInWorkspaceBrowser } from "./open-in-workspace-browser";
 import { CaretLeft, CaretRight } from "@phosphor-icons/react";
 import {
   createContext,
@@ -322,6 +324,18 @@ export interface MessageResponseProps {
   animated?: boolean;
 }
 
+const messageComponents = {
+  a: ({ node, ...props }: LinkProps) => {
+    void node;
+    return (
+      <>
+        <MarkdownLink {...props} />
+        {props.href && <OpenInWorkspaceBrowser href={props.href} />}
+      </>
+    );
+  },
+};
+
 export const MessageResponse = memo(
   ({ className, children, animated }: MessageResponseProps) => {
     return (
@@ -329,6 +343,7 @@ export const MessageResponse = memo(
         <MarkdownContent
           variant="full"
           animated={animated}
+          components={messageComponents}
         >
           {children}
         </MarkdownContent>

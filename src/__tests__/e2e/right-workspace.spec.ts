@@ -1,5 +1,6 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { waitForPageReady } from '../helpers';
+import type { BrowserEvent, WorkspaceBrowserAPI } from '../../lib/workspace/browser-api';
 import { WORKSPACE_LIMITS, type WorkspaceSnapshot, type WorkspaceTab } from '../../lib/workspace/types';
 
 const SESSION_ID = 'test-session';
@@ -354,6 +355,211 @@ test.describe('Right workspace @workspace', () => {
     await expect(page.getByRole('button', { name: 'Browser', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Files', exact: true })).toHaveCSS('cursor', 'pointer');
     await expect(page.getByRole('button', { name: 'Browser', exact: true })).toHaveCSS('cursor', 'pointer');
+  });
+
+  async function installBrowserMock(page: Page) {
+    return page.evaluateHandle(() => {
+      const listeners = new Set<(event: BrowserEvent) => void>();
+      const emit = (event: BrowserEvent) => { for (const listen of listeners) listen(event); };
+      const urls = new Map<string, string>();
+      const api: WorkspaceBrowserAPI = {
+        send(target, command) {
+          const { dataset } = document.body;
+          if (command.type === 'bounds' || command.type === 'hide') dataset.browserView = command.type;
+          if (command.type !== 'mount' && command.type !== 'navigate' && command.type !== 'reload') return;
+          const url = command.type === 'navigate' ? command.url
+            : urls.get(target.tabId) ?? (command.type === 'mount' ? command.initialUrl : undefined);
+          if (!url) return;
+          urls.set(target.tabId, url);
+          dataset.browserUrl = url;
+          const error = command.type === 'navigate' && url.endsWith('/offline') ? 'load' : null;
+          emit({
+            ...target, type: 'state',
+            page: { url, title: new URL(url).hostname, loading: false, muted: true, zoom: 100, error, canGoBack: false, canGoForward: false },
+          });
+        },
+        onEvent(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+        clearSession() {},
+        capture: async () => null,
+      };
+      window.electronAPI!.browser = api;
+      return emit;
+    });
+  }
+
+  test('browser validates addresses, covers the native view for menus and restores it after an error', async ({ page }) => {
+    await installBrowserMock(page);
+    await createTab(page, 'Browser');
+    const address = page.getByRole('textbox', { name: 'Address', exact: true });
+    const body = page.locator('body');
+    await expect(address).toBeFocused();
+    await address.fill('file:///private/no');
+    await address.press('Enter');
+    await expect(page.getByText('Enter a valid HTTP or HTTPS address')).toBeVisible();
+    await expect(body).not.toHaveAttribute('data-browser-url');
+    await address.fill('localhost:8099/offline');
+    await address.press('Enter');
+    await expect(body).toHaveAttribute('data-browser-url', 'http://localhost:8099/offline');
+    await expect(page.getByRole('alert', { name: 'Could not open page' })).toBeVisible();
+    await expect(body).toHaveAttribute('data-browser-view', 'hide');
+    await page.getByRole('button', { name: 'Reload page' }).click();
+    await expect(body).toHaveAttribute('data-browser-view', 'bounds');
+    await expect(address).toHaveValue('http://localhost:8099/offline');
+    await address.fill('unsaved draft');
+    await address.press('Escape');
+    await expect(address).toHaveValue('http://localhost:8099/offline');
+    await page.locator('[data-browser-tab]').getByRole('button', { name: 'More actions', exact: true }).click();
+    await expect(body).toHaveAttribute('data-browser-view', 'hide');
+    await expect(page.getByRole('button', { name: 'Unmute', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(body).toHaveAttribute('data-browser-view', 'bounds');
+    await page.getByRole('button', { name: 'New Tab', exact: true }).click();
+    await expect(body).toHaveAttribute('data-browser-view', 'hide');
+    await page.keyboard.press('Escape');
+    await expect(body).toHaveAttribute('data-browser-view', 'bounds');
+    await page.getByRole('button', { name: 'Collapse workspace', exact: true }).click();
+    await expect(body).toHaveAttribute('data-browser-view', 'hide');
+    expect(await page.evaluate(key => localStorage.getItem(key), WORKSPACE_KEY)).not.toContain('8099');
+    await page.getByRole('button', { name: 'Right Workspace', exact: true }).click();
+    await expect(body).toHaveAttribute('data-browser-view', 'bounds');
+    await page.keyboard.press('Control+b');
+    await page.getByRole('button', { name: 'Fullscreen', exact: true }).click();
+    await expect.poll(async () => (await page.locator('[data-browser-tab]').boundingBox())?.x).toBeLessThan(10);
+    await page.mouse.move(4, 200);
+    await expect(body).toHaveAttribute('data-browser-view', 'hide');
+    await page.mouse.move(480, 200);
+    await expect(body).toHaveAttribute('data-browser-view', 'bounds');
+    await address.focus();
+    await address.press('Control+w');
+    await expect(page.locator('[data-browser-tab]')).toHaveCount(0);
+  });
+
+  test('browser links open a new active Tab without confirmation and ignore stale requests', async ({ page }) => {
+    const bridge = await installBrowserMock(page);
+    await createTab(page, 'Browser');
+    const address = page.getByRole('textbox', { name: 'Address', exact: true });
+    const tabs = page.getByRole('tab');
+    const active = page.getByRole('tab', { selected: true });
+    const source = 'https://source.example/search?q=demo';
+    await address.fill(source);
+    await address.press('Enter');
+    await expect(active).toHaveText('source.example');
+    const activeId = () => active.evaluate(tab => tab.id.replace(/^workspace-tab-/, ''));
+    const openTab = (tabId: string, url: string, sessionId = SESSION_ID) =>
+      bridge.evaluate((emit, event) => emit(event), { type: 'openTab' as const, sessionId, tabId, url });
+
+    const sourceId = await activeId();
+    await openTab(sourceId, 'https://result.example/article');
+    await expect(tabs).toHaveCount(2);
+    await expect(active).toHaveText('result.example');
+    await expect(address).toHaveValue('https://result.example/article');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Open in new tab', exact: true })).toHaveCount(0);
+
+    const resultId = await activeId();
+    await openTab(sourceId, 'https://background.example/');
+    await openTab(resultId, 'https://stale.example/', 'previous-session');
+    await openTab(resultId, 'https://third.example/');
+    await expect(active).toHaveText('third.example');
+    await openTab(await activeId(), 'https://fourth.example/');
+    await expect(active).toHaveText('fourth.example');
+    await expect(tabs).toHaveText(['source.example', 'result.example', 'third.example', 'fourth.example']);
+    for (let i = 5; i <= 8; i++) {
+      await openTab(await activeId(), `https://page${i}.example/`);
+      await expect(active).toHaveText(`page${i}.example`);
+    }
+    // Check before any click or focus on the tab that could scroll it into view.
+    const close = active.getByRole('button', { name: /^Close / });
+    await expect(active).toBeInViewport({ ratio: 0.99 });
+    await expect(close).toBeInViewport({ ratio: 1 });
+    await expect(active).not.toBeFocused();
+
+    // Page titles can grow after the tab has already been activated.
+    await address.focus();
+    const title = 'A longer title for the eighth page';
+    await bridge.evaluate((emit, event) => emit(event), {
+      type: 'state' as const, sessionId: SESSION_ID, tabId: await activeId(),
+      page: {
+        url: 'https://page8.example/', title, loading: false, muted: true, zoom: 100,
+        error: null, canGoBack: false, canGoForward: false,
+      },
+    });
+    await expect(active).toHaveText(title);
+    await expect(active).toBeInViewport({ ratio: 0.99 });
+    await expect(close).toBeInViewport({ ratio: 1 });
+    await expect(address).toBeFocused();
+    await tabs.first().click();
+    await expect(address).toHaveValue(source);
+    expect(await page.evaluate(key => localStorage.getItem(key), WORKSPACE_KEY)).not.toContain('.example');
+    await bridge.dispose();
+  });
+
+  test('background browser titles keep the active tab visible until the user scrolls away', async ({ page }) => {
+    const bridge = await installBrowserMock(page);
+    for (let i = 0; i < 8; i++) await createTab(page, 'Browser');
+    const list = page.getByRole('tablist');
+    const first = list.getByRole('tab').first();
+    const last = list.getByRole('tab').last();
+    const tabId = await first.evaluate(tab => tab.id.replace(/^workspace-tab-/, ''));
+    const updateTitle = async (title: string) => {
+      await bridge.evaluate((emit, event) => emit(event), {
+        type: 'state' as const, sessionId: SESSION_ID, tabId,
+        page: {
+          url: 'https://background.example/', title, loading: false, muted: true, zoom: 100,
+          error: null, canGoBack: false, canGoForward: false,
+        },
+      });
+      await expect(first).toHaveText(title);
+      // Wait for ResizeObserver delivery before asserting that the scroll position stayed put.
+      return list.evaluate(async element => {
+        await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+        return { offset: element.scrollLeft, width: element.scrollWidth };
+      });
+    };
+    const longTitle = 'First background page with a long title';
+    const initial = await updateTitle(longTitle);
+    expect(initial.offset).toBeGreaterThan(0);
+    await expect(last).toBeInViewport({ ratio: 0.99 });
+
+    // Shrinking the strip clamps scrollLeft to the new right edge without user input.
+    const clamped = await updateTitle('Short');
+    expect(clamped.offset).toBeLessThan(initial.offset);
+    await updateTitle(longTitle);
+    await expect(last).toBeInViewport({ ratio: 0.99 });
+    await expect(last.getByRole('button', { name: /^Close / })).toBeInViewport({ ratio: 1 });
+
+    await list.evaluate(element => { element.scrollLeft = 0; });
+    await expect(first).toBeInViewport({ ratio: 0.99 });
+    expect(await updateTitle('Updated background page with a long title')).toEqual({ ...initial, offset: 0 });
+    const shorter = await updateTitle('Short');
+    expect(shorter.width).toBeLessThan(initial.width);
+    expect(shorter.offset).toBe(0);
+    expect((await updateTitle(longTitle)).offset).toBe(0);
+    await expect(last).toHaveAttribute('aria-selected', 'true');
+    await expect(first).toBeInViewport({ ratio: 0.99 });
+
+    // Widen the workspace so that only the short title makes all tabs fit.
+    await page.setViewportSize({ width: 1800, height: 800 });
+    const targetWidth = Math.round((initial.width + shorter.width) / 2);
+    const delta = targetWidth - await list.evaluate(element => element.clientWidth);
+    const handle = page.getByRole('separator', { name: 'Resize workspace' }).locator('.cursor-col-resize');
+    const grip = await handle.boundingBox();
+    if (!grip) throw new Error('Missing workspace resize handle');
+    const x = grip.x + grip.width / 2;
+    const y = grip.y + grip.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - delta, y);
+    await page.mouse.up();
+    await expect.poll(() => list.evaluate(element => element.clientWidth)).toBe(targetWidth);
+    await expect(last).toBeInViewport({ ratio: 0.99 });
+    await list.evaluate(element => { element.scrollLeft = 0; });
+    await expect(first).toBeInViewport({ ratio: 0.99 });
+    await updateTitle('Short');
+    expect(await list.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+    expect((await updateTitle(longTitle)).offset).toBe(0);
+    await expect(first).toBeInViewport({ ratio: 0.99 });
+    await bridge.dispose();
   });
 
   test('opens workspace memory from the launcher alongside Files and Browser', async ({ page }) => {
@@ -1410,7 +1616,7 @@ test.describe('Right workspace accessibility @workspace', () => {
     await expect(page.getByRole('button', { name: 'diffs', exact: true }))
       .toHaveAccessibleDescription('Review changes in the working tree and recent commits');
     await expect(page.getByRole('button', { name: 'Browser', exact: true }))
-      .toHaveAccessibleDescription('A placeholder for future web preview and Agent browsing');
+      .toHaveAccessibleDescription('Browse websites or preview a local server');
     await expect(page.getByRole('button', { name: 'Terminal', exact: true }))
       .toHaveAccessibleDescription('Open a terminal in this session');
     await expect(page.getByRole('button', { name: 'Fullscreen', exact: true })).toBeVisible();

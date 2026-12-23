@@ -1,3 +1,5 @@
+import type { BrowserCommand, BrowserEvent, BrowserTarget, WorkspaceBrowserAPI } from '../src/lib/workspace/browser-api';
+
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { contextBridge, ipcRenderer } = require('electron');
 
@@ -16,6 +18,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
     openFolder: (options?: { defaultPath?: string; title?: string }) =>
       ipcRenderer.invoke('dialog:open-folder', options),
   },
+  browser: {
+    send: (target: BrowserTarget, command: BrowserCommand) =>
+      ipcRenderer.send('workspace-browser:command', target, command),
+    clearSession: (sessionId: string) => ipcRenderer.send('workspace-browser:clear', sessionId),
+    capture: (target: BrowserTarget) => ipcRenderer.invoke('workspace-browser:capture', target),
+    onEvent: (callback: (data: BrowserEvent) => void) => {
+      const listener = (_event: unknown, data: BrowserEvent) => callback(data);
+      ipcRenderer.on('workspace-browser:event', listener);
+      return () => { ipcRenderer.removeListener('workspace-browser:event', listener); };
+    },
+  } satisfies WorkspaceBrowserAPI,
   preview: {
     open: (filePath: string, baseDir?: string, mode?: 'file' | 'diff', sessionId?: string) =>
       ipcRenderer.invoke('preview:open', filePath, baseDir, mode, sessionId),

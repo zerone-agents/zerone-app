@@ -7,6 +7,7 @@ import net from 'net';
 import os from 'os';
 import { randomBytes } from 'crypto';
 import { resolveWebSocketPort } from './server-port';
+import { WorkspaceBrowser } from './workspace-browser';
 import { TerminalManager } from './terminal-manager';
 import {
   parseTerminalCreatePayload,
@@ -127,6 +128,8 @@ let mainWindow: BrowserWindow | null = null;
 let initialServerReady = false;
 let serverProcess: Electron.UtilityProcess | null = null;
 let serverPort: number | null = null;
+let workspaceBrowser: WorkspaceBrowser | null = null;
+let browserAccount: string | null = null;
 let wsServerPort: number | null = null;
 let serverErrors: string[] = [];
 let serverExited = false;
@@ -165,6 +168,12 @@ let isAutoStartMode = false;
 async function initializeAuthenticationAfterServerReady(): Promise<AuthState> {
   if (!authStateSubscribed) {
     await subscribeToAuthState((nextState) => {
+      if (nextState.status === 'signed_out' || nextState.status === 'authenticated') {
+        const account = nextState.status === 'authenticated'
+          ? JSON.stringify([nextState.user.tenant_id, nextState.user.id]) : null;
+        if (!account || account !== browserAccount) workspaceBrowser?.reset();
+        browserAccount = account;
+      }
       mainWindow?.webContents.send('auth:state-changed', nextState);
     });
     authStateSubscribed = true;
@@ -174,6 +183,13 @@ async function initializeAuthenticationAfterServerReady(): Promise<AuthState> {
   }
   return authInitializationPromise;
 }
+
+app.on('select-client-certificate', (event, contents, _url, _certificates, callback) => {
+  // Do not let a guest site automatically select a personal client certificate.
+  if (!contents || !workspaceBrowser?.ownsSession(contents.session)) return;
+  event.preventDefault();
+  callback();
+});
 
 app.on('render-process-gone', (_event, details) => {
   logGpuDiagnostic('render-process-gone', { details });
@@ -936,6 +952,8 @@ function createWindow(url?: string) {
   }
 
   mainWindow = new BrowserWindow(windowOptions);
+  workspaceBrowser = new WorkspaceBrowser(mainWindow, () => serverPort,
+    () => resolveWebSocketPort({ isDev, serverPort, wsServerPort }));
   restoreMainWindowSize(mainWindow);
   setUpdaterWindow(mainWindow);
 
@@ -1051,6 +1069,7 @@ function createWindow(url?: string) {
   });
 
   mainWindow.on('closed', () => {
+    workspaceBrowser = null;
     if (mainWindowSizeSaveTimer) {
       clearTimeout(mainWindowSizeSaveTimer);
       mainWindowSizeSaveTimer = null;

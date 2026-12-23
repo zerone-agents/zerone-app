@@ -5,6 +5,7 @@ import { createElement } from 'react';
 import { createRequire } from 'node:module';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { WorkspaceTabBar } from '../../components/workspace/WorkspaceTabBar';
+import { OpenInWorkspaceBrowser } from '../../components/ai-elements/open-in-workspace-browser';
 import { WorkspaceLauncher } from '../../components/workspace/WorkspaceLauncher';
 import { BrowserWorkspaceTab } from '../../components/workspace/BrowserWorkspaceTab';
 import { I18nContext } from '../../components/layout/I18nProvider';
@@ -100,6 +101,7 @@ function controllerFor(state: WorkspaceState, overrides: Partial<RightWorkspaceC
     createTab: () => 'created',
     activateTab: () => {},
     requestCloseTab: () => true,
+    setBrowserTitle: () => {},
     selectFile: () => true,
     setTreeVisible: () => {},
     setWidth: () => {},
@@ -169,6 +171,28 @@ async function renderPanel(state: WorkspaceState, overrides: Partial<RightWorksp
 function textOf(root: ReactTestRenderer): string {
   return JSON.stringify(root.toJSON());
 }
+
+test('only an explicit click opens an HTTP chat link in the current Electron workspace', async () => {
+  const calls: unknown[] = [];
+  const controller = controllerFor(initialState, {
+    createTab(kind, options) { calls.push([kind, options]); return 'new'; },
+    openWorkspace() { calls.push('opened'); },
+  });
+  const renderLink = (href: string) => render(createElement(PanelContext.Provider, {
+    value: { rightWorkspace: controller, sessionId: 'session' } as PanelContextValue,
+  }, createElement(OpenInWorkspaceBrowser, { href })));
+  const href = 'http://localhost:8081/details?item=3#section';
+  globalThis.window = { location: { origin: 'http://localhost:3000' } } as Window & typeof globalThis;
+  assert.equal((await renderLink(href)).toJSON(), null);
+  Object.defineProperty(window, 'electronAPI', { value: { browser: {} } });
+  for (const unsupported of ['file:///tmp/file', '/settings', 'https://user@example.org/', 'http://localhost:3000/api']) {
+    assert.equal((await renderLink(unsupported)).toJSON(), null);
+  }
+  const link = await renderLink(href);
+  assert.deepEqual(calls, []);
+  await act(async () => link.root.findByType('button').props.onClick());
+  assert.deepEqual(calls, [['browser', { url: href }], 'opened']);
+});
 
 test('Tab bar exposes tab semantics and closes only the requested Tab', async () => {
   const calls: string[] = [];
@@ -287,10 +311,14 @@ test('launcher creates supported peer Tabs and conditionally exposes terminal', 
   assert.deepEqual(calls, ['browser', 'terminal']);
 });
 
-test('browser Tab shows the approved empty state without loading remote content', async () => {
-  const root = await render(createElement(BrowserWorkspaceTab));
+test('browser Tab offers an external address field without embedding an iframe outside Electron', async () => {
+  const root = await render(createElement(BrowserWorkspaceTab, {
+    tab: { id: 'test', kind: 'browser', title: 'browser:1', state: {} },
+    controller: controllerFor(initialState), active: true, directory: '/repo', sessionId: 'session',
+  }));
   assert.match(textOf(root), /新标签页/);
-  assert.match(textOf(root), /浏览器预览与 Agent 辅助浏览将在后续版本中提供/);
+  assert.match(textOf(root), /在桌面应用中可直接浏览网页/);
+  assert.ok(root.root.findByProps({ 'aria-label': '网址' }));
   assert.equal(root.root.findAll(node => node.type === 'iframe').length, 0);
 });
 

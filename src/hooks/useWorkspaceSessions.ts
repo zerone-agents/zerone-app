@@ -34,6 +34,7 @@ function loadWorkspace(sessionId: string): WorkspaceState {
 export function evictRightWorkspaceSession(sessionId: string): void {
   removeWorkspaceSnapshot(sessionId);
   if (typeof window === 'undefined') return;
+  window.electronAPI?.browser?.clearSession(sessionId);
   window.dispatchEvent(new CustomEvent(RIGHT_WORKSPACE_SESSION_DELETED_EVENT, { detail: sessionId }));
 }
 
