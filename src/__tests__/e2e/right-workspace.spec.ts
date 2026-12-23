@@ -494,6 +494,42 @@ test.describe('Right workspace @workspace', () => {
     await bridge.dispose();
   });
 
+  test('background browser titles preserve manual scrolling through earlier tabs', async ({ page }) => {
+    const bridge = await installBrowserMock(page);
+    for (let i = 0; i < 8; i++) await createTab(page, 'Browser');
+    const list = page.getByRole('tablist');
+    const first = list.getByRole('tab').first();
+    const last = list.getByRole('tab').last();
+    const tabId = await first.evaluate(tab => tab.id.replace(/^workspace-tab-/, ''));
+    const updateTitle = async (title: string) => {
+      await bridge.evaluate((emit, event) => emit(event), {
+        type: 'state' as const, sessionId: SESSION_ID, tabId,
+        page: {
+          url: 'https://background.example/', title, loading: false, muted: true, zoom: 100,
+          error: null, canGoBack: false, canGoForward: false,
+        },
+      });
+      await expect(first).toHaveText(title);
+      // Wait for ResizeObserver delivery before asserting that the scroll position stayed put.
+      return list.evaluate(async element => {
+        await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+        return { offset: element.scrollLeft, width: element.scrollWidth };
+      });
+    };
+    const initial = await updateTitle('First background page with a long title');
+    expect(initial.offset).toBeGreaterThan(0);
+    await expect(last).toBeInViewport({ ratio: 0.99 });
+    await list.evaluate(element => { element.scrollLeft = 0; });
+    await expect(first).toBeInViewport({ ratio: 0.99 });
+    expect(await updateTitle('Updated background page with a long title')).toEqual({ ...initial, offset: 0 });
+    const shorter = await updateTitle('Short');
+    expect(shorter.width).toBeLessThan(initial.width);
+    expect(shorter.offset).toBe(0);
+    await expect(last).toHaveAttribute('aria-selected', 'true');
+    await expect(first).toBeInViewport({ ratio: 0.99 });
+    await bridge.dispose();
+  });
+
   test('opens workspace memory from the launcher alongside Files and Browser', async ({ page }) => {
     const memory = page.getByRole('button', { name: 'Memory', exact: true });
     await expect(memory).toBeVisible();

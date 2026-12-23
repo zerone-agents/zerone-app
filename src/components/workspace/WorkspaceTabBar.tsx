@@ -68,6 +68,8 @@ export function WorkspaceTabBar({
   const [scrollState, setScrollState] = useState({ left: false, right: false });
   const focusAfterActivationRef = useRef(false);
   const { tabs, activeTabId } = visibleTabs;
+  // Title updates replace the tabs array but leave the observed elements intact.
+  const tabOrder = JSON.stringify(tabs.map(tab => tab.id));
 
   const updateScrollState = useCallback(() => {
     const element = tabListRef.current;
@@ -82,17 +84,23 @@ export function WorkspaceTabBar({
   useLayoutEffect(() => {
     const element = tabListRef.current;
     if (!element) return;
-    // The initial observation also handles programmatic activation. Manual
-    // scrolling only updates the fade, so users can still browse other tabs.
-    const observer = new ResizeObserver(() => {
-      const active = activeTabId && tabRefs.current.get(activeTabId);
-      if (active) revealTab(element, active);
+    const active = activeTabId && tabRefs.current.get(activeTabId);
+    let lastRevealOffset = element.scrollLeft;
+    const observer = new ResizeObserver(entries => {
+      // If the user scrolled away, a background title resizing should only
+      // refresh the fade. Activation or resizing the list/active tab still reveals it.
+      const needsReveal = element.scrollLeft === lastRevealOffset
+        || entries.some(entry => entry.target === element || entry.target === active);
+      if (active && needsReveal) {
+        revealTab(element, active);
+        lastRevealOffset = element.scrollLeft;
+      }
       updateScrollState();
     });
     observer.observe(element);
     for (const tab of tabRefs.current.values()) observer.observe(tab);
     return () => observer.disconnect();
-  }, [tabs, activeTabId, updateScrollState]);
+  }, [tabOrder, activeTabId, updateScrollState]);
 
   const tabMask = scrollState.left || scrollState.right
     ? `linear-gradient(to right, ${scrollState.left ? 'transparent' : 'black'} 0, black ${TAB_FADE_WIDTH}px, black calc(100% - ${TAB_FADE_WIDTH}px), ${scrollState.right ? 'transparent' : 'black'} 100%)`
