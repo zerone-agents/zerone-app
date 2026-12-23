@@ -19,11 +19,12 @@ export async function POST(
     );
     const cloudTypes = new Map(getAllCloudSkills().map((skill) => [skill.skillName, skill.type]));
     const availableSkills = await resolveSkills({ agentId, enabledOnly: false });
-    const enabledSkillNames = new Set(defaultSkills);
+    const cloudKeys = new Map(availableSkills.filter(s => s.isCloud).map(s => [s.name, s.settingKey]));
+    const enabledSkillNames = new Set([...defaultSkills].map(name => cloudKeys.get(name) ?? name));
 
     for (const skill of availableSkills) {
-      if (cloudTypes.get(skill.name) !== 'expert') {
-        enabledSkillNames.add(skill.name);
+      if (!skill.isCloud || cloudTypes.get(skill.name) !== 'expert') {
+        enabledSkillNames.add(skill.settingKey);
       }
     }
 

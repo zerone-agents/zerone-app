@@ -16,6 +16,8 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { fetchCloudSkills, resolveLocalizedField, type CloudSkillEntry } from '@/lib/skill-api';
 
 interface SkillItem {
+  settingKey: string;
+  isCloud: boolean;
   name: string;
   description: string;
   enabled: boolean;
@@ -58,9 +60,9 @@ function SkillGroup({
       <div className="grid grid-cols-3 gap-3">
         {skills.map((skill) => (
           <div
-            key={skill.name}
+            key={skill.settingKey}
             className="flex items-center justify-between rounded-lg border p-3"
-            onClick={() => onToggle(skill.name, !skill.enabled)}
+            onClick={() => onToggle(skill.settingKey, !skill.enabled)}
           >
             <Tooltip>
               <TooltipTrigger asChild>
@@ -77,7 +79,7 @@ function SkillGroup({
             </Tooltip>
             <Switch
               checked={skill.enabled}
-              onCheckedChange={(checked) => onToggle(skill.name, checked)}
+              onCheckedChange={(checked) => onToggle(skill.settingKey, checked)}
               onClick={(e) => e.stopPropagation()}
               className="scale-90 origin-right"
             />
@@ -119,7 +121,7 @@ export function AgentSkillDialog({
       const { skills: cloudMap, error: cloudError } = cloudResult;
 
       const mergedSkills = data.skills.map((skill) => {
-        const cloudMeta = cloudMap.get(skill.name);
+        const cloudMeta = skill.isCloud ? cloudMap.get(skill.name) : undefined;
         return {
           ...skill,
           description: cloudMeta ? resolveLocalizedField(cloudMeta.description, cloudMeta.descriptionEn, locale) : skill.description,
@@ -156,7 +158,7 @@ export function AgentSkillDialog({
         throw new Error('Failed to update skill');
       }
       setSkills((prev) =>
-        prev.map((s) => (s.name === skillName ? { ...s, enabled } : s))
+        prev.map((s) => (s.settingKey === skillName ? { ...s, enabled } : s))
       );
       onSkillsChanged?.();
     } catch (err) {
@@ -173,15 +175,12 @@ export function AgentSkillDialog({
       )
     : skills;
 
-  const expertSkills = filtered.filter(
-    (s) => getSkillCategory(cloudSkillsMap.get(s.name)?.type, s.source) === 'expert'
-  ).sort((a, b) => a.name.localeCompare(b.name));
-  const communitySkills = filtered.filter(
-    (s) => getSkillCategory(cloudSkillsMap.get(s.name)?.type, s.source) === 'community'
-  ).sort((a, b) => a.name.localeCompare(b.name));
-  const customSkills = filtered.filter(
-    (s) => getSkillCategory(cloudSkillsMap.get(s.name)?.type, s.source) === 'custom'
-  ).sort((a, b) => a.name.localeCompare(b.name));
+  const category = (skill: SkillItem) => getSkillCategory(
+    skill.isCloud ? cloudSkillsMap.get(skill.name)?.type : undefined, skill.source,
+  );
+  const expertSkills = filtered.filter(s => category(s) === 'expert');
+  const communitySkills = filtered.filter(s => category(s) === 'community');
+  const customSkills = filtered.filter(s => category(s) === 'custom');
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

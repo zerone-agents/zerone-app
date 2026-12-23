@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import fs from "fs";
 import path from "path";
 import os from "os";
+import { resolveSkills } from "@/lib/skill-resolver";
 import { getAgentsUsingSkill, removeSkillFromAllAgents } from "@/lib/db";
 
 function getGlobalSkillsDir(): string {
@@ -12,6 +13,10 @@ function getZeroneSkillsDir(): string {
   return path.join(os.homedir(), ".zerone", "skills");
 }
 
+async function cloudSettingKey(name: string) {
+  return (await resolveSkills()).find(skill => skill.isCloud && skill.name === name)?.settingKey;
+}
+
 export async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ name: string }> }
@@ -19,16 +24,16 @@ export async function DELETE(
   try {
     const { name } = await params;
     
-    // 1. Check if skill is being used by agents
-    const agentsUsingSkill = getAgentsUsingSkill(name);
+    const cloudKey = await cloudSettingKey(name);
+    const agentsUsingSkill = getAgentsUsingSkill(cloudKey ?? name);
     
     // 2. Remove skill from all agents
     if (agentsUsingSkill.length > 0) {
-      removeSkillFromAllAgents(name);
+      removeSkillFromAllAgents(cloudKey ?? name);
     }
     
-    // 3. Delete skill directory (check both .agents and .zerone)
-    const skillsDirs = [getGlobalSkillsDir(), getZeroneSkillsDir()];
+    // Removing a cloud package must not delete a same-named local installation.
+    const skillsDirs = cloudKey ? [getZeroneSkillsDir()] : [getGlobalSkillsDir(), getZeroneSkillsDir()];
     for (const skillsDir of skillsDirs) {
       const skillDir = path.join(skillsDir, name);
       if (fs.existsSync(skillDir)) {
@@ -55,7 +60,7 @@ export async function GET(
 ) {
   try {
     const { name } = await params;
-    const agentsUsingSkill = getAgentsUsingSkill(name);
+    const agentsUsingSkill = getAgentsUsingSkill((await cloudSettingKey(name)) ?? name);
     
     return NextResponse.json({ 
       skillName: name,

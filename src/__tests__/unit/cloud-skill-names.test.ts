@@ -113,3 +113,29 @@ test('chat returns every callable declaration and settings expose one package sw
   await setEnabled(agentId, 'bundle', false);
   assert.deepEqual(await menu(), []);
 });
+
+test('legacy shared keys cannot grant an expert or erase an explicit disable', async () => {
+  const pkg = 'legacy-bundle';
+  const agentId = 'legacy-unbound';
+  const bound = 'legacy-bound';
+  install(agentId, pkg, ['legacy-expert']);
+  saveAgentConfigs([{ id: agentId, config: {} }, { id: bound, config: { defaultSkills: [pkg] } }]);
+  addAgentSkill(bound, pkg, false);
+  const dir = path.join(os.homedir(), '.agents', 'skills', pkg);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'SKILL.md'), `---\nname: ${pkg}\ndescription: Local\n---\nBody`, { flag: 'wx' });
+
+  const settings = (await resolveSkills({ agentId })).filter(s => s.name === pkg);
+  const cloud = settings.find(s => s.isCloud)!;
+  assert.notEqual(cloud.settingKey, pkg);
+  assert.equal(cloud.enabled, false);
+  assert.equal(settings.find(s => !s.isCloud)?.enabled, true);
+  upsertCloudSkill(pkg, 'update', 'expert');
+  const updated = (await resolveSkills({ agentId: bound })).find(s => s.name === pkg && s.isCloud);
+  assert.equal(updated?.settingKey, cloud.settingKey);
+  assert.equal(updated?.enabled, false);
+  await setEnabled(bound, cloud.settingKey, true);
+  const menu = await resolveSkills({ agentId: bound, view: 'invocation', enabledOnly: true });
+  assert.ok(menu.some(s => s.name === 'legacy-expert'));
+  assert.ok(!menu.some(s => s.name === pkg));
+});

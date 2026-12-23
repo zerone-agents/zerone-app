@@ -30,7 +30,7 @@ const SUBAGENT_DELEGATION_TOOLS = new Set(['Task', 'MultiTask']);
 interface UserSkillDiscovery {
   installations: Map<string, string>; // SDK name to Agent setting key
   legacyAliases: Map<string, string>;
-  experts: Set<string>;
+  experts: Map<string, string>;
 }
 
 export function resolveAvailableSkills(
@@ -44,9 +44,11 @@ export function resolveAvailableSkills(
   if (discovered) {
     // A disabled record is an explicit choice. Only seed previously unknown names.
     const known = new Set(records.map(skill => skill.skillName));
-    const missing = [...new Set(discovered.installations.values())].filter(name => !known.has(name) && (
-      !discovered.experts.has(name) || (Array.isArray(defaultSkills) && defaultSkills.includes(name))
-    ));
+    const missing = [...new Set(discovered.installations.values())].filter(key => {
+      if (known.has(key)) return false;
+      const expert = discovered.experts.get(key);
+      return !expert || (Array.isArray(defaultSkills) && defaultSkills.includes(expert));
+    });
     if (missing.length) {
       for (const name of missing) addAgentSkill(agentId, name, true);
       // INSERT OR IGNORE preserves concurrent changes. Read back the winning state.
@@ -304,12 +306,7 @@ export async function resolveAgentStreamConfig(
     await loadSkillsFromFilesystem(
       resolvedWorkingDirectory.path, ['user'], { extraUserSkillDirs: agentOptions.extraUserSkillDirs }, registry,
     );
-    const cloud = getAllCloudSkills();
-    const cloudNames = new Set(cloud.map(skill => skill.skillName));
-    discovered = {
-      ...registry.resolveInstallations(cloudNames),
-      experts: new Set(cloud.filter(skill => skill.type === 'expert').map(skill => skill.skillName)),
-    };
+    discovered = registry.resolveInstallations(getAllCloudSkills());
   }
   const resolvedRemoteConfig = resolveAgentConfig(agentId, discovered);
   if (resolvedRemoteConfig && !skipPermissions && !permissionMode) {

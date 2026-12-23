@@ -6,10 +6,12 @@ import test from 'node:test';
 import { NextRequest } from 'next/server';
 import { GET as menu } from '../../app/api/skills/route';
 import { DELETE as uninstall } from '../../app/api/skills/[name]/route';
+import { POST as addDefault } from '../../app/api/agents/add-skill-default/route';
+import { POST as initialize } from '../../app/api/agents/[id]/initialize-skills/route';
 import { POST as toggle } from '../../app/api/agents/[id]/skills/route';
 import { createAgent, type AgentOptions } from '@zerone-agent/agent-sdk';
 import { resolveAgentStreamConfig } from '../../lib/agent-client/resolve-config';
-import { addAgentSkill, getAgentSkills, saveAgentConfigs, setAgentSkillEnabled, upsertCloudSkill } from '../../lib/db';
+import { addAgentSkill, getAgentSkills, saveAgentConfigs, setAgentActivationState, setAgentSkillEnabled, upsertCloudSkill } from '../../lib/db';
 import { resolveSkills } from '../../lib/skill-resolver';
 import { FileMemoryProvider } from '../../lib/memory/file-provider';
 
@@ -144,4 +146,85 @@ test('a disabled local skill survives a cloud package shadowing its declaration'
   assert.ok(fs.existsSync(path.join(local, 'SKILL.md')));
   assert.doesNotMatch(await systemPrompt(await query()), /<name>shared-name<\/name>/);
   assert.equal(enabled(name), false);
+});
+
+test('a local declaration cannot grant a cloud package with the same installation name', async () => {
+  assert.equal(process.env.ZERONE_TEST_DATA_DIR_OWNER_PID, String(process.pid));
+  assert.equal(os.homedir(), process.env.HOME);
+  const pkg = 'bundle';
+  const sdkName = 'expert-in-bundle';
+  const parent = 'local-parent';
+  const child = 'local-child';
+  const bound = 'cloud-owner';
+  saveAgentConfigs([
+    { id: parent, config: { allowedTools: ['*'] }, subagents: [child] },
+    { id: child, config: {} },
+    { id: bound, config: { defaultSkills: [pkg] } },
+  ]);
+  const query = async (agentId: string) => (await resolveAgentStreamConfig({
+    agentId, sessionId: agentId, prompt: 'continue', workingDirectory: process.env.ZERONE_DATA_DIR,
+  }, new FileMemoryProvider(), () => {})).agentOptions;
+  const write = (source: string, name: string) => {
+    const dir = path.join(os.homedir(), source, 'skills', pkg);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: ${name}\n---\nBody`, { flag: 'wx' });
+    return path.join(dir, 'SKILL.md');
+  };
+  const local = write('.agents', pkg);
+  await query(parent);
+  for (const id of [parent, child]) assert.equal(getAgentSkills(id).find(s => s.skillName === pkg)?.enabled, true);
+  write('.zerone', sdkName);
+  upsertCloudSkill(pkg, null, 'expert');
+  assert.ok((await query(bound)).agent?.availableSkills?.includes(sdkName));
+
+  setAgentActivationState(parent, true);
+  const seeded = await addDefault(new NextRequest('http://localhost/api/agents/add-skill-default', {
+    method: 'POST', body: JSON.stringify({ skillName: pkg }),
+  }));
+  assert.equal(seeded.status, 200);
+  const after = await query(parent);
+  const prompt = await systemPrompt(after);
+  assert.match(prompt, /<name>bundle<\/name>/);
+  assert.doesNotMatch(prompt, /<name>expert-in-bundle<\/name>/);
+  const childNames = after.subAgents?.[child].capabilities?.skills?.map(s => s.name);
+  assert.ok(childNames?.includes(pkg));
+  assert.ok(!childNames?.includes(sdkName));
+  const menuNames = async () => {
+    const res = await menu(new NextRequest('http://localhost/api/skills?agent_id=' + parent));
+    assert.equal(res.status, 200);
+    return (await res.json()).skills.map((s: { name: string }) => s.name) as string[];
+  };
+  assert.ok((await menuNames()).includes(pkg));
+  assert.ok(!(await menuNames()).includes(sdkName));
+  const settings = (await resolveSkills({ agentId: parent })).filter(s => s.name === pkg);
+  assert.equal(settings.length, 2);
+  const cloud = settings.find(s => s.source === 'zerone')!;
+  assert.equal(cloud.enabled, false);
+  assert.equal(settings.find(s => s.source === 'global')?.enabled, true);
+  const change = async (enabled: boolean) => {
+    const response = await toggle(new NextRequest('http://localhost/api/agents/' + parent + '/skills', {
+      method: 'POST', body: JSON.stringify({ skillName: cloud.settingKey, enabled }),
+    }), { params: Promise.resolve({ id: parent }) });
+    assert.equal(response.status, 200);
+  };
+  await change(true);
+  assert.ok((await menuNames()).includes(sdkName));
+  assert.ok((await query(parent)).agent?.availableSkills?.includes(sdkName));
+  await change(false);
+  const initialized = await initialize(new NextRequest('http://localhost/api/agents/local-parent/initialize-skills', {
+    method: 'POST',
+  }), { params: Promise.resolve({ id: parent }) });
+  assert.equal(initialized.status, 200);
+  assert.ok((await menuNames()).includes(pkg));
+  assert.ok(!(await menuNames()).includes(sdkName));
+  fs.renameSync(local, local + '.hidden');
+  assert.ok(!(await query(parent)).agent?.availableSkills?.includes(sdkName));
+  assert.ok(!(await query(child)).agent?.availableSkills?.includes(sdkName));
+  fs.renameSync(local + '.hidden', local);
+  const removed = await uninstall(new NextRequest('http://localhost/api/skills/' + pkg, {
+    method: 'DELETE',
+  }), { params: Promise.resolve({ name: pkg }) });
+  assert.equal(removed.status, 200);
+  assert.ok(fs.existsSync(local));
+  assert.ok((await query(parent)).agent?.availableSkills?.includes(pkg));
 });

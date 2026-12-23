@@ -1,10 +1,12 @@
 import { readFile } from 'fs/promises';
 import path from 'path';
 import { loadSkillsFromFilesystem, type SkillDefinition, SkillRegistry } from '@zerone-agent/agent-sdk';
-import { getInstalledAgentSkills, getAllCloudSkills } from '@/lib/db';
+import { getInstalledAgentSkills, getAllCloudSkills, separateCloudSkillSetting, type CloudSkillRecord } from '@/lib/db';
 import { getZeroneSkillsDir } from '@/lib/skill-scanner';
 
 export interface ResolvedSkill {
+  settingKey: string;
+  isCloud: boolean;
   name: string;
   description: string;
   source: 'cloud' | 'zerone' | 'global';
@@ -31,15 +33,15 @@ export function toAvailableSkills(enabledSkillNames: string[]): string[] {
 
 // Cloud installs are keyed by their top-level directory, even when the
 // package contains a nested SKILL.md with a different frontmatter name.
-function skillInstallationName(
+function cloudPackageName(
   skill: { name: string; location?: string },
   cloudNames: ReadonlySet<string>,
-): string {
-  if (!skill.location) return skill.name;
+): string | undefined {
+  if (!skill.location) return undefined;
   const relative = path.relative(getZeroneSkillsDir(), skill.location);
   const [folder, file] = relative.split(path.sep);
-  if (!file || folder === '..' || path.isAbsolute(relative)) return skill.name;
-  return cloudNames.has(folder) ? folder : skill.name;
+  if (!file || folder === '..' || path.isAbsolute(relative)) return undefined;
+  return cloudNames.has(folder) ? folder : undefined;
 }
 
 // The SDK keeps only the last registration per name. Settings and migration
@@ -53,11 +55,21 @@ export class UserSkillRegistry extends SkillRegistry {
     super.register(...args);
   }
 
-  resolveInstallations(cloudNames: ReadonlySet<string>) {
+  resolveInstallations(cloud: CloudSkillRecord[]) {
+    const cloudNames = new Set(cloud.map(record => record.skillName));
+    const packages = new Map(cloud.map(record => [record.skillName, record.settingKey]));
+    const declarations = this.declarations.map(skill => ({ skill, pkg: cloudPackageName(skill, cloudNames) }));
+    // The bare key may already be an independent local preference. Never
+    // inherit it as package authorization, even for a different SDK name.
+    for (const { skill, pkg } of declarations) {
+      if (!pkg && packages.get(skill.name) === skill.name) {
+        packages.set(skill.name, separateCloudSkillSetting(skill.name));
+      }
+    }
     const installations = new Map<string, string>();
     const ambiguous = new Set<string>();
-    for (const skill of this.declarations) {
-      const installation = skillInstallationName(skill, cloudNames);
+    for (const { skill, pkg } of declarations) {
+      const installation = pkg ? packages.get(pkg)! : skill.name;
       const previous = installations.get(skill.name);
       if (previous !== undefined && previous !== installation) ambiguous.add(skill.name);
       installations.set(skill.name, installation);
@@ -68,7 +80,9 @@ export class UserSkillRegistry extends SkillRegistry {
         legacyAliases.set(name, installation);
       }
     }
-    return { installations, legacyAliases };
+    const experts = new Map(cloud.filter(record => record.type === 'expert')
+      .map(record => [packages.get(record.skillName)!, record.skillName]));
+    return { installations, legacyAliases, packages, experts, declarations };
   }
 }
 
@@ -89,30 +103,29 @@ export async function resolveSkills(options: ResolveSkillsOptions = {}): Promise
     registry,
   );
   const cloudRecords = getAllCloudSkills();
-  const cloudNames = new Set(cloudRecords.map(record => record.skillName));
-
-  const { legacyAliases } = registry.resolveInstallations(cloudNames);
+  const { legacyAliases, packages, declarations } = registry.resolveInstallations(cloudRecords);
   const skillMap = new Map<string, {
     name: string;
-    installationName: string;
+    settingKey: string;
+    isCloud: boolean;
     description: string;
     source: ResolvedSkill['source'];
     filePath?: string;
   }>();
   const normalizedExtraDirs = extraUserSkillDirs.map((dir) => path.resolve(dir));
 
-  const skills = view === 'settings' ? registry.declarations : registry.getAll();
-  for (const skill of skills) {
+  for (const { skill, pkg } of declarations) {
     const filePath = skill.location;
     const resolvedFilePath = filePath ? path.resolve(filePath) : undefined;
     const isExtraUserSkill = resolvedFilePath
       ? normalizedExtraDirs.some((dir) => resolvedFilePath === dir || resolvedFilePath.startsWith(`${dir}${path.sep}`))
       : false;
-    const installationName = skillInstallationName(skill, cloudNames);
-    const name = view === 'invocation' ? skill.name : installationName;
-    skillMap.set(name, {
+    const settingKey = pkg ? packages.get(pkg)! : skill.name;
+    const name = view === 'invocation' ? skill.name : pkg ?? skill.name;
+    skillMap.set(view === 'invocation' ? skill.name : settingKey, {
       name,
-      installationName,
+      settingKey,
+      isCloud: !!pkg,
       description: skill.description,
       source: isExtraUserSkill ? 'zerone' : 'global',
       filePath,
@@ -120,10 +133,10 @@ export async function resolveSkills(options: ResolveSkillsOptions = {}): Promise
   }
 
   if (view === 'settings') {
-    for (const { skillName } of cloudRecords) {
-      if (!skillMap.has(skillName)) {
-        skillMap.set(skillName, {
-          name: skillName, installationName: skillName, description: `云端技能: ${skillName}`, source: 'cloud',
+    for (const [skillName, settingKey] of packages) {
+      if (!skillMap.has(settingKey)) {
+        skillMap.set(settingKey, {
+          name: skillName, settingKey, isCloud: true, description: `云端技能: ${skillName}`, source: 'cloud',
         });
       }
     }
@@ -134,10 +147,13 @@ export async function resolveSkills(options: ResolveSkillsOptions = {}): Promise
     : new Map<string, boolean>();
 
   let results: ResolvedSkill[] = await Promise.all(Array.from(skillMap.values()).map(async (skill) => {
-    const dbEnabled = dbSkillMap.get(skill.installationName);
+    const dbEnabled = dbSkillMap.get(skill.settingKey);
     const enabled = dbEnabled ?? false;
     const hasDbRecord = dbEnabled !== undefined;
-    const base: ResolvedSkill = { name: skill.name, description: skill.description, source: skill.source, enabled, hasDbRecord };
+    const base: ResolvedSkill = {
+      name: skill.name, settingKey: skill.settingKey, isCloud: skill.isCloud,
+      description: skill.description, source: skill.source, enabled, hasDbRecord,
+    };
     if (includeContent && skill.filePath) {
       base.content = await readFile(skill.filePath, 'utf-8');
       base.filePath = skill.filePath;

@@ -48,7 +48,7 @@ export function SkillsManager() {
 
         const { skills: cloudMap, error: descError } = cloudResult;
         const mergedSkills = skillList.map((skill) => {
-          const cloud = cloudMap.get(skill.name);
+          const cloud = skill.isCloud ? cloudMap.get(skill.name) : undefined;
           return {
             ...skill,
             description: cloud ? resolveLocalizedField(cloud.description, cloud.descriptionEn, locale) : skill.description,
@@ -97,7 +97,7 @@ export function SkillsManager() {
       grouped.set(category, []);
     }
     for (const skill of skillList) {
-      const category = getSkillCategory(cloudSkillsMap.get(skill.name)?.type, skill.source);
+      const category = getSkillCategory(skill.isCloud ? cloudSkillsMap.get(skill.name)?.type : undefined, skill.source);
       grouped.get(category)!.push(skill);
     }
     return grouped;
@@ -144,10 +144,10 @@ export function SkillsManager() {
               </span>
               {items.map((skill) => (
                 <SkillListItem
-                  key={skill.name}
+                  key={skill.settingKey}
                   skill={skill}
                   category={category}
-                  selected={selectedSkill?.name === skill.name}
+                  selected={selectedSkill?.settingKey === skill.settingKey}
                   onSelect={() => onSelect(skill)}
                 />
               ))}

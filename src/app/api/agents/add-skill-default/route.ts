@@ -1,3 +1,4 @@
+import { resolveSkills } from '@/lib/skill-resolver';
 import { NextRequest } from 'next/server';
 import { getAllAgentActivationStates, addAgentSkill, getAllAgentConfigs, getAgentConfig, getAllCloudSkills } from '@/lib/db';
 
@@ -8,6 +9,8 @@ export async function POST(request: NextRequest) {
       return Response.json({ error: 'skillName is required' }, { status: 400 });
     }
 
+    const installed = (await resolveSkills()).find(skill => skill.isCloud && skill.name === skillName);
+    const settingKey = installed?.settingKey ?? skillName;
     const isExpert = getAllCloudSkills().some(
       (skill) => skill.skillName === skillName && skill.type === 'expert',
     );
@@ -25,7 +28,7 @@ export async function POST(request: NextRequest) {
 
       // 社区/自定义 → enable，专家 → 绑定的 enable，未绑定的 disable
       const defaultEnabled = isExpert ? isBound : true;
-      addAgentSkill(agentId, skillName, defaultEnabled);
+      addAgentSkill(agentId, settingKey, defaultEnabled);
     }
 
     // 给未激活但有绑定的 agent 添加
@@ -33,7 +36,7 @@ export async function POST(request: NextRequest) {
     for (const cfg of allConfigs) {
       const defaultSkills = (cfg.config as Record<string, unknown>)?.defaultSkills as string[] | undefined;
       if (defaultSkills?.includes(skillName) && !activatedAgentIds.includes(cfg.id)) {
-        addAgentSkill(cfg.id, skillName, true); // 绑定的 → enable
+        addAgentSkill(cfg.id, settingKey, true); // 绑定的 → enable
       }
     }
 
