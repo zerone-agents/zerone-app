@@ -85,6 +85,12 @@ describe('deployment-aware Electron packaging', () => {
     assert.ok(standalone?.filter?.includes('!**/.git/**'));
   });
 
+  it('finalizes the mac update manifest after electron-builder writes it', () => {
+    const packScript = readFileSync(path.join(root, 'scripts/pack-electron.ts'), 'utf8');
+    assert.match(packScript, /ensureMacUpdateManifest/);
+    assert.ok(packScript.indexOf('run(commands.builder') < packScript.indexOf('ensureMacUpdateManifest('));
+  });
+
   it('generates a temporary builder config containing only the selected deployment', () => {
     const temporaryDir = mkdtempSync(path.join(os.tmpdir(), 'zerone-builder-config-'));
     const outputPath = path.join(temporaryDir, 'electron-builder.yml');

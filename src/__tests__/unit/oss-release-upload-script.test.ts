@@ -72,6 +72,15 @@ test('release scripts share deployment argument parsing and validation', () => {
   }
 });
 
+test('verifies mac updater manifests before uploading them', () => {
+  const script = readFileSync(scriptPath, 'utf8');
+  assert.match(script, /scripts\/mac-update-manifest\.ts/);
+  const uploadFiles = script.slice(script.indexOf('upload_files()'), script.indexOf('\nmain()'));
+  assert.ok(
+    uploadFiles.indexOf('mac-update-manifest.ts') < uploadFiles.indexOf("upload_matching_files \"$pattern\""),
+  );
+});
+
 test('publishes updater manifests after release artifacts', () => {
   const script = readFileSync(scriptPath, 'utf8');
   const uploadFiles = script.slice(script.indexOf('upload_files()'), script.indexOf('\nmain()'));
