@@ -1,7 +1,7 @@
 'use client';
 
 import type { PermissionProfile } from '@/types';
-import { useState, useCallback, useSyncExternalStore } from 'react';
+import { useState, useCallback } from 'react';
 import { CaretDown, Lock, LockOpen, LockKey } from '@/components/ui/icon';
 import { cn } from '@/lib/utils';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -22,29 +22,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-
-const relaxedNoticeKey = 'zerone:relaxed-permissions:ask-when-needed:v1';
-let acknowledgedInMemory = false;
-
-function subscribeToNotice(refresh: () => void) {
-  window.addEventListener('storage', refresh);
-  window.addEventListener(relaxedNoticeKey, refresh);
-  return () => {
-    window.removeEventListener('storage', refresh);
-    window.removeEventListener(relaxedNoticeKey, refresh);
-  };
-}
-
-function needsRelaxedNotice() {
-  if (acknowledgedInMemory) return false;
-  try { return localStorage.getItem(relaxedNoticeKey) !== '1'; } catch { return true; }
-}
-
-function acknowledgeRelaxedNotice() {
-  acknowledgedInMemory = true;
-  try { localStorage.setItem(relaxedNoticeKey, '1'); } catch { /* Keep the in-memory acknowledgement. */ }
-  window.dispatchEvent(new Event(relaxedNoticeKey));
-}
 
 interface PermissionSelectorDropdownProps {
   sessionId?: string;
@@ -78,29 +55,26 @@ export function PermissionSelectorDropdown({
 }: PermissionSelectorDropdownProps) {
   const { t } = useTranslation();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [warningProfile, setWarningProfile] = useState<'full_access' | 'relaxed' | null>(null);
-  const showUpdate = useSyncExternalStore(subscribeToNotice, needsRelaxedNotice, () => false);
-  const warnFullAccess = warningProfile === 'full_access';
+  const [confirmFullAccess, setConfirmFullAccess] = useState(false);
 
   const isFullAccess = permissionProfile === 'full_access';
 
   const handleSelect = useCallback(async (profile: PermissionProfile) => {
-    if ((profile === 'full_access' || profile === 'relaxed') && permissionProfile !== profile) {
-      setWarningProfile(profile);
+    if (profile === 'full_access' && !isFullAccess) {
+      setConfirmFullAccess(true);
       setMenuOpen(false);
       return;
     }
     if (!await persistProfile(sessionId, profile)) return;
     onPermissionChange(profile);
     setMenuOpen(false);
-  }, [sessionId, permissionProfile, onPermissionChange]);
+  }, [sessionId, isFullAccess, onPermissionChange]);
 
-  const handleConfirmProfile = useCallback(async () => {
-    if (!warningProfile || !await persistProfile(sessionId, warningProfile)) return;
-    if (warningProfile === 'relaxed') acknowledgeRelaxedNotice();
-    onPermissionChange(warningProfile);
-    setWarningProfile(null);
-  }, [sessionId, onPermissionChange, warningProfile]);
+  const handleConfirmFullAccess = useCallback(async () => {
+    if (!await persistProfile(sessionId, 'full_access')) return;
+    onPermissionChange('full_access');
+    setConfirmFullAccess(false);
+  }, [sessionId, onPermissionChange]);
 
   const permissionOptions = [
     {
@@ -132,12 +106,12 @@ export function PermissionSelectorDropdown({
         <PopoverTrigger asChild>
           <PromptInputButton
             className={cn(
-              "gap-1",
-              isFullAccess && "bg-status-error-muted text-status-error-foreground hover:bg-status-error-muted/80",
-              permissionProfile === 'relaxed' && "bg-status-info-muted text-status-info-foreground hover:bg-status-info-muted/80"
+              "gap-1 bg-transparent!",
+              isFullAccess && "text-status-error-foreground hover:text-status-error-foreground",
+              permissionProfile === 'relaxed' && "text-status-info-foreground hover:text-status-info-foreground"
             )}
           >
-            <Icon size={14} className={cn(isFullAccess && "text-status-error-foreground", permissionProfile === 'relaxed' && "text-status-info-foreground")} />
+            <Icon size={14} />
             <span className="text-xs">{currentOption.label}</span>
             <CaretDown size={10} className={cn("transition-transform duration-200", menuOpen && "rotate-180")} />
           </PromptInputButton>
@@ -187,33 +161,19 @@ export function PermissionSelectorDropdown({
         </PopoverContent>
       </Popover>
 
-      <AlertDialog open={showUpdate && permissionProfile === 'relaxed'} onOpenChange={(open) => { if (!open) acknowledgeRelaxedNotice(); }}>
+      <AlertDialog open={confirmFullAccess} onOpenChange={setConfirmFullAccess}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{t('permission.relaxedUpdate')}</AlertDialogTitle>
-            <AlertDialogDescription>{t('permission.relaxedWarning')}</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogAction>{t('permission.acknowledge')}</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      <AlertDialog open={!!warningProfile} onOpenChange={(open) => { if (!open) setWarningProfile(null); }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t(warnFullAccess ? 'permission.fullAccess' : 'permission.relaxed')}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t(warnFullAccess ? 'permission.fullAccessWarning' : 'permission.relaxedWarning')}
-            </AlertDialogDescription>
+            <AlertDialogTitle>{t('permission.fullAccess')}</AlertDialogTitle>
+            <AlertDialogDescription>{t('permission.fullAccessWarning')}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction
               className="bg-destructive text-white hover:bg-destructive/90"
-              onClick={handleConfirmProfile}
+              onClick={handleConfirmFullAccess}
             >
-              {t(warnFullAccess ? 'permission.fullAccess' : 'permission.relaxed')}
+              {t('permission.fullAccess')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

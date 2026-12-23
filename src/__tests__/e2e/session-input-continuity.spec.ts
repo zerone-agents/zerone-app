@@ -101,6 +101,11 @@ async function setup(page: Page, options: {
       await newChatConfigGate;
       await route.fulfill({ json: { groups: newChatProviderGroups } }); return;
     }
+    if (isNewChat && parsed.pathname === '/api/providers/options' && parsed.searchParams.get('providerId') === '__global__') {
+      await route.fulfill({ json: { options: {
+        default_model_provider: 'provider', default_model: 'model', default_model_selection_id: 'model',
+      } } }); return;
+    }
     if (parsed.pathname === '/api/draft' && route.request().method() === 'GET') {
       await route.fulfill({ json: { draft: `Draft ${parsed.searchParams.get('sessionId')}` } }); return;
     }
@@ -166,6 +171,33 @@ test('switching sessions focuses the composer input after history becomes ready'
   await page.clock.runFor(100);
   await expect(composer).toBeFocused();
   expect(controls.pageErrors).toEqual([]);
+});
+
+test('the default model shows only its name and the selected menu checkmark', async ({ page }) => {
+  await setup(page, { newChat: true });
+  const composer = page.locator('[data-chat-composer]');
+  const trigger = composer.getByRole('button', { name: /^Model/ });
+  await expect(trigger).toHaveText('Model');
+  await trigger.click();
+  await expect(composer.getByRole('button', { name: /Model.*✓/ })).toHaveText(/^\s*Model\s*✓\s*$/);
+});
+
+test('Relaxed applies directly and Full Access still requires confirmation', async ({ page }) => {
+  await setup(page, { newChat: true });
+  const composer = page.locator('[data-chat-composer]');
+  const trigger = (name: string) => composer.getByRole('button', { name, exact: true })
+    .and(page.locator('[aria-haspopup="dialog"]'));
+  const dialog = page.getByRole('alertdialog');
+  await trigger('Default').click();
+  await page.getByRole('button', { name: /^Relaxed/ }).click();
+  await expect(trigger('Relaxed')).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger('Relaxed')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await trigger('Relaxed').click();
+  await page.getByRole('button', { name: /^Full Access/ }).click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Full Access' }).click();
+  await expect(trigger('Full Access')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 });
 
 test('new chat readiness does not steal focus from another control', async ({ page }) => {

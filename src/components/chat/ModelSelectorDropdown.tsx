@@ -5,7 +5,7 @@ import { useAppRouter } from '@/hooks/useAppRouter';
 import { CaretDown, Gear } from '@/components/ui/icon';
 import { cn } from '@/lib/utils';
 import { isContextOverflowRisk } from '@/lib/model-switch-guard';
-import { getModelDisplayLabel, getSelectedModelOptionIndex, isModelSelectionDefault } from '@/lib/model-selector-selection';
+import { getModelDisplayLabel, getSelectedModelOptionIndex } from '@/lib/model-selector-selection';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { TranslationKey } from '@/i18n';
 import { PromptInputButton } from '@/components/ai-elements/prompt-input';
@@ -45,12 +45,6 @@ interface ModelSelectorDropdownProps {
   onProviderModelChange?: (providerId: string, model: string, selectionId: string) => void;
   /** Current absolute token usage of the conversation; used to guard switches to smaller-context models. */
   currentUsedTokens?: number;
-  /** Global default model value */
-  globalDefaultModel?: string;
-  /** Global default model's provider ID */
-  globalDefaultProvider?: string;
-  /** Global default model's provider-local selection ID */
-  globalDefaultSelectionId?: string;
   /** Stable catalogue identity for a catalog alias that shares the same API model ID. */
   selectedSelectionId?: string | null;
   cachedDisplayName?: string;
@@ -65,16 +59,12 @@ export function ModelSelectorDropdown({
   onModelChange,
   onProviderModelChange,
   currentUsedTokens,
-  globalDefaultModel,
-  globalDefaultProvider,
-  globalDefaultSelectionId,
   selectedSelectionId,
   cachedDisplayName,
   onDisplayNameResolved,
 }: ModelSelectorDropdownProps) {
   const { t } = useTranslation();
   const router = useAppRouter();
-  const isZh = t('nav.settings') === '设置';
   const modelMenuRef = useRef<HTMLDivElement>(null);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [modelSearch, setModelSearch] = useState('');
@@ -96,16 +86,6 @@ export function ModelSelectorDropdown({
       onDisplayNameResolved?.(currentModelOption.label);
     }
   }, [currentModelOption?.label, currentModelValue, onDisplayNameResolved]);
-
-  // Is the currently displayed model the global default?
-  const isCurrentDefault = isModelSelectionDefault({
-    providerId: currentProviderIdValue,
-    modelId: currentModelValue,
-    selectionId: selectedSelectionId,
-    defaultProviderId: globalDefaultProvider,
-    defaultModelId: globalDefaultModel,
-    defaultSelectionId: globalDefaultSelectionId,
-  });
 
   // Click outside to close model menu
   useEffect(() => {
@@ -161,11 +141,6 @@ export function ModelSelectorDropdown({
         ) : (
           <span className="h-3 w-16 animate-pulse rounded bg-muted" aria-hidden="true" />
         )}
-        {isCurrentDefault && (
-          <span className="text-[9px] px-1 py-0 rounded bg-primary/10 text-primary font-medium ml-0.5">
-            {isZh ? '默认' : 'Default'}
-          </span>
-        )}
         <CaretDown size={10} className={cn("transition-transform duration-200", modelMenuOpen && "rotate-180")} />
       </PromptInputButton>
 
@@ -198,14 +173,6 @@ export function ModelSelectorDropdown({
                         currentModelValue,
                         selectedSelectionId,
                       ) === opt.catalogIndex;
-                    const isDefault = isModelSelectionDefault({
-                      providerId: group.provider_id,
-                      modelId: opt.value,
-                      selectionId: opt.selectionId,
-                      defaultProviderId: globalDefaultProvider,
-                      defaultModelId: globalDefaultModel,
-                      defaultSelectionId: globalDefaultSelectionId,
-                    });
                     return (
                       <CommandListItem
                         key={opt.selectionId}
@@ -213,14 +180,7 @@ export function ModelSelectorDropdown({
                         onClick={() => handleModelSelect(group.provider_id, opt.value, opt.catalogIndex)}
                         className="justify-between"
                       >
-                        <span className="font-mono text-xs flex items-center gap-1.5">
-                          {opt.label}
-                          {isDefault && (
-                            <span className="text-[9px] px-1 py-0 rounded bg-primary/10 text-primary font-medium">
-                              {isZh ? '默认' : 'Default'}
-                            </span>
-                          )}
-                        </span>
+                        <span className="font-mono text-xs">{opt.label}</span>
                         {isActive && <span className="text-xs">&#10003;</span>}
                       </CommandListItem>
                     );
