@@ -344,6 +344,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRun
         const streamCtx: StreamContext = {
           enqueue,
           sessionId,
+          generationId: options.generationId,
           agentRef: { current: sdkAgent },
           agentOptions,
           providerId: resolved.provider?.id || '',

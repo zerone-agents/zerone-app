@@ -14,6 +14,7 @@ import { notifyGeneric } from '../telegram-bot';
 import { getSdkResultErrorContent, isSdkResultError } from '../error-classifier';
 import { formatChatError } from '../chat-error-display';
 import type { TelegramNotifyOptions } from '../telegram-bot';
+import { logPromptDate } from './diagnostics';
 
 // SDK 0.8 includes this member in SDKSubagentMessage.event, but does not yet
 // re-export its named interface from the package root.
@@ -22,6 +23,7 @@ type SDKSubtaskCompletedEvent = Extract<SDKSubagentMessage['event'], { type: 'su
 export interface StreamContext {
   enqueue: (event: AgentRuntimeEvent) => void;
   sessionId: string;
+  generationId?: string;
   agentRef: { current: Agent | null };
   agentOptions: AgentOptions & { contextWindow?: number };
   providerId: string;
@@ -240,6 +242,7 @@ export function systemHandler(
       output_style?: string;
       system_prompt?: string;
     };
+    logPromptDate(ctx.sessionId, ctx.generationId, initMsg.system_prompt);
     if (process.env.NODE_ENV === 'development') {
       console.log(`[sdk-init:${sysMsg.session_id ?? ctx.sessionId}]`, {
         model: sysMsg.model,
