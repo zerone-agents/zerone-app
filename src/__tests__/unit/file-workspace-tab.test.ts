@@ -46,7 +46,10 @@ test('memory Tab hides the file tree and shared panels', () => {
 
 test('file tree stays mounted while width and opacity animate', () => {
   assert.match(layout, /transition-\[width,opacity\] duration-200/);
-  assert.match(layout, /width: treeVisible \? treeWidth : 0/);
+  assert.match(layout, /const preferredWidth = treeVisible \? controller\.state\.fileTreeWidth : 0/);
+  assert.match(layout, /width: preferredWidth,/);
+  assert.match(layout, /maxWidth: treeCap,/);
+  assert.match(layout, /opacity: treeVisible \? 1 : 0/);
   assert.match(layout, /aria-hidden=\{!treeVisible\}/);
   assert.match(layout, /inert=\{!treeVisible\}/);
 });

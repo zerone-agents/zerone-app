@@ -8,12 +8,14 @@ export async function getDirectoryGitStatus(git: SimpleGit) {
     git.raw(['rev-parse', '--show-prefix']),
   ]);
   const prefix = rawPrefix.replace(/\r?\n$/, '');
-  const status = { current: '', detached: false, tracking: '', ahead: 0, behind: 0 };
+  const status = { oid: '', current: '', detached: false, tracking: '', ahead: 0, behind: 0 };
   const files: { path: string; from?: string; index: string; working_dir: string }[] = [];
   const fields = output.split('\0');
   for (let i = 0; i < fields.length; i++) {
     const field = fields[i];
-    if (field.startsWith('# branch.head ')) {
+    if (field.startsWith('# branch.oid ')) {
+      status.oid = field.slice('# branch.oid '.length);
+    } else if (field.startsWith('# branch.head ')) {
       status.current = field.slice('# branch.head '.length);
       status.detached = status.current === '(detached)';
     } else if (field.startsWith('# branch.upstream ')) {

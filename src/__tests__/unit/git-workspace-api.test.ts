@@ -8,7 +8,7 @@ import { NextRequest } from 'next/server';
 import { GET as getStatus } from '@/app/api/git/status/route';
 import { GET as getDiff } from '@/app/api/git/diff/route';
 import { GET as getCommitFiles } from '@/app/api/git/commit-files/route';
-import type { GitFileDiffResponse, GitStatusResponse } from '@/types';
+import type { GitCommit, GitFileDiffResponse, GitStatusResponse } from '@/types';
 
 function repository(t: TestContext) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-workspace-git-'));
@@ -130,6 +130,82 @@ test('full status does not report a clean tree when the repository exists but it
   const response = await getStatus(request('status', dir));
   assert.equal(response.status, 503);
   assert.ok(!('isRepo' in await response.json()));
+});
+
+test('commit details include author, commit time and only tags pointing to that revision', async t => {
+  const { dir, git, commit } = repository(t);
+  git('init', '-q');
+  fs.writeFileSync(path.join(dir, 'file'), 'one');
+  commit('first');
+  git('tag', 'release/v1,stable');
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'tag', '-a', 'v1', '-m', 'release');
+  git('branch', 'not-a-tag');
+  fs.writeFileSync(path.join(dir, 'file'), 'two');
+  commit('second');
+  const status: GitStatusResponse = await (await getStatus(request('status', dir))).json();
+  const [latest, tagged] = status.recentCommits;
+  assert.deepEqual(latest.tags, []);
+  assert.deepEqual(tagged.tags.slice().sort(), ['release/v1,stable', 'v1']);
+  assert.equal(tagged.author, 'Test');
+  assert.equal(tagged.committedAt, git('log', '-1', '--format=%cI', 'HEAD~1'));
+});
+
+test('deepening a shallow clone invalidates history without moving HEAD', async t => {
+  const { root, dir, git, commit } = repository(t);
+  git('init', '-q');
+  for (let i = 0; i < 32; i++) {
+    fs.writeFileSync(path.join(dir, 'file'), String(i));
+    commit(String(i));
+  }
+  const clone = path.join(root, 'clone');
+  git('clone', '-q', '--no-local', '--depth=30', root, clone);
+  const alias = path.join(root, 'alias');
+  fs.symlinkSync(path.join(clone, path.basename(dir)), alias, process.platform === 'win32' ? 'junction' : 'dir');
+  const status = async (cwd = clone): Promise<GitStatusResponse> => (await getStatus(request('status', cwd))).json();
+  const initial = await status();
+  const viaAlias = await status(alias);
+  assert.equal(initial.hasMoreCommits, false);
+  assert.equal(viaAlias.recentCommits.length, 30);
+  git('-C', clone, 'fetch', '--deepen=1');
+  const deeper = await status();
+  assert.equal(deeper.hasMoreCommits, true);
+  assert.notEqual(deeper.historyKey, initial.historyKey);
+  const refreshed = await status(alias);
+  assert.equal(refreshed.hasMoreCommits, true);
+  assert.notEqual(refreshed.historyKey, viaAlias.historyKey);
+  assert.equal((await getStatus(request('status', alias, { offset: '30', historyKey: viaAlias.historyKey! }))).status, 409);
+  const params = { offset: '30', historyKey: deeper.historyKey! };
+  const page = await (await getStatus(request('status', clone, params))).json();
+  assert.equal(page.recentCommits.length, 1);
+  git('-C', clone, 'fetch', '--unshallow');
+  assert.equal((await getStatus(request('status', clone, params))).status, 409);
+});
+
+test('history pages mix local and shared commits without counting changes outside the workspace', async t => {
+  const { root, dir, git, commit } = repository(t);
+  git('init', '-q', '-b', 'work');
+  const hashes: string[] = [];
+  for (let i = 0; i < 51; i++) {
+    fs.writeFileSync(path.join(dir, 'file'), String(i));
+    hashes.unshift(commit('change ' + i).slice(0, 7));
+    if (i === 48) git('branch', 'base');
+  }
+  git('branch', '--set-upstream-to=base');
+  fs.writeFileSync(path.join(root, 'outside'), 'other');
+  commit('outside');
+  const first = await (await getStatus(request('status', dir))).json();
+  assert.equal(first.recentCommits.length, 30);
+  assert.equal(first.hasMoreCommits, true);
+  assert.deepEqual(first.recentCommits.filter((c: GitCommit) => c.unpushed).map((c: GitCommit) => c.hash), hashes.slice(0, 2));
+  const params = { offset: '30', historyKey: first.historyKey };
+  const next = await (await getStatus(request('status', dir, params))).json();
+  assert.equal(next.recentCommits.length, 20);
+  assert.equal(next.hasMoreCommits, true);
+  const last = await (await getStatus(request('status', dir, { ...params, offset: '50' }))).json();
+  assert.equal(last.hasMoreCommits, false);
+  assert.deepEqual([...first.recentCommits, ...next.recentCommits, ...last.recentCommits].map(c => c.hash), hashes);
+  git('branch', '-f', 'base', 'HEAD');
+  assert.equal((await getStatus(request('status', dir, params))).status, 409);
 });
 
 test('a workspace subdirectory scopes working changes, commit history and both diff previews', async t => {

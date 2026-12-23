@@ -6,10 +6,25 @@ import path from 'path';
 import simpleGit, { type SimpleGit } from 'simple-git';
 import { getDirectoryGitStatus } from '@/lib/git-directory-status';
 import { parseGitNumstat } from '@/lib/git-diff';
-import type { GitStatusResponse, GitChangedFile, ErrorResponse, GitCommit } from '@/types';
+import type { GitStatusResponse, GitChangedFile, ErrorResponse } from '@/types';
 
+const INITIAL_COMMITS = 30;
+const MORE_COMMITS = 20;
 const MAX_LINE_COUNT_BYTES = 1024 * 1024;
 const run = promisify(execFile);
+
+// Fetch can replace or remove the shallow boundary without moving either ref.
+// Let Git resolve the shared metadata path for linked worktrees.
+async function shallowRevision(git: SimpleGit) {
+  const file = await git.revparse(['--path-format=absolute', '--git-path', 'shallow']);
+  try {
+    const stat = await fs.promises.stat(file.trimEnd(), { bigint: true });
+    return `${stat.ino}:${stat.mtimeNs}:${stat.size}`;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+}
 
 // Git can report "not a git repository" even with a readable HEAD if it cannot
 // traverse objects or refs. A .git directory or worktree file contradicts that
@@ -115,18 +130,55 @@ export async function GET(request: NextRequest) {
     // ignore
   }
 
-  let upstreamRef: string | null = null;
-  const recent = ['--max-count=3'];
+  const offset = Number(searchParams.get('offset') ?? 0);
+  if (!Number.isSafeInteger(offset) || (offset !== 0 &&
+    (offset < INITIAL_COMMITS || (offset - INITIAL_COMMITS) % MORE_COMMITS !== 0))) {
+    return NextResponse.json({ error: 'Invalid offset' }, { status: 400 });
+  }
+  const pageSize = offset === 0 ? INITIAL_COMMITS : MORE_COMMITS;
 
   try {
     const { status, files, prefix } = await getDirectoryGitStatus(git);
-    if (prefix) recent.push('--', '.');
     result.branch = status.detached ? null : (status.current || null);
     result.detached = status.detached;
     result.ahead = status.ahead;
     result.behind = status.behind;
     result.hasUpstream = !!status.tracking;
-    upstreamRef = status.tracking || null;
+    const [upstream, shallow] = await Promise.all([
+      status.tracking ? git.revparse(['--verify', '@{upstream}']).then(s => s.trim(), () => '') : '',
+      shallowRevision(git),
+    ]);
+    result.historyKey = JSON.stringify([status.current, status.oid, upstream, shallow]);
+    if (offset && searchParams.get('historyKey') !== result.historyKey) {
+      return NextResponse.json({ error: 'History changed' }, { status: 409 });
+    }
+    if (status.oid && status.oid !== '(initial)') {
+      const scope = prefix ? ['--', '.'] : [];
+      const [log, local] = await Promise.all([
+        git.raw(['log', '--no-color', '--no-show-signature', '--decorate=full', '--decorate-refs=refs/tags/',
+          '--format=%H%x00%an%x00%cI%x00%D%x00%s', `--skip=${offset}`, `--max-count=${pageSize + 1}`, status.oid, ...scope])
+          .catch(() => null),
+        upstream && status.ahead
+          ? git.raw(['rev-list', `--max-count=${offset + pageSize}`, `${upstream}..${status.oid}`, ...scope]).catch(() => '')
+          : '',
+      ]);
+      // History failures should not hide the working tree; an older page can be retried.
+      if (log === null && offset) return gitUnavailable();
+      const entries = log ? log.trimEnd().split('\n') : [];
+      const unpushed = new Set(local.trim().split('\n'));
+      result.hasMoreCommits = entries.length > pageSize;
+      result.recentCommits = entries.slice(0, pageSize).map(entry => {
+        const [hash, author, committedAt, refs, subject] = entry.split('\0');
+        // Tag names can contain commas but not spaces. Git separates decorations with ", ".
+        const tags = refs.split(', ').filter(ref => ref.startsWith('tag: refs/tags/'))
+          .map(ref => ref.slice('tag: refs/tags/'.length));
+        return { hash: hash.slice(0, 7), subject, author, committedAt, tags, unpushed: unpushed.has(hash) };
+      });
+    }
+    if (offset) {
+      const { historyKey, recentCommits, hasMoreCommits } = result;
+      return NextResponse.json({ historyKey, recentCommits, hasMoreCommits });
+    }
 
     const options = ['--relative', '--find-renames', '--numstat', '-z'];
     const [unstaged, staged] = await Promise.all([
@@ -156,19 +208,6 @@ export async function GET(request: NextRequest) {
     result.dirty = result.changedFiles.length > 0;
   } catch {
     return gitUnavailable();
-  }
-
-  try {
-    let log = await git.log(upstreamRef ? [`${upstreamRef}..HEAD`, ...recent] : recent);
-    if (upstreamRef && (log.all?.length ?? 0) === 0) {
-      log = await git.log(recent);
-    }
-    result.recentCommits = (log.all ?? []).slice(0, 3).map((c) => ({
-      hash: (c.hash ?? '').slice(0, 7),
-      subject: c.message ?? '',
-    } as GitCommit));
-  } catch {
-    // ignore
   }
 
   return NextResponse.json<GitStatusResponse>(result);

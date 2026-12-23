@@ -3,6 +3,7 @@
 import { useMemo, useState, useRef } from 'react';
 import path from 'path';
 import { CaretRight, GitBranch } from '@/components/ui/icon';
+import { Button } from '@/components/ui/button';
 import { FileTree, FileTreeFile, FileTreeFolder, FileTreeName } from '@/components/ai-elements/file-tree';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -167,8 +168,8 @@ export function SessionGitPanel({ directory, status, selection, onOpenFile }: Se
           )}
         </div>
         {status.recentCommits.length > 0 && (
-          <div className="mt-0.5">
-            {status.recentCommits.map((commit) => (
+          <CommitHistory key={JSON.stringify([directory, status.historyKey])} directory={directory} status={status}>
+            {(commit) => (
               <RecentCommitRow
                 key={commit.hash}
                 commit={commit}
@@ -183,10 +184,53 @@ export function SessionGitPanel({ directory, status, selection, onOpenFile }: Se
                 onToggle={() => void handleCommitToggle(commit)}
                 onFileOpen={(filePath) => handleCommitFileClick(commit, filePath)}
               />
-            ))}
-          </div>
+            )}
+          </CommitHistory>
         )}
       </div>
+    </div>
+  );
+}
+
+function CommitHistory({ directory, status, children }: {
+  directory: string;
+  status: GitStatusResponse;
+  children: (commit: GitCommit) => React.ReactNode;
+}) {
+  const { t } = useTranslation();
+  const [older, setOlder] = useState<GitCommit[]>([]);
+  const [hasMore, setHasMore] = useState(status.hasMoreCommits);
+  const [state, setState] = useState<'idle' | 'loading' | 'error'>('idle');
+  const commits = [...status.recentCommits, ...older];
+
+  async function loadMore() {
+    if (!status.historyKey || state === 'loading') return;
+    setState('loading');
+    const params = new URLSearchParams({
+      dir: directory, offset: String(commits.length), historyKey: status.historyKey,
+    });
+    try {
+      const response = await fetch(`/api/git/status?${params}`);
+      if (!response.ok) throw new Error('Git history unavailable');
+      const page: Pick<GitStatusResponse, 'historyKey' | 'recentCommits' | 'hasMoreCommits'> = await response.json();
+      if (page.historyKey !== status.historyKey) throw new Error('History changed');
+      setOlder([...older, ...page.recentCommits]);
+      setHasMore(page.hasMoreCommits);
+      setState('idle');
+    } catch {
+      setState('error');
+    }
+  }
+
+  return (
+    <div className="mt-0.5">
+      {commits.map(children)}
+      {hasMore && (
+        <Button type="button" variant="ghost" size="sm" disabled={state === 'loading'} onClick={loadMore}
+          className="w-full cursor-pointer rounded px-1 py-2 text-xs text-muted-foreground hover:bg-muted/50 hover:text-foreground disabled:cursor-wait">
+          {t(state === 'loading' ? 'git.loading' : state === 'error' ? 'git.retryCommits' : 'git.moreCommits')}
+        </Button>
+      )}
     </div>
   );
 }
@@ -287,8 +331,7 @@ function RecentCommitRow({
   onToggle: () => void;
   onFileOpen: (filePath: string) => void;
 }) {
-  const subjectRef = useRef<HTMLSpanElement>(null);
-  const [isTruncated, setIsTruncated] = useState(false);
+  const { t, locale } = useTranslation();
 
   const row = (
     <div
@@ -303,27 +346,40 @@ function RecentCommitRow({
         }
       }}
       className="flex items-start gap-1.5 rounded px-1 py-1 text-[13px] font-mono leading-[18px] text-muted-foreground cursor-pointer transition-colors hover:bg-muted/50"
-      onMouseEnter={() => {
-        if (subjectRef.current) {
-          setIsTruncated(subjectRef.current.scrollWidth > subjectRef.current.clientWidth);
-        }
-      }}
-      onMouseLeave={() => setIsTruncated(false)}
     >
       <CaretRight size={12} className={cn('mt-0.5 shrink-0', expanded && 'rotate-90')} aria-hidden="true" />
-      <span className="shrink-0 text-foreground/70">{commit.hash}</span>
-      <span ref={subjectRef} className="flex-1 truncate">{commit.subject}</span>
+      <span className={cn('shrink-0', commit.unpushed ? 'text-status-success-foreground' : 'text-foreground/70')}>
+        {commit.unpushed && <span role="img" title={t('git.unpushed')} aria-label={t('git.unpushed')}>↑ </span>}
+        {commit.hash}
+      </span>
+      <span className="flex-1 truncate">{commit.subject}</span>
     </div>
   );
 
   return <div>
     <Tooltip delayDuration={500}>
       <TooltipTrigger asChild>{row}</TooltipTrigger>
-      {isTruncated && (
-        <TooltipContent side="left" className="max-w-sm break-words font-mono">
-          {commit.subject}
-        </TooltipContent>
-      )}
+      <TooltipContent side="left" sideOffset={4} className="max-w-sm space-y-2 py-2.5 leading-relaxed [overflow-wrap:anywhere]">
+        <div className="font-mono font-medium">{commit.subject}</div>
+        <div className="flex items-center gap-2">
+          <span className="rounded bg-current/5 px-1.5 font-mono">{commit.hash}</span>
+          {commit.unpushed && <span>↑ {t('git.unpushed')}</span>}
+        </div>
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
+          <dt className="opacity-65">{t('git.commitAuthor')}</dt>
+          <dd>{commit.author}</dd>
+          <dt className="opacity-65">{t('git.committedAt')}</dt>
+          <dd><time dateTime={commit.committedAt}>{new Date(commit.committedAt).toLocaleString(locale, {
+            dateStyle: 'medium', timeStyle: 'short',
+          })}</time></dd>
+          {!!commit.tags?.length && <>
+            <dt className="opacity-65">{t('git.commitTags')}</dt>
+            <dd className="flex flex-wrap gap-1">
+              {commit.tags.map(tag => <span key={tag} className="rounded bg-primary/10 px-1.5 font-mono text-primary">{tag}</span>)}
+            </dd>
+          </>}
+        </dl>
+      </TooltipContent>
     </Tooltip>
     {expanded && (
       <div className="ml-2">

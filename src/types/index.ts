@@ -682,6 +682,10 @@ export interface TaskResponse {
 export interface GitCommit {
   hash: string;
   subject: string;
+  author: string;
+  committedAt: string;
+  tags: string[];
+  unpushed?: boolean;
 }
 
 export interface GitChangedFile {
@@ -706,6 +710,8 @@ export interface GitStatusResponse {
   behind: number;
   hasUpstream: boolean;
   recentCommits: GitCommit[];
+  historyKey?: string;
+  hasMoreCommits?: boolean;
 }
 
 /** Unchanged lines omitted from a patch, with one-based coordinates on both sides. */

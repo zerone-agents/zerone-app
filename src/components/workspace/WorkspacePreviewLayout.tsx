@@ -43,11 +43,13 @@ export function WorkspacePreviewLayout({
   const treeLimit = Math.floor(maxWidth * WORKSPACE_LIMITS.maxFileTreeWidthRatio);
   const clampTreeWidth = (width: number) =>
     Math.min(treeLimit, Math.max(WORKSPACE_LIMITS.minFileTreeWidth, width));
-  // During an outer drag the live width is owned by the grid, not React.
-  const treeWidth = resizing ? controller.state.fileTreeWidth : clampTreeWidth(controller.state.fileTreeWidth);
+  // Include the aside's 1px border so the cap matches treeLimit even during a drag.
+  const treeCap = `max(${WORKSPACE_LIMITS.minFileTreeWidth}px, round(down, (100% + 1px) * ${WORKSPACE_LIMITS.maxFileTreeWidthRatio}, 1px))`;
+  const preferredWidth = treeVisible ? controller.state.fileTreeWidth : 0;
   // Let flexbox size the preview on pointer moves. Only commit the workspace
   // snapshot on release, and keep the raw width so reversing at a limit tracks the pointer.
   const startTreeResize = () => {
+    const treeWidth = treeColumn.current?.getBoundingClientRect().width ?? clampTreeWidth(preferredWidth);
     treeDrag.current = { sessionId: controller.sessionId, initialWidth: treeWidth, rawWidth: treeWidth };
     setTreeResizing(true);
   };
@@ -62,11 +64,12 @@ export function WorkspacePreviewLayout({
     treeDrag.current = null;
     setTreeResizing(false);
     if (!drag || drag.sessionId !== controller.sessionId || treeLimit <= WORKSPACE_LIMITS.minFileTreeWidth) {
-      if (treeColumn.current) treeColumn.current.style.width = `${treeVisible ? treeWidth : 0}px`;
+      if (treeColumn.current) treeColumn.current.style.width = `${preferredWidth}px`;
       return;
     }
     const width = clampTreeWidth(drag.rawWidth);
     if (width !== drag.initialWidth) controller.setFileTreeWidth(width);
+    else if (treeColumn.current) treeColumn.current.style.width = `${preferredWidth}px`;
   };
   const directory = resolveSessionDirectory(workingDirectory, workspaceDirectory);
   const directoryLabel = workingDirectory
@@ -171,8 +174,8 @@ export function WorkspacePreviewLayout({
             inert={!treeVisible}
             className={`flex h-full min-h-0 shrink-0 flex-col overflow-hidden bg-background ${treeVisible ? 'border-l border-border/40' : ''} ${spanHeader ? 'pt-11' : ''} ${!resizing && !treeResizing ? 'transition-[width,opacity] duration-200 ease-out motion-reduce:transition-none' : ''}`}
             style={{
-              width: treeVisible ? treeWidth : 0,
-              maxWidth: resizing ? `max(${WORKSPACE_LIMITS.minFileTreeWidth}px, ${WORKSPACE_LIMITS.maxFileTreeWidthRatio * 100}%)` : undefined,
+              width: preferredWidth,
+              maxWidth: treeCap,
               opacity: treeVisible ? 1 : 0,
             }}
           >
