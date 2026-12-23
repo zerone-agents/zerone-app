@@ -40,14 +40,15 @@ async function checkSkillUpdates(agents: RemoteAgent[]): Promise<void> {
 
       const hashRes = await fetch(`/api/skills/check-installed?name=${encodeURIComponent(skillName)}`);
       if (!hashRes.ok) continue;
-      const { installed, hash } = (await hashRes.json()) as { installed: boolean; hash: string | null };
+      const { installed, hash, uninstalled } = await hashRes.json();
+      if (uninstalled) continue;
 
       if (installed && hash === meta.fileHash) continue;
 
       const installRes = await fetch('/api/skills/install-cloud', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: meta.name, url: meta.url, fileHash: meta.fileHash, type: meta.type }),
+        body: JSON.stringify({ name: meta.name, url: meta.url, fileHash: meta.fileHash, type: meta.type, automatic: true }),
       });
       if (installRes.ok) {
         console.log(`[agent-updater] Updated skill: ${skillName}`);
@@ -71,7 +72,8 @@ export async function checkAgentNeedsUpdate(agent: RemoteAgent): Promise<boolean
 
       const hashRes = await fetch(`/api/skills/check-installed?name=${encodeURIComponent(skillName)}`);
       if (!hashRes.ok) continue;
-      const { installed, hash } = (await hashRes.json()) as { installed: boolean; hash: string | null };
+      const { installed, hash, uninstalled } = await hashRes.json();
+      if (uninstalled) continue;
 
       if (!installed) return true;
       if (hash !== meta.fileHash) return true;
@@ -213,9 +215,7 @@ async function updateActivatedAgents(): Promise<void> {
 export function startAgentUpdater(): void {
   if (updaterTimer) return;
 
-  updaterTimer = setInterval(() => {
-    void updateActivatedAgents();
-  }, 60 * 60 * 1000);
+  updaterTimer = setInterval(updateActivatedAgents, 60 * 60 * 1000);
 
   console.log('[agent-updater] Started (interval: 1 hour)');
 }

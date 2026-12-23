@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
-import { getCloudSkill } from '@/lib/db/cloud-skills';
+import { getCloudSkill, wasCloudSkillUninstalled } from '@/lib/db/cloud-skills';
 
 export async function GET(request: NextRequest) {
   const name = request.nextUrl.searchParams.get('name');
@@ -16,5 +16,5 @@ export async function GET(request: NextRequest) {
 
   const record = getCloudSkill(name);
 
-  return NextResponse.json({ installed, hash: record?.fileHash ?? null });
+  return NextResponse.json({ installed, uninstalled: wasCloudSkillUninstalled(name), hash: record?.fileHash ?? null });
 }

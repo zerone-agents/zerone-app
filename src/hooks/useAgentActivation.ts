@@ -7,7 +7,7 @@ import type {
   SkillDownloadStatus,
 } from '@/types';
 import {
-  isSkillInstalled,
+  shouldSkipDefaultSkillInstall,
   fetchSkillMeta,
   installCloudSkill,
   persistActivation,
@@ -84,8 +84,7 @@ export function useAgentActivation(agents: RemoteAgent[]) {
             updateSkillStatus(agent.id, skillName, 'downloading');
 
             try {
-              const installed = await isSkillInstalled(skillName);
-              if (installed) {
+              if (await shouldSkipDefaultSkillInstall(skillName)) {
                 updateSkillStatus(agent.id, skillName, 'skipped');
                 continue;
               }

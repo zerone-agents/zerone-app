@@ -12,6 +12,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Warning, SpinnerGap } from "@/components/ui/icon";
 import { useTranslation } from "@/hooks/useTranslation";
+import { isSkillUninstallPreview, skillUninstallUrl, type SkillUninstallPreview } from "@/lib/skill-uninstall";
 
 interface UninstallSkillDialogProps {
   open: boolean;
@@ -29,24 +30,27 @@ export function UninstallSkillDialog({
   onConfirm,
 }: UninstallSkillDialogProps) {
   const { t } = useTranslation();
-  const [target, setTarget] = useState<{ targetId: string; agents: string[]; directory: string } | null>(null);
+  const [target, setTarget] = useState<SkillUninstallPreview | null>(null);
   const [loading, setLoading] = useState(false);
   const [failure, setFailure] = useState<"skills.uninstallFailed" | "skills.selectInstallation" | null>(null);
-  const url = `/api/skills/${encodeURIComponent(skillName)}`;
+  const url = skillUninstallUrl(skillName, targetId);
 
   useEffect(() => {
     if (!open || !skillName) return;
     const controller = new AbortController();
     setTarget(null);
     setFailure(null);
-    fetch(targetId ? `${url}?targetId=${encodeURIComponent(targetId)}` : url, { signal: controller.signal })
+    fetch(url, { signal: controller.signal })
       .then(async res => {
         if (res.status === 409) {
           if (!controller.signal.aborted) setFailure("skills.selectInstallation");
           return;
         }
         if (!res.ok) throw new Error('Skill usage unavailable');
-        const data = await res.json();
+        const data: unknown = await res.json();
+        if (!isSkillUninstallPreview(data) || (targetId && data.targetId !== targetId)) {
+          throw new Error("Invalid uninstall preview");
+        }
         if (!controller.signal.aborted) setTarget(data);
       })
       .catch(() => {
@@ -59,7 +63,7 @@ export function UninstallSkillDialog({
     if (!target) return;
     setLoading(true);
     try {
-      const res = await fetch(`${url}?targetId=${encodeURIComponent(target.targetId)}`, {
+      const res = await fetch(skillUninstallUrl(skillName, target.targetId), {
         method: "DELETE",
       });
       if (!res.ok) throw new Error('Skill uninstall failed');

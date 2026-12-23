@@ -39,9 +39,19 @@ export function getAllCloudSkills(): CloudSkillRecord[] {
   return getDb().prepare(selectCloudSkills).all() as CloudSkillRecord[];
 }
 
+export function wasCloudSkillUninstalled(name: string): boolean {
+  return !!getDb().prepare('SELECT 1 FROM cloud_skill_uninstalls WHERE skill_name = ?').get(name);
+}
+
+export function clearCloudSkillUninstall(name: string): void {
+  getDb().prepare('DELETE FROM cloud_skill_uninstalls WHERE skill_name = ?').run(name);
+}
+
+// Called in the uninstall transaction, after the directory was removed.
 export function removeCloudSkill(skillName: string): void {
   const db = getDb();
   db.prepare('DELETE FROM cloud_skills WHERE skill_name = ?').run(skillName);
+  db.prepare('INSERT OR IGNORE INTO cloud_skill_uninstalls (skill_name) VALUES (?)').run(skillName);
 }
 
 // Keep the split even if the local file later disappears. Its old bare-name

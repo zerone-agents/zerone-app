@@ -46,15 +46,22 @@ describe('agent-activation', () => {
     globalThis.fetch = originalFetch;
   });
 
-  describe('isSkillInstalled', async () => {
-    const { isSkillInstalled } = await import('../../lib/agent-activation');
+  describe('shouldSkipDefaultSkillInstall', async () => {
+    const { shouldSkipDefaultSkillInstall } = await import('../../lib/agent-activation');
+
+    it('skips a previously uninstalled package even when its files are absent', async () => {
+      globalThis.fetch = mockFetchResponse(() => ({
+        ok: true, json: async () => ({ installed: false, uninstalled: true }),
+      }));
+      assert.equal(await shouldSkipDefaultSkillInstall('test-skill'), true);
+    });
 
     it('returns true when API returns installed=true', async () => {
       globalThis.fetch = mockFetchResponse(() => ({
         ok: true,
         json: () => Promise.resolve({ installed: true }),
       }));
-      assert.equal(await isSkillInstalled('test-skill'), true);
+      assert.equal(await shouldSkipDefaultSkillInstall('test-skill'), true);
     });
 
     it('returns false when API returns installed=false', async () => {
@@ -62,7 +69,7 @@ describe('agent-activation', () => {
         ok: true,
         json: () => Promise.resolve({ installed: false }),
       }));
-      assert.equal(await isSkillInstalled('test-skill'), false);
+      assert.equal(await shouldSkipDefaultSkillInstall('test-skill'), false);
     });
 
     it('returns false when response is not ok', async () => {
@@ -70,12 +77,12 @@ describe('agent-activation', () => {
         ok: false,
         json: () => Promise.resolve({}),
       }));
-      assert.equal(await isSkillInstalled('test-skill'), false);
+      assert.equal(await shouldSkipDefaultSkillInstall('test-skill'), false);
     });
 
     it('returns false on fetch error', async () => {
       globalThis.fetch = (() => Promise.reject(new Error('network fail'))) as unknown as typeof fetch;
-      assert.equal(await isSkillInstalled('test-skill'), false);
+      assert.equal(await shouldSkipDefaultSkillInstall('test-skill'), false);
     });
 
     it('encodes skill name in URL', async () => {
@@ -84,7 +91,7 @@ describe('agent-activation', () => {
         calledUrl = url;
         return Promise.resolve({ ok: true, json: () => Promise.resolve({ installed: false }) });
       }) as unknown as typeof fetch;
-      await isSkillInstalled('skill with spaces');
+      await shouldSkipDefaultSkillInstall('skill with spaces');
       assert.ok(calledUrl.includes('skill%20with%20spaces'));
     });
   });

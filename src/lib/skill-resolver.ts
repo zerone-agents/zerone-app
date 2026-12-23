@@ -72,9 +72,10 @@ export class UserSkillRegistry extends SkillRegistry {
       if (previous === undefined) owners.set(skill.name, pkg ?? null);
       else if (previous !== pkg) owners.set(skill.name, null);
     }
+    const bareKeys = new Set(cloud.filter(s => s.settingKey === s.skillName).map(s => s.skillName));
     const aliases = new Map<string, string[]>();
     for (const [name, pkg] of owners) {
-      if (!pkg || cloudNames.has(name)) continue;
+      if (!pkg || bareKeys.has(name)) continue;
       const names = aliases.get(pkg) ?? [];
       names.push(name);
       aliases.set(pkg, names);
@@ -84,9 +85,12 @@ export class UserSkillRegistry extends SkillRegistry {
 
   resolveInstallations(cloud: CloudSkillRecord[]) {
     const { declarations, localNames, aliases } = this.inspectInstallations(cloud);
+    // A metadata row without a readable declaration cannot identify old aliases.
+    // Leave its legacy key untouched until a subsequent scan sees the package.
+    const present = new Set(declarations.map(d => d.pkg));
     const packages = new Map<string, string>();
     for (const { skillName, settingKey } of cloud) {
-      const key = settingKey === skillName
+      const key = settingKey === skillName && present.has(skillName)
         ? separateCloudSkillSetting(skillName, aliases.get(skillName) ?? [], localNames.has(skillName))
         : settingKey;
       packages.set(skillName, key);

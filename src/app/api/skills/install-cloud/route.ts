@@ -2,13 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { upsertCloudSkill, getCloudSkill } from "@/lib/db";
+import { upsertCloudSkill, getCloudSkill, getDb, clearCloudSkillUninstall, wasCloudSkillUninstalled } from "@/lib/db";
 
 interface InstallCloudBody {
   name: string;
   url: string;
   fileHash?: string;
   type?: string;
+  automatic?: boolean;
 }
 
 export async function POST(request: NextRequest) {
@@ -23,6 +24,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const skipAutomatic = () => body.automatic === true && wasCloudSkillUninstalled(name);
+    const skipped = () => NextResponse.json({ success: true, skillName: name, skipped: true });
+    if (skipAutomatic()) return skipped();
+
     const skillsDir = path.join(os.homedir(), ".zerone", "skills");
     const skillDir = path.join(skillsDir, name);
 
@@ -30,11 +35,8 @@ export async function POST(request: NextRequest) {
     if (fileHash) {
       const existing = getCloudSkill(name);
       if (existing?.fileHash === fileHash && fs.existsSync(skillDir)) {
-        return NextResponse.json({
-          success: true,
-          skillName: name,
-          skipped: true,
-        });
+        if (!body.automatic) clearCloudSkillUninstall(name);
+        return skipped();
       }
     }
 
@@ -64,6 +66,8 @@ export async function POST(request: NextRequest) {
       const extractZip = (await import("extract-zip")).default;
       await extractZip(tmpZipPath, { dir: tmpExtractDir });
 
+      // A user may have removed this package while the update was downloading.
+      if (skipAutomatic()) return skipped();
       if (fs.existsSync(skillDir)) {
         fs.rmSync(skillDir, { recursive: true, force: true });
       }
@@ -84,7 +88,10 @@ export async function POST(request: NextRequest) {
         : tmpExtractDir;
       fs.cpSync(sourceDir, skillDir, { recursive: true });
 
-      upsertCloudSkill(name, fileHash ?? null, type ?? null);
+      getDb().transaction(() => {
+        upsertCloudSkill(name, fileHash ?? null, type ?? null);
+        if (!body.automatic) clearCloudSkillUninstall(name);
+      })();
 
       return NextResponse.json({
         success: true,

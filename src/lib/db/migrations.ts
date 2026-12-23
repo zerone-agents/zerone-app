@@ -454,6 +454,10 @@ function runMigrations(db: Database.Database): void {
       scheduled_fire_time INTEGER
     );
 
+    CREATE TABLE IF NOT EXISTS cloud_skill_uninstalls (
+      skill_name TEXT PRIMARY KEY
+    );
+
     CREATE TABLE IF NOT EXISTS cloud_skills (
       skill_name TEXT PRIMARY KEY,
       file_hash TEXT,

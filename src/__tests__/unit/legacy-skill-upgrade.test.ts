@@ -3,13 +3,20 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import JSZip from 'jszip';
+import { POST as installCloud } from '../../app/api/skills/install-cloud/route';
+import { POST as initialize } from '../../app/api/agents/[id]/initialize-skills/route';
+import { GET as checkInstalled } from '../../app/api/skills/check-installed/route';
+import { POST as persist } from '../../app/api/agents/persist-configs/route';
+import { GET as activation } from '../../app/api/agents/activation-states/route';
+import { startAgentUpdater, stopAgentUpdater } from '../../lib/remote-agents';
 import { NextRequest } from 'next/server';
 import { createAgent } from '@zerone-agent/agent-sdk';
 import { GET, DELETE } from '../../app/api/skills/[name]/route';
 import { GET as settings, POST as toggle } from '../../app/api/agents/[id]/skills/route';
 import { GET as list } from '../../app/api/skills/route';
 import { resolveAgentStreamConfig } from '../../lib/agent-client/resolve-config';
-import { addAgentSkill, closeDb, getAgentSkills, getCloudSkill, getDb, saveAgentConfigs, setAgentSkillEnabled } from '../../lib/db';
+import { addAgentSkill, closeDb, getAgentSkills, getCloudSkill, getDb, saveAgentConfigs, setAgentActivationState, upsertCloudSkill, setAgentSkillEnabled } from '../../lib/db';
 import { FileMemoryProvider } from '../../lib/memory/file-provider';
 
 function legacyPackage(name: string, bound = true) {
@@ -234,4 +241,108 @@ test('global listing selects an exact local copy and ambiguous names fail closed
   assert.ok(fs.existsSync(keep));
   assert.ok(!fs.existsSync(remove));
   assert.deepEqual(getAgentSkills('duplicate-owner'), [{ skillName: name, enabled: false }]);
+});
+
+async function archive(name: string) {
+  const zip = new JSZip();
+  zip.file('SKILL.md', `---\nname: ${name}\ndescription: Package\n---\nBody`);
+  return zip.generateAsync({ type: 'arraybuffer' });
+}
+
+test('a missing legacy package stays pending until its declaration is restored', async t => {
+  const name = 'pending-migration';
+  const pkg = legacyPackage(name);
+  addAgentSkill(pkg.agentId, pkg.sdkName, false);
+  fs.renameSync(path.dirname(pkg.cloudFile), path.join(process.env.ZERONE_DATA_DIR!, name));
+  const response = await list(new NextRequest('http://localhost/api/skills?scope=global'));
+  assert.equal(response.status, 200);
+  assert.equal(getCloudSkill(name)?.settingKey, name);
+  const zip = await archive(pkg.sdkName);
+  t.mock.method(globalThis, 'fetch', async () => new Response(zip));
+  const restore = await installCloud(new NextRequest('http://localhost/api/skills/install-cloud', {
+    method: 'POST', body: JSON.stringify({ name, url: 'https://example.test/pkg.zip', type: 'expert' }),
+  }));
+  assert.equal(restore.status, 200);
+  closeDb();
+  assert.ok(!(await prompt(pkg.agentId)).includes('<name>' + pkg.sdkName + '</name>'));
+  assert.equal(getAgentSkills(pkg.agentId).find(s => s.skillName === getCloudSkill(name)?.settingKey)?.enabled, false);
+});
+
+test('a UUID-backed package does not own the matching legacy bare alias', async () => {
+  const pkg = legacyPackage('legacy-alias');
+  addAgentSkill(pkg.agentId, pkg.sdkName, false);
+  localSkill('.zerone', pkg.sdkName, 'another-expert');
+  upsertCloudSkill(pkg.sdkName, null, 'expert');
+  const key = getCloudSkill(pkg.sdkName)!.settingKey;
+  addAgentSkill(pkg.agentId, key, true);
+  const result = await prompt(pkg.agentId);
+  assert.ok(!result.includes('<name>' + pkg.sdkName + '</name>'));
+  assert.ok(result.includes('<name>another-expert</name>'));
+  assert.equal(getAgentSkills(pkg.agentId).find(row => row.skillName === key)?.enabled, true);
+});
+
+test('hourly refresh cannot reinstall an explicitly removed default expert', async t => {
+  const name = 'removed-expert';
+  const pkg = legacyPackage(name);
+  const { agentId } = pkg;
+  setAgentActivationState(agentId, true);
+  const initial = await prompt(agentId);
+  assert.ok(initial.includes('<name>' + pkg.sdkName + '</name>'));
+  const meta = { name, fileHash: 'same', url: 'https://example.test/removed.zip', type: 'expert' };
+  upsertCloudSkill(name, meta.fileHash, meta.type);
+  const key = getCloudSkill(name)!.settingKey;
+  const params = { params: Promise.resolve({ id: agentId }) };
+  const off = await toggle(new NextRequest('http://localhost/api/agents/' + agentId + '/skills', {
+    method: 'POST', body: JSON.stringify({ skillName: key, enabled: false }),
+  }), params);
+  assert.equal(off.status, 200);
+  const preview = await pkg.usage();
+  assert.equal((await pkg.remove('targetId=' + encodeURIComponent(preview.targetId))).status, 200);
+  closeDb();
+  const zip = await archive(pkg.sdkName);
+  let downloads = 0;
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { electronAPI: { agents: {
+    fetch: async (url: string) => ({ ok: true, data: { success: true, data: url === '/api/v1/agents'
+      ? { agents: [{ name: agentId, skills: [name] }] } : meta } }),
+  } } } });
+  t.after(() => {
+    stopAgentUpdater();
+    if (original) Object.defineProperty(globalThis, 'window', original);
+    else Reflect.deleteProperty(globalThis, 'window');
+  });
+  const requests: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+    if (url === meta.url) { downloads++; return new Response(zip); }
+    const request = new NextRequest(new Request('http://localhost' + url, init));
+    const route = request.nextUrl.pathname;
+    requests.push(route);
+    if (route === '/api/agents/activation-states') return activation();
+    if (route === '/api/agents/persist-configs') return persist(request);
+    if (route.endsWith('/initialize-skills')) return initialize(request, params);
+    if (route === '/api/skills/check-installed') return checkInstalled(request);
+    if (route === '/api/skills/install-cloud') return installCloud(request);
+    throw new Error(route);
+  });
+  let refresh!: () => Promise<void>;
+  const timer = t.mock.method(globalThis, 'setInterval', (fn: () => Promise<void>) => { refresh = fn; return 1; });
+  startAgentUpdater();
+  timer.mock.restore();
+  stopAgentUpdater();
+  await refresh();
+  assert.ok(requests.includes('/api/skills/check-installed'));
+  assert.ok(requests.includes('/api/agents/' + agentId + '/initialize-skills'));
+  assert.equal(downloads, 0);
+  assert.ok(!fs.existsSync(pkg.cloudFile));
+  assert.equal(getCloudSkill(name), null);
+  assert.ok(!getAgentSkills(agentId).some(s => s.skillName === name || s.skillName === key));
+  assert.ok(!(await prompt(agentId)).includes('<name>' + pkg.sdkName + '</name>'));
+  const install = (automatic: boolean) => installCloud(new NextRequest('http://localhost/api/skills/install-cloud', {
+    method: 'POST', body: JSON.stringify({ ...meta, automatic }),
+  }));
+  await install(true);
+  assert.equal(downloads, 0);
+  assert.equal((await install(false)).status, 200);
+  assert.equal(downloads, 1);
+  assert.ok((await prompt(agentId)).includes('<name>' + pkg.sdkName + '</name>'));
 });

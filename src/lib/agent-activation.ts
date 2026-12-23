@@ -3,14 +3,14 @@ import { ipcFetch } from '@/lib/ipc-fetch';
 
 export const CONCURRENCY = 3;
 
-export async function isSkillInstalled(name: string): Promise<boolean> {
+export async function shouldSkipDefaultSkillInstall(name: string): Promise<boolean> {
   try {
     const res = await fetch(
       `/api/skills/check-installed?name=${encodeURIComponent(name)}`
     );
     if (res.ok) {
-      const data = (await res.json()) as { installed: boolean };
-      return data.installed;
+      const data = (await res.json()) as { installed: boolean; uninstalled?: boolean };
+      return data.installed || data.uninstalled === true;
     }
   } catch {
     // ignore
@@ -38,7 +38,7 @@ export async function installCloudSkill(
     const res = await fetch('/api/skills/install-cloud', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, url, fileHash, type }),
+      body: JSON.stringify({ name, url, fileHash, type, automatic: true }),
     });
     return res.ok;
   } catch {
@@ -123,8 +123,7 @@ export async function activateAgentSkills(
       const skillName = skillNames[index++];
 
       try {
-        const installed = await isSkillInstalled(skillName);
-        if (installed) {
+        if (await shouldSkipDefaultSkillInstall(skillName)) {
           completedCount++;
           onProgress?.({ completedCount, totalCount });
           continue;
