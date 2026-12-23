@@ -10,3 +10,7 @@
   --ofv-accent-soft: var(--accent);
   border: 0;
 }
+
+.viewer :global(.ofv-markdown-body) {
+  padding: 8px 24px;
+}

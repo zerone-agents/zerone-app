@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useEffect, useRef, type ReactNode } from 'react';
 import {
+  FolderOpen,
   PencilSimple,
   MagnifyingGlass,
 } from '@/components/ui/icon';
@@ -152,7 +153,7 @@ export function ChatToolbar({ children }: { children?: ReactNode }) {
     <div
       data-chat-toolbar
       className={cn(
-        "flex h-11 shrink-0 items-center gap-2 bg-background pl-2 border-b transition-[padding-right] duration-200 ease-out motion-reduce:transition-none",
+        "@container/toolbar flex h-11 shrink-0 items-center gap-2 bg-background pl-2 border-b transition-[padding-right] duration-200 ease-out motion-reduce:transition-none",
         workspaceOpen ? "border-border/40 pr-2" : "border-transparent pr-[var(--workspace-controls-width,2.5rem)]",
       )}
       style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
@@ -177,7 +178,7 @@ export function ChatToolbar({ children }: { children?: ReactNode }) {
               />
             </div>
           ) : (
-            <div className="flex items-center gap-1 cursor-default max-w-[200px]">
+            <div className="flex min-w-0 items-center gap-1 cursor-default max-w-[200px]">
               <h2 className="text-sm font-medium text-foreground/80 truncate pl-2">
                 {sessionTitle}
               </h2>
@@ -211,8 +212,9 @@ export function ChatToolbar({ children }: { children?: ReactNode }) {
             <TooltipTrigger asChild>
               <Button
                 variant="ghost"
-                size="sm"
-                className="text-xs text-muted-foreground shrink-0 hover:text-foreground transition-colors h-auto px-2 py-1.5"
+                size="icon-sm"
+                aria-label={projectName}
+                className="text-muted-foreground hover:text-foreground @min-[400px]/toolbar:size-auto @min-[400px]/toolbar:max-w-[35cqw] @min-[400px]/toolbar:px-2 @min-[400px]/toolbar:py-1.5 @min-[400px]/toolbar:text-xs @min-[400px]/toolbar:transition-colors"
                 onClick={() => {
                   if (workingDirectory) {
                     if (window.electronAPI?.shell?.openPath) {
@@ -227,7 +229,8 @@ export function ChatToolbar({ children }: { children?: ReactNode }) {
                   }
                 }}
               >
-                {projectName}
+                <FolderOpen size={16} aria-hidden="true" className="@min-[400px]/toolbar:hidden" />
+                <span className="hidden truncate @min-[400px]/toolbar:block">{projectName}</span>
               </Button>
             </TooltipTrigger>
             <TooltipContent>
@@ -238,10 +241,8 @@ export function ChatToolbar({ children }: { children?: ReactNode }) {
         {children}
       </div>
 
-      <div className="flex-1" />
-
       <div
-        className="relative z-50 flex items-center gap-0.5"
+        className="relative z-50 ml-auto flex shrink-0 items-center gap-0.5"
         style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
       >
         {searchControl}

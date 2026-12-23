@@ -490,7 +490,8 @@ test('unknown Tab kind fails instead of falling back to a terminal renderer', as
 test('workspace width respects the actual sidebar and switches to an overlay when chat cannot fit', async () => {
   const wide = await renderPanel({ ...initialState, open: true, width: 640 }, {}, true, 1200);
   const wideAside = wide.root.root.findByType('aside');
-  assert.equal(wideAside.props.style.width, 616);
+  assert.equal(wideAside.props.style.width, 640);
+  assert.equal(wideAside.props.style.maxWidth, 'calc(100vw - 584px)');
   assert.notEqual(wideAside.props.style.position, 'fixed');
 
   const collapsedSidebar = await renderPanel({ ...initialState, open: true, width: 640 }, {}, false, 1000);
@@ -547,7 +548,11 @@ test('workspace width observer reports grid contribution and cleans up', async (
         ),
         {
           createNodeMock: element => element.type === 'aside'
-            ? { getBoundingClientRect: () => ({ width: width() }) }
+            ? {
+              getBoundingClientRect: () => ({ width: width() }),
+              setAttribute() {},
+              removeAttribute() {},
+            }
             : null,
         },
       );

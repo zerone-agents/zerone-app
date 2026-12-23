@@ -63,12 +63,36 @@ export function RightWorkspacePanel({
     else setInternalFullscreen(value);
   };
 
+  const actualLeftSidebarWidth = chatListOpen ? LEFT_SIDEBAR_WIDTH : 0;
+  const reservedWidth = actualLeftSidebarWidth + WORKSPACE_LIMITS.conversationMinWidth + WORKSPACE_GAP;
   useEffect(() => {
-    const update = () => setViewportWidth(window.innerWidth);
-    update();
+    let width = window.innerWidth;
+    const panel = panelRef.current;
+    const overlayThreshold = reservedWidth + WORKSPACE_LIMITS.minWidth;
+    let idle: ReturnType<typeof setTimeout> | undefined;
+    const update = () => {
+      if (width === window.innerWidth) return;
+      const wasOverlay = width < overlayThreshold;
+      width = window.innerWidth;
+      panel?.setAttribute('data-window-resizing', '');
+      // CSS owns both column caps. Only re-render tabs for a layout mode change
+      // or to sync separator limits after the native window drag finishes.
+      if (wasOverlay !== (width < overlayThreshold) || width < overlayThreshold || isFullscreen) {
+        setViewportWidth(width);
+      }
+      clearTimeout(idle);
+      idle = setTimeout(() => {
+        panel?.removeAttribute('data-window-resizing');
+        setViewportWidth(width);
+      }, 120);
+    };
     window.addEventListener('resize', update);
-    return () => window.removeEventListener('resize', update);
-  }, []);
+    return () => {
+      window.removeEventListener('resize', update);
+      panel?.removeAttribute('data-window-resizing');
+      clearTimeout(idle);
+    };
+  }, [reservedWidth, isFullscreen]);
 
   useEffect(() => {
     if (!open && isFullscreen) onFullscreenChange?.(false);
@@ -82,17 +106,19 @@ export function RightWorkspacePanel({
   }, [controller, diffsTab, git?.isRepo, open, savedTabs.length, sessionId]);
 
   const resolvedViewportWidth = viewportWidth ?? (typeof window === 'undefined' ? 1024 : window.innerWidth);
-  const actualLeftSidebarWidth = chatListOpen ? LEFT_SIDEBAR_WIDTH : 0;
   const fullscreenWidth = Math.max(0, resolvedViewportWidth - actualLeftSidebarWidth);
   const maxWidth = isFullscreen
     ? fullscreenWidth
-    : Math.max(0, resolvedViewportWidth - actualLeftSidebarWidth - WORKSPACE_LIMITS.conversationMinWidth - WORKSPACE_GAP);
+    : Math.max(0, resolvedViewportWidth - reservedWidth);
   const overlay = !isFullscreen && maxWidth < WORKSPACE_LIMITS.minWidth;
   const availableWidth = isFullscreen
     ? fullscreenWidth
     : overlay ? Math.max(0, resolvedViewportWidth - WORKSPACE_GAP) : maxWidth;
   const normalWidth = Math.min(controller.state.width, availableWidth);
   const displayWidth = isFullscreen ? availableWidth : normalWidth;
+  // Keep the preferred width stable. The CSS cap responds in the same layout pass
+  // in both directions, without waiting for the window resize event.
+  const preferredWidth = isFullscreen || overlay ? displayWidth : controller.state.width;
 
   useEffect(() => {
     if (!onGridContributionChange) return;
@@ -128,12 +154,13 @@ export function RightWorkspacePanel({
     dragRef.current = null;
     setResizing(false);
     if (!drag || !open || overlay || isFullscreen || drag.sessionId !== controller.sessionId) {
-      if (panelRef.current) panelRef.current.style.width = `${open ? displayWidth : 0}px`;
+      if (panelRef.current) panelRef.current.style.width = `${open ? preferredWidth : 0}px`;
       separatorRef.current?.setAttribute('aria-valuenow', String(Math.round(normalWidth)));
       return;
     }
     const width = clampWidth(drag.rawWidth);
     if (width !== drag.initialWidth) controller.setWidth(width);
+    else if (panelRef.current) panelRef.current.style.width = `${preferredWidth}px`;
   };
 
   const handleResizeKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -152,14 +179,16 @@ export function RightWorkspacePanel({
       inert={!open}
       className={cn(
         'relative flex h-full min-h-0 shrink-0 flex-col overflow-hidden bg-background',
-        !resizing && 'transition-[width,max-width,opacity] duration-200 ease-out motion-reduce:transition-none',
+        !resizing && 'transition-[width,max-width,opacity] duration-200 ease-out motion-reduce:transition-none data-[window-resizing]:transition-none',
         open && 'border-l border-border/40',
         overlay && 'inset-y-0 right-0 z-40 shadow-xl',
       )}
       style={{
-        width: open ? displayWidth : 0,
+        width: open ? preferredWidth : 0,
         opacity: open ? 1 : 0,
-        maxWidth: availableWidth,
+        maxWidth: !isFullscreen && !overlay
+          ? `calc(100vw - ${reservedWidth}px)`
+          : availableWidth,
         position: overlay ? 'fixed' : undefined,
       }}
     >
