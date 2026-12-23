@@ -13,6 +13,19 @@ const MORE_COMMITS = 20;
 const MAX_LINE_COUNT_BYTES = 1024 * 1024;
 const run = promisify(execFile);
 
+// Fetch can replace or remove the shallow boundary without moving either ref.
+// Let Git resolve the shared metadata path for linked worktrees.
+async function shallowRevision(git: SimpleGit, dir: string) {
+  const file = await git.revparse(['--git-path', 'shallow']);
+  try {
+    const stat = await fs.promises.stat(path.resolve(dir, file.trimEnd()), { bigint: true });
+    return `${stat.ino}:${stat.mtimeNs}:${stat.size}`;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
 // Git can report "not a git repository" even with a readable HEAD if it cannot
 // traverse objects or refs. A .git directory or worktree file contradicts that
 // diagnosis, so only confirm it when every ancestor is known to lack a marker.
@@ -131,10 +144,11 @@ export async function GET(request: NextRequest) {
     result.ahead = status.ahead;
     result.behind = status.behind;
     result.hasUpstream = !!status.tracking;
-    const upstream = status.tracking
-      ? await git.revparse(['--verify', '@{upstream}']).then(s => s.trim(), () => '')
-      : '';
-    result.historyKey = JSON.stringify([status.current, status.oid, upstream]);
+    const [upstream, shallow] = await Promise.all([
+      status.tracking ? git.revparse(['--verify', '@{upstream}']).then(s => s.trim(), () => '') : '',
+      shallowRevision(git, resolvedDir),
+    ]);
+    result.historyKey = JSON.stringify([status.current, status.oid, upstream, shallow]);
     if (offset && searchParams.get('historyKey') !== result.historyKey) {
       return NextResponse.json({ error: 'History changed' }, { status: 409 });
     }

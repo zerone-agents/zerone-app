@@ -67,6 +67,8 @@ export function RightWorkspacePanel({
   const reservedWidth = actualLeftSidebarWidth + WORKSPACE_LIMITS.conversationMinWidth + WORKSPACE_GAP;
   useEffect(() => {
     let width = window.innerWidth;
+    // A mode change cancels the previous listener's pending idle update.
+    const syncFrame = window.requestAnimationFrame(() => setViewportWidth(width));
     const panel = panelRef.current;
     const overlayThreshold = reservedWidth + WORKSPACE_LIMITS.minWidth;
     let idle: ReturnType<typeof setTimeout> | undefined;
@@ -88,6 +90,7 @@ export function RightWorkspacePanel({
     };
     window.addEventListener('resize', update);
     return () => {
+      window.cancelAnimationFrame(syncFrame);
       window.removeEventListener('resize', update);
       panel?.removeAttribute('data-window-resizing');
       clearTimeout(idle);

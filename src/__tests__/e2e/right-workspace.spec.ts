@@ -1210,7 +1210,7 @@ test('plus creates a second file Tab and keeps both mounted', async ({ page }) =
   });
 
   test('Diffs appends older commits and keeps them on refresh until HEAD changes', async ({ page }) => {
-    let historyKey = 'first';
+    let historyKey = 'shallow';
     const commits = Array.from({ length: 31 }, (_, index) => ({
       hash: index.toString(16).padStart(7, 'a'), subject: 'Change ' + index, unpushed: index === 0,
       author: 'Alex', committedAt: '2026-01-01T12:30:00Z', tags: [],
@@ -1222,7 +1222,8 @@ test('plus creates a second file Tab and keeps both mounted', async ({ page }) =
       return route.fulfill({ json: {
         isRepo: true, branch: 'main', localBranches: ['main'], hasUpstream: true,
         ahead: 1, behind: 0, changedFiles: [], historyKey,
-        recentCommits: commits.slice(offset, offset === 0 ? 30 : offset + 20), hasMoreCommits: offset === 0,
+        recentCommits: commits.slice(offset, offset === 0 ? 30 : offset + 20),
+        hasMoreCommits: historyKey !== 'shallow' && offset === 0,
       } });
     });
     await createTab(page, 'Diffs');
@@ -1230,14 +1231,17 @@ test('plus creates a second file Tab and keeps both mounted', async ({ page }) =
     await expect(tree.getByText(/^Change /)).toHaveCount(30);
     await expect(tree.getByRole('img', { name: 'Not pushed to upstream' })).toHaveCount(1);
     const more = tree.getByRole('button', { name: 'Load more commits' });
-    await more.click();
-    await expect(tree.getByText(/^Change /)).toHaveCount(31);
     await expect(more).toHaveCount(0);
     const refresh = async () => {
       const response = page.waitForResponse(r => r.url().includes('/api/git/status?') && !r.url().includes('probe'));
       await page.evaluate(() => window.dispatchEvent(new Event('focus')));
       await response;
     };
+    historyKey = 'first';
+    await refresh();
+    await more.click();
+    await expect(tree.getByText(/^Change /)).toHaveCount(31);
+    await expect(more).toHaveCount(0);
     await refresh();
     await expect(tree.getByText('Change 30', { exact: true })).toBeVisible();
     historyKey = 'second';
@@ -1528,6 +1532,22 @@ for (const platform of ['darwin', 'win32'] as const) {
 }
 
 test.describe('Right workspace responsive file tree @workspace', () => {
+  test('fullscreen uses the latest viewport before resize idle', async ({ page }) => {
+    await page.setViewportSize({ width: 1400, height: 800 });
+    await seedWorkspace(page);
+    await createFileTab(page);
+    const workspace = page.locator('aside[aria-label="Right Workspace"]');
+    await page.setViewportSize({ width: 1300, height: 800 });
+    await expect(workspace.getByRole('separator', { name: 'Resize workspace', exact: true })).toHaveAttribute('aria-valuemax', '716');
+    await page.evaluate(() => {
+      window.addEventListener('resize', () => {
+        document.querySelector<HTMLButtonElement>('button[aria-label="Fullscreen"]')!.click();
+      }, { once: true });
+    });
+    await page.setViewportSize({ width: 1600, height: 800 });
+    await expect(workspace).toHaveCSS('width', '1360px', { timeout: 2000 });
+  });
+
   test('compact chat toolbar swaps the directory for an icon without overlapping actions', async ({ page }) => {
     await page.setViewportSize({ width: 1500, height: 800 });
     await seedWorkspace(page, { width: 800, sessionTitle: 'A long session title that needs truncation' });

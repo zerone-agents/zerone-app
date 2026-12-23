@@ -134,6 +134,8 @@ function installWindow(innerWidth: number) {
   const listeners = new Map<string, Set<EventListener>>();
   const target = {
     get innerWidth() { return currentWidth; },
+    requestAnimationFrame: (callback: FrameRequestCallback) => setTimeout(() => callback(performance.now()), 0),
+    cancelAnimationFrame: clearTimeout,
     addEventListener(type: string, listener: EventListener) {
       const entries = listeners.get(type) ?? new Set<EventListener>();
       entries.add(listener);

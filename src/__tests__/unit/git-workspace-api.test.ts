@@ -150,6 +150,28 @@ test('commit details include author, commit time and only tags pointing to that 
   assert.equal(tagged.committedAt, git('log', '-1', '--format=%cI', 'HEAD~1'));
 });
 
+test('deepening a shallow clone invalidates history without moving HEAD', async t => {
+  const { root, git } = repository(t);
+  git('init', '-q');
+  for (let i = 0; i < 32; i++) {
+    git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '--allow-empty', '-qm', String(i));
+  }
+  const clone = path.join(root, 'clone');
+  git('clone', '-q', '--no-local', '--depth=30', root, clone);
+  const status = async (): Promise<GitStatusResponse> => (await getStatus(request('status', clone))).json();
+  const initial = await status();
+  assert.equal(initial.hasMoreCommits, false);
+  git('-C', clone, 'fetch', '--deepen=1');
+  const deeper = await status();
+  assert.equal(deeper.hasMoreCommits, true);
+  assert.notEqual(deeper.historyKey, initial.historyKey);
+  const params = { offset: '30', historyKey: deeper.historyKey! };
+  const page = await (await getStatus(request('status', clone, params))).json();
+  assert.equal(page.recentCommits.length, 1);
+  git('-C', clone, 'fetch', '--unshallow');
+  assert.equal((await getStatus(request('status', clone, params))).status, 409);
+});
+
 test('history pages mix local and shared commits without counting changes outside the workspace', async t => {
   const { root, dir, git, commit } = repository(t);
   git('init', '-q', '-b', 'work');
