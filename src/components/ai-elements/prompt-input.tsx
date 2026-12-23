@@ -985,7 +985,7 @@ export const PromptInputFooter = ({
 }: PromptInputFooterProps) => (
   <InputGroupAddon
     align="block-end"
-    className={cn("flex-wrap gap-1", className)}
+    className={cn("flex-wrap gap-0.5", className)}
     {...props}
   />
 );
@@ -997,7 +997,7 @@ export const PromptInputTools = ({
   ...props
 }: PromptInputToolsProps) => (
   <div
-    className={cn("flex min-w-0 items-center gap-1 flex-wrap", className)}
+    className={cn("flex min-w-0 items-center gap-0.5 flex-wrap", className)}
     {...props}
   />
 );
