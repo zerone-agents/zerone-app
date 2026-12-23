@@ -151,20 +151,29 @@ test('commit details include author, commit time and only tags pointing to that 
 });
 
 test('deepening a shallow clone invalidates history without moving HEAD', async t => {
-  const { root, git } = repository(t);
+  const { root, dir, git, commit } = repository(t);
   git('init', '-q');
   for (let i = 0; i < 32; i++) {
-    git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '--allow-empty', '-qm', String(i));
+    fs.writeFileSync(path.join(dir, 'file'), String(i));
+    commit(String(i));
   }
   const clone = path.join(root, 'clone');
   git('clone', '-q', '--no-local', '--depth=30', root, clone);
-  const status = async (): Promise<GitStatusResponse> => (await getStatus(request('status', clone))).json();
+  const alias = path.join(root, 'alias');
+  fs.symlinkSync(path.join(clone, path.basename(dir)), alias, process.platform === 'win32' ? 'junction' : 'dir');
+  const status = async (cwd = clone): Promise<GitStatusResponse> => (await getStatus(request('status', cwd))).json();
   const initial = await status();
+  const viaAlias = await status(alias);
   assert.equal(initial.hasMoreCommits, false);
+  assert.equal(viaAlias.recentCommits.length, 30);
   git('-C', clone, 'fetch', '--deepen=1');
   const deeper = await status();
   assert.equal(deeper.hasMoreCommits, true);
   assert.notEqual(deeper.historyKey, initial.historyKey);
+  const refreshed = await status(alias);
+  assert.equal(refreshed.hasMoreCommits, true);
+  assert.notEqual(refreshed.historyKey, viaAlias.historyKey);
+  assert.equal((await getStatus(request('status', alias, { offset: '30', historyKey: viaAlias.historyKey! }))).status, 409);
   const params = { offset: '30', historyKey: deeper.historyKey! };
   const page = await (await getStatus(request('status', clone, params))).json();
   assert.equal(page.recentCommits.length, 1);

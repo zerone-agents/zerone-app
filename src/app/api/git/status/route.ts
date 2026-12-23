@@ -15,10 +15,10 @@ const run = promisify(execFile);
 
 // Fetch can replace or remove the shallow boundary without moving either ref.
 // Let Git resolve the shared metadata path for linked worktrees.
-async function shallowRevision(git: SimpleGit, dir: string) {
-  const file = await git.revparse(['--git-path', 'shallow']);
+async function shallowRevision(git: SimpleGit) {
+  const file = await git.revparse(['--path-format=absolute', '--git-path', 'shallow']);
   try {
-    const stat = await fs.promises.stat(path.resolve(dir, file.trimEnd()), { bigint: true });
+    const stat = await fs.promises.stat(file.trimEnd(), { bigint: true });
     return `${stat.ino}:${stat.mtimeNs}:${stat.size}`;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
@@ -146,7 +146,7 @@ export async function GET(request: NextRequest) {
     result.hasUpstream = !!status.tracking;
     const [upstream, shallow] = await Promise.all([
       status.tracking ? git.revparse(['--verify', '@{upstream}']).then(s => s.trim(), () => '') : '',
-      shallowRevision(git, resolvedDir),
+      shallowRevision(git),
     ]);
     result.historyKey = JSON.stringify([status.current, status.oid, upstream, shallow]);
     if (offset && searchParams.get('historyKey') !== result.historyKey) {
