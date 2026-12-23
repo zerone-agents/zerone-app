@@ -348,6 +348,7 @@ export class WorkspaceBrowser {
     wc.on('did-fail-load', (_event, code, _reason, url, main) => {
       if (tab.view !== view || !main || code === -3) return;
       if (this.allowed(url)) page.url = url;
+      page.title = '';
       page.error = 'load';
       page.loading = false;
       if (this.active === tab) this.updateVisibility(false);

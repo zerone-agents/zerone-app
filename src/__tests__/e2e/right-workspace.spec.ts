@@ -464,6 +464,30 @@ test.describe('Right workspace @workspace', () => {
     await openTab(await activeId(), 'https://fourth.example/');
     await expect(active).toHaveText('fourth.example');
     await expect(tabs).toHaveText(['source.example', 'result.example', 'third.example', 'fourth.example']);
+    for (let i = 5; i <= 8; i++) {
+      await openTab(await activeId(), `https://page${i}.example/`);
+      await expect(active).toHaveText(`page${i}.example`);
+    }
+    // Check before any click or focus on the tab that could scroll it into view.
+    const close = active.getByRole('button', { name: /^Close / });
+    await expect(active).toBeInViewport({ ratio: 0.99 });
+    await expect(close).toBeInViewport({ ratio: 1 });
+    await expect(active).not.toBeFocused();
+
+    // Page titles can grow after the tab has already been activated.
+    await address.focus();
+    const title = 'A longer title for the eighth page';
+    await bridge.evaluate((emit, event) => emit(event), {
+      type: 'state' as const, sessionId: SESSION_ID, tabId: await activeId(),
+      page: {
+        url: 'https://page8.example/', title, loading: false, muted: true, zoom: 100,
+        error: null, canGoBack: false, canGoForward: false,
+      },
+    });
+    await expect(active).toHaveText(title);
+    await expect(active).toBeInViewport({ ratio: 0.99 });
+    await expect(close).toBeInViewport({ ratio: 1 });
+    await expect(address).toBeFocused();
     await tabs.first().click();
     await expect(address).toHaveValue(source);
     expect(await page.evaluate(key => localStorage.getItem(key), WORKSPACE_KEY)).not.toContain('.example');

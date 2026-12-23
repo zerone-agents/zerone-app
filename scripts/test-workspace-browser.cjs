@@ -152,8 +152,14 @@ async function test() {
   assert.equal((await state()).url, site + '/#chapter', 'show the committed address while the old page is visible');
   await first('stop');
   await until('stop', async () => !(await state()).loading);
+  const stopped = await state();
+  assert.equal(stopped.url, site + '/#chapter');
+  assert.equal(stopped.title, 'Second');
   await first('navigate', { url: site + '/fail' });
   await until('error', async () => (await state()).error === 'load');
+  const failed = await state();
+  assert.equal(failed.url, site + '/fail');
+  assert.equal(failed.title, '');
   assert.equal(view.getVisible(), false);
   await first('navigate', { url: site });
   await until('recover', async () => (await state()).title === 'Home' && view.getVisible());

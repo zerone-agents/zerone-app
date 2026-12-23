@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { ArrowsInSimple, ArrowsOutSimple, Plus, X } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import {
@@ -20,6 +20,19 @@ import { buildWorkspaceTabEntries } from './workspace-tab-entries';
 
 const COLLAPSED_SIDEBAR_CONTROLS_WIDTH = 80;
 const COLLAPSED_SIDEBAR_CONTROLS_WIDTH_MAC = 154;
+const TAB_FADE_WIDTH = 24;
+
+function revealTab(list: HTMLElement, tab: HTMLElement) {
+  if (!list.clientWidth || list.scrollWidth <= list.clientWidth) return;
+  const viewport = list.getBoundingClientRect();
+  const item = tab.getBoundingClientRect();
+  // Keep the close button clear of the fade without moving focus out of the page.
+  const inset = Math.min(TAB_FADE_WIDTH, Math.max(0, (viewport.width - item.width) / 2));
+  const right = item.right - viewport.right + inset;
+  const left = item.left - viewport.left - inset;
+  if (right > 0) list.scrollLeft += right;
+  else if (left < 0) list.scrollLeft += left;
+}
 
 interface WorkspaceTabBarProps {
   controller: RightWorkspaceController;
@@ -66,20 +79,23 @@ export function WorkspaceTabBar({
     ));
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = tabListRef.current;
     if (!element) return;
-    const frame = requestAnimationFrame(updateScrollState);
-    const observer = new ResizeObserver(updateScrollState);
+    // The initial observation also handles programmatic activation. Manual
+    // scrolling only updates the fade, so users can still browse other tabs.
+    const observer = new ResizeObserver(() => {
+      const active = activeTabId && tabRefs.current.get(activeTabId);
+      if (active) revealTab(element, active);
+      updateScrollState();
+    });
     observer.observe(element);
-    return () => {
-      cancelAnimationFrame(frame);
-      observer.disconnect();
-    };
-  }, [tabs, activeTabId, locale, updateScrollState]);
+    for (const tab of tabRefs.current.values()) observer.observe(tab);
+    return () => observer.disconnect();
+  }, [tabs, activeTabId, updateScrollState]);
 
   const tabMask = scrollState.left || scrollState.right
-    ? `linear-gradient(to right, ${scrollState.left ? 'transparent' : 'black'} 0, black 24px, black calc(100% - 24px), ${scrollState.right ? 'transparent' : 'black'} 100%)`
+    ? `linear-gradient(to right, ${scrollState.left ? 'transparent' : 'black'} 0, black ${TAB_FADE_WIDTH}px, black calc(100% - ${TAB_FADE_WIDTH}px), ${scrollState.right ? 'transparent' : 'black'} 100%)`
     : undefined;
 
   useEffect(() => {
@@ -176,7 +192,7 @@ export function WorkspaceTabBar({
               onClick={() => controller.activateTab(tab.id)}
               onKeyDown={event => handleTabKeyDown(event, index)}
               className={cn(
-                'group flex h-8 min-w-0 max-w-48 shrink-0 cursor-pointer items-center gap-1 rounded-md border px-2 text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50',
+                'group flex h-8 min-w-0 max-w-[min(12rem,100%)] shrink-0 cursor-pointer items-center gap-1 rounded-md border px-2 text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50',
                 active
                   ? 'border-border bg-background text-foreground shadow-sm'
                   : 'border-transparent text-muted-foreground hover:bg-muted/60 hover:text-foreground',
