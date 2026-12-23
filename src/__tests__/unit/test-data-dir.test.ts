@@ -8,7 +8,7 @@ import { installTestDataDir } from './test-data-dir';
 
 describe('installTestDataDir', () => {
   it('installs and cleans up an isolated data directory', () => {
-    const env: NodeJS.ProcessEnv = { NODE_ENV: 'test' };
+    const env: NodeJS.ProcessEnv = { NODE_ENV: 'test', USERPROFILE: 'original-profile' };
 
     const cleanup = installTestDataDir(env);
     const dataDir = env.ZERONE_DATA_DIR;
@@ -18,6 +18,7 @@ describe('installTestDataDir', () => {
     assert.ok(dataDir.startsWith(os.tmpdir()));
     assert.ok(fs.existsSync(dataDir));
     assert.ok(homeDir);
+    assert.equal(env.USERPROFILE, homeDir);
     assert.ok(homeDir.startsWith(os.tmpdir()));
     assert.ok(fs.existsSync(homeDir));
 
@@ -26,6 +27,7 @@ describe('installTestDataDir', () => {
     assert.equal(env.ZERONE_DATA_DIR, undefined);
     assert.equal(fs.existsSync(dataDir), false);
     assert.equal(env.HOME, undefined);
+    assert.equal(env.USERPROFILE, 'original-profile');
     assert.equal(fs.existsSync(homeDir), false);
   });
 

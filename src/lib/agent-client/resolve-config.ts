@@ -5,7 +5,7 @@ import { addAgentSkill, getAgentConfig, getAgentSkills, getAllCloudSkills, getSe
 import { resolveForAgentRuntime } from '../provider-resolver';
 import type { ResolvedProvider } from '../provider-resolver';
 import { resolveWorkingDirectory } from '../working-directory';
-import { toAvailableSkills } from '../skill-resolver';
+import { skillInstallationName, toAvailableSkills } from '../skill-resolver';
 import { buildMcpConfigurationPromptBlock, loadMcpConfig, toSdkMcpConfig } from '../mcp-config';
 import path from 'path';
 import os from 'os';
@@ -28,7 +28,7 @@ export const MEMORY_AGENT_GUIDANCE = [
 const SUBAGENT_DELEGATION_TOOLS = new Set(['Task', 'MultiTask']);
 
 interface UserSkillDiscovery {
-  names: string[];
+  installations: Map<string, string>; // SDK name to Agent setting key
   experts: Set<string>;
 }
 
@@ -41,7 +41,7 @@ export function resolveAvailableSkills(
   if (discovered) {
     // A disabled record is an explicit choice. Only seed previously unknown names.
     const known = new Set(records.map(skill => skill.skillName));
-    const missing = discovered.names.filter(name => !known.has(name) && (
+    const missing = [...new Set(discovered.installations.values())].filter(name => !known.has(name) && (
       !discovered.experts.has(name) || (Array.isArray(defaultSkills) && defaultSkills.includes(name))
     ));
     if (missing.length) {
@@ -50,10 +50,15 @@ export function resolveAvailableSkills(
       records = getAgentSkills(agentId);
     }
   }
-  const availableSkillNames = records
-    .filter((skill) => skill.enabled)
-    .map((skill) => skill.skillName);
-  return toAvailableSkills(availableSkillNames);
+  const enabled = new Set(records.filter(skill => skill.enabled).map(skill => skill.skillName));
+  if (!discovered) return toAvailableSkills([...enabled]);
+
+  // Never let an old row for a declared name override its package setting.
+  const available: string[] = [];
+  for (const [sdkName, installation] of discovered.installations) {
+    if (enabled.has(installation)) available.push(sdkName);
+  }
+  return toAvailableSkills(available);
 }
 
 export interface ResolvedAgentConfig {
@@ -296,9 +301,15 @@ export async function resolveAgentStreamConfig(
     await loadSkillsFromFilesystem(
       resolvedWorkingDirectory.path, ['user'], { extraUserSkillDirs: agentOptions.extraUserSkillDirs }, registry,
     );
+    const cloud = getAllCloudSkills();
+    const cloudNames = new Set(cloud.map(skill => skill.skillName));
+    const installations = new Map<string, string>();
+    for (const skill of registry.getAll()) {
+      if (skill.source === 'user') installations.set(skill.name, skillInstallationName(skill, cloudNames));
+    }
     discovered = {
-      names: registry.getAll().filter(skill => skill.source === 'user').map(skill => skill.name),
-      experts: new Set(getAllCloudSkills().filter(skill => skill.type === 'expert').map(skill => skill.skillName)),
+      installations,
+      experts: new Set(cloud.filter(skill => skill.type === 'expert').map(skill => skill.skillName)),
     };
   }
   const resolvedRemoteConfig = resolveAgentConfig(agentId, discovered);

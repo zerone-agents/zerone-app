@@ -28,6 +28,19 @@ export function toAvailableSkills(enabledSkillNames: string[]): string[] {
   return enabledSkillNames.length > 0 ? enabledSkillNames : [DISABLED_SKILL_SENTINEL];
 }
 
+// Cloud installs are keyed by their top-level directory, even when the
+// package contains a nested SKILL.md with a different frontmatter name.
+export function skillInstallationName(
+  skill: { name: string; location?: string },
+  cloudNames: ReadonlySet<string>,
+): string {
+  if (!skill.location) return skill.name;
+  const relative = path.relative(getZeroneSkillsDir(), skill.location);
+  const [folder, file] = relative.split(path.sep);
+  if (!file || folder === '..' || path.isAbsolute(relative)) return skill.name;
+  return cloudNames.has(folder) ? folder : skill.name;
+}
+
 export async function resolveSkills(options: ResolveSkillsOptions = {}): Promise<ResolvedSkill[]> {
   const {
     agentId,
@@ -44,6 +57,7 @@ export async function resolveSkills(options: ResolveSkillsOptions = {}): Promise
     registry,
   );
   const cloudRecords = getAllCloudSkills();
+  const cloudNames = new Set(cloudRecords.map(record => record.skillName));
 
   const dbSkillMap = agentId
     ? new Map(getAgentSkills(agentId).map((s) => [s.skillName, s.enabled]))
@@ -58,8 +72,9 @@ export async function resolveSkills(options: ResolveSkillsOptions = {}): Promise
     const isExtraUserSkill = resolvedFilePath
       ? normalizedExtraDirs.some((dir) => resolvedFilePath === dir || resolvedFilePath.startsWith(`${dir}${path.sep}`))
       : false;
-    skillMap.set(skill.name, {
-      name: skill.name,
+    const name = skillInstallationName(skill, cloudNames);
+    skillMap.set(name, {
+      name,
       description: skill.description,
       source: isExtraUserSkill ? 'zerone' : 'global',
       filePath,
