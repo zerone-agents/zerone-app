@@ -1,6 +1,6 @@
 import { readFile } from 'fs/promises';
 import path from 'path';
-import { loadSkillsFromFilesystem, SkillRegistry } from '@zerone-agent/agent-sdk';
+import { loadSkillsFromFilesystem, type SkillDefinition, SkillRegistry } from '@zerone-agent/agent-sdk';
 import { getInstalledAgentSkills, getAllCloudSkills } from '@/lib/db';
 import { getZeroneSkillsDir } from '@/lib/skill-scanner';
 
@@ -31,7 +31,7 @@ export function toAvailableSkills(enabledSkillNames: string[]): string[] {
 
 // Cloud installs are keyed by their top-level directory, even when the
 // package contains a nested SKILL.md with a different frontmatter name.
-export function skillInstallationName(
+function skillInstallationName(
   skill: { name: string; location?: string },
   cloudNames: ReadonlySet<string>,
 ): string {
@@ -40,6 +40,36 @@ export function skillInstallationName(
   const [folder, file] = relative.split(path.sep);
   if (!file || folder === '..' || path.isAbsolute(relative)) return skill.name;
   return cloudNames.has(folder) ? folder : skill.name;
+}
+
+// The SDK keeps only the last registration per name. Settings and migration
+// also need the independent installations shadowed by that registration.
+export class UserSkillRegistry extends SkillRegistry {
+  readonly declarations: SkillDefinition[] = [];
+
+  override register(...args: Parameters<SkillRegistry['register']>): void {
+    const [skill, source] = args;
+    if (source === 'user') this.declarations.push(skill);
+    super.register(...args);
+  }
+
+  resolveInstallations(cloudNames: ReadonlySet<string>) {
+    const installations = new Map<string, string>();
+    const ambiguous = new Set<string>();
+    for (const skill of this.declarations) {
+      const installation = skillInstallationName(skill, cloudNames);
+      const previous = installations.get(skill.name);
+      if (previous !== undefined && previous !== installation) ambiguous.add(skill.name);
+      installations.set(skill.name, installation);
+    }
+    const legacyAliases = new Map<string, string>();
+    for (const [name, installation] of installations) {
+      if (name !== installation && !cloudNames.has(name) && !ambiguous.has(name)) {
+        legacyAliases.set(name, installation);
+      }
+    }
+    return { installations, legacyAliases };
+  }
 }
 
 export async function resolveSkills(options: ResolveSkillsOptions = {}): Promise<ResolvedSkill[]> {
@@ -51,7 +81,7 @@ export async function resolveSkills(options: ResolveSkillsOptions = {}): Promise
     extraUserSkillDirs = [getZeroneSkillsDir()],
   } = options;
 
-  const registry = new SkillRegistry();
+  const registry = new UserSkillRegistry();
   await loadSkillsFromFilesystem(
     process.cwd(),
     ['user'],
@@ -61,7 +91,7 @@ export async function resolveSkills(options: ResolveSkillsOptions = {}): Promise
   const cloudRecords = getAllCloudSkills();
   const cloudNames = new Set(cloudRecords.map(record => record.skillName));
 
-  const installations = new Map<string, string>();
+  const { legacyAliases } = registry.resolveInstallations(cloudNames);
   const skillMap = new Map<string, {
     name: string;
     installationName: string;
@@ -71,14 +101,14 @@ export async function resolveSkills(options: ResolveSkillsOptions = {}): Promise
   }>();
   const normalizedExtraDirs = extraUserSkillDirs.map((dir) => path.resolve(dir));
 
-  for (const skill of registry.getAll()) {
+  const skills = view === 'settings' ? registry.declarations : registry.getAll();
+  for (const skill of skills) {
     const filePath = skill.location;
     const resolvedFilePath = filePath ? path.resolve(filePath) : undefined;
     const isExtraUserSkill = resolvedFilePath
       ? normalizedExtraDirs.some((dir) => resolvedFilePath === dir || resolvedFilePath.startsWith(`${dir}${path.sep}`))
       : false;
     const installationName = skillInstallationName(skill, cloudNames);
-    installations.set(skill.name, installationName);
     const name = view === 'invocation' ? skill.name : installationName;
     skillMap.set(name, {
       name,
@@ -100,7 +130,7 @@ export async function resolveSkills(options: ResolveSkillsOptions = {}): Promise
   }
 
   const dbSkillMap = agentId
-    ? new Map(getInstalledAgentSkills(agentId, installations, cloudNames).map(s => [s.skillName, s.enabled]))
+    ? new Map(getInstalledAgentSkills(agentId, legacyAliases).map(s => [s.skillName, s.enabled]))
     : new Map<string, boolean>();
 
   let results: ResolvedSkill[] = await Promise.all(Array.from(skillMap.values()).map(async (skill) => {

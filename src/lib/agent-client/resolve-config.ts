@@ -5,7 +5,7 @@ import { addAgentSkill, getAgentConfig, getAgentSkills, getAllCloudSkills, getIn
 import { resolveForAgentRuntime } from '../provider-resolver';
 import type { ResolvedProvider } from '../provider-resolver';
 import { resolveWorkingDirectory } from '../working-directory';
-import { skillInstallationName, toAvailableSkills } from '../skill-resolver';
+import { toAvailableSkills, UserSkillRegistry } from '../skill-resolver';
 import { buildMcpConfigurationPromptBlock, loadMcpConfig, toSdkMcpConfig } from '../mcp-config';
 import path from 'path';
 import os from 'os';
@@ -29,7 +29,7 @@ const SUBAGENT_DELEGATION_TOOLS = new Set(['Task', 'MultiTask']);
 
 interface UserSkillDiscovery {
   installations: Map<string, string>; // SDK name to Agent setting key
-  cloudNames: Set<string>;
+  legacyAliases: Map<string, string>;
   experts: Set<string>;
 }
 
@@ -39,7 +39,7 @@ export function resolveAvailableSkills(
   defaultSkills?: unknown,
 ): string[] {
   let records = discovered
-    ? getInstalledAgentSkills(agentId, discovered.installations, discovered.cloudNames)
+    ? getInstalledAgentSkills(agentId, discovered.legacyAliases)
     : getAgentSkills(agentId);
   if (discovered) {
     // A disabled record is an explicit choice. Only seed previously unknown names.
@@ -298,7 +298,7 @@ export async function resolveAgentStreamConfig(
   ];
 
   // Snapshot user skills before project overrides. Project skills stay scoped to cwd.
-  const registry = new SkillRegistry(defaultRegistry);
+  const registry = new UserSkillRegistry(defaultRegistry);
   let discovered: UserSkillDiscovery | undefined;
   if (agentId) {
     await loadSkillsFromFilesystem(
@@ -306,13 +306,8 @@ export async function resolveAgentStreamConfig(
     );
     const cloud = getAllCloudSkills();
     const cloudNames = new Set(cloud.map(skill => skill.skillName));
-    const installations = new Map<string, string>();
-    for (const skill of registry.getAll()) {
-      if (skill.source === 'user') installations.set(skill.name, skillInstallationName(skill, cloudNames));
-    }
     discovered = {
-      installations,
-      cloudNames,
+      ...registry.resolveInstallations(cloudNames),
       experts: new Set(cloud.filter(skill => skill.type === 'expert').map(skill => skill.skillName)),
     };
   }

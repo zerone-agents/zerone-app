@@ -3,6 +3,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { NextRequest } from 'next/server';
+import { GET as menu } from '../../app/api/skills/route';
+import { DELETE as uninstall } from '../../app/api/skills/[name]/route';
+import { POST as toggle } from '../../app/api/agents/[id]/skills/route';
 import { createAgent, type AgentOptions } from '@zerone-agent/agent-sdk';
 import { resolveAgentStreamConfig } from '../../lib/agent-client/resolve-config';
 import { addAgentSkill, getAgentSkills, saveAgentConfigs, setAgentSkillEnabled, upsertCloudSkill } from '../../lib/db';
@@ -94,4 +98,50 @@ test('the next query discovers user skills without overriding per-agent choices'
   assert.ok(!again.agent?.availableSkills?.includes('fresh'));
   assert.ok(!again.agent?.availableSkills?.includes('expert'));
   assert.ok(again.subAgents?.child.availableSkills?.includes('fresh'));
+});
+
+test('a disabled local skill survives a cloud package shadowing its declaration', async () => {
+  assert.equal(process.env.ZERONE_TEST_DATA_DIR_OWNER_PID, String(process.pid));
+  assert.equal(os.homedir(), process.env.HOME);
+  const agentId = 'collision';
+  const name = 'shared-name';
+  const pkg = 'cloud-package';
+  const writeSkill = (dir: string, description: string) => {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: ${description}\n---\nBody`, { flag: 'wx' });
+  };
+  const local = path.join(os.homedir(), '.agents', 'skills', name);
+  writeSkill(local, 'Local copy');
+  saveAgentConfigs([{ id: agentId, config: { defaultSkills: [pkg] } }]);
+  const query = async () => (await resolveAgentStreamConfig({
+    agentId, sessionId: agentId, prompt: 'continue', workingDirectory: process.env.ZERONE_DATA_DIR,
+  }, new FileMemoryProvider(), () => {})).agentOptions;
+  const enabled = (key: string) => getAgentSkills(agentId).find(s => s.skillName === key)?.enabled;
+  const result = await toggle(new NextRequest('http://localhost/api/agents/collision/skills', {
+    method: 'POST', body: JSON.stringify({ skillName: name, enabled: false }),
+  }), { params: Promise.resolve({ id: agentId }) });
+  assert.equal(result.status, 200);
+  assert.equal(enabled(name), false);
+
+  writeSkill(path.join(os.homedir(), '.zerone', 'skills', pkg), 'Cloud copy');
+  upsertCloudSkill(pkg, null, 'expert');
+  addAgentSkill(agentId, pkg, true);
+  const response = await menu(new NextRequest('http://localhost/api/skills?agent_id=collision'));
+  assert.equal(response.status, 200);
+  assert.equal(enabled(name), false);
+  assert.equal(enabled(pkg), true);
+  const settings = await resolveSkills({ agentId });
+  assert.equal(settings.find(s => s.name === name)?.enabled, false);
+  assert.equal(settings.find(s => s.name === pkg)?.enabled, true);
+  assert.match(await systemPrompt(await query()), /<description>Cloud copy<\/description>/);
+  assert.equal(enabled(name), false);
+  assert.equal(enabled(pkg), true);
+
+  const removed = await uninstall(new NextRequest('http://localhost/api/skills/' + pkg, {
+    method: 'DELETE',
+  }), { params: Promise.resolve({ name: pkg }) });
+  assert.equal(removed.status, 200);
+  assert.ok(fs.existsSync(path.join(local, 'SKILL.md')));
+  assert.doesNotMatch(await systemPrompt(await query()), /<name>shared-name<\/name>/);
+  assert.equal(enabled(name), false);
 });
