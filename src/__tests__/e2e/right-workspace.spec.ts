@@ -494,7 +494,7 @@ test.describe('Right workspace @workspace', () => {
     await bridge.dispose();
   });
 
-  test('background browser titles preserve manual scrolling through earlier tabs', async ({ page }) => {
+  test('background browser titles keep the active tab visible until the user scrolls away', async ({ page }) => {
     const bridge = await installBrowserMock(page);
     for (let i = 0; i < 8; i++) await createTab(page, 'Browser');
     const list = page.getByRole('tablist');
@@ -516,16 +516,48 @@ test.describe('Right workspace @workspace', () => {
         return { offset: element.scrollLeft, width: element.scrollWidth };
       });
     };
-    const initial = await updateTitle('First background page with a long title');
+    const longTitle = 'First background page with a long title';
+    const initial = await updateTitle(longTitle);
     expect(initial.offset).toBeGreaterThan(0);
     await expect(last).toBeInViewport({ ratio: 0.99 });
+
+    // Shrinking the strip clamps scrollLeft to the new right edge without user input.
+    const clamped = await updateTitle('Short');
+    expect(clamped.offset).toBeLessThan(initial.offset);
+    await updateTitle(longTitle);
+    await expect(last).toBeInViewport({ ratio: 0.99 });
+    await expect(last.getByRole('button', { name: /^Close / })).toBeInViewport({ ratio: 1 });
+
     await list.evaluate(element => { element.scrollLeft = 0; });
     await expect(first).toBeInViewport({ ratio: 0.99 });
     expect(await updateTitle('Updated background page with a long title')).toEqual({ ...initial, offset: 0 });
     const shorter = await updateTitle('Short');
     expect(shorter.width).toBeLessThan(initial.width);
     expect(shorter.offset).toBe(0);
+    expect((await updateTitle(longTitle)).offset).toBe(0);
     await expect(last).toHaveAttribute('aria-selected', 'true');
+    await expect(first).toBeInViewport({ ratio: 0.99 });
+
+    // Widen the workspace so that only the short title makes all tabs fit.
+    await page.setViewportSize({ width: 1800, height: 800 });
+    const targetWidth = Math.round((initial.width + shorter.width) / 2);
+    const delta = targetWidth - await list.evaluate(element => element.clientWidth);
+    const handle = page.getByRole('separator', { name: 'Resize workspace' }).locator('.cursor-col-resize');
+    const grip = await handle.boundingBox();
+    if (!grip) throw new Error('Missing workspace resize handle');
+    const x = grip.x + grip.width / 2;
+    const y = grip.y + grip.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - delta, y);
+    await page.mouse.up();
+    await expect.poll(() => list.evaluate(element => element.clientWidth)).toBe(targetWidth);
+    await expect(last).toBeInViewport({ ratio: 0.99 });
+    await list.evaluate(element => { element.scrollLeft = 0; });
+    await expect(first).toBeInViewport({ ratio: 0.99 });
+    await updateTitle('Short');
+    expect(await list.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+    expect((await updateTitle(longTitle)).offset).toBe(0);
     await expect(first).toBeInViewport({ ratio: 0.99 });
     await bridge.dispose();
   });

@@ -64,6 +64,7 @@ export function WorkspaceTabBar({
     ? isMac ? COLLAPSED_SIDEBAR_CONTROLS_WIDTH_MAC : COLLAPSED_SIDEBAR_CONTROLS_WIDTH
     : undefined;
   const tabRefs = useRef(new Map<string, HTMLDivElement>());
+  const tabViewportRef = useRef<HTMLDivElement>(null);
   const tabListRef = useRef<HTMLDivElement>(null);
   const [scrollState, setScrollState] = useState({ left: false, right: false });
   const focusAfterActivationRef = useRef(false);
@@ -83,23 +84,37 @@ export function WorkspaceTabBar({
 
   useLayoutEffect(() => {
     const element = tabListRef.current;
-    if (!element) return;
+    const viewport = tabViewportRef.current;
+    if (!element || !viewport) return;
     const active = activeTabId && tabRefs.current.get(activeTabId);
     let lastRevealOffset = element.scrollLeft;
+    let followActive = true;
+    const onScroll = () => {
+      // A shrinking title can clamp the offset, even all the way to zero.
+      // Preserve the user's previous intent across that automatic adjustment.
+      const maxOffset = Math.max(0, element.scrollWidth - element.clientWidth);
+      const expectedOffset = Math.min(lastRevealOffset, maxOffset);
+      if (Math.abs(element.scrollLeft - lastRevealOffset) <= 1) followActive = true;
+      else if (Math.abs(element.scrollLeft - expectedOffset) > 1) followActive = false;
+      updateScrollState();
+    };
     const observer = new ResizeObserver(entries => {
-      // If the user scrolled away, a background title resizing should only
-      // refresh the fade. Activation or resizing the list/active tab still reveals it.
-      const needsReveal = element.scrollLeft === lastRevealOffset
-        || entries.some(entry => entry.target === element || entry.target === active);
-      if (active && needsReveal) {
+      if (entries.some(entry => entry.target === viewport || entry.target === active)) followActive = true;
+      if (active && followActive) {
         revealTab(element, active);
         lastRevealOffset = element.scrollLeft;
       }
       updateScrollState();
     });
-    observer.observe(element);
+    // Only the outer viewport measures available space. The list itself can
+    // shrink to fit its titles when there is no overflow.
+    observer.observe(viewport);
     for (const tab of tabRefs.current.values()) observer.observe(tab);
-    return () => observer.disconnect();
+    element.addEventListener('scroll', onScroll);
+    return () => {
+      element.removeEventListener('scroll', onScroll);
+      observer.disconnect();
+    };
   }, [tabOrder, activeTabId, updateScrollState]);
 
   const tabMask = scrollState.left || scrollState.right
@@ -172,12 +187,11 @@ export function WorkspaceTabBar({
       className="flex h-11 min-w-0 shrink-0 items-center gap-1 border-b border-border/40 bg-sidebar/40 pl-1.5 pr-[var(--workspace-controls-width,2.5rem)] transition-[padding-left] duration-200 ease-out motion-reduce:transition-none"
       style={{ paddingLeft: collapsedControlsInset, WebkitAppRegion: 'drag' } as CSSProperties}
     >
-      <div className="flex min-w-0 flex-1 self-stretch items-center">
+      <div ref={tabViewportRef} className="flex min-w-0 flex-1 self-stretch items-center">
         <div
           ref={tabListRef}
           role="tablist"
           aria-label={t('workspace.title')}
-          onScroll={updateScrollState}
           className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
           style={{ maskImage: tabMask, WebkitMaskImage: tabMask, WebkitAppRegion: 'no-drag' } as CSSProperties}
         >
