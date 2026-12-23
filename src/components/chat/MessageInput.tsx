@@ -81,9 +81,6 @@ export function MessageInput(props: MessageInputProps) {
     currentProviderIdValue,
     modelOptions,
     currentModelOption,
-    globalDefaultModel,
-    globalDefaultProvider,
-    globalDefaultSelectionId,
     usage,
     cliBadge,
     removeCliBadge,
@@ -221,9 +218,6 @@ export function MessageInput(props: MessageInputProps) {
                     modelOptions={modelOptions}
                     onModelChange={props.onModelChange}
                     onProviderModelChange={props.onProviderModelChange}
-                    globalDefaultModel={globalDefaultModel}
-                    globalDefaultProvider={globalDefaultProvider}
-                    globalDefaultSelectionId={globalDefaultSelectionId}
                     selectedSelectionId={props.modelSelectionId}
                     cachedDisplayName={props.modelDisplayName}
                     onDisplayNameResolved={props.onModelDisplayNameResolved}
