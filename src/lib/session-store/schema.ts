@@ -134,6 +134,12 @@ export function installSessionStoreSchema(db: Database.Database): void {
     CREATE TABLE IF NOT EXISTS sdk_deleted_scopes (
       app_scope_id TEXT PRIMARY KEY, started_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS session_input_recovery (
+      app_session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+      generation_id TEXT NOT NULL, client_message_id TEXT NOT NULL,
+      content TEXT NOT NULL, has_attachments INTEGER NOT NULL, anchor_record_id TEXT,
+      PRIMARY KEY (app_session_id, generation_id)
+    );
     CREATE TABLE IF NOT EXISTS session_runtime_events (
       id TEXT PRIMARY KEY, app_session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
       generation_id TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('error','compact-failed')),

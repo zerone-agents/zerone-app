@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { subscribeLiveSession, setLiveForeground, disposeLiveRuntime, getLiveConnectionState } from '../../lib/live-stream/browser-runtime';
-import { getSessionSnapshot, getSessionStreamSummaries, subscribeSessionLifecycle, clearSessionStreamStore } from '../../lib/session-stream-store';
+import { subscribeLiveSession, setLiveForeground, disposeLiveRuntime, getLiveConnectionState, resetLiveSession } from '../../lib/live-stream/browser-runtime';
+import { getSessionSnapshot, getSessionStreamSummaries, subscribeSessionLifecycle, subscribeSessionReconciled, clearSessionStreamStore } from '../../lib/session-stream-store';
+import { acknowledgePendingUserMessages, addPendingUserMessage, clearAllSessionCache, getPendingUserMessages, getSessionCache, setSessionCache } from '../../lib/session-cache';
 import { encodeRuntimeEvent, encodeDeltaBatches } from '../../lib/live-stream/event-codec';
 
 class FakeSocket {
@@ -23,6 +24,13 @@ const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
 const originalSocket = Object.getOwnPropertyDescriptor(globalThis, 'WebSocket');
 const inventory = (sessionId: string) => ({ type: 'stream.generation-inventory', sessionId, inventoryRevision: 1,
   activeGeneration: { generationId: 'g', state: 'running', startedAt: 1, headSeq: null, persistedProof: null }, unreconciledGenerations: [] });
+const interrupted = { ...inventory('s'), inventoryRevision: 2,
+  activeGeneration: { ...inventory('s').activeGeneration, state: 'interrupted', interruptedAt: 2, recoveredInputId: 'temp-first' } };
+const original = { session_id: 's', id: 'temp-first', role: 'user' as const, content: 'same', created_at: '2026-01-01' };
+const history = { messages: [
+  { ...original, id: 'recovery:g', _recoveredInput: { clientMessageId: original.id } },
+  { ...original, id: 'event:failure', role: 'error' as const, content: 'response interrupted' },
+] };
 
 describe('live browser runtime', () => {
   beforeEach(() => {
@@ -31,7 +39,7 @@ describe('live browser runtime', () => {
     Object.defineProperty(globalThis, 'WebSocket', { configurable: true, value: FakeSocket });
   });
   afterEach(() => {
-    disposeLiveRuntime(); clearSessionStreamStore();
+    disposeLiveRuntime(); clearSessionStreamStore(); clearAllSessionCache();
     if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow); else Reflect.deleteProperty(globalThis, 'window');
     if (originalSocket) Object.defineProperty(globalThis, 'WebSocket', originalSocket); else Reflect.deleteProperty(globalThis, 'WebSocket');
   });
@@ -52,6 +60,114 @@ describe('live browser runtime', () => {
     setLiveForeground('background');
     assert.equal(getSessionSnapshot('background')?.streamingContent, 'background');
     assert.equal(getLiveConnectionState(), 'connected');
+  });
+
+  it('refreshes the interrupted input immediately without resending, duplicating the failure or acknowledging another identical send', async t => {
+    const requests: string[] = [];
+    t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+      requests.push(`${init.method ?? 'GET'} ${url.split('?')[0]}`);
+      return Response.json(url.includes('/messages?') ? history : { session: { id: 's', title: 'test' } });
+    });
+    addPendingUserMessage(original);
+    addPendingUserMessage({ ...original, id: 'temp-next' });
+    const observed: string[][] = [];
+    t.after(subscribeSessionReconciled(({ sessionId }) => {
+      observed.push(getSessionCache(sessionId)?.messages.map(message => message.id) ?? []);
+    }));
+    subscribeLiveSession('s', () => {}); setLiveForeground('s');
+    const [control, data] = FakeSocket.instances; control.open(); data.open();
+    control.receive(inventory('s'));
+    control.receive(interrupted);
+    control.receive(interrupted);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(observed, [['recovery:g', 'event:failure', 'temp-next']]);
+    assert.deepEqual(getPendingUserMessages('s').map(message => message.id), ['temp-next']);
+    setLiveForeground(null); setLiveForeground('s');
+    control.receive(interrupted);
+    assert.equal(getSessionSnapshot('s'), null);
+    assert.equal(getSessionStreamSummaries().get('s')?.active, false);
+    assert.deepEqual(requests, ['GET /api/chat/sessions/s/messages', 'GET /api/chat/sessions/s']);
+    assert.equal(control.sent.some(message => message.type === 'stream.reconciled'), false);
+  });
+
+  it('finishes the original session in the background after switching away during recovery', async t => {
+    t.mock.method(globalThis, 'fetch', async (url: string) =>
+      Response.json(url.includes('/messages?') ? history : { session: { id: 's' } }));
+    addPendingUserMessage(original);
+    const unsubscribe = subscribeLiveSession('s', () => {});
+    setLiveForeground('s');
+    const [control, data] = FakeSocket.instances; control.open(); data.open();
+    control.receive(inventory('s'));
+    control.receive(interrupted);
+    setLiveForeground(null);
+    unsubscribe();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(getSessionCache('s')?.messages.map(message => message.id), ['recovery:g', 'event:failure']);
+    assert.equal(getSessionSnapshot('s'), null);
+    assert.equal(control.readyState, 3);
+    assert.equal(data.readyState, 3);
+  });
+
+  it('stops the live stream on history failure, then retries the read on reconnect', async t => {
+    let offline = true;
+    t.mock.method(globalThis, 'fetch', async (url: string) => offline ? new Response(null, { status: 503 })
+      : Response.json(url.includes('/messages?') ? history : { session: { id: 's' } }));
+    addPendingUserMessage(original);
+    let phase: string | undefined;
+    subscribeLiveSession('s', message => { if (message.type === 'view') phase = message.snapshot.phase; });
+    setLiveForeground('s');
+    const [control, data] = FakeSocket.instances; control.open(); data.open();
+    control.receive(inventory('s'));
+    control.receive(interrupted);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(phase, 'error');
+    assert.equal(getSessionSnapshot('s')?.errorCode, 'chat.error.responseInterrupted');
+    assert.deepEqual(getPendingUserMessages('s'), [original]);
+    offline = false;
+    control.receive(interrupted);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(getSessionSnapshot('s'), null);
+    assert.deepEqual(getPendingUserMessages('s'), []);
+  });
+
+  it('clears the live error if navigation already recovered the input before the refresh returned', async t => {
+    const page = Promise.withResolvers<Response>();
+    t.mock.method(globalThis, 'fetch', () => page.promise);
+    addPendingUserMessage(original);
+    subscribeLiveSession('s', () => {}); setLiveForeground('s');
+    const [control, data] = FakeSocket.instances; control.open(); data.open();
+    control.receive(inventory('s'));
+    control.receive(interrupted);
+    const latest = { messages: [...history.messages, { ...original, id: 'another' }], hasMore: false, cachedAt: 0,
+      sessionInfo: { title: 'test', model: '', providerId: '', workspaceDirectory: '', workingDirectory: '',
+        permissionProfile: 'default' as const, agentId: '', isUserBound: false } };
+    setSessionCache('s', latest);
+    acknowledgePendingUserMessages('s', [original.id]);
+    page.resolve(Response.json(history));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(getSessionCache('s'), latest);
+    assert.equal(getSessionSnapshot('s'), null);
+  });
+
+  for (const change of ['rollback', 'new send'] as const) it(`ignores delayed interrupted history after ${change}`, async t => {
+    const page = Promise.withResolvers<Response>();
+    t.mock.method(globalThis, 'fetch', async (url: string) =>
+      url.includes('/messages?') ? page.promise : Response.json({ session: { id: 's' } }));
+    addPendingUserMessage(original);
+    let notifications = 0;
+    t.after(subscribeSessionReconciled(() => { notifications++; }));
+    subscribeLiveSession('s', () => {}); setLiveForeground('s');
+    const [control, data] = FakeSocket.instances; control.open(); data.open();
+    control.receive(inventory('s'));
+    control.receive(interrupted);
+    if (change === 'rollback') clearAllSessionCache();
+    else resetLiveSession('s', 3);
+    addPendingUserMessage({ ...original, id: 'temp-next' });
+    page.resolve(Response.json(history));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(getSessionCache('s'), undefined);
+    assert.ok(getPendingUserMessages('s').some(message => message.id === 'temp-next'));
+    assert.equal(notifications, 0);
   });
 
   it('updates sidebar/notification before control ACK while data has delivered no content', () => {

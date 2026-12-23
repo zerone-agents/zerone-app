@@ -109,6 +109,12 @@ export class LiveStreamSync {
         const identity = { sessionId: value.sessionId, generationId: descriptor.generationId };
         const key = keyOf(identity);
         let entry = this.entries.get(key);
+        // Local recovery comes from session history, not stream replay. Discard
+        // the document so foreground changes cannot replay a restart error.
+        if (descriptor.recoveredInputId) {
+          if (entry) this.remove(key, entry);
+          continue;
+        }
         if (!entry) {
           const epoch = crypto.randomUUID();
           entry = { document: new StreamDocument(identity, descriptor.startedAt), epoch,

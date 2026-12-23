@@ -1,8 +1,12 @@
 import type { SessionStreamSnapshot } from '@/types';
 import { LiveStreamSync } from './sync-client';
-import { reconcileGenerationCache } from './reconcile-cache';
-import { acceptSessionInventory, acceptSessionSignal, notifySessionSignal, notifySessionReconciled, setSessionLiveView } from '../session-stream-store';
-import type { StreamIdentity } from './protocol';
+import { reconcileGenerationCache, refreshInterruptedInput } from './reconcile-cache';
+import { getPendingUserMessages } from '../session-cache';
+import {
+  acceptSessionInventory, acceptSessionSignal, getSessionGenerationId, getSessionSequence, getSessionSnapshot,
+  notifySessionSignal, notifySessionReconciled, setSessionLiveView,
+} from '../session-stream-store';
+import type { StreamGenerationInventory, StreamIdentity } from './protocol';
 
 export type LiveSessionMessage = StreamIdentity & (
   { type: 'view'; snapshot: SessionStreamSnapshot; seq: number }
@@ -30,30 +34,66 @@ class BrowserRuntime {
   };
   private stopped = false;
   private hasConnected = false;
+  private recoveries = new Map<string, AbortController>();
   readonly sync = new LiveStreamSync({
     sendControl: message => this.send('control', message), sendData: message => this.send('data', message),
-    onInventory: inventory => acceptSessionInventory(inventory),
+    onInventory: inventory => this.acceptInventory(inventory),
     onSummary: signal => { acceptSessionSignal(signal); if (signal.action === 'terminal') this.emit({ ...signal, type: 'terminal' }); },
     onNotification: signal => notifySessionSignal(signal),
-    onView: (identity, snapshot, seq) => {
-      if (snapshot.startedAt < (minimumStarts.get(identity.sessionId) ?? 0)) return;
-      this.emit({ type: 'view', ...identity, snapshot, seq });
-      setSessionLiveView(identity, seq, snapshot);
-    },
+    onView: (identity, snapshot, seq) => this.publishView(identity, snapshot, seq),
     onEvents: (identity, events) => {
       for (const event of events) if (['mode_changed', 'task_update', 'status', 'assistant_uuid'].includes(event.type)) {
         this.emit({ type: 'event', ...identity, event: { ...event } });
       }
     },
     reconcile: reconcileGenerationCache,
-    onReconciled: identity => {
-      this.emit({ type: 'reconciled', ...identity });
-      notifySessionReconciled(identity);
-      this.releaseUnused(identity.sessionId);
-    },
+    onReconciled: identity => this.reconciled(identity),
     onProtocolError: () => this.connections.control.ws?.close(),
   });
 
+  private publishView(identity: StreamIdentity, snapshot: SessionStreamSnapshot, seq: number): void {
+    if (snapshot.startedAt < (minimumStarts.get(identity.sessionId) ?? 0)) return;
+    this.emit({ type: 'view', ...identity, snapshot, seq });
+    setSessionLiveView(identity, seq, snapshot);
+  }
+  cancelRecovery(sessionId: string): void {
+    this.recoveries.get(sessionId)?.abort();
+    this.recoveries.delete(sessionId);
+  }
+  private acceptInventory(inventory: StreamGenerationInventory): void {
+    const { sessionId, activeGeneration: generation } = inventory;
+    const current = getSessionGenerationId(sessionId);
+    if (current !== generation?.generationId) this.cancelRecovery(sessionId);
+    if (!generation?.recoveredInputId) return acceptSessionInventory(inventory);
+    if (generation.startedAt < (minimumStarts.get(sessionId) ?? 0) || this.recoveries.has(sessionId)) return;
+    const pending = getPendingUserMessages(sessionId).find(message => message.id === generation.recoveredInputId);
+    if (!pending && current !== generation.generationId) return;
+    const identity = { sessionId, generationId: generation.generationId };
+    acceptSessionInventory(inventory);
+    // Stop the original live view immediately, even if the history GET fails.
+    const snapshot = getSessionSnapshot(sessionId);
+    if (snapshot) this.publishView(identity, { ...snapshot, startedAt: generation.startedAt,
+      phase: 'error', completedAt: generation.interruptedAt!, statusText: undefined,
+      pendingPermission: null, permissionResolved: null, pendingQuestions: [],
+      errorCode: snapshot.errorCode ?? (snapshot.error ? null : 'chat.error.responseInterrupted') }, getSessionSequence(sessionId));
+    if (!pending) return this.reconciled(identity);
+    const abort = new AbortController();
+    this.recoveries.set(sessionId, abort);
+    void refreshInterruptedInput(identity, pending, abort.signal).then(updated => {
+      if (updated && !abort.signal.aborted) this.reconciled(identity);
+    }).catch(() => {
+      // Keep the failed view and pending input for the next inventory or history load.
+    }).finally(() => {
+      if (this.recoveries.get(sessionId) !== abort) return;
+      this.recoveries.delete(sessionId);
+      this.releaseUnused(sessionId);
+    });
+  }
+  private reconciled(identity: StreamIdentity): void {
+    this.emit({ type: 'reconciled', ...identity });
+    notifySessionReconciled(identity);
+    this.releaseUnused(identity.sessionId);
+  }
   private emit(message: LiveSessionMessage): void { for (const handler of [...(handlers.get(message.sessionId) ?? [])]) handler(message); }
   private send(role: Role, message: object): void {
     const ws = this.connections[role].ws;
@@ -121,13 +161,14 @@ class BrowserRuntime {
     }, delays[Math.min(connection.attempt++, delays.length - 1)]);
   }
   releaseUnused(sessionId: string): void {
-    if (handlers.has(sessionId) || this.sync.hasGenerations(sessionId)) return;
+    if (handlers.has(sessionId) || this.sync.hasGenerations(sessionId) || this.recoveries.has(sessionId)) return;
     tracked.delete(sessionId); minimumStarts.delete(sessionId);
     if (tracked.size) this.sync.setSessions([...tracked]);
     else { this.dispose(); if (runtime === this) runtime = null; }
   }
   dispose(): void {
     this.stopped = true; this.sync.dispose();
+    for (const sessionId of this.recoveries.keys()) this.cancelRecovery(sessionId);
     for (const connection of Object.values(this.connections)) {
       if (connection.retry) clearTimeout(connection.retry);
       if (connection.stable) clearTimeout(connection.stable);
@@ -152,6 +193,7 @@ export function subscribeLiveSession(sessionId: string, handler: Handler): () =>
 }
 export function refreshLiveSession(): void { runtime?.refresh(); }
 export function resetLiveSession(sessionId: string, minimumStartedAt?: number): void {
+  runtime?.cancelRecovery(sessionId);
   if (minimumStartedAt === undefined) minimumStarts.delete(sessionId); else minimumStarts.set(sessionId, minimumStartedAt);
 }
 export function setLiveForeground(sessionId: string | null): void { selected = sessionId; runtime?.foreground(); }

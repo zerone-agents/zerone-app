@@ -75,6 +75,7 @@ export interface UseMessageInputReturn {
   globalDefaultSelectionId: UseProviderModelsReturn['globalDefaultSelectionId'];
   usage: ContextUsageData;
   cliBadge: UseCommandBadgeReturn['cliBadge'];
+  setCliBadge: UseCommandBadgeReturn['setCliBadge'];
   removeCliBadge: UseCommandBadgeReturn['removeCliBadge'];
   currentModelValue: string;
   chatStatus: ChatStatus;
@@ -462,6 +463,7 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
     globalDefaultSelectionId,
     usage,
     cliBadge,
+    setCliBadge,
     removeCliBadge,
     currentModelValue,
     chatStatus,

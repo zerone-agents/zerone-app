@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef } from 'react';
+import { useCallback, useRef } from 'react';
 import { Lightning } from "@/components/ui/icon";
 import type { TranslationKey } from '@/i18n';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -22,7 +22,7 @@ import { EffortSelectorDropdown } from './EffortSelectorDropdown';
 import { PermissionSelectorDropdown } from './PermissionSelectorDropdown';
 import { ConversationSelectorSlot } from './ConversationSelectorSlot';
 import { ContextUsageIndicator } from './ContextUsageIndicator';
-import { FileAwareSubmitButton, AttachFileButton, FolderButton, FileTreeAttachmentBridge, RestoreFilesBridge, FileAttachmentsCapsules, SkillBadge, DirectoryCapsule } from './MessageInputParts';
+import { FileAwareSubmitButton, AttachFileButton, FolderButton, FileTreeAttachmentBridge, RestoreFilesBridge, FileAttachmentsCapsules, SkillBadge, DirectoryCapsule, type RestoreInput } from './MessageInputParts';
 import {
   Tooltip,
   TooltipContent,
@@ -40,6 +40,7 @@ import {
 } from '@/components/ui/alert-dialog';
 
 interface MessageInputProps extends UseMessageInputProps {
+  restoreInputRef?: React.Ref<RestoreInput>;
   onOpenFolder?: () => void;
   highlightFolder?: boolean;
   onFolderHighlightDismiss?: () => void;
@@ -86,6 +87,7 @@ export function MessageInput(props: MessageInputProps) {
     globalDefaultSelectionId,
     usage,
     cliBadge,
+    setCliBadge,
     removeCliBadge,
     currentModelValue,
     chatStatus,
@@ -94,6 +96,11 @@ export function MessageInput(props: MessageInputProps) {
     setSelectedEffort,
     supportedEfforts,
   } = useMessageInput(props);
+  const restoreInput = useCallback<RestoreInput>(({ text, skillName }) => {
+    setInputValue(text);
+    if (skillName) setCliBadge({ id: `skill-${skillName}`, name: skillName, type: 'skill' });
+    textareaRef.current?.focus();
+  }, [setInputValue, setCliBadge, textareaRef]);
   const compactConfirmRef = useRef<HTMLButtonElement>(null);
   const configurationReady = props.configurationReady !== false;
 
@@ -141,7 +148,11 @@ export function MessageInput(props: MessageInputProps) {
           >
             {/* Bridge: listens for file tree "+" button events */}
             <FileTreeAttachmentBridge />
-            <RestoreFilesBridge />
+            <RestoreFilesBridge
+              restoreInputRef={props.restoreInputRef}
+              hasDraft={!!(inputValue || cliBadge)}
+              onRestore={restoreInput}
+            />
             {/* Badge (Skill) */}
             {cliBadge && cliBadge.type === 'skill' && (
               <SkillBadge name={cliBadge.name} onRemove={removeCliBadge} />

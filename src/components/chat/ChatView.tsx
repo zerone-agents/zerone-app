@@ -7,6 +7,7 @@ import { motion, useReducedMotion } from 'motion/react';
 import type { Message, MessagesResponse, SessionStreamSnapshot } from '@/types';
 import { MessageList } from './MessageList';
 import { MessageInput } from './MessageInput';
+import type { RestoreInput } from './MessageInputParts';
 import { FolderPicker } from './FolderPicker';
 import { PermissionPrompt } from './PermissionPrompt';
 import { UserQuestionPanel } from './UserQuestionPanel';
@@ -63,7 +64,9 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
   const reduceMotion = useReducedMotion();
   const { setStreamingSessionId, workingDirectory, setWorkingDirectory, setPendingApprovalSessionId, setIsUserBound: setPanelIsUserBound } = usePanel();
   const [localIsUserBound, setLocalIsUserBound] = useState(isUserBound);
-  const { draft, clearDraft, updateDraft } = useDraft({ sessionId });
+  const { draft, clearDraft, updateDraft, isLoading: loadingDraft } = useDraft({ sessionId });
+  const restoreInputRef = useRef<RestoreInput>(null);
+  const restoreInput = useCallback<RestoreInput>(input => restoreInputRef.current?.(input), []);
   const { t } = useTranslation();
   const { isElectron, openNativePicker } = useNativeFolderPicker();
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
@@ -536,6 +539,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
           onLoadMore={loadEarlierMessages}
           sessionId={sessionId}
           onRollback={handleRollback}
+          onRestoreInput={ready && !loadingDraft ? restoreInput : undefined}
           streamSnapshot={streamSnapshot}
           searchMatchIds={new Set(sessionSearchMatches.map((match) => match.messageId))}
           activeSearchMessageId={sessionSearchMatches[sessionSearchIndex]?.messageId ?? null}
@@ -566,6 +570,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
 
       <MessageInput
         key={sessionId}
+        restoreInputRef={restoreInputRef}
         onSend={sendMessage}
         onStop={stopStreaming}
         disabled={!ready}

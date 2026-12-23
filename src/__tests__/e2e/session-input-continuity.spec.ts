@@ -25,8 +25,8 @@ test.beforeAll(async () => {
     platform: 'browser', format: 'iife', jsx: 'automatic', write: false,
     define: { 'process.env.NODE_ENV': '"production"', 'process.env': '{}' }, loader: { '.css': 'empty' },
     plugins: [{ name: 'isolate-session-input-shell', setup(builder) {
-      // Keep the real page, ChatView, MessageInput and their lifecycle/state hooks.
-      builder.onResolve({ filter: /^(?:next\/navigation|@\/components\/(?:chat\/(?:SessionTodoPanel|SessionGitPanel|LegacyArchivePanel)|project\/FileTree|layout\/panels\/PreviewPanel)|\.\/(?:MessageList|FolderPicker|PermissionPrompt|UserQuestionPanel|SessionTodoCapsule)|.*live-stream\/browser-runtime|@\/lib\/runtime-websocket-client)$/ }, args => ({ path: args.path, namespace: 'input-shell' }));
+      // Keep the real page, ChatView, MessageList, MessageInput and their lifecycle/state hooks.
+      builder.onResolve({ filter: /^(?:next\/navigation|@\/components\/(?:chat\/(?:SessionTodoPanel|SessionGitPanel|LegacyArchivePanel)|project\/FileTree|layout\/panels\/PreviewPanel)|\.\/(?:FolderPicker|PermissionPrompt|UserQuestionPanel|SessionTodoCapsule)|.*live-stream\/browser-runtime|@\/lib\/runtime-websocket-client)$/ }, args => ({ path: args.path, namespace: 'input-shell' }));
       builder.onLoad({ filter: /.*/, namespace: 'input-shell' }, () => ({ contents: `
         const params = new URLSearchParams(window.location.search);
         const router = { push() {}, replace(href) {
@@ -43,9 +43,6 @@ test.beforeAll(async () => {
         export const LegacyArchivePanel = ({ renderHeader }) => renderHeader(null); export const FolderPicker = () => null;
         export const PermissionPrompt = () => null; export const UserQuestionPanel = () => null;
         export const SessionTodoCapsule = () => null;
-        export const MessageList = ({ sessionId, messages }) => <div data-testid={'messages-' + sessionId}>
-          {messages.map(message => <div key={message.id} id={'msg-' + message.id}>{message.content}</div>)}
-        </div>;
         export const resetLiveSession = () => {}; export const refreshLiveSession = () => {};
         export const subscribeLiveSession = () => () => {}; export const setLiveForeground = () => {};
         export const getRuntimeWebSocketConnectionState = () => 'connected';
@@ -72,10 +69,12 @@ async function setup(page: Page, options: {
   newChat?: boolean;
   blockNewChatConfig?: boolean;
   installClock?: boolean;
+  recoveredInput?: string;
+  hasAttachments?: boolean;
 } = {}) {
   const pageErrors: string[] = [];
   page.on('pageerror', error => pageErrors.push(error.message));
-  const sends: Array<{ session_id: string; provider_id: string; content: string }> = [];
+  const sends: Array<{ session_id: string; provider_id: string; content: string; clientMessageId: string }> = [];
   const renames: Array<{ sessionId: string; title: string }> = [];
   const historyFailures = new Set<string>();
   const metadataFailures = new Set<string>();
@@ -102,7 +101,7 @@ async function setup(page: Page, options: {
       await route.fulfill({ json: { groups: newChatProviderGroups } }); return;
     }
     if (parsed.pathname === '/api/draft' && route.request().method() === 'GET') {
-      await route.fulfill({ json: { draft: `Draft ${parsed.searchParams.get('sessionId')}` } }); return;
+      await route.fulfill({ json: { draft: options.recoveredInput ? '' : `Draft ${parsed.searchParams.get('sessionId')}` } }); return;
     }
     const match = parsed.pathname.match(/^\/api\/chat\/sessions\/([AB])(\/messages)?$/);
     if (match) {
@@ -124,7 +123,14 @@ async function setup(page: Page, options: {
       }
       if (id === blockedSession) { historyRequested = true; await gate; }
       if (historyFailures.has(id)) { await route.fulfill({ status: 503, json: { error: 'temporarily unavailable' } }); return; }
-      await route.fulfill({ json: { messages: [], hasMore: false } }); return;
+      const messages = options.recoveredInput && id === 'A' ? [
+        { id: 'recovery:1', role: 'user', content: options.recoveredInput,
+          _recoveredInput: { clientMessageId: 'temp-1', hasAttachments: options.hasAttachments } },
+        { id: 'error-1', role: 'error', content: 'Stream interrupted' },
+        { id: 'next', role: 'user', content: '继续' },
+        { id: 'answer', role: 'assistant', content: '已完成' },
+      ].map((message, i) => ({ ...message, session_id: id, created_at: `2026-01-01T09:00:0${i}.000Z` })) : [];
+      await route.fulfill({ json: { messages, hasMore: false } }); return;
     }
     await route.fulfill({ json: {} });
   });
@@ -150,6 +156,93 @@ async function setup(page: Page, options: {
     renames,
   };
 }
+
+async function setupRecovery(page: Page, withFile = false) {
+  const file = { id: 'f', type: 'text/plain', name: 'sample.txt', size: 5, filePath: '/repo/sample.txt' };
+  const blocks = withFile
+    ? [{ type: 'skill', name: 'proofread' }, { type: 'text', text: `<!--files:${JSON.stringify([file])}-->原始指令` }]
+    : [{ type: 'text', text: '原始指令' }];
+  const { sends } = await setup(page, { recoveredInput: JSON.stringify(blocks), hasAttachments: withFile || undefined });
+  const input = page.locator('[data-chat-composer] textarea');
+  await expect(input).toBeEnabled();
+  return { sends, input, restore: page.getByRole('button', { name: 'Restore to input' }) };
+}
+
+test('interrupted input stays in its session; restoring it does not send until confirmed', async ({ page }) => {
+  const { sends, input, restore } = await setupRecovery(page);
+  await expect(page.getByText('原始指令', { exact: true })).toHaveCount(1);
+  await expect(page.getByText('Kept locally, not saved to the conversation.')).toBeVisible();
+  await expect(page.getByText('Stream interrupted')).toBeVisible();
+  await expect(page.getByTitle('Rollback to here')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Open B', exact: true }).click();
+  await expect(restore).toHaveCount(0);
+  await page.getByRole('button', { name: 'Open A', exact: true }).click();
+  await expect(input).toBeEnabled();
+  await expect(page.locator('[id^="msg-"]')).toHaveText([/原始指令/, /Stream interrupted/, /继续/, /已完成/]);
+  await restore.click();
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue('原始指令');
+  expect(sends).toEqual([]);
+  await input.press('Enter');
+  await expect.poll(() => sends).toMatchObject([{
+    session_id: 'A', content: '原始指令', clientMessageId: expect.stringMatching(/^temp-[a-f0-9-]{36}$/),
+  }]);
+});
+
+test('restoring never replaces draft text or inserts a second copy', async ({ page }) => {
+  const { sends, input, restore } = await setupRecovery(page);
+  await input.fill('已编辑的草稿');
+  await restore.click();
+  await expect(input).toHaveValue('已编辑的草稿');
+  await expect(page.getByText('Send or clear your current draft before restoring this message.')).toBeVisible();
+  await input.fill('');
+  await restore.dblclick();
+  await expect(input).toHaveValue('原始指令');
+  expect(sends).toEqual([]);
+});
+
+test('restore brings back the skill and attachment once without submitting', async ({ page }) => {
+  const { sends, input, restore } = await setupRecovery(page, true);
+  const composer = page.locator('[data-chat-composer]');
+  await restore.dblclick();
+  await expect(input).toHaveValue('原始指令');
+  await expect(composer.getByText('Skill: proofread')).toHaveCount(1);
+  await expect(composer.getByText('sample.txt')).toHaveCount(1);
+  expect(sends).toEqual([]);
+  await input.press('Enter');
+  await expect.poll(() => sends).toMatchObject([{
+    session_id: 'A', content: '原始指令', files: [{ name: 'sample.txt' }], userPromptAppend: expect.stringContaining('proofread'),
+  }]);
+});
+
+test('a typed file marker is restored as text and never read as an attachment', async ({ page }) => {
+  const text = '<!--files:[{"name":"example.txt","type":"text/plain","filePath":"/repo/example.txt"}]-->说明这个格式';
+  const fileReads: string[] = [];
+  page.on('request', request => { if (request.url().includes('/api/files/')) fileReads.push(request.url()); });
+  await setup(page, { recoveredInput: JSON.stringify([{ type: 'text', text }]) });
+  await page.getByRole('button', { name: 'Restore to input' }).click();
+  await expect(page.locator('[data-chat-composer] textarea')).toHaveValue(text);
+  expect(fileReads).toEqual([]);
+});
+
+test('a late attachment read cannot overwrite a new draft', async ({ page }) => {
+  const { sends, input, restore } = await setupRecovery(page, true);
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/files/raw?*', async route => {
+    await gate;
+    await route.fulfill({ contentType: 'text/plain', body: 'hello' });
+  });
+  const reading = page.waitForRequest('**/api/files/raw?*');
+  await restore.click();
+  await reading;
+  await input.fill('新的草稿');
+  release();
+  await expect(page.getByText('Send or clear your current draft before restoring this message.')).toBeVisible();
+  await expect(input).toHaveValue('新的草稿');
+  await expect(page.locator('[data-chat-composer]').getByText('sample.txt')).toHaveCount(0);
+  expect(sends).toEqual([]);
+});
 
 test('switching sessions focuses the composer input after history becomes ready', async ({ page }) => {
   const controls = await setup(page);
@@ -246,7 +339,7 @@ test('message deep link waits for history readiness before loading and consuming
   controls.release();
   await expect(composer).toBeEnabled();
   await expect.poll(() => controls.aroundRequests).toEqual(['old']);
-  await expect(page.locator('#msg-old')).toHaveText('Located old message');
+  await expect(page.locator('#msg-old').getByText('Located old message', { exact: true })).toBeVisible();
   await expect.poll(() => new URL(page.url()).searchParams.has('message')).toBe(false);
   expect(await page.evaluate(() => Reflect.get(window, 'fixtureReplacements'))).toEqual(['/chat/A']);
   expect(controls.pageErrors).toEqual([]);

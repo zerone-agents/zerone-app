@@ -13,6 +13,7 @@ import {
   ConversationScrollButton,
 } from '@/components/ai-elements/conversation';
 import { MessageItem } from './MessageItem';
+import type { RestoreInput } from './MessageInputParts';
 import { ChatErrorMessage } from './ChatErrorMessage';
 import { getStreamErrorContent } from '@/lib/stream-error-content';
 import { StreamingMessage } from './StreamingMessage';
@@ -83,6 +84,7 @@ interface MessageListProps {
   onLoadMore?: () => void;
   sessionId?: string;
   onRollback: (promptToRestore?: string | null) => void;
+  onRestoreInput?: RestoreInput;
   streamSnapshot?: SessionStreamSnapshot | null;
   searchMatchIds?: Set<string>;
   activeSearchMessageId?: string | null;
@@ -148,6 +150,7 @@ export function MessageList({
   onLoadMore,
   sessionId,
   onRollback,
+  onRestoreInput,
   streamSnapshot,
   searchMatchIds,
   activeSearchMessageId,
@@ -241,13 +244,14 @@ export function MessageList({
             message={message}
             sessionId={sessionId}
             onRollback={onRollback}
+            onRestoreInput={isStreaming ? undefined : onRestoreInput}
             canRollback={canRollbackMessage(message, isStreaming)}
           />
         </MeasuredWindow>
       );
     });
   },
-    [messages, isStreaming, feedbackMap, sessionId, onRollback, searchMatchIds, activeSearchMessageId, searchQuery, workProcessBlocksEnabled],
+    [messages, isStreaming, feedbackMap, sessionId, onRollback, onRestoreInput, searchMatchIds, activeSearchMessageId, searchQuery, workProcessBlocksEnabled],
   );
 
   const handleLoadMore = () => {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useCallback, useLayoutEffect, useRef } from 'react';
+import { useEffect, useCallback, useImperativeHandle, useLayoutEffect, useRef } from 'react';
 import { ArrowUp, Plus, X, Stop, Lightning, FolderOpen, Lock } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -20,6 +20,10 @@ import { isSubmitEnabled } from '@/lib/message-input-logic';
 import { usePanel } from '@/hooks/usePanel';
 import { attachSecureFileOrMention, readSecureSessionAttachment } from '@/lib/secure-attachment-url';
 import { showToast } from '@/hooks/useToast';
+import type { FileAttachment } from '@/types';
+
+type RestorableInput = { text: string; files: FileAttachment[]; skillName: string | null };
+export type RestoreInput = (input: RestorableInput) => void;
 
 const UNIFIED_PREVIEW = process.env.NEXT_PUBLIC_UNIFIED_PREVIEW === '1';
 
@@ -193,12 +197,19 @@ export function FileTreeAttachmentBridge() {
   return null;
 }
 
-export function RestoreFilesBridge() {
+export function RestoreFilesBridge({ restoreInputRef, hasDraft, onRestore }: {
+  restoreInputRef?: React.Ref<RestoreInput>;
+  hasDraft: boolean;
+  onRestore: RestoreInput;
+}) {
   const attachments = usePromptInputAttachments();
   const { sessionId } = usePanel();
   const { t } = useTranslation();
   const sessionGeneration = useRef(0);
   const sessionAbort = useRef<AbortController | null>(null);
+  const restoring = useRef(false);
+  const draftVersion = useRef(0);
+  useLayoutEffect(() => { draftVersion.current++; }, [hasDraft, attachments.files.length]);
   useLayoutEffect(() => {
     const generation = sessionGeneration;
     generation.current++;
@@ -207,40 +218,61 @@ export function RestoreFilesBridge() {
     return () => { controller.abort(); generation.current++; };
   }, [sessionId]);
 
+  const restoreFiles = useCallback(async (files: FileAttachment[], input?: RestorableInput) => {
+    const generation = sessionGeneration.current;
+    const isCurrent = () => generation === sessionGeneration.current;
+    const signal = sessionAbort.current?.signal;
+    const version = draftVersion.current;
+    const loaded: { file: File; path: string }[] = [];
+    for (const { filePath, name, type } of files) {
+      if (!isCurrent()) return;
+      if (!filePath) continue;
+      try {
+        let blob: Blob | undefined;
+        if (UNIFIED_PREVIEW) {
+          blob = await readSecureSessionAttachment(sessionId, filePath, isCurrent, undefined, signal);
+        } else {
+          const res = await fetch(`/api/files/raw?${new URLSearchParams({ path: filePath })}`, { signal });
+          if (res.ok) blob = await res.blob();
+        }
+        if (blob) loaded.push({ file: new File([blob], name, { type: type || blob.type || 'application/octet-stream' }), path: filePath });
+      } catch { /* Report missing files together below. */ }
+    }
+    if (!isCurrent()) return;
+    // Apply the whole draft at once. A late attachment read must not change
+    // another draft or allow Enter to send the text without its attachments.
+    if (input && version !== draftVersion.current) {
+      showToast({ type: 'info', message: t('message.restoreDraftConflict') });
+      return;
+    }
+    if (input) onRestore(input);
+    for (const { file, path } of loaded) attachments.add([file], path);
+    if (loaded.length < files.length) {
+      showToast({
+        type: 'warning', message: t('messageInput.restoreFilesUnavailable'),
+        action: { label: t('messageInput.restoreFilesSelect'), onClick: () => { if (isCurrent()) attachments.openFileDialog(); } },
+      });
+    }
+  }, [attachments, sessionId, t, onRestore]);
+
+  useImperativeHandle(restoreInputRef, () => input => {
+    if (restoring.current) return;
+    if (hasDraft || attachments.files.length) {
+      showToast({ type: 'info', message: t('message.restoreDraftConflict') });
+      return;
+    }
+    restoring.current = true;
+    void restoreFiles(input.files, input).finally(() => { restoring.current = false; });
+  }, [hasDraft, attachments.files.length, restoreFiles, t]);
+
   useEffect(() => {
-    const handler = async (e: Event) => {
-      const files = (e as CustomEvent<Array<{ id: string; name: string; type: string; size: number; filePath?: string }>>).detail;
-      if (!files || files.length === 0) return;
-      const generation = sessionGeneration.current;
-      let unavailable = false;
-      for (const f of files) {
-        if (sessionGeneration.current !== generation) return;
-        if (!f.filePath) { unavailable = true; continue; }
-        try {
-          if (UNIFIED_PREVIEW) {
-            const file = await readSecureSessionAttachment(sessionId, f.filePath, () => sessionGeneration.current === generation, undefined, sessionAbort.current?.signal);
-            if (sessionGeneration.current !== generation) return;
-            if (!file) { unavailable = true; continue; }
-            attachments.add([new File([file], f.name, { type: f.type || file.type })], f.filePath);
-            continue;
-          }
-          const params = new URLSearchParams({ path: f.filePath });
-          const res = await fetch(`/api/files/raw?${params}`);
-          if (sessionGeneration.current !== generation) return;
-          if (!res.ok) continue;
-          const blob = await res.blob();
-          if (sessionGeneration.current !== generation) return;
-          const file = new File([blob], f.name, { type: f.type || 'application/octet-stream' });
-          attachments.add([file], f.filePath);
-        } catch { unavailable = true; }
-      }
-      if (UNIFIED_PREVIEW && unavailable && sessionGeneration.current === generation) {
-        showToast({ type: 'warning', message: t('messageInput.restoreFilesUnavailable'), action: { label: t('messageInput.restoreFilesSelect'), onClick: () => { if (sessionGeneration.current === generation) attachments.openFileDialog(); } } });
-      }
+    const handler = (e: Event) => {
+      const files = (e as CustomEvent<FileAttachment[]>).detail;
+      if (files?.length) void restoreFiles(files);
     };
     window.addEventListener('restore-files', handler);
     return () => window.removeEventListener('restore-files', handler);
-  }, [attachments, sessionId, t]);
+  }, [restoreFiles]);
 
   return null;
 }

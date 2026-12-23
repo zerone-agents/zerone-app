@@ -278,6 +278,7 @@ async function startBackendStream(stream: ActiveStream, params: StartStreamParam
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         session_id: params.sessionId,
+        clientMessageId: params.clientMessageId,
         content: effectiveContent,
         mode: params.mode,
         model: params.model,

@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { CaretDown, CaretUp } from "@/components/ui/icon";
 import { useTranslation } from "@/hooks/useTranslation";
 import { FileAttachmentDisplay } from './FileAttachmentDisplay';
-import { SkillCard } from './MessageInputParts';
+import { SkillCard, type RestoreInput } from './MessageInputParts';
 import { parseContentBlocks, parseMessageFiles } from './message-parsers';
 import { CopyButton, RollbackButton } from './message-actions';
 import { parseDBDate } from '@/lib/utils';
@@ -21,11 +21,12 @@ interface MessageItemProps {
   sessionId?: string;
   onRollback?: (promptToRestore?: string | null) => void;
   canRollback?: boolean;
+  onRestoreInput?: RestoreInput;
 }
 
 const COLLAPSE_HEIGHT = 300;
 
-export const MessageItem = memo(function MessageItem({ message, sessionId, onRollback, canRollback }: MessageItemProps) {
+export const MessageItem = memo(function MessageItem({ message, sessionId, onRollback, canRollback, onRestoreInput }: MessageItemProps) {
   const { t } = useTranslation();
   const isUser = message.role === 'user';
   const isError = message.role === 'error';
@@ -40,9 +41,11 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
     if (!isUser) return null;
     const textBlock = blocks.find(b => b.type === 'text');
     if (!textBlock) return null;
-    const { files, text } = parseMessageFiles(textBlock.content);
-    return { files, text };
-  }, [blocks, isUser]);
+    // A typed <!--files:...--> is not permission to load a local file.
+    return message._recoveredInput && !message._recoveredInput.hasAttachments
+      ? { files: [], text: textBlock.content }
+      : parseMessageFiles(textBlock.content);
+  }, [blocks, isUser, message._recoveredInput]);
 
   const skillName = useMemo(() => {
     if (!isUser) return null;
@@ -127,11 +130,21 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
 
         </MessageContent>
 
+      {isUser && message._recoveredInput && (
+        <div className="flex flex-wrap items-center justify-end gap-x-2 text-xs text-muted-foreground">
+          <span>{t('message.keptLocally')}</span>
+          <Button type="button" variant="link" size="xs" className="h-auto cursor-pointer p-0 text-xs"
+            disabled={!onRestoreInput || !userTextBlock}
+            onClick={() => userTextBlock && onRestoreInput?.({ ...userTextBlock, skillName })}>
+            {t('message.restoreToInput')}
+          </Button>
+        </div>
+      )}
       <div className={`flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity duration-200 ${isUser ? 'justify-end' : ''}`}>
         {isUser && timestamp && (
           <span className="p-1.5 text-xs text-muted-foreground">{timestamp}</span>
         )}
-        {isUser && canRollback && sessionId && onRollback && message.sources?.[0] && (
+        {isUser && !message._recoveredInput && canRollback && sessionId && onRollback && message.sources?.[0] && (
           <RollbackButton
             sessionId={sessionId}
             source={message.sources[0]}

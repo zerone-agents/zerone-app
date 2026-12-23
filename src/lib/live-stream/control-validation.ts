@@ -9,6 +9,7 @@ export function isPersistedProof(value: unknown): value is PersistedProof {
 }
 function descriptor(value: unknown): value is GenerationDescriptor {
   if (!isRecord(value) || !id(value.generationId) || !seq(value.startedAt)) return false;
+  if (value.recoveredInputId !== undefined && (value.state !== 'interrupted' || !id(value.recoveredInputId))) return false;
   if (value.state === 'running') return value.headSeq === null && value.persistedProof === null && value.interruptedAt === undefined;
   if (value.state === 'interrupted') return (value.headSeq === null || seq(value.headSeq))
     && value.persistedProof === null && seq(value.interruptedAt);
@@ -41,7 +42,8 @@ export function isStreamSignal(value: unknown): value is StreamSignal {
 /** Ignore property insertion order and unused fields when comparing equal revisions. */
 export function inventoryFingerprint(inventory: StreamGenerationInventory): string {
   const normalize = (value: GenerationDescriptor | null) => value && [value.generationId, value.state, value.startedAt, value.headSeq,
-    value.persistedProof?.commitToken ?? null, value.persistedProof?.committedThroughSeq ?? null, value.interruptedAt ?? null];
+    value.persistedProof?.commitToken ?? null, value.persistedProof?.committedThroughSeq ?? null, value.interruptedAt ?? null,
+    value.recoveredInputId ?? null];
   return JSON.stringify([normalize(inventory.activeGeneration), [...inventory.unreconciledGenerations]
     .sort((a, b) => a.generationId.localeCompare(b.generationId)).map(normalize)]);
 }

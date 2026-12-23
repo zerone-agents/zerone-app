@@ -86,7 +86,7 @@ export function useChatSendMessage({
       }
 
       const userMessage: Message = {
-        id: 'temp-' + Date.now(),
+        id: 'temp-' + crypto.randomUUID(),
         session_id: sessionId,
         role: 'user',
         content: blocksJson,
@@ -109,6 +109,7 @@ export function useChatSendMessage({
 
       const started = await startStream({
         sessionId,
+        clientMessageId: userMessage.id,
         content,
         mode,
         model: currentModel,

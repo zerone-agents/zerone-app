@@ -138,6 +138,18 @@ function createStore(db:Database.Database,options:SQLiteStoreOptions,forkAttempt
         if(p.kind==='save-todos') db.prepare('UPDATE sdk_sessions SET todos_json=?,todos_updated_at=?,updated_at=? WHERE session_id=?').run(JSON.stringify(p.payload.todos),now,now,sid);
         else if(p.kind!=='register'){
           applyChangeSetSQL(db,sid,p.payload,now);
+          // The transcript may commit even if a later operation or the final
+          // handoff fails. Retire the local copy in this same transaction.
+          if (sid === ownership.rootSessionId && 'newRecords' in p.payload &&
+              p.payload.newRecords.some(({ kind, message }) => kind !== 'summary' && message.role === 'user' &&
+                !(Array.isArray(message.content) && message.content.length && message.content.every(b => b.type === 'tool_result')))) {
+            const send = db.prepare(`SELECT i.app_session_id, i.generation_id FROM sdk_operation_journal j
+              JOIN session_input_recovery i USING (app_session_id, generation_id)
+              WHERE j.session_id=? AND j.operation_id=?`).get(sid, p.operationId) as
+              { app_session_id: string; generation_id: string } | undefined;
+            if (send) db.prepare('DELETE FROM session_input_recovery WHERE app_session_id=? AND generation_id=?')
+              .run(send.app_session_id, send.generation_id);
+          }
           receipt.revision=readSessionRow(db,sid)!.transcript_revision!;
         }
       }

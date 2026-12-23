@@ -6,9 +6,9 @@ import { STREAM_IDLE_TIMEOUT_MS, GC_DELAY_MS } from './stream-registry/types';
 import { StreamReplayLog, type ReplaySlice } from './stream-registry/replay-log';
 import { markBlocksComplete } from './stream-session-manager/stream-blocks';
 import { assembleFinalContent } from './stream-session-manager/final-content';
-import type { StreamGenerationStore } from './db/stream-generations';
+import type { StreamGenerationStore, ChatInput } from './db/stream-generations';
 import { RegistrySignals } from './live-stream/registry-signals';
-import type { StreamSignal } from './live-stream/protocol';
+import type { StreamGenerationInventory, StreamSignal } from './live-stream/protocol';
 import { encodeRuntimeEvent } from './live-stream/event-codec';
 
 const GLOBAL_KEY = '__streamRegistry__' as const;
@@ -72,7 +72,7 @@ export class StreamRegistry {
   register(
     sessionId: string,
     createStream: (abortController: AbortController, generationId: string) => ReadableStream<AgentRuntimeEvent>,
-    opts: { sdkSessionId: string; lifecycle?: StreamGenerationStore },
+    opts: { sdkSessionId: string; lifecycle?: StreamGenerationStore; input?: ChatInput },
   ): { collectorStream: ReadableStream<AgentRuntimeEvent>; generation: StreamGenerationHandle } {
     if (this.states.get(sessionId)?.snapshot.phase === 'active') {
       this.interrupt(sessionId);
@@ -113,7 +113,7 @@ export class StreamRegistry {
       eventLog: [],
       runtimeListeners: new Set(),
     };
-    opts.lifecycle?.registerStreamGeneration(sessionId, generationId, state.startedAt);
+    opts.lifecycle?.registerStreamGeneration(sessionId, generationId, state.startedAt, opts.input);
     this.states.set(sessionId, state);
     let generations = this.generations.get(sessionId);
     if (!generations) this.generations.set(sessionId, generations = new Map());
@@ -139,6 +139,7 @@ export class StreamRegistry {
       try {
         sourceStream = createStream(abortController, generationId);
       } catch (error) {
+        if (opts.input) opts.lifecycle?.discardRejectedInput(sessionId, generationId);
         this.complete(state, { phase: 'error', error: error instanceof Error ? error.message : String(error), errorCode: 'streamError.general' });
         throw error;
       }
@@ -535,7 +536,13 @@ export class StreamRegistry {
     if (this.findState(completedState.sessionId, completedState.generationId) !== completedState) return;
     if (completedState.lifecycle) {
       const lifecycle = completedState.lifecycle;
-      const releaseReconciled = () => {
+      const releaseReconciled = (inventory?: StreamGenerationInventory) => {
+        // The client loads the local recovery from history, never via replay or ACK.
+        if (inventory && [inventory.activeGeneration, ...inventory.unreconciledGenerations]
+          .some(item => item?.generationId === completedState.generationId && item.recoveredInputId)) {
+          this.remove(completedState.sessionId, completedState.generationId);
+          return;
+        }
         const persisted = lifecycle.readPersistedGeneration(completedState.sessionId, completedState.generationId);
         if (persisted?.reconciledAt != null) this.remove(completedState.sessionId, completedState.generationId);
       };

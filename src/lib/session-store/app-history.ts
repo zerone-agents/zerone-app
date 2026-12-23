@@ -7,7 +7,8 @@ import { indexHistoryPage } from './history-page-index';
 import { prepareAppSessionAccess } from './first-access';
 import { assertSessionStoreReady } from './cutover';
 import { readAnnotation, type MessageAnnotation } from './annotations';
-import { readSessionEvents, readSessionEventEntries } from './events';
+import { readSessionEventEntries } from './events';
+import { historyEventOrder, readRecoveredInputs } from './input-recovery';
 import { StreamGenerationStore } from '../db/stream-generations';
 import { requireRecord } from './reads';
 import type { MessageIdentity } from './types';
@@ -61,14 +62,16 @@ export function projectRecordSnapshot(appId:string,sid:string,bid:string,records
   });
 }
 
-export async function readAppHistory(db:Database.Database,appId:string,options:{limit?:number;cursor?:string;around?:string}={}) {
+type HistoryOptions = { limit?: number; cursor?: string; around?: string; includeRecoveredInputs?: boolean };
+
+export async function readAppHistory(db:Database.Database,appId:string,options:HistoryOptions={}) {
   assertSessionStoreReady(db);
   await prepareAppSessionAccess(db, appId);
   return readAppHistorySnapshot(db, appId, options);
 }
 
 /** Synchronous read seam: callers must complete session admission first. */
-export function readAppHistorySnapshot(db:Database.Database,appId:string,options:{limit?:number;cursor?:string;around?:string}={}) {
+export function readAppHistorySnapshot(db:Database.Database,appId:string,options:HistoryOptions={}) {
   // One read transaction binds revision, grouping, annotations and bodies to
   // the same SQLite snapshot, including writes from another app process.
   return db.transaction(()=>{
@@ -76,14 +79,20 @@ export function readAppHistorySnapshot(db:Database.Database,appId:string,options
       LEFT JOIN sdk_sessions s ON s.session_id=c.sdk_session_id AND s.app_scope_id=c.id AND s.deleted_at IS NULL
       WHERE c.id=?`).get(appId) as {session_id:string|null;current_branch_id:string|null;transcript_revision:number|null}|undefined;
     const sid=state?.session_id,bid=state?.current_branch_id;
-    if(!sid||!bid) return {messages:readSessionEvents(db,appId),hasMore:false};
-    const revision=state.transcript_revision;
-    const {groups,timestamps,inlineSummaryIds,branchRecords}=indexHistoryPage(db,sid,bid);
+    const revision=state?.transcript_revision;
+    const {groups,timestamps,inlineSummaryIds,branchRecords}=sid && bid ? indexHistoryPage(db,sid,bid)
+      : { groups: [], timestamps: new Map<string,string>(), inlineSummaryIds: new Set<string>(), branchRecords: new Map() };
     type Entry={group:(typeof groups)[number];created_at:string}|{event:Message;created_at:string};
-    const events=groupRuntimeEvents(db,appId,sid,groups,timestamps,readSessionEventEntries(db,appId),branchRecords);
+    const {inputs, discarded} = readRecoveredInputs(db, appId, branchRecords, options.includeRecoveredInputs);
+    const runtimeEvents = readSessionEventEntries(db,appId).filter(event => !discarded.has(event.generationId));
+    const events=groupRuntimeEvents(db,appId,sid ?? '',groups,timestamps,runtimeEvents,branchRecords);
     const entries:Entry[]=groups.map(group=>({group,created_at:[timestamps.get(group.sources[0].recordId)!,...(events.inline.get(group)??[]).map(event=>event.created_at)].sort()[0]}));
-    for(const event of events.standalone) {
-      const index=entries.findIndex(entry=>entry.created_at>event.created_at);
+    const {messages: standalone, ordinal, after} = historyEventOrder(inputs, runtimeEvents, events.standalone, branchRecords);
+    for(const event of standalone) {
+      const boundary = after.get(event);
+      const index=entries.findIndex(entry=>entry.created_at>event.created_at ||
+        (boundary !== undefined && entry.created_at===event.created_at && 'group' in entry &&
+          ordinal.get(entry.group.sources[0].recordId)! > boundary));
       entries.splice(index<0?entries.length:index,0,{event,created_at:event.created_at});
     }
     // Hidden annotations and runtime events change page positions without a
@@ -109,6 +118,7 @@ export function readAppHistorySnapshot(db:Database.Database,appId:string,options
     }
     const messages=entries.slice(start,end).flatMap(entry=>{
       if('event' in entry)return [entry.event];
+      if(!sid||!bid)throw new Error('Missing session for SDK history group');
       const records=entry.group.sources.map(source=>({...requireRecord(db,sid,source.recordId),createdAt:timestamps.get(source.recordId)!}));
       const messages=projectAppRecords(db,appId,sid,bid,records,inlineSummaryIds);
       const failures=events.inline.get(entry.group)??[];

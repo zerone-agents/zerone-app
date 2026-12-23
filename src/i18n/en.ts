@@ -981,6 +981,9 @@ const en = {
 
   'message.showMore': 'Show more',
   'message.showLess': 'Show less',
+  'message.keptLocally': 'Kept locally, not saved to the conversation.',
+  'message.restoreToInput': 'Restore to input',
+  'message.restoreDraftConflict': 'Send or clear your current draft before restoring this message.',
 
   // ── SDK Capabilities: Regenerate ──────────────────────────
   'messageList.regenerate': 'Regenerate',

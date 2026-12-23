@@ -7,6 +7,31 @@ import { parseMessageFiles } from '../../components/chat/message-parsers';
 import { appendAppMessage } from '../../lib/session-store/app-operations';
 import { readAppHistory } from '../../lib/session-store/app-history';
 
+test('input recovery retains displayed text, badge and uploaded references, never previews or prompt notices', () => {
+  try {
+    const session = createSession('recovery');
+    const files = [{ id: 'a', name: 'note.txt', type: 'text/plain', size: 5, data: Buffer.from('hello').toString('base64') }];
+    const badge = { type: 'skill', name: 'review' };
+    const display = JSON.stringify([badge, { type: 'text', text: `<!--files:${JSON.stringify(files)}-->原始指令` },
+      { type: 'image', source: { data: 'preview' } }]);
+    const result = processFileAttachments('notice\n\n---\n\n原始指令', display, files, session);
+    assert.deepEqual(JSON.parse(result.savedContent), [badge, { type: 'text', text: `<!--files:${JSON.stringify(result.fileMeta)}-->原始指令` }]);
+    assert.doesNotMatch(result.savedContent, /preview|notice|aGVsbG8=/);
+    assert.match(result.promptContent, /notice/);
+  } finally { closeDb(); }
+});
+
+test('a comment delimiter in a filename cannot expose the preview in recovered input', () => {
+  try {
+    const session = createSession('recovery');
+    const files = [{ id: 'a', name: 'a-->b.png', type: 'image/png', size: 5, data: 'aGVsbG8=' }];
+    const display = JSON.stringify([{ type: 'text', text: `<!--files:${JSON.stringify(files)}-->看附件` }]);
+    const result = processFileAttachments('notice\n看附件', display, files, session);
+    assert.doesNotMatch(result.savedContent, /aGVsbG8=|notice/);
+    assert.deepEqual(parseMessageFiles(JSON.parse(result.savedContent)[0].text), { files: result.fileMeta, text: '看附件' });
+  } finally { closeDb(); }
+});
+
 test('attachment preparation does not persist a second body and preserves the actual SDK prompt', async () => {
   try {
     getDb().exec("UPDATE sdk_store_control SET cutover_state='active'");

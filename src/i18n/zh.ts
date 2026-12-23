@@ -978,6 +978,9 @@ const zh: Record<TranslationKey, string> = {
 
   'message.showMore': '展开',
   'message.showLess': '收起',
+  'message.keptLocally': '仅保留在本机，未保存到会话。',
+  'message.restoreToInput': '恢复到输入框',
+  'message.restoreDraftConflict': '请先发送或清空当前草稿，再恢复这条消息。',
 
   // ── SDK Capabilities: Regenerate ──────────────────────────
   'messageList.regenerate': '重新生成',
