@@ -1,7 +1,7 @@
 import type { AgentDefinition, AgentOptions } from '@zerone-agent/agent-sdk';
 import { defaultRegistry, filterSkillsByAllowlist, getContextWindowSize, loadSkillsFromFilesystem, SkillRegistry } from '@zerone-agent/agent-sdk';
 import type { AgentRuntimeEvent, AgentStreamOptions } from '@/types';
-import { getAgentConfig, getAgentSkills, getSetting } from '../db';
+import { addAgentSkill, getAgentConfig, getAgentSkills, getAllCloudSkills, getSetting } from '../db';
 import { resolveForAgentRuntime } from '../provider-resolver';
 import type { ResolvedProvider } from '../provider-resolver';
 import { resolveWorkingDirectory } from '../working-directory';
@@ -27,8 +27,30 @@ export const MEMORY_AGENT_GUIDANCE = [
 ].join('\n');
 const SUBAGENT_DELEGATION_TOOLS = new Set(['Task', 'MultiTask']);
 
-export function resolveAvailableSkills(agentId: string): string[] {
-  const availableSkillNames = getAgentSkills(agentId)
+interface UserSkillDiscovery {
+  names: string[];
+  experts: Set<string>;
+}
+
+export function resolveAvailableSkills(
+  agentId: string,
+  discovered?: UserSkillDiscovery,
+  defaultSkills?: unknown,
+): string[] {
+  let records = getAgentSkills(agentId);
+  if (discovered) {
+    // A disabled record is an explicit choice. Only seed previously unknown names.
+    const known = new Set(records.map(skill => skill.skillName));
+    const missing = discovered.names.filter(name => !known.has(name) && (
+      !discovered.experts.has(name) || (Array.isArray(defaultSkills) && defaultSkills.includes(name))
+    ));
+    if (missing.length) {
+      for (const name of missing) addAgentSkill(agentId, name, true);
+      // INSERT OR IGNORE preserves concurrent changes. Read back the winning state.
+      records = getAgentSkills(agentId);
+    }
+  }
+  const availableSkillNames = records
     .filter((skill) => skill.enabled)
     .map((skill) => skill.skillName);
   return toAvailableSkills(availableSkillNames);
@@ -103,7 +125,7 @@ export function resolveReasoningOptions(
   return { thinking };
 }
 
-function resolveDbSubagentDefs(subagentIds: string[]): Record<string, AgentDefinition> | undefined {
+function resolveDbSubagentDefs(subagentIds: string[], discovered?: UserSkillDiscovery): Record<string, AgentDefinition> | undefined {
   const defs: Record<string, AgentDefinition> = {};
   for (const subId of subagentIds) {
     let sub: { id: string; config: unknown } | null | undefined;
@@ -124,7 +146,7 @@ function resolveDbSubagentDefs(subagentIds: string[]): Record<string, AgentDefin
       ...(Array.isArray(cfg.allowedTools) && (cfg.allowedTools as string[]).length > 0
         ? { capabilities: { allowedTools: cfg.allowedTools as string[] } }
         : {}),
-      availableSkills: resolveAvailableSkills(sub.id),
+      availableSkills: resolveAvailableSkills(sub.id, discovered, cfg.defaultSkills),
       ...(cfg.maxTurns ? { maxTurns: Number(cfg.maxTurns) } : {}),
     };
   }
@@ -132,6 +154,7 @@ function resolveDbSubagentDefs(subagentIds: string[]): Record<string, AgentDefin
 }
 
 interface PersistedAgentRuntimeConfig {
+  defaultSkills?: unknown;
   description: string;
   systemPrompt: string;
   allowedTools: string[];
@@ -140,7 +163,7 @@ interface PersistedAgentRuntimeConfig {
   subagentDefs?: Record<string, AgentDefinition>;
 }
 
-export function resolveAgentConfig(agentId: string | undefined): PersistedAgentRuntimeConfig | undefined {
+export function resolveAgentConfig(agentId: string | undefined, discovered?: UserSkillDiscovery): PersistedAgentRuntimeConfig | undefined {
   if (!agentId) return undefined;
   let dbConfig: { config: unknown; subagents?: string[] } | null | undefined;
   try {
@@ -154,13 +177,14 @@ export function resolveAgentConfig(agentId: string | undefined): PersistedAgentR
   const desc = cfg.description as Record<string, string> | undefined;
   const allowedTools = Array.isArray(cfg.allowedTools) ? cfg.allowedTools as string[] : [];
   return {
+    defaultSkills: cfg.defaultSkills,
     description: desc?.en || desc?.zh || String(cfg.title || agentId),
     systemPrompt: String(cfg.systemPrompt ?? ''),
     allowedTools,
     permissionMode: String(cfg.permissionMode ?? 'auto'),
     maxTurns: Number(cfg.maxTurns ?? 50),
     ...(Array.isArray(dbConfig.subagents) && dbConfig.subagents.length > 0
-      ? { subagentDefs: resolveDbSubagentDefs(dbConfig.subagents) }
+      ? { subagentDefs: resolveDbSubagentDefs(dbConfig.subagents, discovered) }
       : {}),
   };
 }
@@ -192,8 +216,6 @@ export async function resolveAgentStreamConfig(
   const resolvedWorkingDirectory = resolveWorkingDirectory([
     { path: workingDirectory, source: 'requested' },
   ]);
-
-  const resolvedRemoteConfig = resolveAgentConfig(agentId);
 
   if (workingDirectory && resolvedWorkingDirectory.source !== 'requested') {
     console.warn(
@@ -267,6 +289,19 @@ export async function resolveAgentStreamConfig(
     path.join(os.homedir(), '.zerone', 'skills'),
   ];
 
+  // Snapshot user skills before project overrides. Project skills stay scoped to cwd.
+  const registry = new SkillRegistry(defaultRegistry);
+  let discovered: UserSkillDiscovery | undefined;
+  if (agentId) {
+    await loadSkillsFromFilesystem(
+      resolvedWorkingDirectory.path, ['user'], { extraUserSkillDirs: agentOptions.extraUserSkillDirs }, registry,
+    );
+    discovered = {
+      names: registry.getAll().filter(skill => skill.source === 'user').map(skill => skill.name),
+      experts: new Set(getAllCloudSkills().filter(skill => skill.type === 'expert').map(skill => skill.skillName)),
+    };
+  }
+  const resolvedRemoteConfig = resolveAgentConfig(agentId, discovered);
   if (resolvedRemoteConfig && !skipPermissions && !permissionMode) {
     agentOptions.permissionMode = (resolvedRemoteConfig.permissionMode || 'auto') as AgentOptions['permissionMode'];
   }
@@ -307,7 +342,7 @@ export async function resolveAgentStreamConfig(
       ? { capabilities: { allowedTools: resolvedRemoteConfig.allowedTools } }
       : {}),
     ...(agentId
-      ? { availableSkills: resolveAvailableSkills(agentId) }
+      ? { availableSkills: resolveAvailableSkills(agentId, discovered, resolvedRemoteConfig?.defaultSkills) }
       : {}),
     maxTurns: resolvedRemoteConfig?.maxTurns ?? 100,
   };
@@ -327,10 +362,9 @@ export async function resolveAgentStreamConfig(
       agentId,
     );
     if (subagentDefinitions) {
-      const registry = new SkillRegistry(defaultRegistry);
       await loadSkillsFromFilesystem(
         resolvedWorkingDirectory.path,
-        agentOptions.settingSources,
+        discovered ? ['project'] : agentOptions.settingSources,
         { extraUserSkillDirs: agentOptions.extraUserSkillDirs },
         registry,
       );
