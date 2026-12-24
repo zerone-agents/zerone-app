@@ -610,6 +610,13 @@ function runMigrations(db: Database.Database): void {
   addColumnIfMissing(db, 'cloud_skills', 'setting_key TEXT');
   addColumnIfMissing(db, 'cloud_skills', 'legacy_package INTEGER NOT NULL DEFAULT 0');
   addColumnIfMissing(db, 'agent_skills', 'preference_locked INTEGER NOT NULL DEFAULT 0');
+  // A reset retires legacy inference for this package only. The original
+  // row can still be the local copy's only record of a manual disable.
+  db.exec(`CREATE TABLE IF NOT EXISTS legacy_skill_resets (
+    agent_id TEXT NOT NULL,
+    setting_key TEXT NOT NULL,
+    PRIMARY KEY (agent_id, setting_key)
+  )`);
   db.exec(`CREATE INDEX IF NOT EXISTS agent_skills_pending_disables
     ON agent_skills(skill_name) WHERE enabled = 0 AND preference_locked = 0`);
   addColumnIfMissing(db, 'chat_sessions', "effort TEXT NOT NULL DEFAULT ''");

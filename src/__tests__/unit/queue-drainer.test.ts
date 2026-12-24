@@ -186,8 +186,8 @@ for (const steer of [false, true]) {
     if (steer) steerMessage(sessionId, id);
     const sent = Promise.withResolvers<string[]>();
     t.mock.method(globalThis, 'fetch', async () => Response.json({ active: false }));
-    registerSendFn(sessionId, (text, _files, _append, _blocks, name, source) => {
-      sent.resolve([text, name!, source!]);
+    registerSendFn(sessionId, (text, _files, _append, _blocks, skill) => {
+      sent.resolve([text, skill!.skillName, skill!.skillSourceId]);
       return false;
     });
     try {

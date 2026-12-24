@@ -17,8 +17,10 @@ export function protectLegacyPreferences(inventory: Awaited<ReturnType<typeof di
       db.prepare(`
         INSERT INTO agent_skills (agent_id, skill_name, enabled)
         SELECT agent_id, ?, 0 FROM agent_skills WHERE skill_name = ? AND enabled = 0 AND preference_locked = 0
+          AND NOT EXISTS (SELECT 1 FROM legacy_skill_resets r
+            WHERE r.agent_id = agent_skills.agent_id AND r.setting_key = ?)
         ON CONFLICT(agent_id, skill_name) DO UPDATE SET enabled = 0 WHERE preference_locked = 0
-      `).run(key, name);
+      `).run(key, name, key);
     }
   }
 }
@@ -33,14 +35,9 @@ export async function applySkillPreference(agentId: string, key: string, enabled
     if (item.isCloud) {
       const record = inventory.records.find(row => inventory.packages.get(row.skillName) === key);
       if (!record || getCloudSkill(record.skillName)?.settingKey !== record.settingKey) return false;
-      if (enabled === null && record.legacyPackage) {
-        // A legacy opt-out may only become visible when a newer package
-        // restores the declaration. Reset that alias for this Agent alone.
-        const clear = getDb().prepare(`
-          DELETE FROM agent_skills WHERE agent_id = ? AND skill_name = ?
-            AND enabled = 0 AND preference_locked = 0
-        `);
-        for (const alias of inventory.aliases.get(record.skillName) ?? []) clear.run(agentId, alias);
+      if (enabled === null && inventory.legacyNames.has(record.skillName)) {
+        getDb().prepare('INSERT OR IGNORE INTO legacy_skill_resets (agent_id, setting_key) VALUES (?, ?)')
+          .run(agentId, key);
       }
       if (record.settingKey === record.skillName) {
         separateCloudSkillSetting(record.skillName, inventory.aliases.get(record.skillName) ?? [],

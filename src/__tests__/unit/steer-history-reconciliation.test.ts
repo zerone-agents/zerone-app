@@ -109,7 +109,7 @@ for (const { literalPrefix, skill } of [
         assert.equal(response.status, 200); resolveSent(); return true;
       } catch (error) { rejectSent(error); return false; }
     });
-    const queuedId = enqueueMessage(sessionId, { content: text, blocksJson, skillName, badgeAppend });
+    const queuedId = enqueueMessage(sessionId, { content: text, blocksJson, skillName, skillSourceId: skillName ? 'fixture' : undefined, badgeAppend });
     assert.equal(steerMessage(sessionId, queuedId), true); tryDrainNow(sessionId); await sent;
     assert.ok(options);
     const streamOptions = options;

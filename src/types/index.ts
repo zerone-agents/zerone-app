@@ -1164,6 +1164,24 @@ export type CronRuntimeWebSocketEvent =
   | { type: 'cron.task.changed'; payload: CronTask }
   | { type: 'cron.execution.changed'; payload: CronExecution };
 
+export interface SkillSelection {
+  skillName: string;
+  skillSourceId: string;
+}
+
+export type SendMessageFn<Result = Promise<boolean>> = (
+  content: string, files?: FileAttachment[], userPromptAppend?: string,
+  displayOverride?: string, skill?: SkillSelection,
+) => Result;
+
+export interface EditableDraft {
+  sessionId: string;
+  content: string;
+  files?: FileAttachment[];
+  skillName?: string;
+  accept: () => void;
+}
+
 export interface QueuedMessage {
   id: string;
   sessionId: string;

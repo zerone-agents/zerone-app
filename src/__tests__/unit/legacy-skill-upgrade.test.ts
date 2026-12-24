@@ -850,6 +850,10 @@ test('marker-only experts require confirmation, then hashless updates use the ma
   const marker = path.join(path.dirname(file), '.version');
   fs.writeFileSync(marker, 'v1');
   const id = 'marker-unbound';
+  const disabled = 'marker-disabled';
+  const bound = 'marker-bound';
+  saveAgentConfigs([disabled, bound].map(id => ({ id, config: { defaultSkills: [name] } })));
+  addAgentSkill(disabled, name, false);
   saveAgentConfigs([{ id, config: { defaultSkills: [] } }]);
   assert.equal(getCloudSkill(name), null);
   assert.equal((await initialize(new NextRequest('http://localhost'), { params: Promise.resolve({ id }) })).status, 200);
@@ -898,6 +902,10 @@ test('marker-only experts require confirmation, then hashless updates use the ma
   assert.ok(legacyTargetId);
   const switched = await change(legacyTargetId);
   assert.equal(switched.status, 200);
+  closeDb();
+  assert.equal((await resolveSkills({ agentId: disabled })).find(row => row.isCloud && row.name === name)?.enabled, false);
+  assert.ok(!(await prompt(disabled)).includes('<name>' + name + '</name>'));
+  assert.ok((await prompt(bound)).includes('<name>' + name + '</name>'));
   assert.equal(fs.readFileSync(path.join((await switched.json()).backup, '.version'), 'utf8'), 'v1');
   assert.ok(!(await prompt(id)).includes('<name>' + name + '</name>'));
   const remote = await fetchAllAgents();
@@ -1013,3 +1021,33 @@ test('unconfirmed marker-only settings reject edits instead of losing a saved pr
   }
   assert.deepEqual(getAgentSkills(id), []);
 });
+
+for (const firstEnable of [false, true]) {
+  test('reset follows expert binding without clearing shared opt-outs, firstEnable=' + firstEnable, async () => {
+    const name = 'shared-reset-' + firstEnable;
+    const pkg = legacyPackage(name);
+    pkg.local(pkg.sdkName);
+    const other = name + '-other';
+    saveAgentConfigs([{ id: other, config: { defaultSkills: [name] } }]);
+    for (const id of [pkg.agentId, other]) addAgentSkill(id, pkg.sdkName, false);
+    const rows = (agentId = pkg.agentId) => resolveSkills({ agentId });
+    const cloud = async (id?: string) => (await rows(id)).find(row => row.isCloud && row.name === name)!;
+    const key = (await cloud()).settingKey;
+    const update = (enabled: boolean | null, expected: boolean, skillName = key) =>
+      toggle(new NextRequest('http://localhost', { method: 'POST', body: JSON.stringify({ skillName, enabled, expected }) }),
+        { params: Promise.resolve({ id: pkg.agentId }) });
+    assert.equal((await cloud()).preference, false);
+    if (firstEnable) assert.equal((await update(true, false)).status, 200);
+    assert.equal((await update(null, firstEnable)).status, 200);
+    closeDb();
+    assert.equal((await cloud()).preference, undefined);
+    assert.equal((await cloud()).enabled, true);
+    assert.equal((await rows()).find(row => !row.isCloud && row.name === pkg.sdkName)?.enabled, false);
+    assert.equal((await cloud(other)).enabled, false);
+    saveAgentConfigs([{ id: pkg.agentId, config: { defaultSkills: [] } }]);
+    assert.equal((await cloud()).enabled, false);
+    assert.equal((await update(true, false, pkg.sdkName)).status, 200);
+    assert.equal((await cloud()).preference, undefined);
+    assert.equal((await cloud(other)).enabled, false);
+  });
+}

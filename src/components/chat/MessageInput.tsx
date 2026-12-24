@@ -1,6 +1,7 @@
 'use client';
 
-import { useRef } from 'react';
+import type { EditableDraft } from '@/types';
+import { useRef, useState } from 'react';
 import { Lightning } from "@/components/ui/icon";
 import type { TranslationKey } from '@/i18n';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -22,6 +23,7 @@ import { EffortSelectorDropdown } from './EffortSelectorDropdown';
 import { PermissionSelectorDropdown } from './PermissionSelectorDropdown';
 import { ConversationSelectorSlot } from './ConversationSelectorSlot';
 import { ContextUsageIndicator } from './ContextUsageIndicator';
+import { DraftRecovery } from './DraftRecovery';
 import { FileAwareSubmitButton, AttachFileButton, FolderButton, FileTreeAttachmentBridge, RestoreFilesBridge, FileAttachmentsCapsules, SkillBadge, DirectoryCapsule } from './MessageInputParts';
 import {
   Tooltip,
@@ -40,6 +42,7 @@ import {
 } from '@/components/ui/alert-dialog';
 
 interface MessageInputProps extends UseMessageInputProps {
+  recoveredDraft?: EditableDraft;
   onOpenFolder?: () => void;
   highlightFolder?: boolean;
   onFolderHighlightDismiss?: () => void;
@@ -68,6 +71,7 @@ export function MessageInput(props: MessageInputProps) {
     searchInputRef,
     inputValue,
     setInputValue,
+    restoreDraft,
     showCompactConfirm,
     setShowCompactConfirm,
     executeCompact,
@@ -91,6 +95,7 @@ export function MessageInput(props: MessageInputProps) {
     setSelectedEffort,
     supportedEfforts,
   } = useMessageInput(props);
+  const [editing, setEditing] = useState<EditableDraft>();
   const compactConfirmRef = useRef<HTMLButtonElement>(null);
   const configurationReady = props.configurationReady !== false;
 
@@ -103,9 +108,13 @@ export function MessageInput(props: MessageInputProps) {
             onCancel={props.onCancelQueued ?? (() => {})}
             onSteer={props.onSteerQueued ?? (() => {})}
             onEdit={(message) => {
-              props.onCancelQueued?.(message.id);
-              setInputValue(message.content);
-              requestAnimationFrame(() => textareaRef.current?.focus());
+              setEditing({
+                ...message,
+                accept: () => {
+                  props.onCancelQueued?.(message.id);
+                  setEditing(undefined);
+                },
+              });
             }}
             inline
           />
@@ -139,6 +148,10 @@ export function MessageInput(props: MessageInputProps) {
             {/* Bridge: listens for file tree "+" button events */}
             <FileTreeAttachmentBridge />
             <RestoreFilesBridge />
+            {(props.recoveredDraft || editing) && (
+              <DraftRecovery draft={props.recoveredDraft ?? editing} sessionId={sessionId}
+                workingDirectory={props.workingDirectory} restore={restoreDraft} />
+            )}
             {/* Badge (Skill) */}
             {cliBadge && cliBadge.type === 'skill' && (
               <SkillBadge name={cliBadge.name} onRemove={removeCliBadge} />

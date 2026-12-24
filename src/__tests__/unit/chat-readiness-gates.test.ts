@@ -283,3 +283,79 @@ test('skill revalidation retains a rejected draft and only consumes submitted at
     assert.deepEqual(attachments.files.map(item => item.filename), ['next.txt']);
   } finally { if (renderer) await act(async () => renderer.unmount()); }
 });
+
+test('a rejected first skill message survives remount until the editor takes its text and uploaded file', async t => {
+  const { PromptInput, usePromptInputAttachments } = await import('../../components/ai-elements/prompt-input');
+  const { DraftRecovery } = await import('../../components/chat/DraftRecovery');
+  const { NextRequest } = await import('next/server');
+  const { GET } = await import('../../app/api/files/raw/route');
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  assert.equal(process.env.ZERONE_TEST_DATA_DIR_OWNER_PID, String(process.pid));
+  const workingDirectory = fs.mkdtempSync(path.join(process.env.ZERONE_DATA_DIR!, 'draft-'));
+  const filePath = path.join(workingDirectory, 'notes.txt');
+  fs.writeFileSync(filePath, 'notes', { flag: 'wx' });
+  const sessionId = 'first-draft';
+  const key = 'zerone:pending-msg:' + sessionId;
+  const storage = new Map([[key, JSON.stringify({
+    content: 'draft text', skillName: 'summary', skillSourceId: 'original',
+    files: [{ id: '1', name: 'notes.txt', type: 'text/plain', size: 5, filePath }],
+  })]]);
+  Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: {
+    getItem: storage.get.bind(storage), setItem: storage.set.bind(storage), removeItem: storage.delete.bind(storage),
+  } });
+  let url = new URL('http://localhost/chat/first-draft?pendingMsg=1');
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: Object.assign(new EventTarget(), {
+    location: url, history: { replaceState: (_: unknown, title: string, href: string) => { url = new URL(href); } },
+  }) });
+  t.mock.method(globalThis, 'fetch', async (input: string) => {
+    if (input.startsWith('/api/files/secure-attachment?')) return new Response('notes');
+    const request = new NextRequest('http://localhost' + input);
+    assert.equal(request.nextUrl.searchParams.get('baseDir'), workingDirectory);
+    return GET(request);
+  });
+  const { useAutoSendMessage } = loadHook<typeof import('../../hooks/useAutoSendMessage')>('src/hooks/useAutoSendMessage.ts',
+    { 'next/navigation': { useSearchParams: () => url.searchParams } });
+  const attempts: string[] = [];
+  const sendMessageRef: { current: import('../../types').SendMessageFn } = {
+    current: async (text, files, append, display, skill) => {
+      attempts.push(skill!.skillSourceId);
+      return skill?.skillSourceId === 'replacement';
+    },
+  };
+  let attachments!: ReturnType<typeof usePromptInputAttachments>;
+  const restored: string[] = [];
+  const restore = (text: string) => { restored.push(text); };
+  function Observe() {
+    const value = usePromptInputAttachments();
+    useEffect(() => { attachments = value; }, [value]);
+    return null;
+  }
+  function Harness({ editor }: { editor: boolean }) {
+    const draft = useAutoSendMessage({ sessionId, initialMessagesLength: 0, sendMessageRef });
+    return editor ? createElement(PromptInput, { onSubmit: () => {} },
+      createElement(DraftRecovery, { draft, sessionId, workingDirectory, restore }), createElement(Observe)) : null;
+  }
+  let root!: ReactTestRenderer;
+  const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 150)); });
+  try {
+    await act(async () => { root = create(createElement(Harness, { editor: false })); });
+    await settle();
+    assert.deepEqual(attempts, ['original']);
+    assert.equal(url.search, '');
+    assert.equal(JSON.parse(storage.get(key)!).editOnly, true);
+    await act(async () => root.unmount());
+    await act(async () => { root = create(createElement(Harness, { editor: true })); });
+    await settle();
+    for (let i = 0; !restored.length && i < 20; i++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 25)); });
+    assert.deepEqual(attempts, ['original']);
+    assert.deepEqual(restored, ['draft text']);
+    assert.equal(attachments.files.length, 1);
+    const file = (attachments.files[0] as unknown as { file: File }).file;
+    assert.equal(file.name, 'notes.txt');
+    assert.equal(await file.text(), 'notes');
+    assert.equal(storage.has(key), false);
+  } finally {
+    await act(async () => root?.unmount());
+  }
+});

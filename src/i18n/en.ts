@@ -515,6 +515,7 @@ const en = {
   'preview.secureSaveFailed': 'Could not save the file. Your draft has been kept.',
   'preview.unsafeFormatUnavailable': 'This file cannot be previewed safely or its format is not supported.',
   'preview.sourceChanged': 'The file changed while loading. Try opening it again.',
+  'messageInput.uploadFailed': 'Could not upload attachments. Your draft is still in the editor.',
   'messageInput.restoreFilesUnavailable': 'Some attachments could not be restored. Please add them again.',
   'messageInput.restoreFilesSelect': 'Choose files',
   'preview.secureSourceUnavailable': 'Unable to preview this file. It may be unavailable or outside the current session.',

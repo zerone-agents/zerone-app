@@ -444,3 +444,42 @@ test('chat rejects a queued local command shadowed by a new project command befo
   assert.equal(result.status, 409);
   assert.equal((await result.json()).code, 'SKILL_CHANGED');
 });
+
+for (const linked of [false, true]) {
+  test('project selection rejects replacement of ' + (linked ? 'a symlink' : 'a directory'),
+    { skip: linked && process.platform === 'win32' }, async t => {
+      assert.equal(process.env.ZERONE_TEST_DATA_DIR_OWNER_PID, String(process.pid));
+      const { prepareSkillQuery } = await import('../../lib/skill-resolver');
+      const { locateSkillInstallation } = await import('../../lib/skill-installation');
+      const { verifySkillSelection, skillMenuUrl } = await import('../../hooks/useSkillsPopover');
+      const { GET } = await import('../../app/api/skills/route');
+      const cwd = fs.mkdtempSync(path.join(process.env.ZERONE_DATA_DIR!, 'project-switch-'));
+      const name = 'project-summary';
+      const dir = path.join(cwd, '.agents', 'skills', name);
+      const a = linked ? path.join(cwd, 'a') : dir;
+      const b = path.join(cwd, 'b');
+      fs.mkdirSync(path.dirname(dir), { recursive: true });
+      for (const folder of [a, b]) {
+        fs.mkdirSync(folder);
+        fs.writeFileSync(path.join(folder, 'SKILL.md'), `---\nname: ${name}\ndescription: Test\n---\n${path.basename(folder)}`);
+      }
+      if (linked) fs.symlinkSync(a, dir, 'dir');
+      const selection = async () => (await resolveSkills({ cwd, view: 'invocation' })).find(row => row.name === name)!;
+      const selected = await selection();
+      const source = selected.skillSourceId!;
+      assert.equal(locateSkillInstallation(selected.filePath!, false), undefined);
+      const badge = { id: '/' + name, name, type: 'skill' as const, skillSourceId: source };
+      const url = skillMenuUrl(undefined, undefined, cwd);
+      t.mock.method(globalThis, 'fetch', async (url: string) => GET(new NextRequest('http://localhost' + url)));
+      assert.ok(await verifySkillSelection(badge, url));
+      assert.ok(await prepareSkillQuery(cwd, undefined, name, source));
+      fs.renameSync(dir, path.join(cwd, 'previous'));
+      if (linked) fs.symlinkSync(b, dir, 'dir');
+      else fs.renameSync(b, dir);
+      assert.equal(await verifySkillSelection(badge, url), false);
+      assert.equal(await prepareSkillQuery(cwd, undefined, name, source), undefined);
+      const replacement = (await selection()).skillSourceId!;
+      assert.notEqual(replacement, source);
+      assert.ok(await prepareSkillQuery(cwd, undefined, name, replacement));
+    });
+}

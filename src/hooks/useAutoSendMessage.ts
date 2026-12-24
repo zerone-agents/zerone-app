@@ -1,88 +1,87 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import type { FileAttachment } from '@/types';
+import type { EditableDraft, FileAttachment, SendMessageFn } from '@/types';
 
 interface UseAutoSendMessageOptions {
   sessionId: string;
   enabled?: boolean;
   initialMessagesLength: number;
-  sendMessageRef: React.MutableRefObject<((content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string, skillSourceId?: string) => Promise<boolean>) | undefined>;
+  sendMessageRef: React.MutableRefObject<SendMessageFn | undefined>;
+}
+
+interface PendingMessage {
+  content: string;
+  files?: FileAttachment[];
+  userPromptAppend?: string;
+  displayOverride?: string;
+  skillName?: string;
+  skillSourceId?: string;
+  editOnly?: boolean;
 }
 
 export function useAutoSendMessage({ sessionId, enabled = true, initialMessagesLength, sendMessageRef }: UseAutoSendMessageOptions) {
   const searchParams = useSearchParams();
-  const initializedRef = useRef(false);
-  const autoSendTriggeredRef = useRef(false);
+  const dispatched = useRef<string | null>(null);
+  const [draft, setDraft] = useState<EditableDraft>();
 
   useEffect(() => {
-    if (initialMessagesLength > 0 && !initializedRef.current) {
-      initializedRef.current = true;
-    }
-  }, [initialMessagesLength]);
-
-  useEffect(() => {
-    if (!enabled) return;
-    if (autoSendTriggeredRef.current) return;
-    if (initialMessagesLength > 0) return;
-
-    const autoSendContent = searchParams.get('content') || undefined;
-    const autoSendFiles = searchParams.get('files') || undefined;
-    const autoSendUserPromptAppend = searchParams.get('userPromptAppend') || undefined;
-    const autoSendDisplayOverride = searchParams.get('displayOverride') || undefined;
-    const pendingMsgFlag = searchParams.get('pendingMsg');
-
-    let content: string | undefined;
-    let files: FileAttachment[] | undefined;
-    let userPromptAppend: string | undefined;
-    let displayOverride: string | undefined;
-    let skillName: string | undefined;
-    let skillSourceId: string | undefined;
-    let usedStorage = false;
-
-    if (pendingMsgFlag) {
-      const stored = sessionStorage.getItem(`zerone:pending-msg:${sessionId}`);
-      if (stored) {
-        try {
-          const parsed = JSON.parse(stored);
-          content = parsed.content;
-          files = parsed.files;
-          userPromptAppend = parsed.userPromptAppend;
-          displayOverride = parsed.displayOverride;
-          skillName = parsed.skillName;
-          skillSourceId = parsed.skillSourceId;
-          usedStorage = true;
-        } catch { /* ignore */ }
-      }
+    if (!enabled || dispatched.current === sessionId || initialMessagesLength > 0) return;
+    const key = `zerone:pending-msg:${sessionId}`;
+    let stored: string | null = null;
+    try { stored = sessionStorage.getItem(key); } catch { /* URL-only chat can run without storage. */ }
+    let pending: PendingMessage | undefined;
+    if (stored) {
+      try {
+        const parsed = JSON.parse(stored);
+        if (parsed.editOnly || searchParams.get('pendingMsg')) pending = parsed;
+      } catch { /* Ignore malformed storage and try URL input. */ }
     }
 
-    if (!usedStorage) {
-      content = autoSendContent;
-      if (autoSendFiles) {
-        try { files = JSON.parse(autoSendFiles); } catch { /* ignore */ }
-      }
-      userPromptAppend = autoSendUserPromptAppend || undefined;
-      displayOverride = autoSendDisplayOverride || undefined;
-    }
-
+    const content = pending?.content ?? searchParams.get('content');
     if (!content) return;
+    let files = pending?.files;
+    if (!pending && searchParams.get('files')) {
+      try { files = JSON.parse(searchParams.get('files')!); } catch { /* Ignore malformed URL input. */ }
+    }
 
-    // Keep the original input until dispatch. A failed revalidation or route
-    // change can cancel this timer without consuming the pending request.
-    const timer = setTimeout(() => {
-      autoSendTriggeredRef.current = true;
-
+    const timer = setTimeout(async () => {
+      dispatched.current = sessionId;
+      const consume = () => {
+        if (pending && sessionStorage.getItem(key) === stored) sessionStorage.removeItem(key);
+        setDraft(current => current?.sessionId === sessionId ? undefined : current);
+      };
+      const recover = () => setDraft({ sessionId, content, files, skillName: pending?.skillName, accept: consume });
+      // Once a skill request has been dispatched, a remount must never replay
+      // the old selection. Keep the editable payload until acknowledged.
+      if (pending?.skillName && !pending.editOnly) {
+        const editable = JSON.stringify({ ...pending, editOnly: true });
+        try {
+          sessionStorage.setItem(key, editable);
+          stored = editable;
+        } catch {
+          // If replay protection cannot be persisted, leave the input editable.
+          return recover();
+        }
+      }
       const url = new URL(window.location.href);
-      url.searchParams.delete('content');
-      url.searchParams.delete('files');
-      url.searchParams.delete('userPromptAppend');
-      url.searchParams.delete('displayOverride');
-      url.searchParams.delete('pendingMsg');
+      for (const param of ['content', 'files', 'userPromptAppend', 'displayOverride', 'pendingMsg']) {
+        url.searchParams.delete(param);
+      }
       window.history.replaceState({}, '', url.toString());
-      void sendMessageRef.current?.(content, files, userPromptAppend, displayOverride, skillName, skillSourceId).then(started => {
-        if (usedStorage && started) sessionStorage.removeItem(`zerone:pending-msg:${sessionId}`);
-      });
+      if (pending?.editOnly || (pending?.skillName && !pending.skillSourceId)) return recover();
+      const skill = pending?.skillName && pending.skillSourceId
+        ? { skillName: pending.skillName, skillSourceId: pending.skillSourceId } : undefined;
+      const started = await sendMessageRef.current?.(
+        content, files,
+        pending ? pending.userPromptAppend : searchParams.get('userPromptAppend') || undefined,
+        pending ? pending.displayOverride : searchParams.get('displayOverride') || undefined,
+        skill,
+      ).catch(() => false);
+      if (started) consume();
+      else if (pending) recover();
     }, 100);
     return () => clearTimeout(timer);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionId, enabled, initialMessagesLength, searchParams]);
+  }, [sessionId, enabled, initialMessagesLength, searchParams, sendMessageRef]);
+
+  return draft?.sessionId === sessionId ? draft : undefined;
 }

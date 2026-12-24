@@ -512,6 +512,7 @@ const zh: Record<TranslationKey, string> = {
   'preview.secureSaveFailed': '无法保存文件，草稿已保留。',
   'preview.unsafeFormatUnavailable': '此文件格式不受支持，或无法安全预览。',
   'preview.sourceChanged': '文件在加载时发生变化，请重新打开。',
+  'messageInput.uploadFailed': '附件上传失败，草稿已保留在输入框中。',
   'messageInput.restoreFilesUnavailable': '部分附件无法恢复，请重新添加。',
   'messageInput.restoreFilesSelect': '选择文件',
   'preview.secureSourceUnavailable': '无法预览此文件，文件可能不存在或不在当前会话的授权范围内。',

@@ -6,7 +6,7 @@ import {
 } from '@/lib/stream-session-manager';
 import { addPendingUserMessage, getSessionCache, removeCachedMessage, subscribeCachedMessageRemoval } from '@/lib/session-cache';
 import { TODO_TURN_STARTED_EVENT } from '@/lib/todo-panel-state';
-import type { FileAttachment, Message, MessageContentBlock } from '@/types';
+import type { SendMessageFn, FileAttachment, Message, MessageContentBlock } from '@/types';
 
 interface UseChatSendMessageOptions {
   sessionId: string;
@@ -33,7 +33,7 @@ export function useChatSendMessage({
   messages,
   setMessages,
 }: UseChatSendMessageOptions) {
-  const sendMessageRef = useRef<(content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string, skillSourceId?: string) => Promise<boolean>>(undefined);
+  const sendMessageRef = useRef<SendMessageFn>(undefined);
   const initMetaRef = useRef<{ tools?: unknown; skills?: unknown } | null>(null);
   const enabledRef = useRef(enabled);
 
@@ -47,8 +47,9 @@ export function useChatSendMessage({
     setMessages(previous => previous.filter(message => message.id !== messageId));
   }), [sessionId, setMessages]);
 
-  const sendMessage = useCallback(
-    async (content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string, skillSourceId?: string): Promise<boolean> => {
+  const sendMessage = useCallback<SendMessageFn>(
+    async (content, files, userPromptAppend, displayOverride, skill) => {
+      const skillName = skill?.skillName;
       if (!enabledRef.current || isStreamActive(sessionId)) return false;
 
       clearSnapshot(sessionId);
@@ -115,7 +116,7 @@ export function useChatSendMessage({
         providerId: currentProviderId,
         files,
         userPromptAppend,
-        skillName, skillSourceId,
+        ...skill,
         pendingImageNotices: notices,
         effort: selectedEffort,
         displayOverride: blocksJson,

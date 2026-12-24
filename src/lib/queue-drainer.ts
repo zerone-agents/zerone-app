@@ -1,16 +1,9 @@
 import { isStreamActive, recoverStaleStream } from '@/lib/stream-session-manager';
 import { peekMessage, dequeueMessage } from '@/lib/message-queue';
 import { subscribeSessionLifecycle } from '@/lib/session-stream-store';
-import type { FileAttachment } from '@/types';
+import type { SendMessageFn as Send } from '@/types';
 
-type SendMessageFn = (
-  content: string,
-  files?: FileAttachment[],
-  userPromptAppend?: string,
-  displayOverride?: string,
-  skillName?: string,
-  skillSourceId?: string,
-) => boolean | Promise<boolean>;
+type SendMessageFn = Send<boolean | Promise<boolean>>;
 
 const sendFns = new Map<string, SendMessageFn>();
 const drainingSessions = new Set<string>();
@@ -98,7 +91,7 @@ async function drainSession(sessionId: string): Promise<void> {
     // The queue may have been reordered while this drain was waiting for the
     // old stream. Always send the current head: rejecting it here loses the
     // queue notification because this session is already marked as draining.
-    if (!current || !fn) return;
+    if (!current || !fn || (current.skillName && !current.skillSourceId)) return;
 
     const started = await fn(
       current.content,
@@ -107,8 +100,9 @@ async function drainSession(sessionId: string): Promise<void> {
         ? [current.badgeAppend, STEER_MESSAGE_PROMPT].filter(Boolean).join('\n\n')
         : current.badgeAppend,
       current.blocksJson,
-      current.skillName ?? undefined,
-      current.skillSourceId,
+      current.skillName && current.skillSourceId
+        ? { skillName: current.skillName, skillSourceId: current.skillSourceId }
+        : undefined,
     );
     if (started && peekMessage(sessionId)?.id === current.id) {
       dequeueMessage(sessionId);

@@ -2,7 +2,7 @@
 
 import { useRef, useState, useEffect, useLayoutEffect, useCallback, type KeyboardEvent, type FormEvent } from 'react';
 import type { ChatStatus } from 'ai';
-import type { FileAttachment, Message, QueuedMessage, SessionStreamSnapshot } from '@/types';
+import type { SendMessageFn, FileAttachment, Message, QueuedMessage, SessionStreamSnapshot } from '@/types';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useContextUsage, type ContextUsageData } from '@/hooks/useContextUsage';
 import { usePopoverState, type UsePopoverStateReturn } from '@/hooks/usePopoverState';
@@ -20,7 +20,7 @@ import { isStreamActive } from '@/lib/stream-session-manager';
 import { addPendingUserMessage, removeCachedMessage } from '@/lib/session-cache';
 
 export interface UseMessageInputProps {
-  onSend: (content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string, skillSourceId?: string) => void | Promise<boolean | void>;
+  onSend: SendMessageFn<void | Promise<boolean | void>>;
   onStop?: () => void;
   disabled?: boolean;
   focusOnSessionReady?: boolean;
@@ -58,6 +58,7 @@ export interface UseMessageInputReturn {
   searchInputRef: React.RefObject<HTMLInputElement | null>;
   inputValue: string;
   setInputValue: (value: string) => void;
+  restoreDraft: (content: string) => void;
   showCompactConfirm: boolean;
   setShowCompactConfirm: (open: boolean) => void;
   executeCompact: () => void;
@@ -286,6 +287,12 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
     return () => window.removeEventListener('restore-badge', handler);
   }, [setCliBadge]);
 
+  const restoreDraft = useCallback((content: string) => {
+    setCliBadge(null);
+    setInputValue(current => current && current !== content ? content + '\n' + current : content);
+    textareaRef.current?.focus();
+  }, [setCliBadge]);
+
   const draftRef = useRef({ inputValue, cliBadge, sessionId });
   useLayoutEffect(() => { draftRef.current = { inputValue, cliBadge, sessionId }; }, [inputValue, cliBadge, sessionId]);
 
@@ -328,7 +335,7 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
     }
     const badgeAppend = buildBadgeAppend(cliBadge);
     const skillName = cliBadge?.type === 'skill' ? cliBadge.name : undefined;
-    const skillSourceId = cliBadge?.skillSourceId;
+    const skill = skillName && cliBadge?.skillSourceId ? { skillName, skillSourceId: cliBadge.skillSourceId } : undefined;
 
     const blocks: Array<{ type: string; name?: string; text?: string }> = [];
     if (skillName) {
@@ -357,10 +364,10 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
         files: sendFiles,
         badgeAppend,
         blocksJson,
-        skillName, skillSourceId,
+        ...skill,
       });
     } else {
-      if (await onSend(sendContent, sendFiles, badgeAppend, blocksJson, skillName, skillSourceId) === false) return false;
+      if (await onSend(sendContent, sendFiles, badgeAppend, blocksJson, skill) === false) return false;
     }
 
     const current = draftRef.current;
@@ -451,6 +458,7 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
     searchInputRef,
     inputValue,
     setInputValue,
+    restoreDraft,
     showCompactConfirm,
     setShowCompactConfirm,
     executeCompact,

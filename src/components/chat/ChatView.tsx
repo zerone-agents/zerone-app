@@ -290,7 +290,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
     setMessages,
   });
 
-  useAutoSendMessage({
+  const recoveredDraft = useAutoSendMessage({
     enabled: ready,
     sessionId,
     initialMessagesLength: initialMessages.length,
@@ -573,6 +573,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
         configurationReady={ready}
         isStreaming={isStreaming}
         sessionId={sessionId}
+        recoveredDraft={recoveredDraft}
         queuedMessages={queue}
         onCancelQueued={cancelMessage}
         onSteerQueued={steerQueuedMessage}

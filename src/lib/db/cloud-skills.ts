@@ -34,10 +34,20 @@ export function upsertCloudSkill(skillName: string, fileHash: string | null, typ
 // directory only, without granting permission to overwrite it automatically.
 export function registerLegacyVersion(name: string, targetId: string) {
   if (wasCloudSkillUninstalled(name)) return;
-  getDb().prepare(`
+  const db = getDb();
+  const key = `cloud:${randomUUID()}`;
+  const result = db.prepare(`
     INSERT OR IGNORE INTO cloud_skills (skill_name, setting_key, installation_id, type, legacy_package)
     VALUES (?, ?, ?, 'expert', 1)
-  `).run(name, `cloud:${randomUUID()}`, 'unverified:' + targetId);
+  `).run(name, key, 'unverified:' + targetId);
+  if (!result.changes) return;
+  // The versions endpoint predates package keys. Preserve old opt-outs
+  // without consuming a possible local switch or importing inferred grants.
+  db.prepare(`
+    INSERT OR IGNORE INTO agent_skills (agent_id, skill_name, enabled)
+    SELECT agent_id, ?, 0 FROM agent_skills
+    WHERE skill_name = ? AND enabled = 0 AND preference_locked = 0
+  `).run(key, name);
 }
 
 const selectCloudSkills = `
@@ -99,6 +109,8 @@ export function removeCloudSkill(skillName: string, keys: ReadonlySet<string>): 
     INSERT OR REPLACE INTO cloud_skill_uninstalls (skill_name, legacy_package)
     SELECT skill_name, legacy_package OR setting_key IS NULL FROM cloud_skills WHERE skill_name = ?
   `).run(skillName);
+  db.prepare(`DELETE FROM legacy_skill_resets WHERE setting_key =
+    (SELECT setting_key FROM cloud_skills WHERE skill_name = ?)`).run(skillName);
   db.prepare('DELETE FROM cloud_skills WHERE skill_name = ?').run(skillName);
 }
 

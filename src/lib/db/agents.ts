@@ -123,3 +123,8 @@ export function readSkillPreferences(agentId: string) {
   `).all(agentId) as { name: string; enabled: number; explicit: number }[];
   return new Map(rows.map(row => [row.name, row]));
 }
+
+export function readLegacySkillResets(agentId: string) {
+  return new Set(getDb().prepare('SELECT setting_key FROM legacy_skill_resets WHERE agent_id = ?')
+    .pluck().all(agentId) as string[]);
+}

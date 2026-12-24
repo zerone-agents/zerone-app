@@ -1,8 +1,8 @@
-import { realpathSync } from 'node:fs';
+import { lstatSync, realpathSync } from 'node:fs';
 import { readFile } from 'fs/promises';
 import path from 'path';
 import { defaultRegistry, loadSkillsFromFilesystem, type SkillDefinition, SkillRegistry } from '@zerone-agent/agent-sdk';
-import { getAgentConfig, getAllCloudSkills, readSkillPreferences, type CloudSkillRecord } from '@/lib/db';
+import { getAgentConfig, getAllCloudSkills, readLegacySkillResets, readSkillPreferences, type CloudSkillRecord } from '@/lib/db';
 import { cloudDirectoryState, isCloudDirectory, readSkillVersion, locateSkillInstallation, skillTargetId } from './skill-installation';
 import { resolveWorkingDirectory } from './working-directory';
 import { getGlobalSkillsDir, getZeroneSkillsDir } from '@/lib/skill-scanner';
@@ -212,6 +212,7 @@ export async function discoverSkills({ cwd, extraUserSkillDirs = [getZeroneSkill
     const bindings = new Set(Array.isArray(config?.defaultSkills) ? config.defaultSkills : []);
     const tools = config?.allowedTools;
     const restricted = Array.isArray(tools) && tools.length > 0 && !tools.some(matchesSkillTool);
+    const resets = agentId && legacyNames.size ? readLegacySkillResets(agentId) : undefined;
     const preferences = agentId ? readSkillPreferences(agentId) : new Map<string, never>();
     const skills: SkillDefinition[] = [];
     const rows: ResolvedSkill[] = [];
@@ -220,6 +221,7 @@ export async function discoverSkills({ cwd, extraUserSkillDirs = [getZeroneSkill
       const current = preferences.get(key);
       if (current?.explicit) return !!current.enabled;
       if (current?.enabled === 0) return false;
+      if (row && resets?.has(key)) return undefined;
       if (row && (row.legacyPackage || row.settingKey === pkg)) {
         const old = preferences.get(row.skillName);
         if (row.settingKey === pkg && old?.explicit && !localNames.has(row.skillName)) return !!old.enabled;
@@ -264,10 +266,23 @@ export async function discoverSkills({ cwd, extraUserSkillDirs = [getZeroneSkill
   return { resolve, errors, records, declarations, packages, localNames, aliases, legacyNames };
 }
 
+// Sending can select a project definition, but that must never make the
+// project directory an uninstall target. Bind both the link and its target.
 function sourceId(row: ResolvedSkill) {
-  const installation = locateSkillInstallation(row.filePath, row.isCloud);
-  const id = installation && skillTargetId(installation);
-  return JSON.stringify([row.source, row.settingKey, row.filePath, id]);
+  if (!row.filePath) return;
+  try {
+    const dir = path.dirname(row.filePath);
+    const real = realpathSync(row.filePath);
+    const identity = (file: string) => {
+      const stat = lstatSync(file, { bigint: true });
+      return [file, String(stat.dev), String(stat.ino), String(stat.birthtimeNs)];
+    };
+    const installation = locateSkillInstallation(row.filePath, row.isCloud);
+    return JSON.stringify([row.source, row.settingKey, row.filePath,
+      installation && skillTargetId(installation), identity(dir), identity(path.dirname(real)), real]);
+  } catch {
+    return;
+  }
 }
 
 // Validate before persisting the message. Hand the same resolved definitions
@@ -295,7 +310,10 @@ export async function resolveSkillView(options: ResolveSkillsOptions = {}) {
     if (!invocation && row.isCloud) {
       row.name = names.get(row.settingKey)!;
     }
-    if (invocation && row.filePath) row.skillSourceId = sourceId(row);
+    if (invocation) {
+      row.skillSourceId = sourceId(row);
+      if (!row.skillSourceId) continue;
+    }
     if (options.includeContent && row.filePath) {
       const installation = locateSkillInstallation(row.filePath, row.isCloud);
       if (!invocation && installation) row.targetId = skillTargetId(installation);
