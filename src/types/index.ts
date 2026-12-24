@@ -259,6 +259,7 @@ export type IconComponent = ComponentType<
 
 /** Shared model for popover items (file mentions, CLI tools). */
 export interface PopoverItem {
+  skillSourceId?: string;
   label: string;
   value: string;
   description?: string;
@@ -273,6 +274,7 @@ export type PopoverMode = 'file' | 'skill' | null;
 
 /** Active badge shown above the textarea (Skill). */
 export interface CliBadge {
+  skillSourceId?: string;
   id: string;
   name: string;
   type: 'skill';

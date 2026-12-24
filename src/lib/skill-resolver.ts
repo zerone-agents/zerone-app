@@ -1,17 +1,22 @@
+import { realpathSync } from 'node:fs';
 import { readFile } from 'fs/promises';
 import path from 'path';
-import { loadSkillsFromFilesystem, type SkillDefinition, SkillRegistry } from '@zerone-agent/agent-sdk';
-import { getAgentSkills, getAllCloudSkills, registerLegacyVersion, reconcileLegacyDisables, separateCloudSkillSetting, type CloudSkillRecord } from '@/lib/db';
-import { isCloudDirectory, readSkillVersion, locateSkillInstallation, skillTargetId } from './skill-installation';
-import { getZeroneSkillsDir } from '@/lib/skill-scanner';
+import { defaultRegistry, loadSkillsFromFilesystem, type SkillDefinition, SkillRegistry } from '@zerone-agent/agent-sdk';
+import { getAgentConfig, getAllCloudSkills, readSkillPreferences, type CloudSkillRecord } from '@/lib/db';
+import { cloudDirectoryState, isCloudDirectory, readSkillVersion, locateSkillInstallation, skillTargetId } from './skill-installation';
+import { getGlobalSkillsDir, getZeroneSkillsDir } from '@/lib/skill-scanner';
 
 export interface ResolvedSkill {
   targetId?: string;
+  skillSourceId?: string;
   settingKey: string;
   isCloud: boolean;
   name: string;
   description: string;
-  source: 'cloud' | 'zerone' | 'global';
+  source: 'cloud' | 'zerone' | 'global' | 'project';
+  preference?: boolean;
+  effective: boolean;
+  reason?: 'shadowed' | 'conflict' | 'missing' | 'unconfirmed' | 'restricted';
   enabled: boolean;
   hasDbRecord: boolean;
   content?: string;
@@ -20,6 +25,7 @@ export interface ResolvedSkill {
 
 export interface ResolveSkillsOptions {
   agentId?: string;
+  cwd?: string;
   enabledOnly?: boolean;
   includeContent?: boolean;
   view?: 'settings' | 'invocation';
@@ -37,23 +43,25 @@ export function toAvailableSkills(enabledSkillNames: string[]): string[] {
 // package contains a nested SKILL.md with a different frontmatter name.
 function cloudPackageName(
   skill: { name: string; location?: string },
-  cloudNames: ReadonlySet<string>,
+  cloudNames?: ReadonlySet<string>,
 ): string | undefined {
   if (!skill.location) return undefined;
   const relative = path.relative(getZeroneSkillsDir(), skill.location);
   const [folder, file] = relative.split(path.sep);
   if (!file || folder === '..' || path.isAbsolute(relative)) return undefined;
-  return cloudNames.has(folder) ? folder : undefined;
+  return !cloudNames || cloudNames.has(folder) ? folder : undefined;
 }
 
 // The SDK keeps only the last registration per name. Settings and migration
 // also need the independent installations shadowed by that registration.
-export class UserSkillRegistry extends SkillRegistry {
+class UserSkillRegistry extends SkillRegistry {
+  readonly projects: SkillDefinition[] = [];
   readonly declarations: SkillDefinition[] = [];
 
   override register(...args: Parameters<SkillRegistry['register']>): void {
     const [skill, source] = args;
-    if (source === 'user') this.declarations.push(skill);
+    if (source === 'project') this.projects.push({ ...skill, source });
+    if (source === 'user') this.declarations.push({ ...skill, source });
     super.register(...args);
   }
 
@@ -83,140 +91,205 @@ export class UserSkillRegistry extends SkillRegistry {
     return { declarations, localNames, aliases };
   }
 
-  resolveInstallations(cloud: CloudSkillRecord[], includePlaceholders = false) {
-    const seen = new Set(cloud.map(record => record.skillName));
-    let migrated = false;
-    for (const skill of this.declarations) {
-      const installation = locateSkillInstallation(skill.location, true);
-      if (installation?.source !== 'cloud') continue;
-      const name = path.basename(installation.dir);
-      if (seen.has(name)) continue;
-      seen.add(name);
-      if (!readSkillVersion(name)) continue;
-      const id = skillTargetId(installation);
-      if (!id) continue;
-      registerLegacyVersion(name, id);
-      migrated = true;
-    }
-    if (migrated) cloud = getAllCloudSkills();
-    const { declarations, localNames, aliases } = this.inspectInstallations(cloud);
-    // An editable cloud placeholder needs its own key even before the files
-    // return. Later scans can still reconcile newly discovered aliases.
-    const present = new Set(declarations.map(d => d.pkg));
-    const packages = new Map<string, string>();
-    for (const { skillName, settingKey } of cloud) {
-      const key = settingKey === skillName && (includePlaceholders || present.has(skillName) || localNames.has(skillName))
-        ? separateCloudSkillSetting(skillName, aliases.get(skillName) ?? [], localNames.has(skillName))
-        : settingKey;
-      // Never expose stale metadata as a second switch beside a local copy.
-      if (present.has(skillName) || !localNames.has(skillName)) packages.set(skillName, key);
-    }
-    const legacy = cloud.filter(record => record.legacyPackage || record.settingKey === record.skillName);
-    if (legacy.length) {
-      const owners = new Map<string, string>();
-      for (const record of legacy) {
-        for (const alias of aliases.get(record.skillName) ?? []) {
-          owners.set(alias, packages.get(record.skillName)!);
-        }
-      }
-      reconcileLegacyDisables(owners, localNames);
-    }
-    const installations = new Map<string, string>();
-    for (const { skill, pkg } of declarations) {
-      installations.set(skill.name, pkg ? packages.get(pkg)! : skill.name);
-    }
-    const experts = new Map(cloud.filter(record => record.type === 'expert' && present.has(record.skillName))
-      .map(record => [packages.get(record.skillName)!, record.skillName]));
-    return { installations, packages, experts, declarations };
-  }
 }
 
-export async function resolveSkills(options: ResolveSkillsOptions = {}): Promise<ResolvedSkill[]> {
-  const {
-    agentId,
-    enabledOnly = false,
-    includeContent = false,
-    view = 'settings',
-    extraUserSkillDirs = [getZeroneSkillsDir()],
-  } = options;
+function legacyKey(name: string) {
+  return 'cloud:legacy:' + name;
+}
 
-  const registry = new UserSkillRegistry();
-  await loadSkillsFromFilesystem(
-    process.cwd(),
-    ['user'],
-    { extraUserSkillDirs },
-    registry,
-  );
-  const cloudRecords = getAllCloudSkills();
-  const includePlaceholders = view === 'settings' && !includeContent;
-  const { packages, declarations } = registry.resolveInstallations(cloudRecords, includePlaceholders);
-  const skillMap = new Map<string, {
-    name: string;
-    settingKey: string;
-    isCloud: boolean;
-    description: string;
-    source: ResolvedSkill['source'];
-    filePath?: string;
-    targetId?: string;
-  }>();
-  const normalizedExtraDirs = extraUserSkillDirs.map((dir) => path.resolve(dir));
+export function matchesSkillTool(tool: string) {
+  return tool === 'Skill' || (typeof tool === 'string' && tool.endsWith('*') && 'Skill'.startsWith(tool.slice(0, -1)));
+}
 
-  for (const { skill, pkg } of declarations) {
-    const filePath = skill.location;
-    const resolvedFilePath = filePath ? path.resolve(filePath) : undefined;
-    const isExtraUserSkill = resolvedFilePath
-      ? normalizedExtraDirs.some((dir) => resolvedFilePath === dir || resolvedFilePath.startsWith(`${dir}${path.sep}`))
-      : false;
-    const settingKey = pkg ? packages.get(pkg)! : skill.name;
-    const name = view === 'invocation' ? skill.name : pkg ?? skill.name;
-    const installation = includeContent && view === 'settings' && locateSkillInstallation(filePath, !!pkg);
-    const targetId = installation ? skillTargetId(installation) : undefined;
-    const rowKey = targetId ? JSON.stringify([targetId, settingKey]) : settingKey;
-    skillMap.set(view === 'invocation' ? skill.name : rowKey, {
-      name, targetId,
-      settingKey,
-      isCloud: !!pkg,
-      description: skill.description,
-      source: isExtraUserSkill ? 'zerone' : 'global',
-      filePath,
-    });
+type Candidate = {
+  skill: SkillDefinition;
+  pkg?: string;
+  source: ResolvedSkill['source'];
+  key: string;
+  rank: number;
+};
+
+// Resolve names before applying preferences. A disabled winner still owns its
+// command. Ambiguous aliases cannot displace a declaration or another alias.
+export function selectCommands(candidates: Candidate[], reserved = new Set<string>()) {
+  const winners = new Map<string, Candidate>();
+  const conflicts = new Set<string>();
+  const aliases = new Map<string, Candidate | null>();
+  for (const item of candidates) {
+    const { name } = item.skill;
+    const prior = winners.get(name);
+    if (!prior || item.rank > prior.rank) {
+      winners.set(name, item);
+      conflicts.delete(name);
+    } else if (item.rank === prior.rank && item.skill.location !== prior.skill.location) {
+      conflicts.add(name);
+    }
+    for (const alias of new Set(item.skill.aliases)) {
+      aliases.set(alias, aliases.has(alias) ? null : item);
+    }
   }
+  const definitions = new Map<Candidate, SkillDefinition>();
+  for (const [name, item] of winners) {
+    if (conflicts.has(name) || (item.rank < 3 && reserved.has(name))) continue;
+    const skill = item.skill;
+    definitions.set(item, skill.aliases ? {
+      ...skill, aliases: skill.aliases.filter(alias => !winners.has(alias) && aliases.get(alias) === item && (item.rank >= 3 || !reserved.has(alias))),
+    } : skill);
+  }
+  return { definitions, conflicts };
+}
 
-  if (includePlaceholders) {
-    for (const [skillName, settingKey] of packages) {
-      if (!skillMap.has(settingKey)) {
-        skillMap.set(settingKey, {
-          name: skillName, settingKey, isCloud: true, description: '', source: 'cloud',
-        });
+// One operation owns one inventory. No process-wide cache and no default
+// rows, package registrations or legacy migrations during discovery.
+export async function discoverSkills({ cwd, extraUserSkillDirs = [getZeroneSkillsDir()] }: ResolveSkillsOptions = {}) {
+  const registry = new UserSkillRegistry();
+  // A session may open in HOME itself, or through a link to it. Never
+  // rediscover a disabled user skill as an unrestricted project skill.
+  const roots = new Set<string>();
+  function firstVisit(dir: string) {
+    let key: string;
+    try { key = realpathSync(dir); } catch { key = path.resolve(dir); }
+    if (roots.has(key)) return false;
+    roots.add(key);
+    return true;
+  }
+  firstVisit(getGlobalSkillsDir());
+  const dirs = extraUserSkillDirs.filter(firstVisit);
+  const project = cwd && firstVisit(path.join(cwd, '.agents', 'skills'));
+  const { errors: scanErrors } = await loadSkillsFromFilesystem(cwd || process.cwd(), project ? ['user', 'project'] : ['user'],
+    { extraUserSkillDirs: dirs }, registry);
+  // An optional root that has never been created is an empty source.
+  const errors = scanErrors.filter((error: NodeJS.ErrnoException) =>
+    error.code !== 'ENOENT' || !error.path || !roots.has(path.resolve(error.path)));
+  const records = getAllCloudSkills();
+  const cloud = new Map(records.map(row => [row.skillName, row]));
+  const { declarations, localNames, aliases } = registry.inspectInstallations(records);
+  const pending = new Set<string>();
+  const checked = new Set<string>();
+  const candidates: Candidate[] = [];
+  const packages = new Map<string, string>();
+  for (const row of records) {
+    packages.set(row.skillName, row.settingKey === row.skillName ? legacyKey(row.skillName) : row.settingKey);
+  }
+  for (const { skill, pkg } of declarations) {
+    const folder = cloudPackageName(skill);
+    if (folder && !cloud.has(folder) && !checked.has(folder)) {
+      checked.add(folder);
+      if (readSkillVersion(folder)) pending.add(folder);
+    }
+    const extra = skill.location && extraUserSkillDirs.some(dir => skill.location!.startsWith(path.resolve(dir) + path.sep));
+    candidates.push({ skill, pkg, key: pkg ? packages.get(pkg)! : skill.name,
+      source: extra ? 'zerone' : 'global', rank: pkg ? 3 : extra ? 2 : 1 });
+  }
+  for (const skill of registry.projects) {
+    candidates.push({ skill, key: skill.name, source: 'project', rank: 4 });
+  }
+  // Keep known commands reserved while a published package is unreadable.
+  // Only uninstalling it or publishing a different manifest releases them.
+  const reserved = new Set<string>();
+  for (const record of records) {
+    if (!record.commandNames || cloudDirectoryState(record) === 'replaced') continue;
+    for (const name of JSON.parse(record.commandNames) as string[]) reserved.add(name);
+  }
+  const { definitions, conflicts } = selectCommands(candidates, reserved);
+  const present = new Set(declarations.map(d => d.pkg));
+
+  function resolve(agentId?: string) {
+    const config = agentId ? getAgentConfig(agentId)?.config : undefined;
+    const bindings = new Set(Array.isArray(config?.defaultSkills) ? config.defaultSkills : []);
+    const tools = config?.allowedTools;
+    const restricted = Array.isArray(tools) && tools.length > 0 && !tools.some(matchesSkillTool);
+    const preferences = agentId ? readSkillPreferences(agentId) : new Map<string, never>();
+    const skills: SkillDefinition[] = [];
+    const rows: ResolvedSkill[] = [];
+    function choice(key: string, pkg?: string) {
+      const row = cloud.get(pkg ?? '');
+      const current = preferences.get(key);
+      if (current?.explicit) return !!current.enabled;
+      if (current?.enabled === 0) return false;
+      if (row && (row.legacyPackage || row.settingKey === pkg)) {
+        const old = preferences.get(row.skillName);
+        if (row.settingKey === pkg && old?.explicit && !localNames.has(row.skillName)) return !!old.enabled;
+        if (row.settingKey === pkg && old?.enabled === 0 && !old.explicit) return false;
+        if (aliases.get(row.skillName)?.some(alias => {
+          const prior = preferences.get(alias);
+          return prior?.enabled === 0 && !prior.explicit;
+        })) return false;
+      }
+      return undefined;
+    }
+    function append(key: string, pkg?: string, candidate?: Candidate) {
+      const project = candidate?.source === 'project';
+      const preference = project ? undefined : choice(key, pkg);
+      const enabled = project || (preference ?? (cloud.get(pkg ?? '')?.type !== 'expert' || bindings.has(pkg)));
+      const skill = candidate && definitions.get(candidate);
+      const reason = !candidate ? 'missing' : candidate.source === 'zerone' && cloudPackageName(candidate.skill, pending) ? 'unconfirmed'
+        : conflicts.has(candidate.skill.name) ? 'conflict' : !skill ? 'shadowed'
+        : restricted || skill.userInvocable === false || (skill.isEnabled && !skill.isEnabled()) ? 'restricted' : undefined;
+      const effective = enabled && !reason;
+      if (effective && skill) skills.push(skill);
+      rows.push({
+        name: candidate?.skill.name ?? pkg!, settingKey: key, isCloud: !!pkg,
+        description: candidate?.skill.description ?? '', source: candidate?.source ?? 'cloud',
+        enabled, effective, reason, preference, hasDbRecord: preference !== undefined,
+        filePath: candidate?.skill.location,
+      });
+    }
+    for (const item of candidates) append(item.key, item.pkg, item);
+    for (const [pkg, key] of packages) {
+      if (!present.has(pkg) && !localNames.has(pkg)) append(key, pkg);
+    }
+    // Keep the SDK's previous built-in policy for tasks without an Agent.
+    if (!agentId && !restricted) {
+      const reserved = new Set(candidates.flatMap(item => [item.skill.name, ...item.skill.aliases ?? []]));
+      for (const skill of defaultRegistry.getUserInvocable()) {
+        if (!reserved.has(skill.name)) skills.push({ ...skill, aliases: skill.aliases?.filter(a => !reserved.has(a)) });
       }
     }
+    return { skills, rows };
   }
+  return { resolve, errors, records, declarations, packages, localNames, aliases };
+}
 
-  const dbSkillMap = agentId
-    ? new Map(getAgentSkills(agentId).map(s => [s.skillName, s.enabled]))
-    : new Map<string, boolean>();
-
-  let results: ResolvedSkill[] = await Promise.all(Array.from(skillMap.values()).map(async (skill) => {
-    const dbEnabled = dbSkillMap.get(skill.settingKey);
-    const enabled = dbEnabled ?? false;
-    const hasDbRecord = dbEnabled !== undefined;
-    const base: ResolvedSkill = {
-      name: skill.name, settingKey: skill.settingKey, isCloud: skill.isCloud,
-      description: skill.description, source: skill.source, enabled, hasDbRecord,
-    };
-    if (includeContent && skill.filePath) {
-      base.content = await readFile(skill.filePath, 'utf-8');
-      base.filePath = skill.filePath;
-      if (skill.targetId) base.targetId = skill.targetId;
+export async function resolveSkillView(options: ResolveSkillsOptions = {}) {
+  const inventory = await discoverSkills(options);
+  const { rows } = inventory.resolve(options.agentId);
+  const names = new Map([...inventory.packages].map(([name, key]) => [key, name]));
+  const result = new Map<string, ResolvedSkill>();
+  for (const row of rows) {
+    const invocation = options.view === 'invocation';
+    if ((invocation || options.enabledOnly) && !row.effective) continue;
+    if (!invocation && row.isCloud) {
+      row.name = names.get(row.settingKey)!;
     }
-    return base;
-  }));
-
-  if (enabledOnly) {
-    results = results.filter((s) => s.enabled);
+    if (invocation && row.filePath) {
+      const installation = locateSkillInstallation(row.filePath, row.isCloud);
+      const id = installation && skillTargetId(installation);
+      row.skillSourceId = JSON.stringify([row.source, row.settingKey, row.filePath, id]);
+    }
+    if (options.includeContent && row.filePath) {
+      const installation = locateSkillInstallation(row.filePath, row.isCloud);
+      if (!invocation && installation) row.targetId = skillTargetId(installation);
+      try {
+        row.content = await readFile(row.filePath, 'utf-8');
+      } catch {
+        row.reason = 'missing';
+        row.effective = false;
+        if (invocation) continue;
+      }
+    } else {
+      delete row.filePath;
+    }
+    const key = invocation ? row.name : JSON.stringify([row.targetId, row.settingKey]);
+    const previous = result.get(key);
+    if (!previous || (!previous.effective && (row.effective || !row.reason))) result.set(key, row);
   }
+  return {
+    skills: [...result.values()].sort((a, b) => a.name.localeCompare(b.name)),
+    incomplete: inventory.errors.length > 0,
+  };
+}
 
-  results.sort((a, b) => a.name.localeCompare(b.name));
-
-  return results;
+export async function resolveSkills(options: ResolveSkillsOptions = {}) {
+  return (await resolveSkillView(options)).skills;
 }

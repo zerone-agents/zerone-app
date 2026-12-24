@@ -7,7 +7,7 @@ import {
   buildSubagentDefinitions,
   canDelegateToSubagents,
   wrapMemorySnapshot,
-  materializeSubagentSkills,
+  bindSkills,
 } from '../../lib/agent-client/resolve-config';
 
 describe('SDK memory prompt block', () => {
@@ -58,7 +58,7 @@ describe('SDK Subagent configuration', () => {
       reader: { description: '', prompt: '', availableSkills: ['read'] },
       disabled: { description: '', prompt: '', availableSkills: ['__zerone_no_enabled_skills__'] },
     };
-    materializeSubagentSkills(definitions, registry);
+    for (const definition of Object.values(definitions)) bindSkills(definition, registry.getUserInvocable());
     assert.deepEqual(definitions.reader.capabilities?.skills?.map((skill) => skill.name), ['read']);
     assert.deepEqual(definitions.disabled.capabilities?.skills, []);
     assert.equal(registry.getAll().length, 2);

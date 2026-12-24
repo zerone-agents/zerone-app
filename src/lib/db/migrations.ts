@@ -605,6 +605,7 @@ function runMigrations(db: Database.Database): void {
   }
 
   addColumnIfMissing(db, 'cloud_skills', 'installation_id TEXT');
+  addColumnIfMissing(db, 'cloud_skills', 'command_names TEXT');
   addColumnIfMissing(db, 'cloud_skill_uninstalls', 'legacy_package INTEGER NOT NULL DEFAULT 0');
   addColumnIfMissing(db, 'cloud_skills', 'setting_key TEXT');
   addColumnIfMissing(db, 'cloud_skills', 'legacy_package INTEGER NOT NULL DEFAULT 0');

@@ -23,7 +23,8 @@ interface SkillItem {
   description: string;
   enabled: boolean;
   source: 'cloud' | 'zerone' | 'global';
-  hasDbRecord: boolean;
+  preference?: boolean;
+  reason?: 'shadowed' | 'conflict' | 'missing' | 'unconfirmed' | 'restricted';
 }
 
 interface AgentSkillDialogProps {
@@ -50,8 +51,9 @@ function SkillGroup({
 }: {
   title: string;
   skills: SkillItem[];
-  onToggle: (name: string, enabled: boolean) => void;
+  onToggle: (name: string, enabled: boolean | null) => void;
 }) {
+  const { t } = useTranslation();
   if (skills.length === 0) return null;
 
   return (
@@ -70,6 +72,16 @@ function SkillGroup({
                 <div className="flex-1 min-w-0 mr-3 select-text cursor-default">
               <p className="text-sm font-medium text-foreground truncate">{skill.name}</p>
               <p className="text-xs text-muted-foreground line-clamp-2">{skill.description}</p>
+              <p className="text-xs text-muted-foreground">
+                {t(skill.isCloud ? 'agents.skills.cloudSource' : skill.source === 'global' ? 'agents.skills.globalSource' : 'agents.skills.zeroneSource')}
+                {skill.reason && <> · {t(`agents.skills.${skill.reason}`)}</>}
+              </p>
+              {skill.preference !== undefined && (
+                <button type="button" className="text-xs underline" onClick={event => {
+                  event.stopPropagation();
+                  onToggle(skill.settingKey, null);
+                }}>{t('agents.skills.reset')}</button>
+              )}
                 </div>
               </TooltipTrigger>
               {skill.description && (
@@ -114,12 +126,12 @@ export function AgentSkillDialog({
     try {
       const [res, cloudResult] = await Promise.all([
         fetch(`/api/agents/${encodeURIComponent(agentId)}/skills`),
-        fetchCloudSkills(),
+        fetchCloudSkills().catch(() => ({ skills: new Map<string, CloudSkillEntry>(), error: true })),
       ]);
       if (!res.ok) {
         throw new Error('Failed to fetch skills');
       }
-      const data = await res.json() as { skills: SkillItem[]; restorable?: string[] };
+      const data = await res.json() as { skills: SkillItem[]; restorable?: string[]; incomplete?: boolean };
       setRestorable(data.restorable ?? []);
       const { skills: cloudMap, error: cloudError } = cloudResult;
 
@@ -135,11 +147,12 @@ export function AgentSkillDialog({
       setCloudSkillsMap(cloudMap);
       setSkills(mergedSkills);
 
-      if (cloudError) {
-        setError(cloudError);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('agents.skills.loadFailed'));
+      if (data.incomplete) setError(t('agents.skills.incomplete'));
+      else if (cloudError) setError(t('agents.skills.cloudUnavailable'));
+    } catch {
+      setSkills([]);
+      setRestorable([]);
+      setError(t('agents.skills.loadFailed'));
     } finally {
       setLoading(false);
     }
@@ -151,22 +164,21 @@ export function AgentSkillDialog({
     }
   }, [open, fetchSkills]);
 
-  const toggleSkill = async (skillName: string, enabled: boolean) => {
+  const toggleSkill = async (skillName: string, enabled: boolean | null) => {
     try {
       const res = await fetch(`/api/agents/${encodeURIComponent(agentId)}/skills`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ skillName, enabled }),
+        body: JSON.stringify({ skillName, enabled, expected: skills.find(s => s.settingKey === skillName)?.preference ?? null }),
       });
+      await fetchSkills();
       if (!res.ok) {
-        throw new Error('Failed to update skill');
+        setError(t('agents.skills.updateFailed'));
+        return;
       }
-      setSkills((prev) =>
-        prev.map((s) => (s.settingKey === skillName ? { ...s, enabled } : s))
-      );
       onSkillsChanged?.();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('agents.skills.updateFailed'));
+    } catch {
+      setError(t('agents.skills.updateFailed'));
     }
   };
 
@@ -207,7 +219,7 @@ export function AgentSkillDialog({
           <p className="text-sm text-destructive py-4">{error}</p>
         )}
 
-        {!loading && !error && (
+        {!loading && (!error || skills.length > 0 || restorable.length > 0) && (
           <>
           <div className="relative p-1 shrink-0">
             <MagnifyingGlass size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />

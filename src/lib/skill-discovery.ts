@@ -21,7 +21,9 @@ export async function discoverZeronePackages(): Promise<Set<string>> {
 
 // Stage under a private project root so unrelated user skills cannot make an
 // empty archive appear valid. The SDK applies its normal nested discovery rules.
-export async function hasStagedSkill(root: string): Promise<boolean> {
-  const { loaded } = await loadSkillsFromFilesystem(root, ['project'], undefined, new SkillRegistry());
-  return loaded > 0;
+export async function stagedCommands(root: string) {
+  const registry = new SkillRegistry();
+  const { errors } = await loadSkillsFromFilesystem(root, ['project'], undefined, registry);
+  if (errors.length) return [];
+  return registry.getAll().flatMap(skill => [skill.name, ...skill.aliases ?? []]);
 }

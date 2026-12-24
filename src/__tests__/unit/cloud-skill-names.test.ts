@@ -6,9 +6,9 @@ import test from 'node:test';
 import { NextRequest } from 'next/server';
 import { createElement, createRef, useImperativeHandle } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-import { useSkillsPopover } from '../../hooks/useSkillsPopover';
+import { useSkillsPopover, verifySkillSelection } from '../../hooks/useSkillsPopover';
 import type { CliBadge, PopoverItem } from '../../types';
-import { DefaultToolServices, loadSkillsFromFilesystem, SkillRegistry, SkillTool } from '@zerone-agent/agent-sdk';
+import { DefaultToolServices, SkillRegistry, SkillTool } from '@zerone-agent/agent-sdk';
 import { GET as listSkills } from '../../app/api/skills/route';
 import { POST as toggle } from '../../app/api/agents/[id]/skills/route';
 import { addAgentSkill, getAgentSkills, getCloudSkill, getDb, saveAgentConfigs, upsertCloudSkill } from '../../lib/db';
@@ -51,9 +51,10 @@ test('legacy disabled declaration wins once, then the package switch controls qu
     agentId, sessionId: 'upgrade', prompt: 'continue', workingDirectory: process.env.ZERONE_DATA_DIR,
   }, new FileMemoryProvider(), () => {})).agentOptions.agent?.availableSkills;
   assert.ok(!(await query())?.includes('local'));
-  const key = getCloudSkill('cloud')!.settingKey;
+  const key = (await resolveSkills({ agentId })).find(row => row.name === 'cloud')!.settingKey;
   assert.notEqual(key, 'cloud');
-  assert.deepEqual(getAgentSkills(agentId), [{ skillName: key, enabled: false }]);
+  assert.equal(getCloudSkill('cloud')!.settingKey, 'cloud');
+  assert.equal(getAgentSkills(agentId).find(row => row.skillName === 'local')?.enabled, false);
   await setEnabled(agentId, key, true);
   assert.ok((await query())?.includes('local'));
 
@@ -104,8 +105,10 @@ test('chat returns every callable declaration and settings expose one package sw
   };
   const entries = await menu();
   assert.deepEqual(entries.map(item => item.value), ['/first', '/second']);
-  const skillRegistry = new SkillRegistry();
-  await loadSkillsFromFilesystem(root, ['user'], { extraUserSkillDirs: [root] }, skillRegistry);
+  const { agentOptions } = await resolveAgentStreamConfig({
+    agentId, sessionId: agentId, prompt: 'test', workingDirectory: process.env.ZERONE_DATA_DIR,
+  }, new FileMemoryProvider(), () => {});
+  const skillRegistry = SkillRegistry.fromDefinitions(agentOptions.agent!.capabilities!.skills!);
   const context = {
     cwd: root, agentId, services: new DefaultToolServices(), subprocessEnv: {},
     skillRegistry, resolvedSkills: skillRegistry.getUserInvocable(),
@@ -120,7 +123,11 @@ test('chat returns every callable declaration and settings expose one package sw
   }
   const settings = await resolveSkills({ agentId, enabledOnly: true });
   assert.deepEqual(settings.map(s => s.name), ['bundle']);
+  assert.ok(badge);
+  const url = '/api/skills?agent_id=' + agentId;
+  assert.ok(await verifySkillSelection(badge, url));
   await setEnabled(agentId, settings[0].settingKey, false);
+  assert.ok(!await verifySkillSelection(badge, url));
   assert.deepEqual(await menu(), []);
 });
 

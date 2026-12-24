@@ -9,7 +9,7 @@ import {
 } from "@/lib/db";
 import { cloudDirectoryState, readSkillVersion, skillTargetId } from "@/lib/skill-installation";
 
-import { discoverZeronePackages, hasStagedSkill } from "@/lib/skill-discovery";
+import { discoverZeronePackages, stagedCommands } from "@/lib/skill-discovery";
 
 interface InstallCloudBody {
   name: string;
@@ -79,10 +79,12 @@ async function preparePackage(tmpDir: string, name: string, zipBuffer: Buffer, v
     fs.rmSync(marker, { force: true });
     fs.writeFileSync(marker, version, { flag: "wx" });
   }
-  if (!portableLinks(fs.realpathSync(prepared)) || !await hasStagedSkill(tmpDir)) return null;
+  if (!portableLinks(fs.realpathSync(prepared))) return null;
+  const commands = await stagedCommands(tmpDir);
+  if (!commands.length) return null;
   const nextId = skillTargetId({ dir: prepared, source: "cloud" });
   if (!nextId || !fs.lstatSync(prepared).isDirectory()) throw new Error("Invalid package directory");
-  return { prepared, nextId };
+  return { prepared, nextId, commands };
 }
 
 // The filesystem switch participates in the SQLite transaction. Rollback
@@ -214,7 +216,7 @@ export async function installCloudPackage(body: InstallCloudBody, version?: stri
 
           // Complete all fallible SQL writes before publishing any files.
           if (!existing && legacy && updateId) registerLegacyVersion(name, updateId);
-          upsertCloudSkill(name, fileHash ?? null, type ?? null, nextId);
+          upsertCloudSkill(name, fileHash ?? null, type ?? null, nextId, staged.commands);
           if (!body.automatic) restoreCloudSkillPreferences(name, restoreAgentId);
           swap.publish();
           return NextResponse.json({ success: true, skillName: name, version, skipped: false, backup: needsBackup ? backup : undefined });

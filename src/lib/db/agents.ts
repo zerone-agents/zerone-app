@@ -54,7 +54,10 @@ export function addAgentSkill(agentId: string, skillName: string, defaultEnabled
 
 export function setAgentSkillEnabled(agentId: string, skillName: string, enabled: boolean): void {
   const db = getDb();
-  db.prepare('UPDATE agent_skills SET enabled = ?, preference_locked = 1 WHERE agent_id = ? AND skill_name = ?').run(enabled ? 1 : 0, agentId, skillName);
+  db.prepare(`
+    INSERT INTO agent_skills (agent_id, skill_name, enabled, preference_locked) VALUES (?, ?, ?, 1)
+    ON CONFLICT(agent_id, skill_name) DO UPDATE SET enabled = excluded.enabled, preference_locked = 1
+  `).run(agentId, skillName, enabled ? 1 : 0);
 }
 
 export function isSkillInAgent(agentId: string, skillName: string): boolean {
@@ -112,4 +115,11 @@ export function getAllAgentConfigs(): Array<{ id: string; config: Record<string,
     } catch { /* skip corrupt rows */ }
   }
   return result;
+}
+
+export function readSkillPreferences(agentId: string) {
+  const rows = getDb().prepare(`
+    SELECT skill_name AS name, enabled, preference_locked AS explicit FROM agent_skills WHERE agent_id = ?
+  `).all(agentId) as { name: string; enabled: number; explicit: number }[];
+  return new Map(rows.map(row => [row.name, row]));
 }

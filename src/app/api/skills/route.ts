@@ -1,17 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getSession } from '@/lib/db';
+import { resolveWorkingDirectory } from '@/lib/working-directory';
 import { resolveSkills } from "@/lib/skill-resolver";
 
 export async function GET(request: NextRequest) {
   try {
     const agentId = request.nextUrl.searchParams.get("agent_id") || undefined;
 
-    const enabledOnly = !!agentId;
+    const global = request.nextUrl.searchParams.get('scope') === 'global';
+    const session = request.nextUrl.searchParams.get('sessionId');
+    const requested = (session && getSession(session)?.working_directory) || request.nextUrl.searchParams.get('cwd');
+    const cwd = !global && requested ? resolveWorkingDirectory([{ path: requested, source: 'requested' }]).path : undefined;
     const skills = (await resolveSkills({
       agentId: agentId || undefined,
-      enabledOnly,
-      includeContent: true,
-      view: request.nextUrl.searchParams.get('scope') === 'global' ? 'settings' : 'invocation',
-    })).filter((s) => s.content);
+      cwd,
+      includeContent: global,
+      view: global ? 'settings' : 'invocation',
+    })).filter((s) => !global || s.content);
 
     return NextResponse.json({ skills });
   } catch (error) {

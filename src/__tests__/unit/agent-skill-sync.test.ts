@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { NextRequest } from 'next/server';
+import { GET as counts } from '../../app/api/agents/skills-count/route';
 import { GET as menu } from '../../app/api/skills/route';
 import { DELETE as uninstall, GET as usage } from '../../app/api/skills/[name]/route';
 import { POST as addDefault } from '../../app/api/agents/add-skill-default/route';
@@ -11,20 +12,20 @@ import { POST as initialize } from '../../app/api/agents/[id]/initialize-skills/
 import { POST as toggle } from '../../app/api/agents/[id]/skills/route';
 import { createAgent, type AgentOptions } from '@zerone-agent/agent-sdk';
 import { resolveAgentStreamConfig } from '../../lib/agent-client/resolve-config';
-import { addAgentSkill, getAgentSkills, getCloudSkill, saveAgentConfigs, setAgentActivationState, setAgentSkillEnabled, upsertCloudSkill } from '../../lib/db';
-import { resolveSkills } from '../../lib/skill-resolver';
+import { getDb, addAgentSkill, getAgentSkills, getCloudSkill, saveAgentConfigs, setAgentActivationState, setAgentSkillEnabled, upsertCloudSkill } from '../../lib/db';
+import { resolveSkills, selectCommands } from '../../lib/skill-resolver';
 import { FileMemoryProvider } from '../../lib/memory/file-provider';
 
 // Stop at init, before the first model request.
 async function systemPrompt(options: AgentOptions) {
   const agent = createAgent({
-    agent: options.agent, cwd: options.cwd, settingSources: options.settingSources,
+    agent: options.agent, cwd: options.cwd, settingSources: [],
     extraUserSkillDirs: options.extraUserSkillDirs,
     sessionId: 'same-sdk', persistSession: false, enableFileRevert: false,
     apiKey: 'test', baseURL: 'http://127.0.0.1:1',
   });
   try {
-    for await (const event of agent.query('continue')) {
+    for await (const event of agent.query('continue', { settingSources: options.settingSources })) {
       if (event.type === 'system' && event.subtype === 'init') return event.system_prompt ?? '';
     }
     assert.fail('Expected SDK init');
@@ -174,7 +175,7 @@ test('a local declaration cannot grant a cloud package with the same installatio
   };
   const local = write('.agents', pkg);
   await query(parent);
-  for (const id of [parent, child]) assert.equal(getAgentSkills(id).find(s => s.skillName === pkg)?.enabled, true);
+  for (const id of [parent, child]) assert.ok(!getAgentSkills(id).some(s => s.skillName === pkg));
   write('.zerone', sdkName);
   upsertCloudSkill(pkg, null, 'expert');
   assert.ok((await query(bound)).agent?.availableSkills?.includes(sdkName));
@@ -314,10 +315,99 @@ test('old cloud metadata without a directory does not mask the local uninstall t
   const params = { params: Promise.resolve({ name }) };
   const response = await usage(new NextRequest(url), params);
   const { agents, settingKey } = await response.json();
-  assert.deepEqual(agents, ['local-owner']);
+  assert.ok(agents.includes('local-owner'));
+  assert.ok(agents.includes('parent')); // default-on, no stored switch
   assert.equal(settingKey, name);
   const removed = await uninstall(new NextRequest(url, { method: 'DELETE' }), params);
   assert.equal(removed.status, 200);
   assert.ok(!fs.existsSync(dir));
   assert.deepEqual(getAgentSkills('local-owner'), []);
+});
+
+test('settings, count, project menu and exact SDK definitions follow bindings without persisting defaults', async () => {
+  assert.equal(process.env.ZERONE_TEST_DATA_DIR_OWNER_PID, String(process.pid));
+  assert.equal(os.homedir(), process.env.HOME);
+  const agentId = 'readonly-owner';
+  const pkg = 'readonly-bundle';
+  const name = 'readonly-command';
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'skill-cwd-'));
+  const write = (root: string, folder: string, description: string) => {
+    const dir = path.join(root, 'skills', folder);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: ${description}\n---\nBody`, { flag: 'wx' });
+  };
+  write(path.join(os.homedir(), '.agents'), name, 'user');
+  write(path.join(os.homedir(), '.zerone'), pkg, 'expert');
+  write(path.join(cwd, '.agents'), name, 'project');
+  upsertCloudSkill(pkg, null, 'expert');
+  const key = getCloudSkill(pkg)!.settingKey;
+  const bind = (bound: boolean, allowedTools = ['*']) =>
+    saveAgentConfigs([{ id: agentId, config: { defaultSkills: bound ? [pkg] : [], allowedTools } }]);
+  const query = async (workingDirectory = os.homedir()) => {
+    const { agentOptions } = await resolveAgentStreamConfig({
+      agentId, sessionId: agentId, prompt: 'test', workingDirectory,
+    }, new FileMemoryProvider(), () => {});
+    return agentOptions.agent?.capabilities?.skills?.find(skill => skill.name === name)?.description;
+  };
+  const check = async (enabled: boolean) => {
+    const rows = await resolveSkills({ agentId });
+    assert.equal(rows.find(s => s.settingKey === name)?.reason, 'shadowed');
+    assert.equal(rows.find(s => s.settingKey === key)?.effective, enabled);
+    const result = await (await counts(new NextRequest('http://localhost/api/agents/skills-count?agentIds=' + agentId))).json();
+    assert.equal(result.skills[agentId].includes(key), enabled);
+    assert.equal(await query(), enabled ? 'expert' : undefined);
+  };
+  const change = (enabled: boolean | null, expected: boolean | null) => toggle(new NextRequest('http://localhost', {
+    method: 'POST', body: JSON.stringify({ skillName: key, enabled, expected }),
+  }), { params: Promise.resolve({ id: agentId }) });
+  bind(false);
+  const db = getDb();
+  // Memory/session bookkeeping may write independently of skill resolution.
+  const guards: string[] = [];
+  for (const table of ['agent_skills', 'cloud_skills', 'cloud_skill_uninstalls', 'uninstalled_skill_disables']) {
+    for (const op of ['INSERT', 'UPDATE', 'DELETE']) {
+      const guard = 'reject_' + op + '_' + table;
+      guards.push(guard);
+      db.exec(`CREATE TEMP TRIGGER ${guard} BEFORE ${op} ON ${table}
+        BEGIN SELECT RAISE(ABORT, 'Unexpected skill write'); END`);
+    }
+  }
+  await check(false);
+  await initialize(new NextRequest('http://localhost'), { params: Promise.resolve({ id: agentId }) });
+  const url = new URL('http://localhost/api/skills?agent_id=' + agentId);
+  url.searchParams.set('cwd', cwd);
+  const list = await (await menu(new NextRequest(url))).json();
+  assert.equal(list.skills.find((s: { name: string }) => s.name === name)?.description, 'project');
+  assert.equal(await query(cwd), 'project');
+  for (const guard of guards) db.exec('DROP TRIGGER ' + guard);
+  bind(true);
+  await check(true);
+  assert.deepEqual(getAgentSkills(agentId), []);
+  assert.equal((await change(false, null)).status, 200);
+  assert.equal((await change(true, null)).status, 409);
+  await check(false);
+  assert.equal(await query(cwd), 'project');
+  assert.equal((await change(null, false)).status, 200);
+  await check(true);
+  assert.deepEqual(getAgentSkills(agentId), []);
+  bind(false);
+  await check(false);
+  assert.equal((await change(true, null)).status, 200);
+  await check(true);
+  bind(true, ['Read']);
+  await check(false);
+});
+
+test('duplicate declarations fail closed and aliases never take another formal name', () => {
+  const candidate = (name: string, location: string, aliases: string[] = []) => ({
+    skill: { name, description: name, location, aliases, getPrompt: async () => [] },
+    key: name, source: 'global' as const, rank: 1,
+  });
+  const first = candidate('first', 'one', ['second', 'duplicate', 'ok']);
+  const second = candidate('second', 'two', ['duplicate']);
+  const { definitions, conflicts } = selectCommands([first, second, candidate('third', 'a'), candidate('third', 'b')]);
+  assert.deepEqual(definitions.get(first)?.aliases, ['ok']);
+  assert.deepEqual(definitions.get(second)?.aliases, []);
+  assert.ok(conflicts.has('third'));
+  assert.equal(definitions.size, 2);
 });

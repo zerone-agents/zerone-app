@@ -30,7 +30,7 @@ export function buildSkillConfigurationPromptBlock(cwd: string, homeDir = os.hom
     '<skill_configuration>',
     `User skill directory: ${path.join(homeDir, '.agents', 'skills')}`,
     `Project skill directory: ${path.join(cwd, '.agents', 'skills')}`,
-    `Skill example: ${getSkillExamplePath(homeDir)}. Read it when an example is useful.`,
+    `Skill example: ${getSkillExamplePath(homeDir)}. If absent, use this template:\n${SKILL_EXAMPLE}`,
     'Install each skill at SKILL_DIRECTORY/SKILL_NAME/SKILL.md, using the name from its frontmatter.',
     'Use the project directory for workspace-specific skills and the user directory for skills available across workspaces.',
     'Place referenced scripts, references, assets, and other bundled files alongside SKILL.md in the same skill directory.',

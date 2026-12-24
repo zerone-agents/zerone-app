@@ -21,6 +21,7 @@ import { createAgent } from '@zerone-agent/agent-sdk';
 import { GET, DELETE } from '../../app/api/skills/[name]/route';
 import { GET as settings, POST as toggle } from '../../app/api/agents/[id]/skills/route';
 import { GET as list } from '../../app/api/skills/route';
+import { resolveSkills } from '../../lib/skill-resolver';
 import { resolveAgentStreamConfig } from '../../lib/agent-client/resolve-config';
 import { addAgentSkill, closeDb, getAgentSkills, getCloudSkill, getDb, saveAgentConfigs, setAgentActivationState, upsertCloudSkill, setAgentSkillEnabled } from '../../lib/db';
 import { FileMemoryProvider } from '../../lib/memory/file-provider';
@@ -101,13 +102,14 @@ for (const first of ['query', 'global-list']) {
     const initial = await prompt(pkg.agentId);
     assert.ok(initial.includes('<name>' + name + '</name>'));
     assert.ok(!initial.includes('<name>' + pkg.sdkName + '</name>'));
-    const key = getCloudSkill(name)!.settingKey;
+    const key = (await resolveSkills({ agentId: pkg.agentId })).find(row => row.isCloud && row.name === name)!.settingKey;
     assert.notEqual(key, name);
-    assert.equal(getAgentSkills(other).find(s => s.skillName === key)?.enabled, false);
-    assert.equal(getAgentSkills(other).find(s => s.skillName === name)?.enabled, true);
-    const settings = getAgentSkills(pkg.agentId);
-    assert.equal(settings.find(s => s.skillName === key)?.enabled, false);
-    assert.ok(!settings.some(s => s.skillName === pkg.sdkName));
+    assert.equal(getCloudSkill(name)!.settingKey, name);
+    for (const agentId of [pkg.agentId, other]) {
+      assert.equal((await resolveSkills({ agentId })).find(row => row.settingKey === key)?.enabled, false);
+      assert.equal(getAgentSkills(agentId).find(s => s.skillName === pkg.sdkName)?.enabled, false);
+      assert.equal(getAgentSkills(agentId).find(s => s.skillName === name)?.enabled, true);
+    }
     closeDb();
     assert.ok(!(await prompt(pkg.agentId)).includes('<name>' + pkg.sdkName + '</name>'));
     setAgentSkillEnabled(pkg.agentId, key, true);
@@ -119,6 +121,7 @@ test('usage preview is read-only when only the directory names match', async () 
   const name = 'preview';
   const pkg = legacyPackage(name, false);
   pkg.local('different-declaration');
+  setAgentSkillEnabled(pkg.agentId, name, true);
   assert.deepEqual((await pkg.usage()).agents, [pkg.agentId]);
   assert.equal(getCloudSkill(name)?.settingKey, name);
   const before = await prompt(pkg.agentId);
@@ -195,7 +198,8 @@ test('removing a local bundle preserves the disabled switch of an external copy'
   addAgentSkill('shared', shared, false);
   const api = routes(name);
   const preview = await (await api.preview()).json();
-  assert.deepEqual(preview.agents, ['exclusive']);
+  assert.ok(preview.agents.includes('exclusive'));
+  assert.ok(preview.agents.includes('agent-preview')); // default-on, no stored switch
   assert.equal((await api.remove(preview.targetId)).status, 200);
   assert.ok(fs.existsSync(keep));
   assert.deepEqual(getAgentSkills('exclusive'), []);
@@ -271,7 +275,7 @@ test('a missing legacy package stays pending until its declaration is restored',
   assert.equal(restore.status, 200);
   closeDb();
   assert.ok(!(await prompt(pkg.agentId)).includes('<name>' + pkg.sdkName + '</name>'));
-  assert.equal(getAgentSkills(pkg.agentId).find(s => s.skillName === getCloudSkill(name)?.settingKey)?.enabled, false);
+  assert.equal((await resolveSkills({ agentId: pkg.agentId })).find(row => row.name === name)?.enabled, false);
 });
 
 test('a UUID-backed package does not own the matching legacy bare alias', async () => {
@@ -280,7 +284,7 @@ test('a UUID-backed package does not own the matching legacy bare alias', async 
   localSkill('.zerone', pkg.sdkName, 'another-expert');
   upsertCloudSkill(pkg.sdkName, null, 'expert');
   const key = getCloudSkill(pkg.sdkName)!.settingKey;
-  addAgentSkill(pkg.agentId, key, true);
+  setAgentSkillEnabled(pkg.agentId, key, true);
   const result = await prompt(pkg.agentId);
   assert.ok(!result.includes('<name>' + pkg.sdkName + '</name>'));
   assert.ok(result.includes('<name>another-expert</name>'));
@@ -299,7 +303,7 @@ test('only confirmed UI restore reinstalls a removed default expert after hourly
   assert.ok(initial.includes('<name>' + pkg.sdkName + '</name>'));
   const meta = { name, fileHash: 'same', url: 'https://example.test/removed.zip', type: 'expert' };
   upsertCloudSkill(name, meta.fileHash, meta.type);
-  const key = getCloudSkill(name)!.settingKey;
+  const key = (await resolveSkills({ agentId })).find(row => row.name === name)!.settingKey;
   const params = { params: Promise.resolve({ id: agentId }) };
   const off = await toggle(new NextRequest('http://localhost/api/agents/' + agentId + '/skills', {
     method: 'POST', body: JSON.stringify({ skillName: key, enabled: false }),
@@ -436,7 +440,7 @@ test('an absent legacy expert does not classify a local namesake as an expert', 
   const restored = await prompt(pkg.agentId);
   assert.ok(restored.includes('<name>' + name + '</name>'));
   assert.ok(!restored.includes('<name>' + pkg.sdkName + '</name>'));
-  assert.notEqual(getCloudSkill(name)?.settingKey, name);
+  assert.equal(getCloudSkill(name)?.settingKey, name);
   const other = await prompt(bound);
   assert.ok(!other.includes('<name>' + name + '</name>'));
   assert.ok(other.includes('<name>' + pkg.sdkName + '</name>'));
@@ -469,7 +473,7 @@ for (const reinstall of [false, true]) {
     await installVersion(1);
     await installVersion(2);
     assert.equal((await list(new NextRequest('http://localhost/api/skills?scope=global'))).status, 200);
-    const key = getCloudSkill(name)!.settingKey;
+    const key = (await resolveSkills({ agentId: edited })).find(row => row.name === name)!.settingKey;
     assert.notEqual(key, name);
     setAgentSkillEnabled(edited, key, false);
     setAgentSkillEnabled(edited, key, true);
@@ -481,8 +485,7 @@ for (const reinstall of [false, true]) {
     await installVersion(3);
     closeDb();
     assert.ok(!(await prompt(pkg.agentId)).includes('<name>' + pkg.sdkName + '</name>'));
-    const current = getCloudSkill(name)!.settingKey;
-    assert.equal(getAgentSkills(pkg.agentId).find(s => s.skillName === current)?.enabled, false);
+    assert.equal((await resolveSkills({ agentId: pkg.agentId })).find(row => row.name === name)?.enabled, false);
     assert.ok((await prompt(edited)).includes('<name>' + pkg.sdkName + '</name>'));
   });
 }
@@ -696,7 +699,7 @@ test('a replacement directory uses local preferences across Query, listing and u
   assert.equal((await routes(localName).remove(item.targetId)).status, 200);
   assert.ok(fs.existsSync(other));
   assert.equal(getAgentSkills(agentId).find(row => row.skillName === localName)?.enabled, false);
-  assert.equal(getAgentSkills(agentId).find(row => row.skillName === cloud.settingKey)?.enabled, true);
+  assert.ok(!getAgentSkills(agentId).some(row => row.skillName === cloud.settingKey));
   assert.deepEqual(getCloudSkill(name), cloud);
 });
 
@@ -850,7 +853,7 @@ test('marker-only experts require confirmation, then hashless updates use the ma
   saveAgentConfigs([{ id, config: { defaultSkills: [] } }]);
   assert.equal(getCloudSkill(name), null);
   assert.equal((await initialize(new NextRequest('http://localhost'), { params: Promise.resolve({ id }) })).status, 200);
-  assert.equal(getCloudSkill(name)?.type, 'expert');
+  assert.equal(getCloudSkill(name), null);
   assert.ok(!(await prompt(id)).includes('<name>' + name + '</name>'));
 
   const zip = await archive(name);
@@ -923,4 +926,28 @@ test('marker-only experts require confirmation, then hashless updates use the ma
   await check(false);
   fs.renameSync(file, file + '.bak');
   await check(true);
+});
+
+test('an unreadable published command stays reserved until explicit uninstall', async t => {
+  const pkg = 'reserved-package';
+  const name = 'reserved-command';
+  const agentId = 'reserved-owner';
+  const local = localSkill('.agents', name, name);
+  const zip = await archive(name);
+  t.mock.method(globalThis, 'fetch', async () => new Response(zip));
+  saveAgentConfigs([{ id: agentId, config: { defaultSkills: [pkg] } }]);
+  assert.equal((await requestInstall(pkg, 'v1')).status, 200);
+  const file = path.join(os.homedir(), '.zerone', 'skills', pkg, 'SKILL.md');
+  const active = () => resolveSkills({ agentId, view: 'invocation' }).then(rows => rows.find(row => row.name === name));
+  assert.equal((await active())?.isCloud, true);
+  fs.renameSync(file, file + '.draft');
+  closeDb();
+  assert.equal(await active(), undefined);
+  assert.ok(!(await prompt(agentId)).includes('<name>' + name + '</name>'));
+  fs.renameSync(file + '.draft', file);
+  const api = routes(pkg);
+  const preview = await (await api.preview()).json();
+  assert.equal((await api.remove(preview.targetId)).status, 200);
+  assert.ok(fs.existsSync(local));
+  assert.equal((await active())?.isCloud, false);
 });

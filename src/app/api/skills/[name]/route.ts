@@ -1,11 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
-import { loadSkillsFromFilesystem } from '@zerone-agent/agent-sdk';
-import { getZeroneSkillsDir } from '@/lib/skill-scanner';
 import { locateSkillInstallation, skillTargetId, type SkillInstallation } from '@/lib/skill-installation';
-import { UserSkillRegistry } from '@/lib/skill-resolver';
+import { discoverSkills } from '@/lib/skill-resolver';
 import {
-  getAgentsUsingSkill, getAllCloudSkills, getDb, removeCloudSkill, removeSkillFromAllAgents,
+  getAgentsUsingSkill, getAllAgentConfigs, getDb, removeCloudSkill, removeSkillFromAllAgents,
 } from '@/lib/db';
 
 type Context = { params: Promise<{ name: string }> };
@@ -15,11 +13,9 @@ async function resolveTarget(name: string, request: NextRequest) {
   const query = request.nextUrl.searchParams;
   const targetId = query.get('targetId');
   const oldKey = query.get('settingKey');
-  const registry = new UserSkillRegistry();
-  await loadSkillsFromFilesystem(process.cwd(), ['user'], { extraUserSkillDirs: [getZeroneSkillsDir()] }, registry);
-  const records = getAllCloudSkills();
+  const inventory = await discoverSkills();
+  const { records, localNames, aliases, declarations, packages } = inventory;
   const cloud = records.find(record => record.skillName === name);
-  const { localNames, aliases, declarations } = registry.inspectInstallations(records);
   const entries = declarations.map(({ skill, pkg }) => ({
     name: pkg ?? skill.name,
     installation: locateSkillInstallation(skill.location, !!pkg),
@@ -35,12 +31,15 @@ async function resolveTarget(name: string, request: NextRequest) {
   if (!match) return;
   const [id, target] = match;
   const isCloud = target.source === 'cloud';
-  const key = isCloud ? cloud!.settingKey : name;
+  const key = isCloud ? packages.get(name)! : name;
   if (oldKey !== null && oldKey !== key) return;
   const keys = new Set<string>();
   if (isCloud) {
-    if (key !== name || !localNames.has(name)) keys.add(key);
-    if (key === name) for (const alias of aliases.get(name) ?? []) keys.add(alias);
+    keys.add(key);
+    if (cloud!.settingKey === name && !localNames.has(name)) keys.add(name);
+    if (cloud!.settingKey === name || cloud!.legacyPackage) {
+      for (const alias of aliases.get(name) ?? []) keys.add(alias);
+    }
   } else {
     // A local declaration shares one switch across all its copies.
     const outside = new Set<string>();
@@ -51,7 +50,11 @@ async function resolveTarget(name: string, request: NextRequest) {
     }
     for (const shared of outside) keys.delete(shared);
   }
-  const agents = [...new Set([...keys].flatMap(getAgentsUsingSkill))];
+  const affected = new Set(entries.filter(entry => entry.installation?.dir === target.dir).map(entry => entry.name));
+  const agentIds = new Set([...getAllAgentConfigs().map(agent => agent.id), ...[...keys].flatMap(getAgentsUsingSkill)]);
+  const agents = [...agentIds].filter(agentId => inventory.resolve(agentId).rows.some(row =>
+    row.effective && (isCloud ? row.settingKey === key : !row.isCloud && affected.has(row.name)
+      && locateSkillInstallation(row.filePath, false)?.dir === target.dir)));
   return { ...target, targetId: id, key, keys, agents, isCloud };
 }
 

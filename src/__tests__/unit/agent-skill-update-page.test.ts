@@ -26,7 +26,7 @@ test('activated Agent keeps configuration, chat and retry after cancel, director
     confirm: () => false,
     electronAPI: { agents: { fetch: async (url: string) => ({
       ok: true, data: { success: true, data: url === '/api/v1/agents' ? { agents: [agent] }
-        : url === '/api/v1/skills' ? [meta] : meta },
+        : url === '/api/v1/skills' ? null : meta },
     }) } },
   } };
   for (const [key, value] of Object.entries(globals)) {
@@ -53,7 +53,7 @@ test('activated Agent keeps configuration, chat and retry after cancel, director
     }
     if (url === '/api/agents/owner/skills') {
       opened++;
-      return Response.json({ skills: [], restorable: ['removed'] });
+      return Response.json({ skills: [], incomplete: outcome === 'failure', restorable: ['removed'] });
     }
     throw new Error(url);
   });

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAgentSkills } from "@/lib/db";
+import { discoverSkills } from "@/lib/skill-resolver";
 
 export async function GET(request: NextRequest) {
   try {
@@ -8,10 +8,10 @@ export async function GET(request: NextRequest) {
 
     const result: Record<string, string[]> = {};
 
-    for (const agentId of agentIds) {
-      const dbSkills = getAgentSkills(agentId);
-      const enabledSkills = dbSkills.filter((s) => s.enabled).map((s) => s.skillName);
-      result[agentId] = enabledSkills;
+    const inventory = await discoverSkills();
+    for (const agentId of new Set(agentIds)) {
+      const { rows } = inventory.resolve(agentId);
+      result[agentId] = [...new Set(rows.filter(row => row.effective).map(row => row.settingKey))];
     }
 
     return NextResponse.json({ skills: result });

@@ -303,7 +303,9 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRun
           useHistory: false,
           workingDirectory: resolvedWorkingDirectory.path,
         });
-        sdkAgent = createAgent(agentOptions);
+        // Definitions are already resolved. Read AGENTS.md at query time
+        // without loading a second, unfiltered filesystem registry.
+        sdkAgent = createAgent({ ...agentOptions, settingSources: [] });
         sessionRuntime.attach(sdkAgent);
         const activeAgent = sdkAgent;
         const pendingMcpStatus = Object.keys(agentOptions.mcpServers || {}).map((name) => ({
@@ -322,7 +324,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRun
           sdkVersion: process.env.AGENT_SDK_VERSION || 'unknown',
         });
         const conversation = traceLlmRequestSession(sessionId, activeAgent.query(
-          finalPrompt,
+          finalPrompt, { settingSources: agentOptions.settingSources },
         ));
 
         let pendingToolUseIds = new Set<string>();

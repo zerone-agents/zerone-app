@@ -9,7 +9,8 @@ import { usePopoverState, type UsePopoverStateReturn } from '@/hooks/usePopoverS
 import { useRemoteAgents, type UseRemoteAgentsReturn } from '@/hooks/useRemoteAgents';
 import { useProviderModels, type UseProviderModelsReturn } from '@/hooks/useProviderModels';
 import { useCommandBadge, type UseCommandBadgeReturn } from '@/hooks/useCommandBadge';
-import { useSkillsPopover, type UseSkillsPopoverReturn } from '@/hooks/useSkillsPopover';
+import { showToast } from '@/hooks/useToast';
+import { skillMenuUrl, verifySkillSelection, useSkillsPopover, type UseSkillsPopoverReturn } from '@/hooks/useSkillsPopover';
 import { dataUrlToFileAttachment } from '@/lib/file-utils';
 import { resolveKeyAction, cycleIndex, buildBadgeAppend } from '@/lib/message-input-logic';
 import { enqueueMessage } from '@/lib/message-queue';
@@ -318,6 +319,10 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
     if ((!content && !hasFiles && !cliBadge) || disabledRef.current) return;
     if (isStreaming && !sessionId) return;
 
+    if (cliBadge && !await verifySkillSelection(cliBadge, skillMenuUrl(agentId, sessionId, workingDirectory))) {
+      showToast({ type: 'warning', message: t('agents.skills.reselect') });
+      return;
+    }
     const badgeAppend = buildBadgeAppend(cliBadge);
     const skillName = cliBadge?.type === 'skill' ? cliBadge.name : undefined;
     if (cliBadge) setCliBadge(null);
@@ -357,7 +362,7 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
 
     setInputValue('');
     onDraftClear?.();
-  }, [onSend, isStreaming, sessionId, popover, cliBadge, setCliBadge, onDraftClear]);
+  }, [onSend, isStreaming, sessionId, agentId, workingDirectory, t, popover, cliBadge, setCliBadge, onDraftClear]);
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLTextAreaElement>) => {

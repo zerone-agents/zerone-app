@@ -1,11 +1,11 @@
 import type { AgentDefinition, AgentOptions } from '@zerone-agent/agent-sdk';
-import { defaultRegistry, filterSkillsByAllowlist, getContextWindowSize, loadSkillsFromFilesystem, SkillRegistry } from '@zerone-agent/agent-sdk';
+import { filterSkillsByAllowlist, getContextWindowSize, type SkillDefinition } from '@zerone-agent/agent-sdk';
 import type { AgentRuntimeEvent, AgentStreamOptions } from '@/types';
-import { addAgentSkill, getAgentConfig, getAgentSkills, getAllCloudSkills, getSetting } from '../db';
+import { getAgentConfig, getSetting } from '../db';
 import { resolveForAgentRuntime } from '../provider-resolver';
 import type { ResolvedProvider } from '../provider-resolver';
 import { resolveWorkingDirectory } from '../working-directory';
-import { toAvailableSkills, UserSkillRegistry } from '../skill-resolver';
+import { toAvailableSkills, discoverSkills, matchesSkillTool } from '../skill-resolver';
 import { buildMcpConfigurationPromptBlock, loadMcpConfig, toSdkMcpConfig } from '../mcp-config';
 import path from 'path';
 import os from 'os';
@@ -14,7 +14,7 @@ import { createSessionSearchTool } from '../memory/session-search-tool';
 import { bindMemorySession, getMemoryService, restrictMemoryService } from '../memory/service';
 import type { TelegramNotifyOptions } from '../telegram-bot';
 import { buildToolSubprocessEnv } from '../tool-subprocess-env';
-import { buildSkillConfigurationPromptBlock, ensureSkillExample } from '../skill-configuration';
+import { buildSkillConfigurationPromptBlock } from '../skill-configuration';
 import { createSdkDiagnostics } from './diagnostics';
 
 const SUBAGENT_DISALLOWED_TOOLS = ['Task', 'MultiTask', 'AskUserQuestion', 'TodoWrite', 'Memory', 'MemorySearch', 'SessionSearch'];
@@ -26,42 +26,6 @@ export const MEMORY_AGENT_GUIDANCE = [
   'Record only durable information with genuine future value; do not store activity logs, temporary status, or details that are cheap to rediscover.',
 ].join('\n');
 const SUBAGENT_DELEGATION_TOOLS = new Set(['Task', 'MultiTask']);
-
-interface UserSkillDiscovery {
-  installations: Map<string, string>; // SDK name to Agent setting key
-  experts: Map<string, string>;
-}
-
-export function resolveAvailableSkills(
-  agentId: string,
-  discovered?: UserSkillDiscovery,
-  defaultSkills?: unknown,
-): string[] {
-  let records = getAgentSkills(agentId);
-  if (discovered) {
-    // A disabled record is an explicit choice. Only seed previously unknown names.
-    const known = new Set(records.map(skill => skill.skillName));
-    const missing = [...new Set(discovered.installations.values())].filter(key => {
-      if (known.has(key)) return false;
-      const expert = discovered.experts.get(key);
-      return !expert || (Array.isArray(defaultSkills) && defaultSkills.includes(expert));
-    });
-    if (missing.length) {
-      for (const name of missing) addAgentSkill(agentId, name, true);
-      // INSERT OR IGNORE preserves concurrent changes. Read back the winning state.
-      records = getAgentSkills(agentId);
-    }
-  }
-  const enabled = new Set(records.filter(skill => skill.enabled).map(skill => skill.skillName));
-  if (!discovered) return toAvailableSkills([...enabled]);
-
-  // Never let an old row for a declared name override its package setting.
-  const available: string[] = [];
-  for (const [sdkName, installation] of discovered.installations) {
-    if (enabled.has(installation)) available.push(sdkName);
-  }
-  return toAvailableSkills(available);
-}
 
 export interface ResolvedAgentConfig {
   agentOptions: AgentOptions;
@@ -132,7 +96,7 @@ export function resolveReasoningOptions(
   return { thinking };
 }
 
-function resolveDbSubagentDefs(subagentIds: string[], discovered?: UserSkillDiscovery): Record<string, AgentDefinition> | undefined {
+function resolveDbSubagentDefs(subagentIds: string[]): Record<string, AgentDefinition> | undefined {
   const defs: Record<string, AgentDefinition> = {};
   for (const subId of subagentIds) {
     let sub: { id: string; config: unknown } | null | undefined;
@@ -153,7 +117,6 @@ function resolveDbSubagentDefs(subagentIds: string[], discovered?: UserSkillDisc
       ...(Array.isArray(cfg.allowedTools) && (cfg.allowedTools as string[]).length > 0
         ? { capabilities: { allowedTools: cfg.allowedTools as string[] } }
         : {}),
-      availableSkills: resolveAvailableSkills(sub.id, discovered, cfg.defaultSkills),
       ...(cfg.maxTurns ? { maxTurns: Number(cfg.maxTurns) } : {}),
     };
   }
@@ -170,7 +133,7 @@ interface PersistedAgentRuntimeConfig {
   subagentDefs?: Record<string, AgentDefinition>;
 }
 
-export function resolveAgentConfig(agentId: string | undefined, discovered?: UserSkillDiscovery): PersistedAgentRuntimeConfig | undefined {
+export function resolveAgentConfig(agentId: string | undefined): PersistedAgentRuntimeConfig | undefined {
   if (!agentId) return undefined;
   let dbConfig: { config: unknown; subagents?: string[] } | null | undefined;
   try {
@@ -191,7 +154,7 @@ export function resolveAgentConfig(agentId: string | undefined, discovered?: Use
     permissionMode: String(cfg.permissionMode ?? 'auto'),
     maxTurns: Number(cfg.maxTurns ?? 50),
     ...(Array.isArray(dbConfig.subagents) && dbConfig.subagents.length > 0
-      ? { subagentDefs: resolveDbSubagentDefs(dbConfig.subagents, discovered) }
+      ? { subagentDefs: resolveDbSubagentDefs(dbConfig.subagents) }
       : {}),
   };
 }
@@ -296,16 +259,8 @@ export async function resolveAgentStreamConfig(
     path.join(os.homedir(), '.zerone', 'skills'),
   ];
 
-  // Snapshot user skills before project overrides. Project skills stay scoped to cwd.
-  const registry = new UserSkillRegistry(defaultRegistry);
-  let discovered: UserSkillDiscovery | undefined;
-  if (agentId) {
-    await loadSkillsFromFilesystem(
-      resolvedWorkingDirectory.path, ['user'], { extraUserSkillDirs: agentOptions.extraUserSkillDirs }, registry,
-    );
-    discovered = registry.resolveInstallations(getAllCloudSkills());
-  }
-  const resolvedRemoteConfig = resolveAgentConfig(agentId, discovered);
+  const inventory = await discoverSkills({ cwd: resolvedWorkingDirectory.path });
+  const resolvedRemoteConfig = resolveAgentConfig(agentId);
   if (resolvedRemoteConfig && !skipPermissions && !permissionMode) {
     agentOptions.permissionMode = (resolvedRemoteConfig.permissionMode || 'auto') as AgentOptions['permissionMode'];
   }
@@ -319,11 +274,6 @@ export async function resolveAgentStreamConfig(
     agentOptions.mcpServers = sdkMcpServers;
   }
   const mcpPromptBlock = buildMcpConfigurationPromptBlock(loadedMcp);
-  try {
-    ensureSkillExample();
-  } catch (error) {
-    console.warn('[agent-client] Failed to install skill example:', error);
-  }
   const skillConfigurationPromptBlock = buildSkillConfigurationPromptBlock(resolvedWorkingDirectory.path);
 
   let memorySnapshot: string;
@@ -345,11 +295,9 @@ export async function resolveAgentStreamConfig(
     ...(resolvedRemoteConfig?.allowedTools.length
       ? { capabilities: { allowedTools: resolvedRemoteConfig.allowedTools } }
       : {}),
-    ...(agentId
-      ? { availableSkills: resolveAvailableSkills(agentId, discovered, resolvedRemoteConfig?.defaultSkills) }
-      : {}),
     maxTurns: resolvedRemoteConfig?.maxTurns ?? 100,
   };
+  bindSkills(mainDefinition, inventory.resolve(agentId).skills);
   agentOptions.agent = mainDefinition;
 
   if (canDelegateToSubagents(
@@ -366,13 +314,9 @@ export async function resolveAgentStreamConfig(
       agentId,
     );
     if (subagentDefinitions) {
-      await loadSkillsFromFilesystem(
-        resolvedWorkingDirectory.path,
-        discovered ? ['project'] : agentOptions.settingSources,
-        { extraUserSkillDirs: agentOptions.extraUserSkillDirs },
-        registry,
-      );
-      materializeSubagentSkills(subagentDefinitions, registry);
+      for (const [id, definition] of Object.entries(subagentDefinitions)) {
+        bindSkills(definition, inventory.resolve(id).skills);
+      }
       agentOptions.subAgents = subagentDefinitions;
     }
   }
@@ -414,16 +358,13 @@ export function wrapMemorySnapshot(snapshot: string): string {
   return snapshot.includes('<memories>') ? snapshot : `<memories>\n${snapshot}\n</memories>`;
 }
 
-export function materializeSubagentSkills(
-  definitions: Record<string, AgentDefinition>,
-  registry: SkillRegistry,
-): void {
-  for (const definition of Object.values(definitions)) {
-    definition.capabilities = {
-      ...definition.capabilities,
-      skills: filterSkillsByAllowlist(registry.getUserInvocable(), definition.availableSkills),
-    };
-  }
+export function bindSkills(definition: AgentDefinition, skills: SkillDefinition[]) {
+  const caps = definition.capabilities;
+  const denied = caps?.disallowedTools?.some(matchesSkillTool)
+    || (caps?.allowedTools?.length && !caps.allowedTools.some(matchesSkillTool));
+  const selected = denied ? [] : filterSkillsByAllowlist(skills, definition.availableSkills);
+  definition.capabilities = { ...caps, skills: selected };
+  definition.availableSkills = toAvailableSkills(selected.map(skill => skill.name));
 }
 
 export function canDelegateToSubagents(
