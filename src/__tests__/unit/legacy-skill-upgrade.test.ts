@@ -8,6 +8,8 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { RestoreDefaultSkill } from '../../components/agents/RestoreDefaultSkill';
 import Database from 'better-sqlite3';
 import JSZip from 'jszip';
+import { POST as changeVersion } from '../../app/api/skills/[name]/versions/route';
+import { GET as installedList } from '../../app/api/skills/installed/route';
 import { POST as installCloud } from '../../app/api/skills/install-cloud/route';
 import { POST as initialize } from '../../app/api/agents/[id]/initialize-skills/route';
 import { GET as checkInstalled } from '../../app/api/skills/check-installed/route';
@@ -696,4 +698,87 @@ test('a replacement directory uses local preferences across Query, listing and u
   assert.equal(getAgentSkills(agentId).find(row => row.skillName === localName)?.enabled, false);
   assert.equal(getAgentSkills(agentId).find(row => row.skillName === cloud.settingKey)?.enabled, true);
   assert.deepEqual(getCloudSkill(name), cloud);
+});
+
+test('switching expert versions preserves disabled and unbound Agent restrictions and rolls back on failure', async t => {
+  assert.equal(process.env.ZERONE_TEST_DATA_DIR_OWNER_PID, String(process.pid));
+  assert.equal(os.homedir(), process.env.HOME);
+  const name = 'versioned-expert';
+  const disabled = 'version-disabled';
+  const unbound = 'version-unbound';
+  const bound = 'version-bound';
+  saveAgentConfigs([disabled, unbound, bound].map(id => ({ id, config: { defaultSkills: id === unbound ? [] : [name] } })));
+  const data = await archive(name);
+  t.mock.method(globalThis, 'fetch', async (url: string) => url.endsWith('/version.json')
+    ? Response.json(['v2', 'v3'].map(version => ({ version, file_name: version + '.zip' }))) : new Response(data));
+  assert.equal((await requestInstall(name, 'v1')).status, 200);
+  const original = getCloudSkill(name)!;
+  await prompt(disabled);
+  setAgentSkillEnabled(disabled, original.settingKey, false);
+  const checkAccess = async () => {
+    for (const id of [disabled, unbound, bound]) {
+      assert.equal((await prompt(id)).includes('<name>' + name + '</name>'), id === bound, id);
+      assert.ok(!getAgentSkills(id).some(item => item.skillName === name));
+    }
+  };
+  const change = (version: string) => changeVersion(new NextRequest('http://localhost/api/skills/' + name + '/versions', {
+    method: 'POST', body: JSON.stringify({ version }),
+  }), { params: Promise.resolve({ name }) });
+  await checkAccess();
+  assert.equal((await change('v2')).status, 200);
+  closeDb();
+  await checkAccess();
+  const current = getCloudSkill(name)!;
+  assert.equal(current.settingKey, original.settingKey);
+  assert.notEqual(current.installationId, original.installationId);
+  assert.notEqual(current.fileHash, 'v1');
+  const dir = path.join(os.homedir(), '.zerone', 'skills', name);
+  const reset = failCommit('UPDATE');
+  assert.equal((await change('v3')).status, 500);
+  reset();
+  assert.deepEqual(getCloudSkill(name), current);
+  assert.equal(fs.readFileSync(path.join(dir, '.version'), 'utf8'), 'v2');
+  await checkAccess();
+  fs.renameSync(dir, path.join(process.env.ZERONE_DATA_DIR!, name));
+  const file = localSkill('.zerone', name, 'version-replacement');
+  assert.equal((await change('v3')).status, 409);
+  assert.match(fs.readFileSync(file, 'utf8'), /version-replacement/);
+});
+
+test('SDK discovery controls installed status, same-hash repair and staged package validation', async t => {
+  assert.equal(process.env.ZERONE_TEST_DATA_DIR_OWNER_PID, String(process.pid));
+  assert.equal(os.homedir(), process.env.HOME);
+  const name = 'nested-repair';
+  const zip = new JSZip();
+  zip.file('group/deep/SKILL.md', '---\nname: nested-working\ndescription: Nested\n---\nBody');
+  let data = await zip.generateAsync({ type: 'arraybuffer' });
+  let downloads = 0;
+  t.mock.method(globalThis, 'fetch', async () => { downloads++; return new Response(data); });
+  const status = async (expected: boolean) => {
+    const result = await checkInstalled(new NextRequest('http://localhost/api/skills/check-installed?name=' + name));
+    const state = await result.json();
+    assert.equal(state.installed, expected);
+    assert.equal(state.hash, expected ? 'v2' : null);
+    const list = await (await installedList()).json();
+    assert.equal(list.skills.some((item: { name: string }) => item.name === name), expected);
+  };
+  assert.equal((await requestInstall(name, 'v2')).status, 200);
+  await status(true);
+  const file = path.join(os.homedir(), '.zerone', 'skills', name, 'group/deep/SKILL.md');
+  assert.equal((await (await requestInstall(name, 'v2')).json()).skipped, true);
+  assert.equal(downloads, 1);
+  fs.renameSync(file, path.join(process.env.ZERONE_DATA_DIR!, name));
+  await status(false);
+  assert.equal((await requestInstall(name, 'v2')).status, 200);
+  assert.equal(downloads, 2);
+  await status(true);
+  const current = getCloudSkill(name);
+  for (const entry of ['README.md', 'SKILL.md']) {
+    const bad = new JSZip();
+    bad.file(entry, 'No frontmatter');
+    data = await bad.generateAsync({ type: 'arraybuffer' });
+    assert.equal((await requestInstall(name, 'v3')).status, 422);
+    assert.deepEqual(getCloudSkill(name), current);
+    assert.match(fs.readFileSync(file, 'utf8'), /nested-working/);
+  }
 });

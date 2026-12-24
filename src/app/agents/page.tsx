@@ -167,23 +167,12 @@ function AgentCard({
         )}
 
         {isActivated && needsUpdate && (
-          <div className="flex items-center gap-2 w-full">
+          <div className="w-full mb-2">
             <UpdateAgentSkills agent={agent} onUpdated={onSkillsUpdated} />
-            {canDeactivate && (
-              <Button
-                variant="outline"
-                size="icon-sm"
-                className="shrink-0 text-muted-foreground hover:text-destructive"
-                aria-label={t('agents.deactivate')}
-                onClick={() => setDeactivateConfirmOpen(true)}
-              >
-                <X size={16} />
-              </Button>
-            )}
           </div>
         )}
 
-        {isActivated && !needsUpdate && (
+        {isActivated && (
           <div className="flex items-center gap-2 w-full">
             <Button
               variant="outline"

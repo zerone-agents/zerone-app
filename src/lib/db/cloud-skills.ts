@@ -21,7 +21,8 @@ export function upsertCloudSkill(skillName: string, fileHash: string | null, typ
     VALUES (?, ?, ?, ?, ?, datetime('now'), datetime('now'))
     ON CONFLICT(skill_name) DO UPDATE SET
       installation_id = COALESCE(excluded.installation_id, cloud_skills.installation_id),
-      file_hash = COALESCE(excluded.file_hash, cloud_skills.file_hash),
+      file_hash = CASE WHEN excluded.installation_id IS NOT NULL THEN excluded.file_hash
+                       ELSE COALESCE(excluded.file_hash, cloud_skills.file_hash) END,
       type = COALESCE(excluded.type, cloud_skills.type),
       updated_at = datetime('now')
   `).run(skillName, fileHash, type ?? null, `cloud:${randomUUID()}`, installationId ?? null);

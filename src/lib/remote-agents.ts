@@ -35,8 +35,14 @@ async function pendingSkillUpdate(name: string): Promise<BackendSkillMeta | null
   return !installed || hash !== meta.fileHash ? meta : null;
 }
 
+export interface SkillUpdateFailure {
+  name: string;
+  status: number;
+  cancelled?: boolean;
+}
+
 async function checkSkillUpdates(agents: RemoteAgent[], confirm?: ConfirmLegacyUpdate) {
-  const failures: { name: string; status: number; cancelled?: boolean }[] = [];
+  const failures: SkillUpdateFailure[] = [];
   const allSkills = new Set<string>();
   for (const agent of agents) {
     for (const skill of (agent.config.defaultSkills ?? [])) {

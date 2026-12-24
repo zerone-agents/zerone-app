@@ -15,7 +15,7 @@ import { MarketplacePlaceholder } from '../../components/skills/MarketplacePlace
 import { I18nContext } from '../../components/layout/I18nProvider';
 import { translate } from '../../i18n';
 import { closeDb, getCloudSkill, getDb } from '../../lib/db';
-import { checkAgentNeedsUpdate } from '../../lib/remote-agents';
+import { checkAgentNeedsUpdate, updateAgentSkills } from '../../lib/remote-agents';
 import type { RemoteAgent } from '../../types';
 
 for (const source of ['agent', 'marketplace']) {
@@ -65,6 +65,9 @@ for (const source of ['agent', 'marketplace']) {
         else Reflect.deleteProperty(globalThis, key);
       });
     }
+    // The marketplace fetches its inventory from an effect. Await the SDK
+    // filesystem scan before interacting with the rendered update button.
+    let inventory: Promise<Response> | undefined;
     t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
       if (url === meta.url) {
         downloads++;
@@ -72,11 +75,14 @@ for (const source of ['agent', 'marketplace']) {
       }
       const request = new NextRequest(new Request('http://localhost' + url, init));
       if (url.startsWith('/api/skills/check-installed')) return check(request);
-      if (url === '/api/skills/installed') return installed();
+      if (url === '/api/skills/installed') {
+        inventory = installed();
+        return inventory;
+      }
       if (url === '/api/agents/add-skill-default') return Response.json({});
       if (url === '/api/skills/install-cloud') {
         const response = await install(request);
-        if (response.ok) backup = (await response.clone().json()).backup;
+        if (response.ok && !backup) backup = (await response.clone().json()).backup;
         return response;
       }
       throw new Error(url);
@@ -94,6 +100,10 @@ for (const source of ['agent', 'marketplace']) {
       }, source === 'agent' ? createElement(UpdateAgentSkills, { agent, onUpdated: done })
         : createElement(MarketplacePlaceholder, { onInstalled: done })));
     });
+    if (source === 'marketplace') {
+      assert.ok(inventory);
+      await act(async () => { await inventory; });
+    }
     const click = () => act(async () => { await root.root.findByType('button').props.onClick(); });
     try {
       await click();
@@ -130,6 +140,12 @@ for (const source of ['agent', 'marketplace']) {
       meta.fileHash = 'v3';
       assert.equal((await automatic()).status, 200);
       assert.equal(getCloudSkill(name)?.fileHash, 'v3');
+      fs.renameSync(file, path.join(process.env.ZERONE_DATA_DIR!, name + '-missing.md'));
+      assert.equal(await checkAgentNeedsUpdate(agent), true);
+      const failures = await updateAgentSkills(agent, () => false);
+      assert.deepEqual(failures, []);
+      assert.match(fs.readFileSync(file, 'utf8'), /new-declaration/);
+      assert.equal(await checkAgentNeedsUpdate(agent), false);
       assert.equal(fs.readFileSync(path.join(backup, 'user.txt'), 'utf8'), 'keep me');
     } finally {
       await act(async () => { root.unmount(); });

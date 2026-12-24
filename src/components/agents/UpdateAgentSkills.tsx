@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { ArrowClockwise, SpinnerGap } from '@/components/ui/icon';
 import { useTranslation } from '@/hooks/useTranslation';
 import { confirmLegacyUpdate } from '@/lib/agent-activation';
-import { updateAgentSkills } from '@/lib/remote-agents';
+import { updateAgentSkills, type SkillUpdateFailure } from '@/lib/remote-agents';
 import type { RemoteAgent } from '@/types';
 
 export function UpdateAgentSkills({ agent, onUpdated }: {
@@ -14,7 +14,7 @@ export function UpdateAgentSkills({ agent, onUpdated }: {
 }) {
   const { t } = useTranslation();
   const [updating, setUpdating] = useState(false);
-  const [failures, setFailures] = useState<Awaited<ReturnType<typeof updateAgentSkills>>>([]);
+  const [failures, setFailures] = useState<SkillUpdateFailure[]>([]);
 
   async function update() {
     setUpdating(true);
