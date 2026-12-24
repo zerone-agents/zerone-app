@@ -23,3 +23,18 @@ export function skillTargetId({ dir, source }: SkillInstallation) {
   if (!stat || (!stat.isDirectory() && !stat.isSymbolicLink())) return;
   return JSON.stringify([source, path.basename(dir), String(stat.dev), String(stat.ino), String(stat.birthtimeNs)]);
 }
+
+// Pre-identity installations remain discoverable, but only an exact match
+// permits unattended replacement. A different directory is a local copy.
+export function cloudDirectoryState(record: { skillName: string; installationId: string | null }) {
+  const dir = path.join(getZeroneSkillsDir(), record.skillName);
+  const id = skillTargetId({ dir, source: 'cloud' });
+  if (!id) return 'missing';
+  if (!record.installationId) return 'legacy';
+  return id === record.installationId ? 'owned' : 'replaced';
+}
+
+export function isCloudDirectory(record: Parameters<typeof cloudDirectoryState>[0]) {
+  const state = cloudDirectoryState(record);
+  return state === 'owned' || state === 'legacy';
+}

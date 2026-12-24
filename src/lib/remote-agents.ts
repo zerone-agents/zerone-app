@@ -3,7 +3,7 @@
 import type { RemoteAgent, AgentConfig, AgentManifestEntry, BackendSkillMeta } from '@/types';
 import { ipcFetch } from '@/lib/ipc-fetch';
 import { setAgentCache } from '@/lib/agent-config-cache';
-import { fetchSkillMeta, initializeAgentSkills, installCloudSkill, persistAgentSetup } from '@/lib/agent-activation';
+import { type ConfirmLegacyUpdate, fetchSkillMeta, initializeAgentSkills, installCloudSkill, persistAgentSetup } from '@/lib/agent-activation';
 
 let agentsCache: RemoteAgent[] | null = null;
 let manifestHash = '';
@@ -27,14 +27,16 @@ async function initializeActivatedAgentSkills(agents: RemoteAgent[]): Promise<vo
 
 async function pendingSkillUpdate(name: string): Promise<BackendSkillMeta | null> {
   const response = await fetch(`/api/skills/check-installed?name=${encodeURIComponent(name)}`);
-  if (!response.ok) return null;
+  if (!response.ok) throw new Error('Cannot check installed skill');
   const { installed, hash, uninstalled } = await response.json();
   if (uninstalled) return null;
   const meta = await fetchSkillMeta(name);
-  return meta?.fileHash && (!installed || hash !== meta.fileHash) ? meta : null;
+  if (!meta?.fileHash || meta.name !== name) throw new Error('Cannot check cloud skill');
+  return !installed || hash !== meta.fileHash ? meta : null;
 }
 
-async function checkSkillUpdates(agents: RemoteAgent[]): Promise<void> {
+async function checkSkillUpdates(agents: RemoteAgent[], confirm?: ConfirmLegacyUpdate) {
+  const failures: { name: string; status: number; cancelled?: boolean }[] = [];
   const allSkills = new Set<string>();
   for (const agent of agents) {
     for (const skill of (agent.config.defaultSkills ?? [])) {
@@ -46,15 +48,13 @@ async function checkSkillUpdates(agents: RemoteAgent[]): Promise<void> {
     try {
       const meta = await pendingSkillUpdate(skillName);
       if (!meta) continue;
-      if ((await installCloudSkill(meta)).ok) {
-        console.log(`[agent-updater] Updated skill: ${skillName}`);
-      } else {
-        console.warn(`[agent-updater] Failed to update skill: ${skillName}`);
-      }
+      const result = await installCloudSkill(meta, confirm ? { confirm, updateOnly: true } : 'automatic');
+      if (!result.ok) failures.push({ name: skillName, status: result.status, cancelled: result.cancelled });
     } catch {
-      console.warn(`[agent-updater] Error checking skill: ${skillName}`);
+      failures.push({ name: skillName, status: 0 });
     }
   }
+  return failures;
 }
 
 export async function checkAgentNeedsUpdate(agent: RemoteAgent): Promise<boolean> {
@@ -72,8 +72,8 @@ export async function checkAgentNeedsUpdate(agent: RemoteAgent): Promise<boolean
   return false;
 }
 
-export async function updateAgentSkills(agent: RemoteAgent): Promise<void> {
-  await checkSkillUpdates([agent]);
+export async function updateAgentSkills(agent: RemoteAgent, confirm: ConfirmLegacyUpdate) {
+  return checkSkillUpdates([agent], confirm);
 }
 
 function computeManifestHash(entries: AgentManifestEntry[]): string {
@@ -183,7 +183,8 @@ async function updateActivatedAgents(): Promise<void> {
   await initializeActivatedAgentSkills(activatedAgents);
 
   if (activatedAgents.length > 0) {
-    await checkSkillUpdates(activatedAgents);
+    const failures = await checkSkillUpdates(activatedAgents);
+    for (const { name, status } of failures) console.warn('[agent-updater] Skill update failed', name, status);
   }
 
   console.log(`[agent-updater] Updated ${activatedAgents.length} activated agents`);

@@ -20,7 +20,8 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Plus, SpinnerGap, ArrowClockwise, X } from '@/components/ui/icon';
 import { AgentSkillDialog } from '@/components/agents/AgentSkillDialog';
-import { checkAgentNeedsUpdate, updateAgentSkills } from '@/lib/remote-agents';
+import { UpdateAgentSkills } from '@/components/agents/UpdateAgentSkills';
+import { checkAgentNeedsUpdate } from '@/lib/remote-agents';
 import type { RemoteAgent, AgentActivationState } from '@/types';
 
 function AgentIcon({ agent }: { agent: RemoteAgent }) {
@@ -56,11 +57,10 @@ function AgentCard({
   onConfigureSkills,
   onActivate,
   onRetry,
-  onUpdateSkills,
+  onSkillsUpdated,
   onDeactivate,
   activationState,
   needsUpdate,
-  updating,
 }: {
   agent: RemoteAgent;
   resolveName: (name: { zh: string; en?: string }) => string;
@@ -68,11 +68,10 @@ function AgentCard({
   onConfigureSkills: (agent: RemoteAgent) => void;
   onActivate: (agent: RemoteAgent) => void;
   onRetry: (agent: RemoteAgent) => void;
-  onUpdateSkills: (agent: RemoteAgent) => void;
+  onSkillsUpdated: (agent: RemoteAgent) => void;
   onDeactivate: (agent: RemoteAgent) => void;
   activationState?: AgentActivationState;
   needsUpdate?: boolean;
-  updating?: boolean;
 }) {
   const { t } = useTranslation();
   const branding = getAgentVisualBranding(agent.id, agent.config);
@@ -169,25 +168,7 @@ function AgentCard({
 
         {isActivated && needsUpdate && (
           <div className="flex items-center gap-2 w-full">
-            <Button
-              variant="secondary"
-              size="sm"
-              className="flex-1 gap-1.5 bg-accent text-accent-foreground shadow-none hover:bg-accent/80"
-              disabled={updating}
-              onClick={() => onUpdateSkills(agent)}
-            >
-              {updating ? (
-                <>
-                  <SpinnerGap size={14} className="animate-spin" />
-                  {t('agents.updatingSkills')}
-                </>
-              ) : (
-                <>
-                  <ArrowClockwise size={14} />
-                  {t('agents.updateSkills')}
-                </>
-              )}
-            </Button>
+            <UpdateAgentSkills agent={agent} onUpdated={onSkillsUpdated} />
             {canDeactivate && (
               <Button
                 variant="outline"
@@ -263,7 +244,6 @@ export default function AgentsPage() {
   const { activationMap, activateAgent, retryAgent, deactivateAgent } = useAgentActivation(agents);
   const [skillDialogAgent, setSkillDialogAgent] = useState<RemoteAgent | null>(null);
   const [needsUpdateMap, setNeedsUpdateMap] = useState<Record<string, boolean>>({});
-  const [updatingAgentId, setUpdatingAgentId] = useState<string | null>(null);
 
   useEffect(() => {
     const checkUpdates = async () => {
@@ -281,14 +261,8 @@ export default function AgentsPage() {
     }
   }, [agents, activationMap]);
 
-  const handleUpdateSkills = useCallback(async (agent: RemoteAgent) => {
-    setUpdatingAgentId(agent.id);
-    try {
-      await updateAgentSkills(agent);
-      setNeedsUpdateMap((prev) => ({ ...prev, [agent.id]: false }));
-    } finally {
-      setUpdatingAgentId(null);
-    }
+  const handleSkillsUpdated = useCallback((agent: RemoteAgent) => {
+    setNeedsUpdateMap((prev) => ({ ...prev, [agent.id]: false }));
   }, []);
 
   const handleNewChat = (agentId: string) => {
@@ -344,11 +318,10 @@ export default function AgentsPage() {
                         onConfigureSkills={handleConfigureSkills}
                         onActivate={activateAgent}
                         onRetry={retryAgent}
-                        onUpdateSkills={handleUpdateSkills}
+                        onSkillsUpdated={handleSkillsUpdated}
                         onDeactivate={deactivateAgent}
                         activationState={activationMap[agent.id]}
                         needsUpdate={needsUpdateMap[agent.id]}
-                        updating={updatingAgentId === agent.id}
                       />
                     ))}
                   </div>
@@ -367,11 +340,10 @@ export default function AgentsPage() {
                           onConfigureSkills={handleConfigureSkills}
                           onActivate={activateAgent}
                           onRetry={retryAgent}
-                          onUpdateSkills={handleUpdateSkills}
+                          onSkillsUpdated={handleSkillsUpdated}
                           onDeactivate={deactivateAgent}
                           activationState={activationMap[agent.id]}
                           needsUpdate={needsUpdateMap[agent.id]}
-                          updating={updatingAgentId === agent.id}
                         />
                       ))}
                     </div>

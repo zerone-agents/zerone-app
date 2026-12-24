@@ -2,7 +2,7 @@ import { readFile } from 'fs/promises';
 import path from 'path';
 import { loadSkillsFromFilesystem, type SkillDefinition, SkillRegistry } from '@zerone-agent/agent-sdk';
 import { getAgentSkills, getAllCloudSkills, reconcileLegacyDisables, separateCloudSkillSetting, type CloudSkillRecord } from '@/lib/db';
-import { locateSkillInstallation, skillTargetId } from './skill-installation';
+import { isCloudDirectory, locateSkillInstallation, skillTargetId } from './skill-installation';
 import { getZeroneSkillsDir } from '@/lib/skill-scanner';
 
 export interface ResolvedSkill {
@@ -60,7 +60,7 @@ export class UserSkillRegistry extends SkillRegistry {
   // Read-only inventory shared by uninstall previews and settings migration.
   // Track ownership before SDK overrides and before assigning any new keys.
   inspectInstallations(cloud: CloudSkillRecord[]) {
-    const cloudNames = new Set(cloud.map(record => record.skillName));
+    const cloudNames = new Set(cloud.filter(isCloudDirectory).map(record => record.skillName));
     const declarations = this.declarations.map(skill => ({ skill, pkg: cloudPackageName(skill, cloudNames) }));
     const localNames = new Set<string>();
     const owners = new Map<string, string | null>();

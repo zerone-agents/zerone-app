@@ -552,6 +552,7 @@ const en = {
   'skills.other': 'Other',
   'skills.install': 'Install',
   'skills.update': 'Update',
+  'skills.confirmLegacyUpdate': 'The existing folder {directory} could not be verified as this cloud skill. Updating will move the entire folder to a separate backup under {backupRoot}. Its files will be preserved and will no longer load automatically. Back up and update?',
   'skills.installFailed': 'Failed to install skill',
   'skills.installing': 'Installing...',
   'skills.expertSkillHint': 'Expert skills are managed through agents. Go to the Agents page to activate this skill for specific agents.',

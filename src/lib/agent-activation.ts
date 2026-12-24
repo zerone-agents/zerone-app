@@ -1,4 +1,5 @@
 import type { RemoteAgent, BackendSkillMeta } from '@/types';
+import type { TranslationKey } from '@/i18n';
 import { ipcFetch } from '@/lib/ipc-fetch';
 
 export const CONCURRENCY = 3;
@@ -28,17 +29,34 @@ export async function fetchSkillMeta(name: string): Promise<BackendSkillMeta | n
   return data as unknown as BackendSkillMeta;
 }
 
+export type ConfirmLegacyUpdate = (paths: { directory: string; backupRoot: string }) => boolean;
+
+export function confirmLegacyUpdate(t: (key: TranslationKey, params: Record<string, string>) => string): ConfirmLegacyUpdate {
+  return paths => window.confirm(t('skills.confirmLegacyUpdate', paths));
+}
+
 export async function installCloudSkill(
   { name, url, fileHash, type }: Pick<BackendSkillMeta, 'name' | 'url'> & Partial<Pick<BackendSkillMeta, 'fileHash' | 'type'>>,
-  mode: 'automatic' | { restoreAgentId: string } = 'automatic',
-): Promise<{ ok: boolean; status: number }> {
+  mode: 'automatic' | { restoreAgentId: string } | { confirm: ConfirmLegacyUpdate; updateOnly?: boolean } = 'automatic',
+): Promise<{ ok: boolean; status: number; cancelled?: boolean }> {
   try {
-    const intent = mode === 'automatic' ? { automatic: true } : { automatic: false, restoreAgentId: mode.restoreAgentId };
-    const res = await fetch('/api/skills/install-cloud', {
+    const intent = mode === 'automatic' ? { automatic: true }
+      : 'confirm' in mode ? { updateOnly: mode.updateOnly } : { restoreAgentId: mode.restoreAgentId };
+    const send = (legacyTargetId?: string) => fetch('/api/skills/install-cloud', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, url, fileHash, type, ...intent }),
+      body: JSON.stringify({ name, url, fileHash, type, ...intent, legacyTargetId }),
     });
+    let res = await send();
+    if (res.status === 409 && mode !== 'automatic' && 'confirm' in mode) {
+      const details = await res.json().catch(() => null);
+      if (typeof details?.legacyTargetId === 'string' && typeof details.directory === 'string'
+        && typeof details.backupRoot === 'string') {
+        const { directory, backupRoot, legacyTargetId } = details;
+        if (!mode.confirm({ directory, backupRoot })) return { ok: false, status: 409, cancelled: true };
+        res = await send(legacyTargetId);
+      }
+    }
     return { ok: res.ok, status: res.status };
   } catch {
     return { ok: false, status: 0 };
