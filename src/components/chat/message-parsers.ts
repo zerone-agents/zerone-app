@@ -1,4 +1,5 @@
-import type { CompactPhase, StreamingBlock } from '@/types';
+import { isImageFile, type CompactPhase, type StreamingBlock } from '@/types';
+import { isAttachmentPreamble, readAttachmentMarker } from '@/lib/message-attachments';
 
 export { parseMessageFiles } from '@/lib/message-attachments';
 
@@ -14,6 +15,7 @@ export type ParsedContentBlock =
 interface RawBlock {
   type: string;
   text?: string;
+  source?: { type?: string; media_type?: string; data?: string };
   reasoning?: string;
   id?: string;
   name?: string;
@@ -45,7 +47,30 @@ function toParsedBlock(block: RawBlock): ParsedContentBlock | null {
   return null;
 }
 
-export function parseContentBlocks(content: string): ParsedContentBlock[] {
+const strippedImage = /^\[Image: image\/(?:jpeg|png|webp|gif), (?:\d+B|\d+\.\d[KM]B) \u2014 removed to fit request size limit\]$/;
+
+// SDK 4.2.9 replaces the oldest image blocks with text in-place. Only
+// skip those placeholders for the exact image(s) + prompt shape we send.
+function hasStrippedImages(blocks: RawBlock[]): boolean {
+  const prompt = blocks.at(-1);
+  if (blocks.length < 2 || prompt?.type !== 'text' || !prompt.text) return false;
+  let i = 0;
+  while (i < blocks.length - 1 && blocks[i]?.type === 'text' && strippedImage.test(blocks[i].text ?? '')) i++;
+  if (!i || !blocks.slice(i, -1).every(block => block.type === 'image' && block.source?.type === 'base64'
+    && typeof block.source.data === 'string' && block.source.media_type?.startsWith('image/'))) return false;
+
+  const index = prompt.text.indexOf('<!--files:');
+  if (index < 0) return false;
+  const marker = readAttachmentMarker(prompt.text.slice(index));
+  if (!marker || !marker.files.every(file => file && typeof file.id === 'string' && file.id
+    && typeof file.size === 'number' && typeof file.type === 'string'
+    && typeof file.name === 'string' && typeof file.filePath === 'string' && file.filePath)) return false;
+  // Image-agent mode omits the path preamble.
+  return (index === 0 || isAttachmentPreamble(prompt.text.slice(0, index), marker.files))
+    && marker.files.filter(file => isImageFile(file.type)).length === blocks.length - 1;
+}
+
+export function parseContentBlocks(content: string, options?: { sdkUser: boolean }): ParsedContentBlock[] {
   if (!content.startsWith('[')) {
     return [{ type: 'text', content }];
   }
@@ -53,7 +78,8 @@ export function parseContentBlocks(content: string): ParsedContentBlock[] {
   try {
     const blocks = parseRawBlocks(content);
     if (!blocks) return [{ type: 'text', content }];
-    return blocks.map(toParsedBlock).filter((b): b is ParsedContentBlock => b !== null);
+    const visible = options?.sdkUser && hasStrippedImages(blocks) ? blocks.slice(-1) : blocks;
+    return visible.map(toParsedBlock).filter((b): b is ParsedContentBlock => b !== null);
   } catch {
     return [{ type: 'text', content }];
   }

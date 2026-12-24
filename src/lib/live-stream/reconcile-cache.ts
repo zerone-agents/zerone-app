@@ -235,6 +235,10 @@ export function refreshInterruptedInput(identity: StreamIdentity, clientMessageI
 async function refreshSessionHistory(
   sessionId: string, signal: AbortSignal, source: { exact: Message[] } | { generationId: string; clientMessageId: string; pending?: Message },
 ): Promise<boolean> {
+  // Navigation can acknowledge the send before this read starts. If that
+  // checkpoint disappears while waiting, rollback has invalidated this page.
+  const checkpointed = 'clientMessageId' in source && !source.pending
+    && getSessionCache(sessionId)?.messages.some(m => m._clientMessageId === source.clientMessageId);
   const sessionUrl = `/api/chat/sessions/${encodeURIComponent(sessionId)}`;
   const pageResponse = await fetch(`${sessionUrl}/messages?limit=${MESSAGE_PAGE_SIZE}`, { signal, cache: 'no-store' });
   if (!pageResponse.ok) throw new Error('Session history unavailable');
@@ -257,7 +261,7 @@ async function refreshSessionHistory(
       (m.id === `recovery:${source.generationId}` && m._recoveredInput?.clientMessageId === source.clientMessageId));
     // A local recovery is already terminal. Early SDK checkpoints, however,
     // may still need the error that was recorded after the first history read.
-    if (source.pending && !getPendingUserMessages(sessionId).includes(source.pending)) {
+    if (checkpointed || (source.pending && !getPendingUserMessages(sessionId).includes(source.pending))) {
       const acknowledged = existing?.messages.find(matches);
       if (!acknowledged || acknowledged._recoveredInput) return !!acknowledged;
     }

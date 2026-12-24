@@ -11,6 +11,7 @@ import { useProviderModels, type UseProviderModelsReturn } from '@/hooks/useProv
 import { useCommandBadge, type UseCommandBadgeReturn } from '@/hooks/useCommandBadge';
 import { useSkillsPopover, type UseSkillsPopoverReturn } from '@/hooks/useSkillsPopover';
 import { dataUrlToFileAttachment } from '@/lib/file-utils';
+import { formatAttachmentMarker } from '@/lib/message-attachments';
 import { resolveKeyAction, cycleIndex, buildBadgeAppend } from '@/lib/message-input-logic';
 import { enqueueMessage } from '@/lib/message-queue';
 import { triggerCompact } from '@/lib/compact-trigger';
@@ -341,7 +342,7 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
         size: f.size,
         ...(f.type.startsWith('image/') && f.data ? { data: f.data } : {}),
       }));
-      blocks.push({ type: 'text', text: `<!--files:${JSON.stringify(fileMeta)}-->${content || 'Please review the attached file(s).'}` });
+      blocks.push({ type: 'text', text: formatAttachmentMarker(fileMeta) + (content || 'Please review the attached file(s).') });
     } else {
       blocks.push({ type: 'text', text: content || 'Please review the attached file(s).' });
     }

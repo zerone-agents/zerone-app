@@ -83,16 +83,16 @@ export function readAppHistorySnapshot(db:Database.Database,appId:string,options
     const {groups,timestamps,inlineSummaryIds,branchRecords}=sid && bid ? indexHistoryPage(db,sid,bid)
       : { groups: [], timestamps: new Map<string,string>(), inlineSummaryIds: new Set<string>(), branchRecords: new Map() };
     type Entry={group:(typeof groups)[number];created_at:string}|{event:Message;created_at:string};
-    const {inputs, discarded} = readRecoveredInputs(db, appId, branchRecords, options.includeRecoveredInputs);
+    const {inputs, discarded, ordinal} = readRecoveredInputs(db, appId, branchRecords, options.includeRecoveredInputs);
     const runtimeEvents = readSessionEventEntries(db,appId).filter(event => !discarded.has(event.generationId));
     const events=groupRuntimeEvents(db,appId,sid ?? '',groups,timestamps,runtimeEvents,branchRecords);
     const entries:Entry[]=groups.map(group=>({group,created_at:[timestamps.get(group.sources[0].recordId)!,...(events.inline.get(group)??[]).map(event=>event.created_at)].sort()[0]}));
-    const {messages: standalone, ordinal, after} = historyEventOrder(inputs, runtimeEvents, events.standalone, branchRecords);
+    const {messages: standalone, after} = historyEventOrder(inputs, runtimeEvents, events.standalone);
     for(const event of standalone) {
       const boundary = after.get(event);
       const index=entries.findIndex(entry=>entry.created_at>event.created_at ||
         (boundary !== undefined && entry.created_at===event.created_at && 'group' in entry &&
-          ordinal.get(entry.group.sources[0].recordId)! > boundary));
+          ordinal.get(entry.group.sources[0].messageId)! > boundary));
       entries.splice(index<0?entries.length:index,0,{event,created_at:event.created_at});
     }
     // Hidden annotations and runtime events change page positions without a

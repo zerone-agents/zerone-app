@@ -1,9 +1,30 @@
 import { isImageFile } from '@/types';
 import type { FileAttachment } from '@/types';
 
+export function formatAttachmentMarker(files: readonly Pick<FileAttachment, 'id' | 'name' | 'type' | 'size'>[]): string {
+  return `<!--files:${JSON.stringify(files).replaceAll('>', '\\u003e')}-->`;
+}
+
+/** Older previews used raw JSON: a filename can contain even the literal "]-->". */
+export function readAttachmentMarker(content: string): { files: FileAttachment[]; body: string } | undefined {
+  const marker = '<!--files:';
+  if (!content.startsWith(marker)) return;
+  let quoted = false;
+  for (let i = marker.length; i < content.length; i++) {
+    if (quoted && content[i] === '\\') { i++; continue; }
+    if (content[i] === '"') quoted = !quoted;
+    if (quoted || content[i] !== ']' || !content.startsWith(']-->', i)) continue;
+    try {
+      const files = JSON.parse(content.slice(marker.length, i + 1));
+      if (Array.isArray(files)) return { files, body: content.slice(i + 4) };
+    } catch { /* Treat malformed metadata as ordinary text. */ }
+    return;
+  }
+}
+
 // Remove only the exact generated attachment preamble, corroborated by the
 // persisted file metadata. Ordinary user text and unknown prompt formats survive.
-function isAttachmentPreamble(prefix: string, files: unknown[]): boolean {
+export function isAttachmentPreamble(prefix: string, files: unknown[]): boolean {
   if (!prefix || files.length === 0) return false;
   const valid = files.every(file => file && typeof file === 'object'
     && 'name' in file && typeof file.name === 'string'
@@ -39,16 +60,10 @@ function isAttachmentPreamble(prefix: string, files: unknown[]): boolean {
 }
 
 export function parseMessageFiles(content: string): { files: FileAttachment[]; text: string } {
-  const match = content.match(/<!--files:(.*?)-->\n?/);
-  if (!match) return { files: [], text: content };
-  try {
-    const files = JSON.parse(match[1]);
-    if (!Array.isArray(files)) return { files: [], text: content };
-    const index = match.index ?? 0;
-    const prefix = content.slice(0, index);
-    const text = (isAttachmentPreamble(prefix, files) ? '' : prefix) + content.slice(index + match[0].length);
-    return { files, text };
-  } catch {
-    return { files: [], text: content };
-  }
+  const index = content.indexOf('<!--files:');
+  const marker = index < 0 ? undefined : readAttachmentMarker(content.slice(index));
+  if (!marker) return { files: [], text: content };
+  const prefix = content.slice(0, index);
+  const text = (isAttachmentPreamble(prefix, marker.files) ? '' : prefix) + marker.body.replace(/^\n/, '');
+  return { files: marker.files, text };
 }

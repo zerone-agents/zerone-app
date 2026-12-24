@@ -6,6 +6,7 @@ import {
 } from '@/lib/stream-session-manager';
 import { addPendingUserMessage, getSessionCache, removeCachedMessage, subscribeCachedMessageRemoval } from '@/lib/session-cache';
 import { TODO_TURN_STARTED_EVENT } from '@/lib/todo-panel-state';
+import { formatAttachmentMarker } from '@/lib/message-attachments';
 import type { FileAttachment, Message, MessageContentBlock } from '@/types';
 
 interface UseChatSendMessageOptions {
@@ -78,7 +79,7 @@ export function useChatSendMessage({
             size: f.size,
             ...(f.type.startsWith('image/') ? { data: f.data } : {}),
           }));
-          contentBlocks.push({ type: 'text', text: `<!--files:${JSON.stringify(fileMeta)}-->${content}` });
+          contentBlocks.push({ type: 'text', text: formatAttachmentMarker(fileMeta) + content });
         } else {
           contentBlocks.push({ type: 'text', text: content });
         }

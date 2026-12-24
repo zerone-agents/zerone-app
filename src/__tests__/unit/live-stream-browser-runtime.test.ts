@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { subscribeLiveSession, setLiveForeground, disposeLiveRuntime, getLiveConnectionState, resetLiveSession } from '../../lib/live-stream/browser-runtime';
 import { getSessionSnapshot, getSessionStreamSummaries, subscribeSessionLifecycle, subscribeSessionReconciled, clearSessionStreamStore } from '../../lib/session-stream-store';
-import { acknowledgePendingUserMessages, addPendingUserMessage, clearAllSessionCache, getPendingUserMessages, getSessionCache, setSessionCache } from '../../lib/session-cache';
+import { acknowledgePendingUserMessages, addPendingUserMessage, clearAllSessionCache, clearPendingUserMessages, getPendingUserMessages, getSessionCache, invalidateSessionCache, setSessionCache } from '../../lib/session-cache';
 import { encodeRuntimeEvent, encodeDeltaBatches } from '../../lib/live-stream/event-codec';
 
 class FakeSocket {
@@ -107,19 +107,47 @@ describe('live browser runtime', () => {
     assert.equal(control.sent.some(message => message.type === 'stream.reconciled'), false);
   });
 
-  it('loads the failure even if navigation already acknowledged the early input checkpoint', async t => {
+  for (const cached of [true, false]) it(`loads the failure even if navigation already acknowledged the early input checkpoint (cached: ${cached})`, async t => {
     const saved = { ...original, id: 'sdk-record', _clientMessageId: original.id, sdk_message_id: 'sdk-user' };
-    setSessionCache('s', { messages: [saved], hasMore: false, cachedAt: 0,
+    if (cached) setSessionCache('s', { messages: [saved], hasMore: false, cachedAt: 0,
       sessionInfo: { title: 'test', model: '', providerId: '', workspaceDirectory: '', workingDirectory: '',
         permissionProfile: 'default', agentId: '', isUserBound: false } });
-    t.mock.method(globalThis, 'fetch', async () => Response.json({ messages: [saved, history.messages[1]] }));
+    t.mock.method(globalThis, 'fetch', async (url: string) =>
+      Response.json(url.includes('/messages?') ? { messages: [saved, history.messages[1]] } : { session: { id: 's' } }));
     subscribeLiveSession('s', () => {}); setLiveForeground('s');
     const [control, data] = FakeSocket.instances; control.open(); data.open();
     control.receive(inventory('s'));
     control.receive(interrupted);
+    resetLiveSession('other');
+    invalidateSessionCache('other');
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(getSessionCache('s')?.messages.map(m => m.id), ['sdk-record', 'event:failure']);
     assert.equal(getSessionSnapshot('s'), null);
+  });
+
+  for (const cached of [true, false]) it(`ignores delayed interrupted history after rollback when navigation already acknowledged the input (cached: ${cached})`, async t => {
+    const saved = { ...original, id: 'sdk-record', _clientMessageId: original.id, sdk_message_id: 'sdk-user' };
+    const sessionInfo = { title: 'test', model: '', providerId: '', workspaceDirectory: '', workingDirectory: '',
+      permissionProfile: 'default' as const, agentId: '', isUserBound: false };
+    if (cached) setSessionCache('s', { messages: [saved], hasMore: false, cachedAt: 0, sessionInfo });
+    const page = Promise.withResolvers<Response>();
+    const request = t.mock.method(globalThis, 'fetch', () => page.promise);
+    let notifications = 0;
+    t.after(subscribeSessionReconciled(() => { notifications++; }));
+    subscribeLiveSession('s', () => {}); setLiveForeground('s');
+    const [control, data] = FakeSocket.instances; control.open(); data.open();
+    control.receive(inventory('s'));
+    control.receive(interrupted);
+    assert.equal(request.mock.callCount(), 1);
+    // Exercise cache invalidation independently from the runtime cancellation.
+    if (!cached) resetLiveSession('s');
+    clearPendingUserMessages('s');
+    invalidateSessionCache('s');
+    setSessionCache('s', { messages: [], hasMore: false, cachedAt: 1, sessionInfo });
+    page.resolve(Response.json({ messages: [saved, history.messages[1]] }));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(getSessionCache('s')?.messages.map(m => m.id), []);
+    assert.equal(notifications, 0);
   });
 
   it('finishes the original session in the background after switching away during recovery', async t => {

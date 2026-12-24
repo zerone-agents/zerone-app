@@ -20,6 +20,40 @@ const userText = '这里月份选择改成中文';
 const imageData = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 const originalFetch = globalThis.fetch;
 
+describe('SDK image stripping in user message history', () => {
+  const placeholder = { type: 'text', text: '[Image: image/jpeg, 1.5MB — removed to fit request size limit]' };
+  const file = { id: 'one', name: 'one.png', filePath: '/repo/one.png', type: 'image/png', size: 1500000 };
+  const body = (files: unknown[]) => ({ type: 'text', text: `<!--files:${JSON.stringify(files)}-->${userText}` });
+
+  it('shows both original images in image-agent mode after partial and complete stripping', () => {
+    const second = { ...file, id: 'two', name: 'two.png', filePath: '/repo/two.png' };
+    const files = [file, second];
+    const image = { type: 'image', source: { type: 'base64', media_type: 'image/gif', data: imageData } };
+    for (const remaining of [image, placeholder]) {
+      const content = JSON.stringify([placeholder, remaining, body(files)]);
+      const blocks = parseContentBlocks(content, { sdkUser: true });
+      assert.deepEqual(blocks.flatMap(block => block.type === 'text' ? [parseMessageFiles(block.content)] : []),
+        [{ files, text: userText }]);
+    }
+  });
+
+  it('retains literal placeholders in ordinary multi-text messages and uncorroborated attachment examples', () => {
+    const examples = [
+      [placeholder],
+      [placeholder, { type: 'text', text: userText }],
+      [placeholder, body([{ name: file.name, type: file.type, filePath: file.filePath }])],
+      [placeholder, { type: 'text', text: 'Example: ' + body([file]).text }],
+      [placeholder, { type: 'text', text: 'other' }, body([file])],
+      [placeholder, placeholder, body([file])],
+    ];
+    for (const blocks of examples) {
+      const content = JSON.stringify(blocks);
+      assert.deepEqual(parseContentBlocks(content, { sdkUser: true }),
+        blocks.map(block => ({ type: 'text', content: block.text })));
+    }
+  });
+});
+
 function imageFile(id = 'image-1'): FileAttachment {
   return { id, name: `${id}.gif`, type: 'image/gif', size: Buffer.byteLength(imageData, 'base64'), data: imageData };
 }

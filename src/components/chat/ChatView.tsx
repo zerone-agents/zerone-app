@@ -30,6 +30,7 @@ import {
   clearSnapshot,
   respondToPermission,
 } from '@/lib/stream-session-manager';
+import { resetLiveSession } from '@/lib/live-stream/browser-runtime';
 import { clearPendingUserMessages, invalidateSessionCache, updateCachedSessionModelDisplayName } from '@/lib/session-cache';
 import { shouldShowWebSocketReconnecting } from '@/lib/runtime-websocket-status';
 import { persistSessionAgent } from '@/lib/session-agent-client';
@@ -448,6 +449,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
     if (isStreaming) {
       stopStream(sessionId);
     }
+    resetLiveSession(sessionId);
     clearSnapshot(sessionId);
     clearPendingUserMessages(sessionId);
     invalidateSessionCache(sessionId);

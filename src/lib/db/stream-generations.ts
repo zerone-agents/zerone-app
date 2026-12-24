@@ -1,4 +1,5 @@
 import { withSessionWrite } from '../session-store/origins';
+import { recordSessionError } from '../session-store/events';
 import type Database from 'better-sqlite3';
 import { realpathSync } from 'node:fs';
 import type { GenerationDescriptor, PersistedProof, StreamGenerationInventory, StreamReconciledAck } from '../live-stream/protocol';
@@ -258,10 +259,21 @@ export class StreamGenerationStore {
     let changed = 0;
     for (const { session_id: sessionId } of sessions) {
       changed += this.mutate(sessionId, () => {
-        const result = this.db.prepare("UPDATE stream_generations SET interrupted_at = ? WHERE session_id = ? AND interrupted_at IS NULL AND commit_token IS NULL AND state IN ('running', 'terminal-awaiting-persist')" + filter)
-          .run(interruptedAt, sessionId, ...params);
-        if (result.changes) this.advance(sessionId);
-        return result.changes;
+        const interrupted = this.db.prepare(`UPDATE stream_generations SET interrupted_at = ?
+          WHERE session_id = ? AND interrupted_at IS NULL AND commit_token IS NULL
+            AND state IN ('running', 'terminal-awaiting-persist')${filter}
+          RETURNING generation_id`).pluck().all(interruptedAt, sessionId, ...params) as string[];
+        // A checkpointed input is recovered through history, not a restart signal.
+        // Record the missing failure before publishing inventory; the generation's
+        // stable error ID preserves a more specific error written by the collector.
+        const receipt = this.db.prepare('SELECT 1 FROM session_input_receipts WHERE app_session_id=? AND generation_id=?');
+        for (const generationId of interrupted) {
+          if (receipt.get(sessionId, generationId)) {
+            recordSessionError(this.db, sessionId, generationId, JSON.stringify({ errorCode: 'chat.error.responseInterrupted' }));
+          }
+        }
+        if (interrupted.length) this.advance(sessionId);
+        return interrupted.length;
       });
     }
     return changed;

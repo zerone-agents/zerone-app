@@ -35,7 +35,8 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
   const [isOverflowing, setIsOverflowing] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
 
-  const blocks = useMemo(() => parseContentBlocks(message.content), [message.content]);
+  const sdkUser = isUser && !!message.sdk_message_id && !message._recoveredInput;
+  const blocks = useMemo(() => parseContentBlocks(message.content, { sdkUser }), [message.content, sdkUser]);
 
   const userTextBlock = useMemo(() => {
     if (!isUser) return null;

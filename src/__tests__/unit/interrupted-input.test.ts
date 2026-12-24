@@ -10,7 +10,7 @@ import { getStreamRegistry } from '../../lib/stream-registry';
 import { mergeLiveMessages } from '../../lib/live-stream/reconcile-cache';
 import { collectStreamResponse } from '../../app/api/chat/_stream-collector';
 import { GET } from '../../app/api/chat/sessions/[id]/messages/route';
-import { appendAppMessage, rollbackAppMessage } from '../../lib/session-store/app-operations';
+import { appendAppMessage, reviseAppMessage, rollbackAppMessage } from '../../lib/session-store/app-operations';
 import { readAppHistory } from '../../lib/session-store/app-history';
 import { createAppSessionRuntime } from '../../lib/session-store/runtime';
 import { appendSessionMessage } from '../../lib/session-store/operations';
@@ -196,6 +196,26 @@ test('undo hides only discarded recoveries and their errors, including across pa
   closeDb();
   assert.deepEqual((await page(id)).messages.map(m => m.id), kept.map(m => m.id));
   assert.deepEqual((await readAppHistory(getDb(), id))!.messages.map(m => m.content), ['preserved', 'interrupted']);
+});
+
+test('undo after a revised predecessor retains the interrupted input and its error only while the predecessor remains', async t => {
+  t.after(() => { getStreamRegistry().dispose(); closeDb(); });
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  getDb().exec("UPDATE sdk_store_control SET cutover_state='active'");
+  const { id } = createSession('Revised predecessor');
+  const first = await appendAppMessage(id, 'user', 'A');
+  await reviseAppMessage(id, first.sources[0], 'A revised');
+  await interrupt(id);
+  const next = await appendAppMessage(id, 'user', 'C');
+  const before = (await page(id)).messages;
+  assert.deepEqual(before.map(m => m.content), ['A revised', input.content, 'interrupted', 'C']);
+  await rollbackAppMessage(id, next.sources[0]);
+  assert.deepEqual((await page(id)).messages.map(m => m.content), ['A', input.content, 'interrupted']);
+  closeDb();
+  const reopened = (await page(id)).messages;
+  assert.deepEqual(reopened.slice(1), before.slice(1, 3));
+  await rollbackAppMessage(id, reopened[0].sources![0]);
+  assert.deepEqual((await page(id)).messages, []);
 });
 
 test('a committed main input supersedes its copy even when later handoff fails', async t => {

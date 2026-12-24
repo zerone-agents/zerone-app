@@ -1,5 +1,6 @@
 import { updateSessionTitle } from '@/lib/db';
 import { normalizeAttachmentFilename } from '@/lib/file-utils';
+import { formatAttachmentMarker, readAttachmentMarker } from '@/lib/message-attachments';
 import { persistFileToUploadsDir, readImageBase64 } from '@/lib/file-upload';
 import { isPathInWorkspace } from '@/lib/permission-policy';
 import type { ChatSession, FileAttachment } from '@/types';
@@ -63,8 +64,7 @@ export function processFileAttachments(
 
   // Only the SDK owns the model transcript. For local recovery rebuild the
   // visible input, excluding transport notices, preview bytes and other blocks.
-  // A filename may itself contain the end of an HTML comment.
-  const references = fileMeta ? `<!--files:${JSON.stringify(fileMeta).replaceAll('>', '\\u003e')}-->` : '';
+  const references = fileMeta ? formatAttachmentMarker(fileMeta) : '';
   const promptContent = references + content;
   let text = content;
   let skill: string | undefined;
@@ -72,20 +72,12 @@ export function processFileAttachments(
     try {
       const blocks = JSON.parse(displayOverride);
       if (Array.isArray(blocks)) {
+        skill = blocks.find(block => block?.type === 'skill' && typeof block.name === 'string')?.name;
         const body = blocks.find(block => block?.type === 'text' && typeof block.text === 'string');
         if (body) {
-          const marker = '<!--files:';
-          if (fileMeta && body.text.startsWith(marker)) {
-            // Strip only a complete generated array, never part of a filename.
-            // On malformed metadata fall back to the prompt, not the preview.
-            const end = body.text.indexOf(']-->', marker.length);
-            if (end >= 0) {
-              const preview = JSON.parse(body.text.slice(marker.length, end + 1));
-              if (Array.isArray(preview)) text = body.text.slice(end + 4);
-            }
-          } else text = body.text;
+          text = fileMeta && body.text.startsWith('<!--files:')
+            ? readAttachmentMarker(body.text)?.body ?? content : body.text;
         }
-        skill = blocks.find(block => block?.type === 'skill' && typeof block.name === 'string')?.name;
       }
     } catch { if (!fileMeta) text = displayOverride; }
   }

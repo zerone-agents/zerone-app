@@ -207,6 +207,27 @@ test('a saved interrupted send survives navigation without a restore action or a
   expect(sends).toEqual([]);
 });
 
+test('an older turn with an SDK-stripped image still shows its attachment and copies the instruction', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      writeText: async (text: string) => { Reflect.set(window, 'copiedUserText', text); },
+    } });
+  });
+  const file = { id: 'old', name: 'old.png', type: 'image/png', size: 3145728, filePath: '/repo/old.png' };
+  const content = JSON.stringify([
+    { type: 'text', text: '[Image: image/png, 3.0MB — removed to fit request size limit]' },
+    { type: 'text', text: `[User attached image: /repo/old.png (old.png)]\n\n<!--files:${JSON.stringify([file])}-->第一轮指令` },
+  ]);
+  await setup(page, { recoveredInput: content, checkpointed: true });
+  const message = page.locator('#msg-sdk-record');
+  await expect(message).toContainText('第一轮指令');
+  await expect(message).not.toContainText('removed to fit request size limit');
+  await expect(message.getByAltText('old.png')).toHaveAttribute('src', '/api/files/raw?path=%2Frepo%2Fold.png');
+  await message.hover();
+  await message.getByRole('button', { name: 'Copy', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'copiedUserText'))).toBe('第一轮指令');
+});
+
 test('restoring never replaces draft text or inserts a second copy', async ({ page }) => {
   const { sends, input, restore } = await setupRecovery(page);
   await input.fill('已编辑的草稿');

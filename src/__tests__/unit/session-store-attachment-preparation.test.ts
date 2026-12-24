@@ -32,6 +32,21 @@ test('a comment delimiter in a filename cannot expose the preview in recovered i
   } finally { closeDb(); }
 });
 
+test('a filename containing the array terminator keeps the skill and excludes prompt-only notices on recovery', () => {
+  try {
+    const session = createSession('recovery');
+    const files = [{ id: 'a', name: 'a]-->b.png', type: 'image/png', size: 5, data: 'aGVsbG8=' }];
+    const badge = { type: 'skill', name: 'review' };
+    const display = JSON.stringify([badge, { type: 'text', text: `<!--files:${JSON.stringify(files)}-->原始指令` }]);
+    assert.deepEqual(parseMessageFiles(JSON.parse(display)[1].text), { files, text: '原始指令' });
+    const result = processFileAttachments('notice\n\n---\n\n原始指令', display, files, session);
+    const blocks = JSON.parse(result.savedContent);
+    assert.deepEqual(blocks[0], badge);
+    assert.deepEqual(parseMessageFiles(blocks[1].text), { files: result.fileMeta, text: '原始指令' });
+    assert.doesNotMatch(result.savedContent, /notice|aGVsbG8=/);
+  } finally { closeDb(); }
+});
+
 test('attachment preparation does not persist a second body and preserves the actual SDK prompt', async () => {
   try {
     getDb().exec("UPDATE sdk_store_control SET cutover_state='active'");

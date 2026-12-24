@@ -3,7 +3,7 @@ import type { Message } from '@/types';
 import type { SessionRuntimeEvent } from './events';
 
 interface RecoveredTurn {
-  anchor: string | null;
+  boundary: number;
   messages: Message[];
 }
 
@@ -14,12 +14,15 @@ interface InputRow {
   has_attachments: number;
   started_at: number;
   anchor_record_id: string | null;
+  anchor_message_id: string | null;
 }
+
+type BranchRecords = ReadonlyMap<string, { message_id: string }>;
 
 /** Local input is never an SDK source. Exports and memory only need the
  * branch filter for errors; don't load local input bodies for those callers. */
 export function readRecoveredInputs(
-  db: Database.Database, appId: string, branchRecords: ReadonlyMap<string, unknown>, include = false,
+  db: Database.Database, appId: string, branchRecords: BranchRecords, include = false,
 ) {
   const inputs = new Map<string, RecoveredTurn>();
   const discarded = new Set<string>();
@@ -32,25 +35,32 @@ export function readRecoveredInputs(
     if (!branchRecords.has(row.record_id)) discarded.add(row.generation_id);
   }
   const rows = db.prepare(`SELECT i.generation_id, i.client_message_id, i.anchor_record_id, i.has_attachments,
-      CASE WHEN ? THEN i.content END AS content, g.started_at
+      a.message_id AS anchor_message_id, CASE WHEN ? THEN i.content END AS content, g.started_at
     FROM session_input_recovery i JOIN stream_generations g
       ON g.session_id=i.app_session_id AND g.generation_id=i.generation_id
+    LEFT JOIN sdk_message_records a ON a.record_id=i.anchor_record_id
     WHERE i.app_session_id=? AND (g.interrupted_at IS NOT NULL OR g.commit_token IS NOT NULL)
     ORDER BY g.started_at, i.rowid`).all(Number(include), appId) as InputRow[];
+  const ordinal = new Map<string, number>();
+  if (!rows.length) return { inputs, discarded, ordinal };
+  // Rollback retains the first version of the logical boundary, not necessarily
+  // the revision that was effective at send time. Resolve old anchors on read too.
+  for (const { message_id } of branchRecords.values()) {
+    if (!ordinal.has(message_id)) ordinal.set(message_id, ordinal.size);
+  }
   for (const row of rows) {
-    // Undo creates a new branch containing precisely the retained prefix.
-    // An error with no SDK user of its own follows the same boundary as its input.
-    if (row.anchor_record_id && !branchRecords.has(row.anchor_record_id)) {
+    const position = row.anchor_message_id === null ? undefined : ordinal.get(row.anchor_message_id);
+    if (row.anchor_record_id !== null && position === undefined) {
       discarded.add(row.generation_id);
     } else if (row.content !== null) {
-      inputs.set(row.generation_id, { anchor: row.anchor_record_id, messages: [{
+      inputs.set(row.generation_id, { boundary: position ?? -1, messages: [{
         id: 'recovery:' + row.generation_id, session_id: appId, role: 'user', content: row.content,
         created_at: new Date(row.started_at).toISOString(),
         _recoveredInput: { clientMessageId: row.client_message_id, ...(row.has_attachments ? { hasAttachments: true } : {}) },
       }] });
     }
   }
-  return { inputs, discarded };
+  return { inputs, discarded, ordinal };
 }
 
 /** Client IDs are presentation metadata only; don't add them to exports or SDK history. */
@@ -67,12 +77,9 @@ export function attachInputReceipts(db: Database.Database, appId: string, messag
  * after the SDK prefix that existed when the user pressed Send. */
 export function historyEventOrder(
   inputs: Map<string, RecoveredTurn>, events: SessionRuntimeEvent[], standalone: Message[],
-  branchRecords: ReadonlyMap<string, unknown>,
 ) {
-  const ordinal = new Map<string, number>();
   const after = new Map<Message, number>();
-  if (!inputs.size) return { messages: standalone, ordinal, after };
-  for (const id of branchRecords.keys()) ordinal.set(id, ordinal.size);
+  if (!inputs.size) return { messages: standalone, after };
   const owners = new Map(events.map(event => [event.message, event.generationId]));
   const messages = standalone.filter(message => {
     const turn = inputs.get(owners.get(message)!);
@@ -80,12 +87,11 @@ export function historyEventOrder(
     turn.messages.push(message);
     return false;
   });
-  for (const { anchor, messages: turn } of inputs.values()) {
-    const boundary = anchor ? ordinal.get(anchor)! : -1;
+  for (const { boundary, messages: turn } of inputs.values()) {
     for (const message of turn) {
       messages.push(message);
       after.set(message, boundary);
     }
   }
-  return { messages, ordinal, after };
+  return { messages, after };
 }
