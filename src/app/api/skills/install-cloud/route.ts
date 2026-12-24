@@ -54,7 +54,8 @@ export async function POST(request: NextRequest) {
     const initial = fs.lstatSync(skillDir, { throwIfNoEntry: false });
     if (initial && (restoring || !existing || !initial.isDirectory())) return conflict();
     const updateId = initial && skillTargetId(target);
-    if (initial && !updateId) return conflict();
+    // Legacy metadata alone cannot prove the current directory belongs to us.
+    if (initial && (!updateId || existing?.installationId !== updateId)) return conflict();
     if (updateId && fileHash && existing?.fileHash === fileHash) return skipped();
 
     // Download zip from CDN URL
@@ -69,7 +70,9 @@ export async function POST(request: NextRequest) {
 
     if (!fs.existsSync(skillsDir)) fs.mkdirSync(skillsDir, { recursive: true });
 
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "zerone-cloud-skill-"));
+    // Same volume as skills, outside SDK discovery. Keep the backup until COMMIT.
+    const tmpDir = fs.mkdtempSync(path.join(path.dirname(skillsDir), ".skill-install-"));
+    let preserveBackup = false;
     const tmpZipPath = path.join(tmpDir, "package.zip");
     const tmpExtractDir = path.join(tmpDir, "extracted");
 
@@ -93,37 +96,57 @@ export async function POST(request: NextRequest) {
       const sourceDir = versionDir
         ? path.join(tmpExtractDir, versionDir)
         : tmpExtractDir;
-      if (skipAutomatic()) return skipped();
-      if (!validRestore()) return invalidAgent();
-      if (restoring !== wasCloudSkillUninstalled(name) || existing?.settingKey !== getCloudSkill(name)?.settingKey) {
-        return conflict();
-      }
-      if (updateId) {
-        if (skillTargetId(target) !== updateId) return conflict();
-        fs.rmSync(skillDir, { recursive: true });
-      }
-      // Exclusive creation also rejects files, dangling links and directories
-      // that arrived while the download or extraction was in progress.
+      const prepared = path.join(tmpDir, "next", name);
+      const backup = path.join(tmpDir, "previous", name);
+      fs.mkdirSync(path.dirname(prepared));
+      fs.mkdirSync(path.dirname(backup));
+      // Copy into a fresh path. Newer Node versions reject an existing root
+      // when errorOnExist is set, even if that directory is empty.
+      fs.cpSync(sourceDir, prepared, { recursive: true, force: false, errorOnExist: true });
+      const nextId = skillTargetId({ dir: prepared, source: "cloud" });
+      if (!nextId || !fs.lstatSync(prepared).isDirectory()) throw new Error("Invalid package directory");
+
+      let published = false;
       try {
-        fs.mkdirSync(skillDir);
+        const response = getDb().transaction(() => {
+          if (skipAutomatic()) return skipped();
+          if (!validRestore()) return invalidAgent();
+          const current = getCloudSkill(name);
+          if (restoring !== wasCloudSkillUninstalled(name)
+            || existing?.settingKey !== current?.settingKey
+            || existing?.installationId !== current?.installationId) return conflict();
+          if (updateId ? skillTargetId(target) !== updateId : fs.lstatSync(skillDir, { throwIfNoEntry: false })) {
+            return conflict();
+          }
+
+          // Complete all fallible SQL writes before publishing any files.
+          upsertCloudSkill(name, fileHash ?? null, type ?? null, nextId);
+          if (!body.automatic) restoreCloudSkillPreferences(name, restoreAgentId);
+          if (updateId) {
+            fs.renameSync(skillDir, backup);
+            preserveBackup = true;
+            if (skillTargetId({ dir: backup, source: "cloud" }) !== updateId) {
+              throw new Error("Skill directory changed during update");
+            }
+          }
+          fs.renameSync(prepared, skillDir);
+          published = true;
+          return NextResponse.json({ success: true, skillName: name, skipped: false });
+        }).immediate();
+        preserveBackup = false;
+        return response;
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "EEXIST") return conflict();
+        // A failed SQLite commit must not leave an untracked expert visible.
+        // Never roll back over a directory another process put in its place.
+        if (published && skillTargetId(target) === nextId) fs.renameSync(skillDir, prepared);
+        if (preserveBackup && !fs.lstatSync(skillDir, { throwIfNoEntry: false })) {
+          fs.renameSync(backup, skillDir);
+          preserveBackup = false;
+        }
         throw error;
       }
-      fs.cpSync(sourceDir, skillDir, { recursive: true, force: false, errorOnExist: true });
-
-      getDb().transaction(() => {
-        upsertCloudSkill(name, fileHash ?? null, type ?? null);
-        if (!body.automatic) restoreCloudSkillPreferences(name, restoreAgentId);
-      })();
-
-      return NextResponse.json({
-        success: true,
-        skillName: name,
-        skipped: false,
-      });
     } finally {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
+      if (!preserveBackup) fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   } catch (error) {
     return NextResponse.json(

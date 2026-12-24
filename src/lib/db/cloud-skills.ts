@@ -4,6 +4,7 @@ import { getDb } from './connection';
 export interface CloudSkillRecord {
   skillName: string;
   settingKey: string;
+  installationId: string | null;
   legacyPackage: number;
   fileHash: string | null;
   type: string | null;
@@ -11,23 +12,24 @@ export interface CloudSkillRecord {
   updatedAt: string | null;
 }
 
-export function upsertCloudSkill(skillName: string, fileHash: string | null, type?: string | null): void {
+export function upsertCloudSkill(skillName: string, fileHash: string | null, type?: string | null, installationId?: string): void {
   const db = getDb();
   // Reserve the bare name for local skills, even when the package arrives first.
   // Updates retain the original key, including NULL for pre-migration packages.
   db.prepare(`
-    INSERT INTO cloud_skills (skill_name, file_hash, type, setting_key, installed_at, updated_at)
-    VALUES (?, ?, ?, ?, datetime('now'), datetime('now'))
+    INSERT INTO cloud_skills (skill_name, file_hash, type, setting_key, installation_id, installed_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, datetime('now'), datetime('now'))
     ON CONFLICT(skill_name) DO UPDATE SET
+      installation_id = COALESCE(excluded.installation_id, cloud_skills.installation_id),
       file_hash = COALESCE(excluded.file_hash, cloud_skills.file_hash),
       type = COALESCE(excluded.type, cloud_skills.type),
       updated_at = datetime('now')
-  `).run(skillName, fileHash, type ?? null, `cloud:${randomUUID()}`);
+  `).run(skillName, fileHash, type ?? null, `cloud:${randomUUID()}`, installationId ?? null);
 }
 
 const selectCloudSkills = `
   SELECT skill_name AS skillName, COALESCE(setting_key, skill_name) AS settingKey,
-         legacy_package AS legacyPackage, file_hash AS fileHash, type, installed_at AS installedAt, updated_at AS updatedAt
+         installation_id AS installationId, legacy_package AS legacyPackage, file_hash AS fileHash, type, installed_at AS installedAt, updated_at AS updatedAt
   FROM cloud_skills
 `;
 
@@ -49,6 +51,12 @@ export function wasCloudSkillUninstalled(name: string): boolean {
 export function restoreCloudSkillPreferences(name: string, restoreAgentId?: string): void {
   if (!wasCloudSkillUninstalled(name)) return;
   const db = getDb();
+  // A later version may bring back declarations missing at uninstall.
+  db.prepare(`
+    UPDATE cloud_skills SET legacy_package = (
+      SELECT legacy_package FROM cloud_skill_uninstalls WHERE skill_name = ?
+    ) WHERE skill_name = ?
+  `).run(name, name);
   const key = getCloudSkill(name)!.settingKey;
   db.prepare(`
     INSERT OR IGNORE INTO agent_skills (agent_id, skill_name, enabled, preference_locked)
@@ -74,8 +82,11 @@ export function removeCloudSkill(skillName: string, keys: ReadonlySet<string>): 
     SELECT ?, agent_id FROM agent_skills WHERE skill_name = ? AND enabled = 0
   `);
   for (const key of keys) remember.run(skillName, key);
+  db.prepare(`
+    INSERT OR REPLACE INTO cloud_skill_uninstalls (skill_name, legacy_package)
+    SELECT skill_name, legacy_package OR setting_key IS NULL FROM cloud_skills WHERE skill_name = ?
+  `).run(skillName);
   db.prepare('DELETE FROM cloud_skills WHERE skill_name = ?').run(skillName);
-  db.prepare('INSERT OR IGNORE INTO cloud_skill_uninstalls (skill_name) VALUES (?)').run(skillName);
 }
 
 // Keep the split even if the local file later disappears. Its old bare-name

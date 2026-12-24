@@ -6,6 +6,7 @@ import test from 'node:test';
 import { createElement } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { RestoreDefaultSkill } from '../../components/agents/RestoreDefaultSkill';
+import Database from 'better-sqlite3';
 import JSZip from 'jszip';
 import { POST as installCloud } from '../../app/api/skills/install-cloud/route';
 import { POST as initialize } from '../../app/api/agents/[id]/initialize-skills/route';
@@ -439,40 +440,50 @@ test('an absent legacy expert does not classify a local namesake as an expert', 
   assert.ok(other.includes('<name>' + pkg.sdkName + '</name>'));
 });
 
-test('a declaration restored after partial migration respects legacy disables and newer choices', async t => {
-  const name = 'multi-version';
-  const pkg = legacyPackage(name);
-  const edited = pkg.agentId + '-edited';
-  for (const id of [pkg.agentId, edited]) {
-    addAgentSkill(id, name, true);
-    addAgentSkill(id, pkg.sdkName, false);
-  }
-  const installVersion = async (version: number) => {
-    const zip = new JSZip();
-    for (const alias of ['always-present', ...(version === 2 ? [] : [pkg.sdkName])]) {
-      zip.file('skills/' + alias + '/SKILL.md', `---\nname: ${alias}\ndescription: Test\n---\nBody`);
+for (const reinstall of [false, true]) {
+  test('partial migration preserves disables and newer choices on ' + (reinstall ? 'reinstall' : 'update'), async t => {
+    const name = reinstall ? 'multi-reinstall' : 'multi-version';
+    const pkg = legacyPackage(name);
+    fs.renameSync(path.dirname(pkg.cloudFile), path.join(process.env.ZERONE_DATA_DIR!, name));
+    const edited = pkg.agentId + '-edited';
+    saveAgentConfigs([{ id: edited, config: { defaultSkills: [name] } }]);
+    for (const id of [pkg.agentId, edited]) {
+      addAgentSkill(id, name, true);
+      addAgentSkill(id, pkg.sdkName, false);
     }
-    const data = await zip.generateAsync({ type: 'arraybuffer' });
-    const download = t.mock.method(globalThis, 'fetch', async () => new Response(data));
-    const response = await installCloud(new NextRequest('http://localhost/api/skills/install-cloud', {
-      method: 'POST', body: JSON.stringify({ name, url: 'https://example.test/pkg.zip', type: 'expert', fileHash: String(version) }),
-    }));
-    download.mock.restore();
-    assert.equal(response.status, 200);
-  };
-  await installVersion(1);
-  await installVersion(2);
-  assert.equal((await list(new NextRequest('http://localhost/api/skills?scope=global'))).status, 200);
-  const key = getCloudSkill(name)!.settingKey;
-  assert.notEqual(key, name);
-  setAgentSkillEnabled(edited, key, false);
-  setAgentSkillEnabled(edited, key, true);
-  await installVersion(3);
-  closeDb();
-  assert.ok(!(await prompt(pkg.agentId)).includes('<name>' + pkg.sdkName + '</name>'));
-  assert.equal(getAgentSkills(pkg.agentId).find(s => s.skillName === key)?.enabled, false);
-  assert.ok((await prompt(edited)).includes('<name>' + pkg.sdkName + '</name>'));
-});
+    const installVersion = async (version: number) => {
+      const zip = new JSZip();
+      for (const alias of [name + '-always', ...(version === 2 ? [] : [pkg.sdkName])]) {
+        zip.file('skills/' + alias + '/SKILL.md', `---\nname: ${alias}\ndescription: Test\n---\nBody`);
+      }
+      const data = await zip.generateAsync({ type: 'arraybuffer' });
+      const download = t.mock.method(globalThis, 'fetch', async () => new Response(data));
+      const response = await installCloud(new NextRequest('http://localhost/api/skills/install-cloud', {
+        method: 'POST', body: JSON.stringify({ name, url: 'https://example.test/pkg.zip', type: 'expert', fileHash: String(version), restoreAgentId: reinstall && version === 3 ? edited : undefined }),
+      }));
+      download.mock.restore();
+      assert.equal(response.status, 200);
+    };
+    await installVersion(1);
+    await installVersion(2);
+    assert.equal((await list(new NextRequest('http://localhost/api/skills?scope=global'))).status, 200);
+    const key = getCloudSkill(name)!.settingKey;
+    assert.notEqual(key, name);
+    setAgentSkillEnabled(edited, key, false);
+    setAgentSkillEnabled(edited, key, true);
+    if (reinstall) {
+      const preview = await pkg.usage();
+      assert.equal((await pkg.remove('targetId=' + encodeURIComponent(preview.targetId))).status, 200);
+      closeDb();
+    }
+    await installVersion(3);
+    closeDb();
+    assert.ok(!(await prompt(pkg.agentId)).includes('<name>' + pkg.sdkName + '</name>'));
+    const current = getCloudSkill(name)!.settingKey;
+    assert.equal(getAgentSkills(pkg.agentId).find(s => s.skillName === current)?.enabled, false);
+    assert.ok((await prompt(edited)).includes('<name>' + pkg.sdkName + '</name>'));
+  });
+}
 
 for (const when of ['before download', 'during download']) {
   test('restore preserves a local directory created ' + when, async t => {
@@ -533,11 +544,39 @@ test('a missing cloud placeholder keeps its manual disable when a local namesake
   assert.notEqual(placeholder.settingKey, name);
 });
 
+function requestInstall(name: string, fileHash: string, restoreAgentId?: string) {
+  return installCloud(new NextRequest('http://localhost/api/skills/install-cloud', {
+    method: 'POST', body: JSON.stringify({
+      name, fileHash, type: 'expert', url: 'https://example.test/pkg.zip', automatic: !restoreAgentId, restoreAgentId,
+    }),
+  }));
+}
+
+test('stale legacy metadata never authorizes overwriting local files', async t => {
+  const name = 'stale-local';
+  const pkg = legacyPackage(name);
+  const dir = path.dirname(pkg.cloudFile);
+  fs.renameSync(dir, path.join(process.env.ZERONE_DATA_DIR!, name));
+  const local = localSkill('.zerone', name, 'personal');
+  const notes = path.join(dir, 'user.txt');
+  fs.writeFileSync(notes, 'notes', { flag: 'wx' });
+  await prompt(pkg.agentId);
+  const download = t.mock.method(globalThis, 'fetch', async () => new Response(null));
+  assert.equal((await requestInstall(name, 'v2')).status, 409);
+  assert.equal(download.mock.callCount(), 0);
+  assert.match(fs.readFileSync(local, 'utf8'), /personal/);
+  assert.equal(fs.readFileSync(notes, 'utf8'), 'notes');
+});
+
 test('an automatic update cannot replace a directory swapped during download', async t => {
   const name = 'swapped-update';
   const pkg = legacyPackage(name);
   const dir = path.dirname(pkg.cloudFile);
   const zip = await archive(pkg.sdkName);
+  fs.renameSync(dir, path.join(process.env.ZERONE_DATA_DIR!, name + '-legacy'));
+  const first = t.mock.method(globalThis, 'fetch', async () => new Response(zip));
+  assert.equal((await requestInstall(name, 'original')).status, 200);
+  first.mock.restore();
   t.mock.method(globalThis, 'fetch', async () => {
     fs.renameSync(dir, path.join(process.env.ZERONE_DATA_DIR!, name));
     fs.mkdirSync(dir);
@@ -549,5 +588,74 @@ test('an automatic update cannot replace a directory swapped during download', a
   }));
   assert.equal(result.status, 409);
   assert.equal(fs.readFileSync(pkg.cloudFile, 'utf8'), 'user data');
-  assert.equal(getCloudSkill(name)?.fileHash, null);
+  assert.equal(getCloudSkill(name)?.fileHash, 'original');
+});
+
+// Deferred FK violations fail COMMIT, after the filesystem switch.
+function failCommit(event: 'INSERT' | 'UPDATE') {
+  const db = getDb();
+  db.exec(`
+    CREATE TEMP TABLE parent (id INTEGER PRIMARY KEY);
+    CREATE TEMP TABLE child (id INTEGER REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED);
+    CREATE TEMP TRIGGER reject_install AFTER ${event} ON main.cloud_skills
+    BEGIN INSERT INTO child VALUES (1); END;
+  `);
+  return () => db.exec('DROP TRIGGER reject_install; DROP TABLE child; DROP TABLE parent;');
+}
+
+test('a failed update commit restores the previous directory and allows retry', async t => {
+  const name = 'rollback-update';
+  assert.equal(process.env.ZERONE_TEST_DATA_DIR_OWNER_PID, String(process.pid));
+  assert.equal(os.homedir(), process.env.HOME);
+  const file = path.join(os.homedir(), '.zerone', 'skills', name, 'SKILL.md');
+  let data = await archive('old-declaration');
+  t.mock.method(globalThis, 'fetch', async () => new Response(data));
+  assert.equal((await requestInstall(name, 'old')).status, 200);
+  const original = getCloudSkill(name);
+  closeDb();
+  data = await archive('new-declaration');
+  const reset = failCommit('UPDATE');
+  assert.equal((await requestInstall(name, 'new')).status, 500);
+  reset();
+  assert.deepEqual(getCloudSkill(name), original);
+  assert.match(fs.readFileSync(file, 'utf8'), /old-declaration/);
+  assert.equal((await requestInstall(name, 'new')).status, 200);
+  assert.match(fs.readFileSync(file, 'utf8'), /new-declaration/);
+});
+
+test('locked writes and failed commits never expose restored experts to disabled or unbound agents', async t => {
+  const name = 'rollback-restore';
+  const pkg = legacyPackage(name);
+  const disabled = name + '-disabled';
+  const unbound = name + '-unbound';
+  saveAgentConfigs([{ id: disabled, config: { defaultSkills: [name] } }, { id: unbound, config: { defaultSkills: [] } }]);
+  await prompt(disabled);
+  setAgentSkillEnabled(disabled, getCloudSkill(name)!.settingKey, false);
+  const preview = await pkg.usage();
+  assert.equal((await pkg.remove('targetId=' + encodeURIComponent(preview.targetId))).status, 200);
+  const data = await archive(pkg.sdkName);
+  t.mock.method(globalThis, 'fetch', async () => new Response(data));
+  const restore = () => requestInstall(name, 'new', pkg.agentId);
+  const verifyHidden = async () => {
+    for (const id of [disabled, unbound]) assert.ok(!(await prompt(id)).includes('<name>' + pkg.sdkName + '</name>'));
+  };
+  for (const failure of ['lock', 'commit']) {
+    const db = getDb();
+    const other = new Database(db.name);
+    db.pragma('busy_timeout = 20');
+    if (failure === 'lock') other.exec('BEGIN IMMEDIATE');
+    else failCommit('INSERT');
+    try {
+      assert.equal((await restore()).status, 500);
+    } finally {
+      other.close();
+      closeDb();
+    }
+    assert.ok(!fs.existsSync(path.dirname(pkg.cloudFile)));
+    assert.equal(getCloudSkill(name), null);
+    await verifyHidden();
+  }
+  assert.equal((await restore()).status, 200);
+  await verifyHidden();
+  assert.ok((await prompt(pkg.agentId)).includes('<name>' + pkg.sdkName + '</name>'));
 });

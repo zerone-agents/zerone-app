@@ -93,8 +93,7 @@ export function MarketplacePlaceholder({ onInstalled }: MarketplaceViewProps) {
 
         onInstalled?.();
       } else {
-        const data = await res.json();
-        setInstallError(data.error || t("skills.installFailed"));
+        setInstallError(t(res.status === 409 ? "agents.skills.restoreConflict" : "skills.installFailed"));
       }
     } catch {
       setInstallError(t("skills.installFailed"));
