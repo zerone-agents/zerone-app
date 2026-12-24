@@ -11,7 +11,7 @@ import { CaretDown, CaretUp } from "@/components/ui/icon";
 import { useTranslation } from "@/hooks/useTranslation";
 import { FileAttachmentDisplay } from './FileAttachmentDisplay';
 import { SkillCard, type RestoreInput } from './MessageInputParts';
-import { parseContentBlocks, parseMessageFiles } from './message-parsers';
+import { parseUserInput } from './message-parsers';
 import { CopyButton, RollbackButton } from './message-actions';
 import { parseDBDate } from '@/lib/utils';
 import { ChatErrorMessage } from './ChatErrorMessage';
@@ -35,24 +35,14 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
   const [isOverflowing, setIsOverflowing] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
 
-  const sdkUser = isUser && !!message.sdk_message_id && !message._recoveredInput;
-  const blocks = useMemo(() => parseContentBlocks(message.content, { sdkUser }), [message.content, sdkUser]);
-
   const userTextBlock = useMemo(() => {
     if (!isUser) return null;
-    const textBlock = blocks.find(b => b.type === 'text');
-    if (!textBlock) return null;
-    // A typed <!--files:...--> is not permission to load a local file.
-    return message._recoveredInput && !message._recoveredInput.hasAttachments
-      ? { files: [], text: textBlock.content }
-      : parseMessageFiles(textBlock.content);
-  }, [blocks, isUser, message._recoveredInput]);
-
-  const skillName = useMemo(() => {
-    if (!isUser) return null;
-    const skillBlock = blocks.find(b => b.type === 'skill');
-    return skillBlock && 'name' in skillBlock ? (skillBlock as { type: 'skill'; name: string }).name : null;
-  }, [blocks, isUser]);
+    const source = message._recoveredInput
+      ? (message._recoveredInput.hasAttachments ? 'local' : 'literal')
+      : message.sdk_message_id ? 'sdk' : 'local';
+    return parseUserInput(message.content, source);
+  }, [isUser, message.content, message._recoveredInput, message.sdk_message_id]);
+  const skillName = userTextBlock?.skillName;
 
   const textForCopy = userTextBlock?.text ?? '';
   const timestamp = useMemo(() => {
@@ -136,7 +126,7 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
           <span>{t('message.keptLocally')}</span>
           <Button type="button" variant="link" size="xs" className="h-auto cursor-pointer p-0 text-xs"
             disabled={!onRestoreInput || !userTextBlock}
-            onClick={() => userTextBlock && onRestoreInput?.({ ...userTextBlock, skillName })}>
+            onClick={() => userTextBlock && onRestoreInput?.(userTextBlock)}>
             {t('message.restoreToInput')}
           </Button>
         </div>

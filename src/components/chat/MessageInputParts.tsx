@@ -218,7 +218,8 @@ export function RestoreFilesBridge({ restoreInputRef, hasDraft, onRestore }: {
     return () => { controller.abort(); generation.current++; };
   }, [sessionId]);
 
-  const restoreFiles = useCallback(async (files: FileAttachment[], input?: RestorableInput) => {
+  const restoreFiles = useCallback(async (input: RestorableInput) => {
+    const { files } = input;
     const generation = sessionGeneration.current;
     const isCurrent = () => generation === sessionGeneration.current;
     const signal = sessionAbort.current?.signal;
@@ -241,11 +242,11 @@ export function RestoreFilesBridge({ restoreInputRef, hasDraft, onRestore }: {
     if (!isCurrent()) return;
     // Apply the whole draft at once. A late attachment read must not change
     // another draft or allow Enter to send the text without its attachments.
-    if (input && version !== draftVersion.current) {
+    if (version !== draftVersion.current) {
       showToast({ type: 'info', message: t('message.restoreDraftConflict') });
       return;
     }
-    if (input) onRestore(input);
+    onRestore(input);
     for (const { file, path } of loaded) attachments.add([file], path);
     if (loaded.length < files.length) {
       showToast({
@@ -262,17 +263,8 @@ export function RestoreFilesBridge({ restoreInputRef, hasDraft, onRestore }: {
       return;
     }
     restoring.current = true;
-    void restoreFiles(input.files, input).finally(() => { restoring.current = false; });
+    void restoreFiles(input).finally(() => { restoring.current = false; });
   }, [hasDraft, attachments.files.length, restoreFiles, t]);
-
-  useEffect(() => {
-    const handler = (e: Event) => {
-      const files = (e as CustomEvent<FileAttachment[]>).detail;
-      if (files?.length) void restoreFiles(files);
-    };
-    window.addEventListener('restore-files', handler);
-    return () => window.removeEventListener('restore-files', handler);
-  }, [restoreFiles]);
 
   return null;
 }

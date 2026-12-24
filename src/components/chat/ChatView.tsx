@@ -8,6 +8,7 @@ import type { Message, MessagesResponse, SessionStreamSnapshot } from '@/types';
 import { MessageList } from './MessageList';
 import { MessageInput } from './MessageInput';
 import type { RestoreInput } from './MessageInputParts';
+import { parseUserInput } from './message-parsers';
 import { FolderPicker } from './FolderPicker';
 import { PermissionPrompt } from './PermissionPrompt';
 import { UserQuestionPanel } from './UserQuestionPanel';
@@ -27,10 +28,9 @@ import { useMessageQueueDrain } from '@/hooks/useMessageQueueDrain';
 import {
   stopStream,
   getSnapshot,
-  clearSnapshot,
+  clearStreamAfterRollback,
   respondToPermission,
 } from '@/lib/stream-session-manager';
-import { resetLiveSession } from '@/lib/live-stream/browser-runtime';
 import { clearPendingUserMessages, invalidateSessionCache, updateCachedSessionModelDisplayName } from '@/lib/session-cache';
 import { shouldShowWebSocketReconnecting } from '@/lib/runtime-websocket-status';
 import { persistSessionAgent } from '@/lib/session-agent-client';
@@ -446,11 +446,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
   const stopStreaming = useCallback(() => { stopStream(sessionId); }, [sessionId]);
 
   const handleRollback = useCallback(async (promptToRestore?: string | null) => {
-    if (isStreaming) {
-      stopStream(sessionId);
-    }
-    resetLiveSession(sessionId);
-    clearSnapshot(sessionId);
+    if (!clearStreamAfterRollback(sessionId)) return;
     clearPendingUserMessages(sessionId);
     invalidateSessionCache(sessionId);
     setStreamSnapshot(null);
@@ -464,39 +460,8 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
       }
     } catch { }
     window.dispatchEvent(new CustomEvent('session-updated'));
-    if (promptToRestore) {
-      let textToRestore = promptToRestore;
-      let skillToRestore: string | null = null;
-      let filesToRestore: Array<{ id: string; name: string; type: string; size: number; filePath?: string }> | null = null;
-      try {
-        const parsed = JSON.parse(promptToRestore);
-        if (Array.isArray(parsed)) {
-          const skillBlock = parsed.find((b: { type: string }) => b.type === 'skill');
-          const textBlock = parsed.find((b: { type: string }) => b.type === 'text');
-          if (skillBlock && 'name' in skillBlock) skillToRestore = skillBlock.name;
-          let rawText = '';
-          if (textBlock && 'text' in textBlock) rawText = textBlock.text;
-          else if (textBlock && 'content' in textBlock) rawText = textBlock.content;
-          if (rawText) {
-            const fileMatch = rawText.match(/^<!--files:(.*?)-->\n?/);
-            if (fileMatch) {
-              try { filesToRestore = JSON.parse(fileMatch[1]); } catch { }
-              textToRestore = rawText.slice(fileMatch[0].length);
-            } else {
-              textToRestore = rawText;
-            }
-          }
-        }
-      } catch { }
-      window.dispatchEvent(new CustomEvent('restore-input', { detail: textToRestore }));
-      if (skillToRestore) {
-        window.dispatchEvent(new CustomEvent('restore-badge', { detail: skillToRestore }));
-      }
-      if (filesToRestore && filesToRestore.length > 0) {
-        window.dispatchEvent(new CustomEvent('restore-files', { detail: filesToRestore }));
-      }
-    }
-  }, [sessionId, isStreaming, setStreamSnapshot]);
+    if (promptToRestore) restoreInput(parseUserInput(promptToRestore, 'sdk'));
+  }, [sessionId, setStreamSnapshot, restoreInput]);
 
   const handlePermissionResponse = useCallback(
     async (decision: 'allow' | 'allow_session' | 'deny', updatedInput?: Record<string, unknown>, denyMessage?: string) => {

@@ -207,7 +207,19 @@ test('a saved interrupted send survives navigation without a restore action or a
   expect(sends).toEqual([]);
 });
 
-test('an older turn with an SDK-stripped image still shows its attachment and copies the instruction', async ({ page }) => {
+async function rollbackSavedInput(page: Page, content: string) {
+  await page.route('**/api/chat/rollback', route => route.fulfill({ json: {
+    success: true, deletedCount: 3, promptToRestore: content, filesChanged: false,
+  } }));
+  await page.route('**/api/chat/sessions/A/messages?*', route => route.fulfill({ json: { messages: [], hasMore: false } }));
+  const message = page.locator('#msg-sdk-record');
+  await message.hover();
+  await message.getByTitle('Rollback to here').click();
+  await message.getByRole('button', { name: 'Confirm rollback' }).click();
+  await expect(message).toHaveCount(0);
+}
+
+test('an SDK-stripped image retains its instruction and attachment through display, copy and rollback', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
       writeText: async (text: string) => { Reflect.set(window, 'copiedUserText', text); },
@@ -218,7 +230,7 @@ test('an older turn with an SDK-stripped image still shows its attachment and co
     { type: 'text', text: '[Image: image/png, 3.0MB — removed to fit request size limit]' },
     { type: 'text', text: `[User attached image: /repo/old.png (old.png)]\n\n<!--files:${JSON.stringify([file])}-->第一轮指令` },
   ]);
-  await setup(page, { recoveredInput: content, checkpointed: true });
+  const { sends } = await setup(page, { recoveredInput: content, checkpointed: true });
   const message = page.locator('#msg-sdk-record');
   await expect(message).toContainText('第一轮指令');
   await expect(message).not.toContainText('removed to fit request size limit');
@@ -226,6 +238,25 @@ test('an older turn with an SDK-stripped image still shows its attachment and co
   await message.hover();
   await message.getByRole('button', { name: 'Copy', exact: true }).click();
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'copiedUserText'))).toBe('第一轮指令');
+
+  await page.route('**/api/files/raw?path=%2Frepo%2Fold.png', route => route.fulfill({
+    contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'),
+  }));
+  await rollbackSavedInput(page, content);
+  const composer = page.locator('[data-chat-composer]');
+  await expect(composer.locator('textarea')).toHaveValue('第一轮指令');
+  await expect(composer.getByAltText('old.png')).toHaveCount(1);
+  expect(sends).toEqual([]);
+});
+
+test('rollback leaves an example attachment marker in plain text and never loads its file', async ({ page }) => {
+  const content = '说明 <!--files:[{"id":"demo","name":"demo.png","type":"image/png","size":1,"filePath":"/repo/demo.png"}]--> 的含义';
+  const fileReads: string[] = [];
+  page.on('request', request => { if (request.url().includes('/api/files/')) fileReads.push(request.url()); });
+  await setup(page, { recoveredInput: content, checkpointed: true });
+  await rollbackSavedInput(page, content);
+  await expect(page.locator('[data-chat-composer] textarea')).toHaveValue(content);
+  expect(fileReads).toEqual([]);
 });
 
 test('restoring never replaces draft text or inserts a second copy', async ({ page }) => {

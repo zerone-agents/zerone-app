@@ -195,7 +195,11 @@ export function subscribeLiveSession(sessionId: string, handler: Handler): () =>
 export function refreshLiveSession(): void { runtime?.refresh(); }
 export function resetLiveSession(sessionId: string, minimumStartedAt?: number): void {
   runtime?.cancelRecovery(sessionId);
-  if (minimumStartedAt === undefined) minimumStarts.delete(sessionId); else minimumStarts.set(sessionId, minimumStartedAt);
+  if (minimumStartedAt === undefined) {
+    minimumStarts.delete(sessionId);
+    // The view may already have left while the recovery still held the session.
+    if (tracked.has(sessionId)) runtime?.releaseUnused(sessionId);
+  } else minimumStarts.set(sessionId, minimumStartedAt);
 }
 export function setLiveForeground(sessionId: string | null): void { selected = sessionId; runtime?.foreground(); }
 export function hasLiveSubscriptions(): boolean { return tracked.size > 0; }

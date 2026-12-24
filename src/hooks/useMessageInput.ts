@@ -281,18 +281,6 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
     return () => window.removeEventListener('restore-input', handler);
   }, []);
 
-  useEffect(() => {
-    const handler = (e: Event) => {
-      const name = (e as CustomEvent<string>).detail;
-      if (name) {
-        setCliBadge({ id: `skill-${name}`, name, type: 'skill' });
-        setTimeout(() => textareaRef.current?.focus(), 0);
-      }
-    };
-    window.addEventListener('restore-badge', handler);
-    return () => window.removeEventListener('restore-badge', handler);
-  }, [setCliBadge]);
-
   const handleSubmit = useCallback(async (msg: { text: string; files: Array<{ type: string; url: string; filename?: string; mediaType?: string; sourcePath?: string }> }, e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const content = msg.text.trim();

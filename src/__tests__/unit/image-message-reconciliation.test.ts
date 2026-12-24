@@ -11,7 +11,7 @@ import { initDb } from '../../lib/db/migrations';
 import { projectRecordSnapshot } from '../../lib/session-store/app-history';
 import { mergeSessionHistory, reconcileGenerationCache } from '../../lib/live-stream/reconcile-cache';
 import { addPendingUserMessage, clearAllSessionCache, getPendingUserMessages, getSessionCache } from '../../lib/session-cache';
-import { parseContentBlocks, parseMessageFiles } from '../../components/chat/message-parsers';
+import { parseContentBlocks, parseMessageFiles, parseUserInput } from '../../components/chat/message-parsers';
 import { createTestSessionStore } from './helpers/session-store-fixture';
 import type { ChatSession, FileAttachment, Message } from '../../types';
 
@@ -31,6 +31,7 @@ describe('SDK image stripping in user message history', () => {
     const image = { type: 'image', source: { type: 'base64', media_type: 'image/gif', data: imageData } };
     for (const remaining of [image, placeholder]) {
       const content = JSON.stringify([placeholder, remaining, body(files)]);
+      assert.deepEqual(parseUserInput(content, 'sdk'), { files, text: userText, skillName: null });
       const blocks = parseContentBlocks(content, { sdkUser: true });
       assert.deepEqual(blocks.flatMap(block => block.type === 'text' ? [parseMessageFiles(block.content)] : []),
         [{ files, text: userText }]);
@@ -48,6 +49,7 @@ describe('SDK image stripping in user message history', () => {
     ];
     for (const blocks of examples) {
       const content = JSON.stringify(blocks);
+      assert.deepEqual(parseUserInput(content, 'sdk'), { files: [], text: placeholder.text, skillName: null });
       assert.deepEqual(parseContentBlocks(content, { sdkUser: true }),
         blocks.map(block => ({ type: 'text', content: block.text })));
     }
@@ -139,6 +141,9 @@ describe('image sends reconcile with SDK attachment history', () => {
       const turn = await prepareTurn(directory, files, 1, scenario.imageAgentMode);
       const user = turn.durable.filter(message => message.role === 'user');
       assert.equal(user.length, 1, 'durable history contains only one user record');
+      const restored = parseUserInput(user[0].content, 'sdk');
+      assert.equal(restored.text, userText);
+      assert.deepEqual(restored.files.map(file => file.id), files.map(file => file.id));
       const visible = parseContentBlocks(user[0].content).flatMap(block => block.type === 'text' ? [parseMessageFiles(block.content)] : []);
       assert.deepEqual(visible.map(block => block.text), [userText]);
       assert.deepEqual(visible.flatMap(block => block.files.map(file => file.id)), files.map(file => file.id));
