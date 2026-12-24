@@ -9,7 +9,7 @@ import {
 } from "@/lib/db";
 import { cloudDirectoryState, readSkillVersion, skillTargetId } from "@/lib/skill-installation";
 
-import { discoverZeronePackages, stagedCommands } from "@/lib/skill-discovery";
+import { discoverZeronePackages, stagedManifest } from "@/lib/skill-discovery";
 
 interface InstallCloudBody {
   name: string;
@@ -80,11 +80,11 @@ async function preparePackage(tmpDir: string, name: string, zipBuffer: Buffer, v
     fs.writeFileSync(marker, version, { flag: "wx" });
   }
   if (!portableLinks(fs.realpathSync(prepared))) return null;
-  const commands = await stagedCommands(tmpDir);
-  if (!commands.length) return null;
+  const manifest = await stagedManifest(tmpDir);
+  if (!manifest) return null;
   const nextId = skillTargetId({ dir: prepared, source: "cloud" });
   if (!nextId || !fs.lstatSync(prepared).isDirectory()) throw new Error("Invalid package directory");
-  return { prepared, nextId, commands };
+  return { prepared, nextId, ...manifest };
 }
 
 // The filesystem switch participates in the SQLite transaction. Rollback
@@ -173,6 +173,8 @@ export async function installCloudPackage(body: InstallCloudBody, version?: stri
       return NextResponse.json({ legacyTargetId: confirmation, directory: skillDir, backupRoot }, { status: 409 });
     }
 
+    const oldDeclarations = legacy && !existing ? (await discoverZeronePackages()).get(name) : undefined;
+
     // Download zip from CDN URL
     const zipRes = await fetch(url);
     if (!zipRes.ok) {
@@ -215,7 +217,9 @@ export async function installCloudPackage(body: InstallCloudBody, version?: stri
           if (snapshot && directorySnapshot(skillDir).fingerprint !== snapshot.fingerprint) return conflict();
 
           // Complete all fallible SQL writes before publishing any files.
-          if (!existing && legacy && updateId) registerLegacyVersion(name, updateId);
+          if (!existing && legacy && updateId) {
+            registerLegacyVersion(name, updateId, [...(oldDeclarations ?? []), ...staged.declarations]);
+          }
           upsertCloudSkill(name, fileHash ?? null, type ?? null, nextId, staged.commands);
           if (!body.automatic) restoreCloudSkillPreferences(name, restoreAgentId);
           swap.publish();

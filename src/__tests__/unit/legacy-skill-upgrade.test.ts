@@ -1107,3 +1107,50 @@ for (const [action, declaration] of [
     assert.equal((await prompt(agentId)).includes('<name>' + name + '</name>'), action === 'replace');
   });
 }
+
+for (const scenario of ['same', 'replacement', 'unrelated', 'renamed', 'manifest']) {
+  test('uninstall while a differently named expert declaration is missing: ' + scenario, async t => {
+    const name = 'bundle-' + scenario;
+    const declaration = 'expert-local-' + scenario;
+    const file = localSkill('.zerone', name, declaration);
+    const dir = path.dirname(file);
+    fs.writeFileSync(path.join(dir, '.version'), 'v1');
+    const agents = ['A', 'B', 'C'].map(id => id + '-' + name);
+    saveAgentConfigs(agents.map(id => ({ id, config: { defaultSkills: [name] } })));
+    for (const id of agents.slice(0, 2)) addAgentSkill(id, declaration, false);
+    const copy = localSkill('.agents', declaration, declaration);
+    fs.renameSync(file, file + '.away');
+    const target = (await resolveSkills({ includeContent: true })).find(row => row.filePath === copy)!.targetId!;
+    assert.ok(target);
+    const api = routes(declaration);
+    assert.equal((await api.preview(target)).status, 200);
+    assert.equal((await api.remove(target)).status, 200);
+    assert.equal(fs.existsSync(copy), false);
+    assert.equal(getCloudSkill(name), null);
+    closeDb();
+
+    if (scenario === 'replacement') {
+      fs.renameSync(dir, path.join(process.env.ZERONE_DATA_DIR!, name));
+      localSkill('.zerone', name, declaration);
+      fs.writeFileSync(path.join(dir, '.version'), 'v1');
+    } else if (scenario !== 'unrelated' && scenario !== 'manifest') fs.renameSync(file + '.away', file);
+    const published = scenario === 'unrelated' || scenario === 'renamed' ? name + '-new' : declaration;
+    const zip = await archive(published);
+    t.mock.method(globalThis, 'fetch', async () => new Response(zip));
+    const install = (legacyTargetId?: string) => installCloud(new NextRequest('http://localhost/api/skills/install-cloud', {
+      method: 'POST', body: JSON.stringify({ name, url: 'https://example.test/pkg.zip', type: 'expert', fileHash: 'v2', legacyTargetId }),
+    }));
+    const challenge = await install();
+    assert.equal(challenge.status, 409);
+    const { legacyTargetId } = await challenge.json();
+    assert.ok(legacyTargetId);
+    assert.equal((await install(legacyTargetId)).status, 200);
+    closeDb();
+    for (const id of agents) {
+      const enabled = id === agents[2] || scenario === 'replacement' || scenario === 'unrelated';
+      const row = (await resolveSkills({ agentId: id })).find(item => item.isCloud && item.name === name);
+      assert.equal(row?.enabled, enabled);
+      assert.equal((await prompt(id)).includes('<name>' + published + '</name>'), enabled);
+    }
+  });
+}

@@ -32,7 +32,7 @@ export function upsertCloudSkill(skillName: string, fileHash: string | null, typ
 
 // The old versions endpoint wrote no DB row. Bind its opt-outs to this
 // directory only, without granting permission to overwrite it automatically.
-export function registerLegacyVersion(name: string, targetId: string) {
+export function registerLegacyVersion(name: string, targetId: string, declarations: readonly string[]) {
   if (wasCloudSkillUninstalled(name)) return;
   const db = getDb();
   const key = `cloud:${randomUUID()}`;
@@ -48,9 +48,10 @@ export function registerLegacyVersion(name: string, targetId: string) {
     SELECT agent_id, ?, 0 FROM agent_skills
     WHERE skill_name = ? AND enabled = 0 AND preference_locked = 0
     UNION
-    SELECT agent_id, ?, 0 FROM pending_skill_disables WHERE skill_name = ? AND target_id = ?
-  `).run(key, name, key, name, targetId);
-  db.prepare('DELETE FROM pending_skill_disables WHERE skill_name = ?').run(name);
+    SELECT agent_id, ?, 0 FROM pending_skill_disables
+    WHERE target_id = ? AND skill_name IN (SELECT value FROM json_each(?))
+  `).run(key, name, key, targetId, JSON.stringify([name, ...declarations]));
+  db.prepare('DELETE FROM pending_skill_disables WHERE target_id = ?').run(targetId);
 }
 
 const selectCloudSkills = `

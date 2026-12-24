@@ -1,3 +1,4 @@
+import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import {
   getDb, getCloudSkill, removeAgentSkill, separateCloudSkillSetting, setAgentSkillEnabled,
@@ -10,22 +11,33 @@ import { discoverSkills } from './skill-resolver';
 // Copy ambiguous disables before touching the local row. Never copy a grant.
 export function protectLegacyPreferences(inventory: Awaited<ReturnType<typeof discoverSkills>>, keys: Set<string>) {
   const db = getDb();
-  // The SDK may have skipped an unreadable declaration. Probe only the
-  // affected bare names inside the transaction, without claiming the folder.
-  const pending = new Map(inventory.pendingInstalls);
-  for (const key of keys) {
-    if (pending.has(key) || getCloudSkill(key) || !readSkillVersion(key)) continue;
-    const targetId = skillTargetId({ dir: path.join(getZeroneSkillsDir(), key), source: 'cloud' });
-    if (targetId) pending.set(key, { targetId, names: new Set([key]) });
-  }
-  for (const [pkg, { targetId, names }] of pending) {
-    for (const name of names) {
-      if (!keys.has(name)) continue;
-      db.prepare(`
-        INSERT OR IGNORE INTO pending_skill_disables (skill_name, target_id, agent_id)
-        SELECT ?, ?, agent_id FROM agent_skills
-        WHERE skill_name = ? AND enabled = 0 AND preference_locked = 0
-      `).run(pkg, targetId, name);
+  // A bare name may be the declaration of a differently named package.
+  // Snapshot only existing legacy opt-outs, never grants or explicit local choices.
+  const hasLegacyDisable = db.prepare(`
+    SELECT 1 FROM agent_skills WHERE skill_name = ? AND enabled = 0 AND preference_locked = 0 LIMIT 1
+  `);
+  const affected = [...keys].filter(key => hasLegacyDisable.get(key));
+  if (affected.length) {
+    const save = db.prepare(`
+      INSERT OR IGNORE INTO pending_skill_disables (skill_name, target_id, agent_id)
+      SELECT ?, ?, agent_id FROM agent_skills
+      WHERE skill_name = ? AND enabled = 0 AND preference_locked = 0
+    `);
+    const root = getZeroneSkillsDir();
+    const registered = new Set(inventory.records.map(record => record.skillName));
+    // A directory without SKILL.md is invisible to SDK discovery. Keep the
+    // original declaration key until confirmation proves which package owns it.
+    let folders: string[] = [];
+    try {
+      folders = readdirSync(root);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+    for (const folder of folders) {
+      if (registered.has(folder) || !readSkillVersion(folder)) continue;
+      const targetId = skillTargetId({ dir: path.join(root, folder), source: 'cloud' });
+      if (!targetId) continue;
+      for (const key of affected) save.run(key, targetId, key);
     }
   }
   for (const [pkg, names] of inventory.legacyNames) {
