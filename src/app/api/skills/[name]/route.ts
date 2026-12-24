@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import { locateSkillInstallation, skillTargetId, type SkillInstallation } from '@/lib/skill-installation';
+import { protectLegacyPreferences } from '@/lib/skill-preferences';
 import { discoverSkills } from '@/lib/skill-resolver';
 import {
   getAgentsUsingSkill, getAllAgentConfigs, getDb, removeCloudSkill, removeSkillFromAllAgents,
@@ -55,7 +56,7 @@ async function resolveTarget(name: string, request: NextRequest) {
   const agents = [...agentIds].filter(agentId => inventory.resolve(agentId).rows.some(row =>
     row.effective && (isCloud ? row.settingKey === key : !row.isCloud && affected.has(row.name)
       && locateSkillInstallation(row.filePath, false)?.dir === target.dir)));
-  return { ...target, targetId: id, key, keys, agents, isCloud };
+  return { ...target, targetId: id, key, keys, agents, isCloud, inventory };
 }
 
 export async function DELETE(request: NextRequest, { params }: Context) {
@@ -74,11 +75,12 @@ export async function DELETE(request: NextRequest, { params }: Context) {
       return NextResponse.json({ error: 'Installation changed' }, { status: 409 });
     }
 
-    fs.rmSync(target.dir, { recursive: true });
     getDb().transaction(() => {
       if (target.isCloud) removeCloudSkill(name, target.keys);
+      else protectLegacyPreferences(target.inventory, target.keys);
       for (const key of target.keys) removeSkillFromAllAgents(key);
-    })();
+      fs.rmSync(target.dir, { recursive: true });
+    }).immediate();
     return NextResponse.json({ success: true, skillName: name, removedFromAgents: target.agents });
   } catch (error) {
     return NextResponse.json(

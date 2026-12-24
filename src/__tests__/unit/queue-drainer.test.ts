@@ -176,3 +176,28 @@ test('sends the promoted queue head when steering changes order during an active
   clearSessionStreamStore();
   globalThis.fetch = originalFetch;
 });
+
+for (const steer of [false, true]) {
+  test('queued selection retains the original source on conflict, steer=' + steer, async t => {
+    const sessionId = 'queued-skill-' + steer;
+    const id = enqueueMessage(sessionId, {
+      content: 'draft', skillName: 'summary', skillSourceId: 'local', badgeAppend: 'use summary',
+    });
+    if (steer) steerMessage(sessionId, id);
+    const sent = Promise.withResolvers<string[]>();
+    t.mock.method(globalThis, 'fetch', async () => Response.json({ active: false }));
+    registerSendFn(sessionId, (text, _files, _append, _blocks, name, source) => {
+      sent.resolve([text, name!, source!]);
+      return false;
+    });
+    try {
+      tryDrainNow(sessionId);
+      assert.deepEqual(await sent.promise, ['draft', 'summary', 'local']);
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(peekMessage(sessionId)?.id, id);
+    } finally {
+      unregisterSendFn(sessionId);
+      clearQueue(sessionId);
+    }
+  });
+}

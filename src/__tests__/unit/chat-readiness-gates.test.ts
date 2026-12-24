@@ -204,3 +204,82 @@ for (const source of ['storage', 'url'] as const) {
     } finally { if (root) await act(async () => root.unmount()); }
   });
 }
+
+test('skill revalidation retains a rejected draft and only consumes submitted attachments on success', async t => {
+  (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  Object.defineProperty(globalThis, 'window', { value: new EventTarget(), configurable: true });
+  const { PromptInput, usePromptInputAttachments } = await import('../../components/ai-elements/prompt-input');
+  const { useMessageInput } = loadHook<typeof import('../../hooks/useMessageInput')>(
+    'src/hooks/useMessageInput.ts', {
+      '@/hooks/useTranslation': { useTranslation: () => ({ t: (key: string) => key }) },
+      '@/hooks/useRemoteAgents': { useRemoteAgents: () => ({ agents: [], resolveName: () => '' }) },
+      '@/hooks/useProviderModels': { useProviderModels: () => ({ providerGroups: [], modelOptions: [], currentProviderIdValue: '' }) },
+      '@/lib/stream-session-manager': { isStreamActive: () => false },
+      '@/lib/file-utils': { dataUrlToFileAttachment: async () => ({ id: 'file', name: 'draft.txt', type: 'text/plain', size: 1 }) },
+      '@/hooks/useCommandBadge': { useCommandBadge() {
+        const [cliBadge, setCliBadge] = useState({ name: 'summary', type: 'skill', skillSourceId: 'original' });
+        return { cliBadge, setCliBadge };
+      } },
+    });
+  let input!: ReturnType<typeof useMessageInput>;
+  let attachments!: ReturnType<typeof usePromptInputAttachments>;
+  let renderer!: ReactTestRenderer;
+  let sends = 0;
+  function Files() {
+    const current = usePromptInputAttachments();
+    useEffect(() => { attachments = current; }, [current]);
+    return null;
+  }
+  function Harness() {
+    const current = useMessageInput({ sessionId: 'draft', onSend: () => { sends++; } });
+    useEffect(() => { input = current; }, [current]);
+    return createElement(PromptInput, { onSubmit: current.handleSubmit }, createElement(Files));
+  }
+  const originalReader = Object.getOwnPropertyDescriptor(globalThis, 'FileReader');
+  Object.defineProperty(globalThis, 'FileReader', { configurable: true, value: class {
+    result = 'data:text/plain;base64,MQ==';
+    onloadend!: () => void;
+    readAsDataURL() { this.onloadend(); }
+  } });
+  t.after(() => {
+    if (originalReader) Object.defineProperty(globalThis, 'FileReader', originalReader);
+    else Reflect.deleteProperty(globalThis, 'FileReader');
+  });
+  const originalFormData = Object.getOwnPropertyDescriptor(globalThis, 'FormData')!;
+  Object.defineProperty(globalThis, 'FormData', { configurable: true, value: class { get() { return input.inputValue; } } });
+  t.after(() => { Object.defineProperty(globalThis, 'FormData', originalFormData); });
+  const pending = Promise.withResolvers<Response>();
+  const validating = Promise.withResolvers<void>();
+  const response = (id: string) => Response.json({ skills: [{ name: 'summary', skillSourceId: id }] });
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => response('replacement'));
+  const submit = () => renderer.root.findByType('form').props.onSubmit({
+    preventDefault() {}, currentTarget: { elements: { namedItem: () => null } },
+  });
+  try {
+    await act(async () => { renderer = create(createElement(Harness)); });
+    await act(async () => {
+      input.setInputValue('first');
+      attachments.add([new File(['1'], 'draft.txt')]);
+    });
+    await act(submit);
+    assert.equal(fetchMock.mock.callCount(), 1);
+    assert.equal(sends, 0);
+    assert.equal(input.inputValue, 'first');
+    assert.equal(input.cliBadge?.name, 'summary');
+    assert.equal(attachments.files.length, 1);
+    fetchMock.mock.mockImplementation(async () => { validating.resolve(); return pending.promise; });
+    let sending!: Promise<void>;
+    await act(async () => {
+      sending = submit();
+      await Promise.race([validating.promise, sending.then(() => assert.fail('Validation never started'))]);
+    });
+    await act(async () => {
+      input.setInputValue('next');
+      attachments.add([new File(['2'], 'next.txt')]);
+    });
+    await act(async () => { pending.resolve(response('original')); await sending; });
+    assert.equal(sends, 1);
+    assert.equal(input.inputValue, 'next');
+    assert.deepEqual(attachments.files.map(item => item.filename), ['next.txt']);
+  } finally { if (renderer) await act(async () => renderer.unmount()); }
+});

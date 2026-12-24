@@ -5,7 +5,7 @@ import { getAgentConfig, getSetting } from '../db';
 import { resolveForAgentRuntime } from '../provider-resolver';
 import type { ResolvedProvider } from '../provider-resolver';
 import { resolveWorkingDirectory } from '../working-directory';
-import { toAvailableSkills, discoverSkills, matchesSkillTool } from '../skill-resolver';
+import { toAvailableSkills, discoverSkills, matchesSkillTool, type PreparedSkillQuery } from '../skill-resolver';
 import { buildMcpConfigurationPromptBlock, loadMcpConfig, toSdkMcpConfig } from '../mcp-config';
 import path from 'path';
 import os from 'os';
@@ -163,6 +163,7 @@ export async function resolveAgentStreamConfig(
   options: AgentStreamOptions,
   memoryProvider: FileMemoryProvider,
   emitRuntimeEvent: (event: AgentRuntimeEvent) => void,
+  prepared?: PreparedSkillQuery,
 ): Promise<ResolvedAgentConfig> {
   const {
     sessionId,
@@ -183,7 +184,7 @@ export async function resolveAgentStreamConfig(
     providerId: options.providerId,
     sessionProviderId: options.sessionProviderId,
   });
-  const resolvedWorkingDirectory = resolveWorkingDirectory([
+  const resolvedWorkingDirectory = prepared?.directory ?? resolveWorkingDirectory([
     { path: workingDirectory, source: 'requested' },
   ]);
 
@@ -259,7 +260,7 @@ export async function resolveAgentStreamConfig(
     path.join(os.homedir(), '.zerone', 'skills'),
   ];
 
-  const inventory = await discoverSkills({ cwd: resolvedWorkingDirectory.path });
+  const inventory = prepared?.inventory ?? await discoverSkills({ cwd: resolvedWorkingDirectory.path });
   const resolvedRemoteConfig = resolveAgentConfig(agentId);
   if (resolvedRemoteConfig && !skipPermissions && !permissionMode) {
     agentOptions.permissionMode = (resolvedRemoteConfig.permissionMode || 'auto') as AgentOptions['permissionMode'];
@@ -297,7 +298,8 @@ export async function resolveAgentStreamConfig(
       : {}),
     maxTurns: resolvedRemoteConfig?.maxTurns ?? 100,
   };
-  bindSkills(mainDefinition, inventory.resolve(agentId).skills);
+  const main = prepared?.main ?? inventory.resolve(agentId);
+  bindSkills(mainDefinition, main.skills);
   agentOptions.agent = mainDefinition;
 
   if (canDelegateToSubagents(
@@ -315,7 +317,7 @@ export async function resolveAgentStreamConfig(
     );
     if (subagentDefinitions) {
       for (const [id, definition] of Object.entries(subagentDefinitions)) {
-        bindSkills(definition, inventory.resolve(id).skills);
+        bindSkills(definition, id === agentId ? main.skills : inventory.resolve(id).skills);
       }
       agentOptions.subAgents = subagentDefinitions;
     }

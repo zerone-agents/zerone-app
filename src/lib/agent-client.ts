@@ -20,6 +20,7 @@ import { notifyPermissionRequest } from './telegram-bot';
 import { classifyError, classifyPersistenceError, serializeClassifiedError } from './error-classifier';
 import { createDiagnosticLogger } from './diagnostic-log';
 import { DreamScheduler, DEFAULT_GLOBAL_DREAM_PROMPT } from './dreaming';
+import type { PreparedSkillQuery } from './skill-resolver';
 import { resolveAgentStreamConfig } from './agent-client/resolve-config';
 import { buildFinalPrompt } from './agent-client/build-prompt';
 import { createAgentToolServices, createAskUserHandler } from './agent-client/tool-services';
@@ -202,7 +203,7 @@ export function invalidateClientCache(): void {
 
 // ── streamChat ──
 
-export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRuntimeEvent> {
+export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkillQuery): ReadableStream<AgentRuntimeEvent> {
   const {
     prompt,
     sessionId,
@@ -255,7 +256,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRun
           events: sharedMemoryEvents,
           sessionId,
         });
-        const config = await resolveAgentStreamConfig(options, requestMemoryProvider, enqueue);
+        const config = await resolveAgentStreamConfig(options, requestMemoryProvider, enqueue, prepared);
         const { agentOptions, resolvedWorkingDirectory, skipPermissions, telegramOpts } = config;
         if (!options.generationId) throw new Error('Agent generation identity is required');
         sessionRuntime = await createAppSessionRuntime(sessionId, options.generationId);

@@ -13,7 +13,6 @@ import {
   installCloudSkill,
   persistActivation,
   persistAgentSetup,
-  initializeAgentSkills,
   loadActivationStates,
   CONCURRENCY,
 } from '@/lib/agent-activation';
@@ -137,7 +136,6 @@ export function useAgentActivation(agents: RemoteAgent[]) {
         await persistAgentSetup([agent]);
       }
 
-      await initializeAgentSkills(agent.id);
       await persistActivation(agent.id, true);
       window.dispatchEvent(new CustomEvent('agent-activation-changed'));
       void fetch(`/api/memory`).catch(() => {});
@@ -152,8 +150,6 @@ export function useAgentActivation(agents: RemoteAgent[]) {
     const initialize = async () => {
       const dbStates = await loadActivationStates();
 
-      const activatedAgents: RemoteAgent[] = [];
-
       for (const agent of agentsRef.current) {
         if (dbStates[agent.id]) {
           setActivationMap((prev) => ({
@@ -165,16 +161,7 @@ export function useAgentActivation(agents: RemoteAgent[]) {
               totalCount: 0,
             },
           }));
-          activatedAgents.push(agent);
         }
-      }
-
-      if (activatedAgents.length === 0) return;
-
-      try {
-        await Promise.all(activatedAgents.map((agent) => initializeAgentSkills(agent.id)));
-      } catch (err) {
-        console.error('[agent-activation] Failed to initialize agent skills:', err);
       }
     };
 

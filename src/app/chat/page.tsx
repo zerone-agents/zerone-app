@@ -329,7 +329,7 @@ export default function NewChatPage() {
   }, [pendingPermission, setPendingApprovalSessionId]);
 
   const sendFirstMessage = useCallback(
-    async (content: string, _files?: FileAttachment[], _userPromptAppend?: string, _displayOverride?: string) => {
+    async (content: string, _files?: FileAttachment[], _userPromptAppend?: string, _displayOverride?: string, skillName?: string, skillSourceId?: string) => {
       if (isStreaming) return;
 
       // Wait for model/provider to be resolved from the global default before allowing send
@@ -422,6 +422,7 @@ export default function NewChatPage() {
           files: pendingFiles,
           userPromptAppend: _userPromptAppend || undefined,
           displayOverride: _displayOverride || undefined,
+          skillName, skillSourceId,
         }));
         router.push(`/chat/${sessionId}?pendingMsg=1`);
       } catch (error) {

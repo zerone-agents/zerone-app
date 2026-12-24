@@ -164,25 +164,6 @@ describe('agent-activation', () => {
     });
   });
 
-  describe('initializeAgentSkills', async () => {
-    const { initializeAgentSkills } = await import('../../lib/agent-activation');
-
-    it('initializes missing skill state through the agent-specific endpoint', async () => {
-      let capturedUrl = '';
-      let capturedMethod = '';
-      globalThis.fetch = ((url: string, opts?: RequestInit) => {
-        capturedUrl = url;
-        capturedMethod = opts?.method ?? '';
-        return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
-      }) as unknown as typeof fetch;
-
-      await initializeAgentSkills('agent with spaces');
-
-      assert.equal(capturedUrl, '/api/agents/agent%20with%20spaces/initialize-skills');
-      assert.equal(capturedMethod, 'POST');
-    });
-  });
-
   describe('loadActivationStates', async () => {
     const { loadActivationStates } = await import('../../lib/agent-activation');
 

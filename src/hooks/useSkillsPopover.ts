@@ -13,12 +13,13 @@ export function skillMenuUrl(agentId?: string, sessionId?: string, workingDirect
 }
 
 export async function verifySkillSelection(badge: CliBadge, url: string) {
+  if (!badge.skillSourceId) return false;
   try {
     const response = await fetch(url);
     if (!response.ok) return false;
     const { skills } = await response.json();
     return skills.some((item: { name: string; skillSourceId?: string }) =>
-      item.name === badge.name && (!badge.skillSourceId || badge.skillSourceId === item.skillSourceId));
+      item.name === badge.name && badge.skillSourceId === item.skillSourceId);
   } catch {
     return false;
   }

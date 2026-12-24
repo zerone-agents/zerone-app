@@ -247,7 +247,7 @@ function failToStart(stream: ActiveStream, error: unknown): void {
   const message = error instanceof Error ? error.message : 'Unknown error';
   const code = (error as { code?: string })?.code;
   const isSessionBusy = code === 'SESSION_BUSY';
-  const errorCode = code === 'compact.noHistory'
+  const errorCode = code === 'SKILL_CHANGED' ? 'agents.skills.reselect' : code === 'compact.noHistory'
     ? code
     : isSessionBusy
       ? 'streamError.sessionBusy'
@@ -258,7 +258,7 @@ function failToStart(stream: ActiveStream, error: unknown): void {
     completedAt: Date.now(),
     error: message,
     errorCode,
-    errorParams: isSessionBusy || code === 'compact.noHistory' ? null : { message },
+    errorParams: isSessionBusy || code === 'SKILL_CHANGED' || code === 'compact.noHistory' ? null : { message },
     finalMessageContent: null,
     statusText: undefined,
   };
@@ -283,6 +283,7 @@ async function startBackendStream(stream: ActiveStream, params: StartStreamParam
         model: params.model,
         provider_id: params.providerId,
         ...(params.files?.length ? { files: params.files } : {}),
+        skillName: params.skillName, skillSourceId: params.skillSourceId,
         ...(params.userPromptAppend ? { userPromptAppend: params.userPromptAppend } : {}),
         ...(params.autoTrigger ? { autoTrigger: true } : {}),
         ...(params.effort ? { effort: params.effort } : {}),
@@ -294,7 +295,7 @@ async function startBackendStream(stream: ActiveStream, params: StartStreamParam
     if (!response.ok) {
       const body = await response.json().catch(() => ({ error: response.statusText }));
       const error = new Error(body.error || `Failed to send message (${response.status})`);
-      if (body.code === 'SESSION_BUSY') Object.assign(error, { code: 'SESSION_BUSY' });
+      if (body.code === 'SESSION_BUSY' || body.code === 'SKILL_CHANGED') Object.assign(error, { code: body.code });
       throw error;
     }
     refreshLiveSession();

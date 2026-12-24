@@ -411,3 +411,36 @@ test('duplicate declarations fail closed and aliases never take another formal n
   assert.ok(conflicts.has('third'));
   assert.equal(definitions.size, 2);
 });
+
+test('chat rejects a queued local command shadowed by a new project command before accepting the message', async () => {
+  assert.equal(process.env.ZERONE_TEST_DATA_DIR_OWNER_PID, String(process.pid));
+  assert.equal(os.homedir(), process.env.HOME);
+  const { createSession } = await import('../../lib/db');
+  const { POST: chat } = await import('../../app/api/chat/route');
+  const { prepareSkillQuery } = await import('../../lib/skill-resolver');
+  const cwd = fs.mkdtempSync(path.join(process.env.ZERONE_DATA_DIR!, 'queued-'));
+  const agentId = 'queued-owner';
+  const session = createSession('queued', '', '', cwd, 'code', '', '', agentId);
+  const name = 'queued-summary';
+  const install = (dir: string) => {
+    const folder = path.join(dir, '.agents', 'skills', name);
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, 'SKILL.md'), `---\nname: ${name}\ndescription: Test\n---\nBody`, { flag: 'wx' });
+  };
+  install(os.homedir());
+  const selected = (await resolveSkills({ cwd, agentId, view: 'invocation' })).find(row => row.name === name)!;
+  const source = selected.skillSourceId!;
+  const snapshot = await prepareSkillQuery(cwd, agentId, name, source);
+  assert.ok(snapshot);
+  install(cwd);
+  const { agentOptions } = await resolveAgentStreamConfig({
+    agentId, sessionId: session.id, prompt: 'continue', workingDirectory: cwd,
+  }, new FileMemoryProvider(), () => {}, snapshot);
+  assert.equal(agentOptions.agent?.capabilities?.skills?.find(skill => skill.name === name)?.source, 'user');
+  assert.equal(await prepareSkillQuery(cwd, agentId, name, source), undefined);
+  const result = await chat(new NextRequest('http://localhost/api/chat', {
+    method: 'POST', body: JSON.stringify({ session_id: session.id, content: 'draft', skillName: name, skillSourceId: source }),
+  }));
+  assert.equal(result.status, 409);
+  assert.equal((await result.json()).code, 'SKILL_CHANGED');
+});

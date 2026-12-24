@@ -16,6 +16,7 @@ type SendMessageFn = (
   userPromptAppend?: string,
   displayOverride?: string,
   skillName?: string,
+  skillSourceId?: string,
 ) => boolean | Promise<boolean>;
 
 export function useMessageQueueDrain(

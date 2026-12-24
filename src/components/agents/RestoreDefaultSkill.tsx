@@ -23,8 +23,6 @@ export function RestoreDefaultSkill({ name, agentId, onRestored }: {
         setStage(install.status === 409 ? 'conflict' : 'failed');
         return;
       }
-      const result = await fetch(`/api/agents/${encodeURIComponent(agentId)}/initialize-skills`, { method: 'POST' });
-      if (!result.ok) throw new Error('Skill initialization failed');
       await onRestored();
     } catch {
       setStage('failed');

@@ -20,7 +20,7 @@ import { isStreamActive } from '@/lib/stream-session-manager';
 import { addPendingUserMessage, removeCachedMessage } from '@/lib/session-cache';
 
 export interface UseMessageInputProps {
-  onSend: (content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string) => void;
+  onSend: (content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string, skillSourceId?: string) => void | Promise<boolean | void>;
   onStop?: () => void;
   disabled?: boolean;
   focusOnSessionReady?: boolean;
@@ -61,7 +61,7 @@ export interface UseMessageInputReturn {
   showCompactConfirm: boolean;
   setShowCompactConfirm: (open: boolean) => void;
   executeCompact: () => void;
-  handleSubmit: (msg: { text: string; files: Array<{ type: string; url: string; filename?: string; mediaType?: string; sourcePath?: string }> }, e: FormEvent<HTMLFormElement>) => Promise<void>;
+  handleSubmit: (msg: { text: string; files: Array<{ type: string; url: string; filename?: string; mediaType?: string; sourcePath?: string }> }, e: FormEvent<HTMLFormElement>) => Promise<void | false>;
   handleKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => void;
   popover: UsePopoverStateReturn;
   skillsPopover: UseSkillsPopoverReturn;
@@ -286,6 +286,9 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
     return () => window.removeEventListener('restore-badge', handler);
   }, [setCliBadge]);
 
+  const draftRef = useRef({ inputValue, cliBadge, sessionId });
+  useLayoutEffect(() => { draftRef.current = { inputValue, cliBadge, sessionId }; }, [inputValue, cliBadge, sessionId]);
+
   const handleSubmit = useCallback(async (msg: { text: string; files: Array<{ type: string; url: string; filename?: string; mediaType?: string; sourcePath?: string }> }, e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const content = msg.text.trim();
@@ -316,16 +319,16 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
     const files = await convertFiles();
     const hasFiles = files.length > 0;
 
-    if ((!content && !hasFiles && !cliBadge) || disabledRef.current) return;
-    if (isStreaming && !sessionId) return;
+    if ((!content && !hasFiles && !cliBadge) || disabledRef.current) return false;
+    if (isStreaming && !sessionId) return false;
 
     if (cliBadge && !await verifySkillSelection(cliBadge, skillMenuUrl(agentId, sessionId, workingDirectory))) {
       showToast({ type: 'warning', message: t('agents.skills.reselect') });
-      return;
+      return false;
     }
     const badgeAppend = buildBadgeAppend(cliBadge);
     const skillName = cliBadge?.type === 'skill' ? cliBadge.name : undefined;
-    if (cliBadge) setCliBadge(null);
+    const skillSourceId = cliBadge?.skillSourceId;
 
     const blocks: Array<{ type: string; name?: string; text?: string }> = [];
     if (skillName) {
@@ -354,15 +357,20 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
         files: sendFiles,
         badgeAppend,
         blocksJson,
-        skillName,
+        skillName, skillSourceId,
       });
     } else {
-      onSend(sendContent, sendFiles, badgeAppend, blocksJson, skillName);
+      if (await onSend(sendContent, sendFiles, badgeAppend, blocksJson, skillName, skillSourceId) === false) return false;
     }
 
-    setInputValue('');
-    onDraftClear?.();
-  }, [onSend, isStreaming, sessionId, agentId, workingDirectory, t, popover, cliBadge, setCliBadge, onDraftClear]);
+    const current = draftRef.current;
+    if (current.sessionId !== sessionId) return;
+    if (current.cliBadge === cliBadge) setCliBadge(null);
+    if (current.inputValue === inputValue) {
+      setInputValue('');
+      onDraftClear?.();
+    }
+  }, [onSend, inputValue, isStreaming, sessionId, agentId, workingDirectory, t, popover, cliBadge, setCliBadge, onDraftClear]);
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLTextAreaElement>) => {

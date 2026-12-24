@@ -33,7 +33,7 @@ export function useChatSendMessage({
   messages,
   setMessages,
 }: UseChatSendMessageOptions) {
-  const sendMessageRef = useRef<(content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string) => Promise<boolean>>(undefined);
+  const sendMessageRef = useRef<(content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string, skillSourceId?: string) => Promise<boolean>>(undefined);
   const initMetaRef = useRef<{ tools?: unknown; skills?: unknown } | null>(null);
   const enabledRef = useRef(enabled);
 
@@ -48,7 +48,7 @@ export function useChatSendMessage({
   }), [sessionId, setMessages]);
 
   const sendMessage = useCallback(
-    async (content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string): Promise<boolean> => {
+    async (content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string, skillSourceId?: string): Promise<boolean> => {
       if (!enabledRef.current || isStreamActive(sessionId)) return false;
 
       clearSnapshot(sessionId);
@@ -115,6 +115,7 @@ export function useChatSendMessage({
         providerId: currentProviderId,
         files,
         userPromptAppend,
+        skillName, skillSourceId,
         pendingImageNotices: notices,
         effort: selectedEffort,
         displayOverride: blocksJson,

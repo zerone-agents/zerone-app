@@ -9,7 +9,8 @@ export async function GET(request: NextRequest) {
 
     const global = request.nextUrl.searchParams.get('scope') === 'global';
     const session = request.nextUrl.searchParams.get('sessionId');
-    const requested = (session && getSession(session)?.working_directory) || request.nextUrl.searchParams.get('cwd');
+    const active = session ? getSession(session) : undefined;
+    const requested = active?.sdk_cwd || active?.working_directory || active?.workspace_directory || request.nextUrl.searchParams.get('cwd');
     const cwd = !global && requested ? resolveWorkingDirectory([{ path: requested, source: 'requested' }]).path : undefined;
     const skills = (await resolveSkills({
       agentId: agentId || undefined,

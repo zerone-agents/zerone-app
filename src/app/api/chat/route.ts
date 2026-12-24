@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { prepareSkillQuery } from '@/lib/skill-resolver';
 import { streamChat } from '@/lib/agent-client';
 import { expireTerminalSdkTasks, getSession, updateSessionModel, updateSessionProvider, updateSessionProviderId, getSetting, renewSessionLock, releaseSessionLock, setSessionRuntimeStatus } from '@/lib/db';
 import { createRuntimeCallbacks } from './_runtime-callbacks';
@@ -26,6 +27,14 @@ export async function POST(request: NextRequest) {
     activeSessionId = sessionId;
     activeLockId = lockId;
 
+    const workingDirectory = session.sdk_cwd || session.working_directory || session.workspace_directory || undefined;
+    const prepared = body.skillName && body.skillSourceId
+      ? await prepareSkillQuery(workingDirectory, session.agent_id || undefined, body.skillName, body.skillSourceId)
+      : undefined;
+    if ((body.skillName || body.skillSourceId) && !prepared) {
+      releaseResources(sessionId, lockId);
+      return NextResponse.json({ code: 'SKILL_CHANGED' }, { status: 409 });
+    }
     expireTerminalSdkTasks(sessionId);
 
     const { content, model, files, toolTimeout, provider_id, userPromptAppend, autoTrigger, thinking, effort, enableFileCheckpointing, displayOverride } = body;
@@ -94,7 +103,7 @@ export async function POST(request: NextRequest) {
         model: resolved.model || effectiveModel,
         modelSelectionId: session.model_selection_id || undefined,
         appendSystemPrompt: finalSystemPrompt,
-        workingDirectory: session.sdk_cwd || session.working_directory || session.workspace_directory || undefined,
+        workingDirectory,
         abortController,
         permissionMode: 'acceptEdits',
         files: fileAttachments,
@@ -109,7 +118,7 @@ export async function POST(request: NextRequest) {
         autoTrigger: !!autoTrigger,
         agentId: session.agent_id || undefined,
         ...createRuntimeCallbacks(sessionId),
-      }),
+      }, prepared),
       { sdkSessionId: session.sdk_session_id || '', lifecycle: new StreamGenerationStore(getDb()) },
     );
 

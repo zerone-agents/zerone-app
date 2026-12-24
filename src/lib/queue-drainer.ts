@@ -9,6 +9,7 @@ type SendMessageFn = (
   userPromptAppend?: string,
   displayOverride?: string,
   skillName?: string,
+  skillSourceId?: string,
 ) => boolean | Promise<boolean>;
 
 const sendFns = new Map<string, SendMessageFn>();
@@ -107,6 +108,7 @@ async function drainSession(sessionId: string): Promise<void> {
         : current.badgeAppend,
       current.blocksJson,
       current.skillName ?? undefined,
+      current.skillSourceId,
     );
     if (started && peekMessage(sessionId)?.id === current.id) {
       dequeueMessage(sessionId);

@@ -1173,6 +1173,7 @@ export interface QueuedMessage {
   /** JSON string of MessageContentBlock[] for structured content */
   blocksJson?: string;
   skillName?: string;
+  skillSourceId?: string;
   /** Set when the user chooses this item as the next steering message. */
   steerOrder?: number;
   createdAt: number;

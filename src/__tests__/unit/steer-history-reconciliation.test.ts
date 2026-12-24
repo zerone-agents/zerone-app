@@ -6,6 +6,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { build } from 'esbuild';
 import Database from 'better-sqlite3';
+import * as skillResolver from '../../lib/skill-resolver';
 import { createAgent } from '@zerone-agent/agent-sdk';
 import { NextRequest } from 'next/server';
 import * as attachments from '../../app/api/chat/_file-attachments';
@@ -30,6 +31,7 @@ const nodeRequire = createRequire(import.meta.url);
 // then drive a real SDK Agent and the App's real SQLite persistence below.
 async function loadPost(db: Database.Database, session: ChatSession, launched: (options: AgentStreamOptions) => void) {
   const overrides: Record<string, unknown> = {
+    '@/lib/skill-resolver': skillResolver,
     '@/lib/agent-client': { streamChat: (options: AgentStreamOptions) => { launched(options); return new ReadableStream({ start(controller) { controller.close(); } }); } },
     '@/lib/db': { getDb: () => db, StreamGenerationStore, expireTerminalSdkTasks: () => {}, getSession: () => session,
       getSetting: () => undefined, updateSessionModel: () => {}, updateSessionProvider: () => {}, updateSessionProviderId: () => {},

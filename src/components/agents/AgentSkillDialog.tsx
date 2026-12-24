@@ -1,5 +1,6 @@
 'use client';
 
+import type { ResolvedSkill } from '@/lib/skill-resolver';
 import { useState, useEffect, useCallback } from 'react';
 import {
   Dialog,
@@ -24,7 +25,7 @@ interface SkillItem {
   enabled: boolean;
   source: 'cloud' | 'zerone' | 'global';
   preference?: boolean;
-  reason?: 'shadowed' | 'conflict' | 'missing' | 'unconfirmed' | 'restricted';
+  reason?: ResolvedSkill['reason'];
 }
 
 interface AgentSkillDialogProps {
@@ -65,7 +66,7 @@ function SkillGroup({
           <div
             key={skill.settingKey}
             className="flex items-center justify-between rounded-lg border p-3"
-            onClick={() => onToggle(skill.settingKey, !skill.enabled)}
+            onClick={() => skill.reason !== 'unconfirmed' && onToggle(skill.settingKey, !skill.enabled)}
           >
             <Tooltip>
               <TooltipTrigger asChild>
@@ -91,7 +92,8 @@ function SkillGroup({
               )}
             </Tooltip>
             <Switch
-              checked={skill.enabled}
+              disabled={skill.reason === 'unconfirmed'}
+              checked={skill.reason !== 'unconfirmed' && skill.enabled}
               onCheckedChange={(checked) => onToggle(skill.settingKey, checked)}
               onClick={(e) => e.stopPropagation()}
               className="scale-90 origin-right"

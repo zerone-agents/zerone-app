@@ -3,7 +3,7 @@
 import type { RemoteAgent, AgentConfig, AgentManifestEntry } from '@/types';
 import { ipcFetch } from '@/lib/ipc-fetch';
 import { setAgentCache } from '@/lib/agent-config-cache';
-import { type ConfirmLegacyUpdate, type SkillStatus, loadSkillStatuses, fetchSkillMeta, initializeAgentSkills, installCloudSkill, persistAgentSetup } from '@/lib/agent-activation';
+import { type ConfirmLegacyUpdate, type SkillStatus, loadSkillStatuses, fetchSkillMeta, installCloudSkill, persistAgentSetup } from '@/lib/agent-activation';
 
 let agentsCache: RemoteAgent[] | null = null;
 let manifestHash = '';
@@ -19,10 +19,6 @@ async function loadActivationStates(): Promise<Set<string>> {
     }
   } catch { /* ignore */ }
   return new Set();
-}
-
-async function initializeActivatedAgentSkills(agents: RemoteAgent[]): Promise<void> {
-  await Promise.all(agents.map((agent) => initializeAgentSkills(agent.id)));
 }
 
 async function pendingSkillUpdate(name: string, state?: SkillStatus) {
@@ -184,7 +180,6 @@ export async function refreshAgentsIfNeeded(): Promise<{
     const activatedAgents = agents.filter(a => activatedIds.has(a.id));
     setAgentCache(activatedAgents);
     await persistAgentSetup(activatedAgents);
-    await initializeActivatedAgentSkills(activatedAgents);
   }
   return { agents, updated: !!agents };
 }
@@ -198,7 +193,6 @@ async function updateActivatedAgents(): Promise<void> {
 
   setAgentCache(activatedAgents);
   await persistAgentSetup(activatedAgents);
-  await initializeActivatedAgentSkills(activatedAgents);
 
   if (activatedAgents.length > 0) {
     const failures = await checkSkillUpdates(activatedAgents);

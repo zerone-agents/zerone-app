@@ -6,7 +6,7 @@ interface UseAutoSendMessageOptions {
   sessionId: string;
   enabled?: boolean;
   initialMessagesLength: number;
-  sendMessageRef: React.MutableRefObject<((content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string) => Promise<boolean>) | undefined>;
+  sendMessageRef: React.MutableRefObject<((content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string, skillSourceId?: string) => Promise<boolean>) | undefined>;
 }
 
 export function useAutoSendMessage({ sessionId, enabled = true, initialMessagesLength, sendMessageRef }: UseAutoSendMessageOptions) {
@@ -35,6 +35,8 @@ export function useAutoSendMessage({ sessionId, enabled = true, initialMessagesL
     let files: FileAttachment[] | undefined;
     let userPromptAppend: string | undefined;
     let displayOverride: string | undefined;
+    let skillName: string | undefined;
+    let skillSourceId: string | undefined;
     let usedStorage = false;
 
     if (pendingMsgFlag) {
@@ -46,6 +48,8 @@ export function useAutoSendMessage({ sessionId, enabled = true, initialMessagesL
           files = parsed.files;
           userPromptAppend = parsed.userPromptAppend;
           displayOverride = parsed.displayOverride;
+          skillName = parsed.skillName;
+          skillSourceId = parsed.skillSourceId;
           usedStorage = true;
         } catch { /* ignore */ }
       }
@@ -66,7 +70,7 @@ export function useAutoSendMessage({ sessionId, enabled = true, initialMessagesL
     // change can cancel this timer without consuming the pending request.
     const timer = setTimeout(() => {
       autoSendTriggeredRef.current = true;
-      if (usedStorage) sessionStorage.removeItem(`zerone:pending-msg:${sessionId}`);
+
       const url = new URL(window.location.href);
       url.searchParams.delete('content');
       url.searchParams.delete('files');
@@ -74,7 +78,9 @@ export function useAutoSendMessage({ sessionId, enabled = true, initialMessagesL
       url.searchParams.delete('displayOverride');
       url.searchParams.delete('pendingMsg');
       window.history.replaceState({}, '', url.toString());
-      sendMessageRef.current?.(content, files, userPromptAppend, displayOverride);
+      void sendMessageRef.current?.(content, files, userPromptAppend, displayOverride, skillName, skillSourceId).then(started => {
+        if (usedStorage && started) sessionStorage.removeItem(`zerone:pending-msg:${sessionId}`);
+      });
     }, 100);
     return () => clearTimeout(timer);
   // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -353,7 +353,7 @@ test('only confirmed UI restore reinstalls a removed default expert after hourly
   stopAgentUpdater();
   await refresh();
   assert.ok(requests.includes('/api/skills/check-installed'));
-  assert.ok(requests.includes('/api/agents/' + agentId + '/initialize-skills'));
+  assert.ok(!requests.includes('/api/agents/' + agentId + '/initialize-skills'));
   assert.equal(downloads, 0);
   assert.ok(!fs.existsSync(pkg.cloudFile));
   assert.equal(getCloudSkill(name), null);
@@ -417,7 +417,7 @@ test('only confirmed UI restore reinstalls a removed default expert after hourly
   assert.notEqual(newKey, key);
   assert.ok(!(await prompt(other)).includes('<name>' + pkg.sdkName + '</name>'));
   await refresh();
-  assert.ok(requests.includes('/api/agents/' + other + '/initialize-skills'));
+  assert.ok(!requests.includes('/api/agents/' + other + '/initialize-skills'));
   assert.equal(getAgentSkills(other).find(s => s.skillName === newKey)?.enabled, false);
   assert.ok(!(await prompt(other)).includes('<name>' + pkg.sdkName + '</name>'));
   assert.ok((await prompt(agentId)).includes('<name>' + pkg.sdkName + '</name>'));
@@ -950,4 +950,66 @@ test('an unreadable published command stays reserved until explicit uninstall', 
   assert.equal((await api.remove(preview.targetId)).status, 200);
   assert.ok(fs.existsSync(local));
   assert.equal((await active())?.isCloud, false);
+});
+
+for (const action of ['enable', 'reset', 'uninstall'] as const) {
+  test('local ' + action + ' preserves a shared legacy expert disable across restart', async () => {
+    const name = 'bare-' + action;
+    const pkg = legacyPackage(name);
+    const file = pkg.local();
+    const other = name + '-unbound';
+    saveAgentConfigs([{ id: other, config: {} }]);
+    getDb().prepare('UPDATE agent_skills SET enabled = 0 WHERE agent_id = ? AND skill_name = ?').run(pkg.agentId, name);
+    assert.ok(!(await prompt(pkg.agentId)).includes('<name>' + pkg.sdkName + '</name>'));
+    const change = (id: string, enabled: boolean | null) => toggle(new NextRequest('http://localhost', {
+      method: 'POST', body: JSON.stringify({ skillName: name, enabled }),
+    }), { params: Promise.resolve({ id }) });
+    if (action === 'uninstall') {
+      const target = (await resolveSkills({ includeContent: true })).find(s => s.filePath === file)!.targetId!;
+      assert.equal((await routes(name).remove(target)).status, 200);
+    } else {
+      assert.equal((await change(pkg.agentId, action === 'enable' ? true : null)).status, 200);
+      assert.equal((await change(other, true)).status, 200);
+      fs.renameSync(file, file + '.away');
+    }
+    closeDb();
+    assert.notEqual(getCloudSkill(name)?.settingKey, name);
+    for (const id of [pkg.agentId, other]) {
+      assert.ok(!(await prompt(id)).includes('<name>' + pkg.sdkName + '</name>'));
+    }
+  });
+}
+
+test('a shadowed copy never cancels a legacy declaration opt-out', async () => {
+  const name = 'legacy-shadow';
+  const pkg = legacyPackage(name);
+  addAgentSkill(pkg.agentId, pkg.sdkName, false);
+  const original = getAgentSkills(pkg.agentId);
+  const check = async () => {
+    assert.ok(!(await prompt(pkg.agentId)).includes('<name>' + pkg.sdkName + '</name>'));
+    assert.deepEqual(getAgentSkills(pkg.agentId), original);
+    assert.equal(getCloudSkill(name)?.settingKey, name);
+  };
+  await check();
+  const local = pkg.local(pkg.sdkName);
+  await check();
+  fs.renameSync(local, local + '.away');
+  await check();
+});
+
+test('unconfirmed marker-only settings reject edits instead of losing a saved preference', async () => {
+  const name = 'pending-toggle';
+  const file = localSkill('.zerone', name, name);
+  fs.writeFileSync(path.join(path.dirname(file), '.version'), 'v1');
+  const id = 'pending-owner';
+  saveAgentConfigs([{ id, config: { defaultSkills: [name] } }]);
+  const item = (await resolveSkills({ agentId: id })).find(s => s.name === name)!;
+  assert.equal(item.reason, 'unconfirmed');
+  for (const skillName of [item.settingKey, name]) {
+    const res = await toggle(new NextRequest('http://localhost', {
+      method: 'POST', body: JSON.stringify({ skillName, enabled: false }),
+    }), { params: Promise.resolve({ id }) });
+    assert.equal(res.status, 409);
+  }
+  assert.deepEqual(getAgentSkills(id), []);
 });

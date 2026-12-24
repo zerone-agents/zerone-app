@@ -4,6 +4,7 @@ import path from 'path';
 import { defaultRegistry, loadSkillsFromFilesystem, type SkillDefinition, SkillRegistry } from '@zerone-agent/agent-sdk';
 import { getAgentConfig, getAllCloudSkills, readSkillPreferences, type CloudSkillRecord } from '@/lib/db';
 import { cloudDirectoryState, isCloudDirectory, readSkillVersion, locateSkillInstallation, skillTargetId } from './skill-installation';
+import { resolveWorkingDirectory } from './working-directory';
 import { getGlobalSkillsDir, getZeroneSkillsDir } from '@/lib/skill-scanner';
 
 export interface ResolvedSkill {
@@ -164,6 +165,17 @@ export async function discoverSkills({ cwd, extraUserSkillDirs = [getZeroneSkill
   const records = getAllCloudSkills();
   const cloud = new Map(records.map(row => [row.skillName, row]));
   const { declarations, localNames, aliases } = registry.inspectInstallations(records);
+  // Reading ambiguous legacy opt-outs is conservative. Only the smaller
+  // aliases set from inspectInstallations can be moved or deleted.
+  const legacyNames = new Map<string, Set<string>>();
+  for (const record of records) {
+    if (record.legacyPackage || record.settingKey === record.skillName) {
+      legacyNames.set(record.skillName, new Set());
+    }
+  }
+  for (const { skill, pkg } of declarations) {
+    if (pkg && pkg !== skill.name) legacyNames.get(pkg)?.add(skill.name);
+  }
   const pending = new Set<string>();
   const checked = new Set<string>();
   const candidates: Candidate[] = [];
@@ -178,7 +190,8 @@ export async function discoverSkills({ cwd, extraUserSkillDirs = [getZeroneSkill
       if (readSkillVersion(folder)) pending.add(folder);
     }
     const extra = skill.location && extraUserSkillDirs.some(dir => skill.location!.startsWith(path.resolve(dir) + path.sep));
-    candidates.push({ skill, pkg, key: pkg ? packages.get(pkg)! : skill.name,
+    const key = pkg ? packages.get(pkg)! : folder && pending.has(folder) ? 'pending:' + folder : skill.name;
+    candidates.push({ skill, pkg, key,
       source: extra ? 'zerone' : 'global', rank: pkg ? 3 : extra ? 2 : 1 });
   }
   for (const skill of registry.projects) {
@@ -211,7 +224,7 @@ export async function discoverSkills({ cwd, extraUserSkillDirs = [getZeroneSkill
         const old = preferences.get(row.skillName);
         if (row.settingKey === pkg && old?.explicit && !localNames.has(row.skillName)) return !!old.enabled;
         if (row.settingKey === pkg && old?.enabled === 0 && !old.explicit) return false;
-        if (aliases.get(row.skillName)?.some(alias => {
+        if ([...legacyNames.get(row.skillName) ?? []].some(alias => {
           const prior = preferences.get(alias);
           return prior?.enabled === 0 && !prior.explicit;
         })) return false;
@@ -248,8 +261,28 @@ export async function discoverSkills({ cwd, extraUserSkillDirs = [getZeroneSkill
     }
     return { skills, rows };
   }
-  return { resolve, errors, records, declarations, packages, localNames, aliases };
+  return { resolve, errors, records, declarations, packages, localNames, aliases, legacyNames };
 }
+
+function sourceId(row: ResolvedSkill) {
+  const installation = locateSkillInstallation(row.filePath, row.isCloud);
+  const id = installation && skillTargetId(installation);
+  return JSON.stringify([row.source, row.settingKey, row.filePath, id]);
+}
+
+// Validate before persisting the message. Hand the same resolved definitions
+// to the SDK so a queued selection cannot be rebound by a second discovery.
+export async function prepareSkillQuery(workingDirectory: string | undefined, agentId: string | undefined,
+  name: string, expectedSource: string) {
+  const directory = resolveWorkingDirectory([{ path: workingDirectory, source: 'requested' }]);
+  const inventory = await discoverSkills({ cwd: directory.path });
+  const main = inventory.resolve(agentId);
+  const selected = main.rows.find(row => row.name === name && row.effective);
+  if (!selected || sourceId(selected) !== expectedSource) return;
+  return { directory, inventory, main };
+}
+
+export type PreparedSkillQuery = NonNullable<Awaited<ReturnType<typeof prepareSkillQuery>>>;
 
 export async function resolveSkillView(options: ResolveSkillsOptions = {}) {
   const inventory = await discoverSkills(options);
@@ -262,11 +295,7 @@ export async function resolveSkillView(options: ResolveSkillsOptions = {}) {
     if (!invocation && row.isCloud) {
       row.name = names.get(row.settingKey)!;
     }
-    if (invocation && row.filePath) {
-      const installation = locateSkillInstallation(row.filePath, row.isCloud);
-      const id = installation && skillTargetId(installation);
-      row.skillSourceId = JSON.stringify([row.source, row.settingKey, row.filePath, id]);
-    }
+    if (invocation && row.filePath) row.skillSourceId = sourceId(row);
     if (options.includeContent && row.filePath) {
       const installation = locateSkillInstallation(row.filePath, row.isCloud);
       if (!invocation && installation) row.targetId = skillTargetId(installation);
