@@ -76,6 +76,7 @@ const en = {
   'agents.skills.subtitle': 'Configure skills for {name}',
   'agents.skills.restore': 'Reinstall',
   'agents.skills.restoreConfirm': 'Reinstall and enable {name}?',
+  'agents.skills.restoreConflict': 'The installation directory is occupied or has changed. Your files were preserved. Check the directory and try again.',
   'agents.skills.restoreFailed': 'Could not reinstall the skill. Try again.',
   'agents.skills.empty': 'No skills installed',
   'agents.skills.startChat': 'Start Chat',

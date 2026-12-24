@@ -46,7 +46,7 @@ async function checkSkillUpdates(agents: RemoteAgent[]): Promise<void> {
     try {
       const meta = await pendingSkillUpdate(skillName);
       if (!meta) continue;
-      if (await installCloudSkill(meta.name, meta.url, meta.fileHash, meta.type)) {
+      if ((await installCloudSkill(meta)).ok) {
         console.log(`[agent-updater] Updated skill: ${skillName}`);
       } else {
         console.warn(`[agent-updater] Failed to update skill: ${skillName}`);

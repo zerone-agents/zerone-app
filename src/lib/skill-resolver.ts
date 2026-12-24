@@ -83,14 +83,14 @@ export class UserSkillRegistry extends SkillRegistry {
     return { declarations, localNames, aliases };
   }
 
-  resolveInstallations(cloud: CloudSkillRecord[]) {
+  resolveInstallations(cloud: CloudSkillRecord[], includePlaceholders = false) {
     const { declarations, localNames, aliases } = this.inspectInstallations(cloud);
-    // Keep absent packages pending unless a local namesake needs the bare
-    // key now. In either case, future scans can still merge legacy aliases.
+    // An editable cloud placeholder needs its own key even before the files
+    // return. Later scans can still reconcile newly discovered aliases.
     const present = new Set(declarations.map(d => d.pkg));
     const packages = new Map<string, string>();
     for (const { skillName, settingKey } of cloud) {
-      const key = settingKey === skillName && (present.has(skillName) || localNames.has(skillName))
+      const key = settingKey === skillName && (includePlaceholders || present.has(skillName) || localNames.has(skillName))
         ? separateCloudSkillSetting(skillName, aliases.get(skillName) ?? [], localNames.has(skillName))
         : settingKey;
       // Never expose stale metadata as a second switch beside a local copy.
@@ -133,7 +133,8 @@ export async function resolveSkills(options: ResolveSkillsOptions = {}): Promise
     registry,
   );
   const cloudRecords = getAllCloudSkills();
-  const { packages, declarations } = registry.resolveInstallations(cloudRecords);
+  const includePlaceholders = view === 'settings' && !includeContent;
+  const { packages, declarations } = registry.resolveInstallations(cloudRecords, includePlaceholders);
   const skillMap = new Map<string, {
     name: string;
     settingKey: string;
@@ -166,7 +167,7 @@ export async function resolveSkills(options: ResolveSkillsOptions = {}): Promise
     });
   }
 
-  if (view === 'settings' && !includeContent) {
+  if (includePlaceholders) {
     for (const [skillName, settingKey] of packages) {
       if (!skillMap.has(settingKey)) {
         skillMap.set(settingKey, {

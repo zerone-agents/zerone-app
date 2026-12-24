@@ -104,7 +104,7 @@ describe('agent-activation', () => {
         ok: true,
         json: () => Promise.resolve({}),
       }));
-      assert.equal(await installCloudSkill('skill-a', 'http://example.com/skill'), true);
+      assert.equal((await installCloudSkill({ name: 'skill-a', url: 'http://example.com/skill' })).ok, true);
     });
 
     it('returns false when response is not ok', async () => {
@@ -112,12 +112,12 @@ describe('agent-activation', () => {
         ok: false,
         json: () => Promise.resolve({}),
       }));
-      assert.equal(await installCloudSkill('skill-a', 'http://example.com/skill'), false);
+      assert.equal((await installCloudSkill({ name: 'skill-a', url: 'http://example.com/skill' })).ok, false);
     });
 
     it('returns false on fetch error', async () => {
       globalThis.fetch = (() => Promise.reject(new Error('fail'))) as unknown as typeof fetch;
-      assert.equal(await installCloudSkill('skill-a', 'http://example.com/skill'), false);
+      assert.equal((await installCloudSkill({ name: 'skill-a', url: 'http://example.com/skill' })).ok, false);
     });
 
     it('sends POST with correct body', async () => {
@@ -126,11 +126,12 @@ describe('agent-activation', () => {
         capturedBody = opts?.body as string | null;
         return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
       }) as unknown as typeof fetch;
-      await installCloudSkill('my-skill', 'http://cdn.example.com/skill.tar.gz', 'abc123');
+      await installCloudSkill({ name: 'my-skill', url: 'http://cdn.example.com/skill.tar.gz', fileHash: 'abc123' });
       const parsed = JSON.parse(capturedBody!);
       assert.equal(parsed.name, 'my-skill');
       assert.equal(parsed.url, 'http://cdn.example.com/skill.tar.gz');
       assert.equal(parsed.fileHash, 'abc123');
+      assert.equal(parsed.automatic, true);
     });
   });
 

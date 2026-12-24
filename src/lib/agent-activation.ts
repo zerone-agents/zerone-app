@@ -29,21 +29,19 @@ export async function fetchSkillMeta(name: string): Promise<BackendSkillMeta | n
 }
 
 export async function installCloudSkill(
-  name: string,
-  url: string,
-  fileHash?: string,
-  type?: string,
-  mode: 'automatic' | 'manual' = 'automatic',
-): Promise<boolean> {
+  { name, url, fileHash, type }: Pick<BackendSkillMeta, 'name' | 'url'> & Partial<Pick<BackendSkillMeta, 'fileHash' | 'type'>>,
+  mode: 'automatic' | { restoreAgentId: string } = 'automatic',
+): Promise<{ ok: boolean; status: number }> {
   try {
+    const intent = mode === 'automatic' ? { automatic: true } : { automatic: false, restoreAgentId: mode.restoreAgentId };
     const res = await fetch('/api/skills/install-cloud', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, url, fileHash, type, automatic: mode === 'automatic' }),
+      body: JSON.stringify({ name, url, fileHash, type, ...intent }),
     });
-    return res.ok;
+    return { ok: res.ok, status: res.status };
   } catch {
-    return false;
+    return { ok: false, status: 0 };
   }
 }
 
@@ -137,7 +135,7 @@ export async function activateAgentSkills(
           continue;
         }
 
-        await installCloudSkill(meta.name, meta.url, meta.fileHash, meta.type);
+        await installCloudSkill(meta);
         completedCount++;
         onProgress?.({ completedCount, totalCount });
       } catch {

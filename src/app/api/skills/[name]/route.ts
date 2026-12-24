@@ -73,8 +73,8 @@ export async function DELETE(request: NextRequest, { params }: Context) {
 
     fs.rmSync(target.dir, { recursive: true });
     getDb().transaction(() => {
+      if (target.isCloud) removeCloudSkill(name, target.keys);
       for (const key of target.keys) removeSkillFromAllAgents(key);
-      if (target.isCloud) removeCloudSkill(name);
     })();
     return NextResponse.json({ success: true, skillName: name, removedFromAgents: target.agents });
   } catch (error) {

@@ -11,14 +11,16 @@ export function RestoreDefaultSkill({ name, agentId, onRestored }: {
   onRestored: () => Promise<void>;
 }) {
   const { t } = useTranslation();
-  const [stage, setStage] = useState<'idle' | 'confirm' | 'busy' | 'failed'>('idle');
+  const [stage, setStage] = useState<'idle' | 'confirm' | 'busy' | 'failed' | 'conflict'>('idle');
 
   async function restore() {
     setStage('busy');
     try {
       const meta = await fetchSkillMeta(name);
-      if (!meta || meta.name !== name || !await installCloudSkill(name, meta.url, meta.fileHash, meta.type, 'manual')) {
-        setStage('failed');
+      if (!meta || meta.name !== name) throw new Error('Skill unavailable');
+      const install = await installCloudSkill(meta, { restoreAgentId: agentId });
+      if (!install.ok) {
+        setStage(install.status === 409 ? 'conflict' : 'failed');
         return;
       }
       const result = await fetch(`/api/agents/${encodeURIComponent(agentId)}/initialize-skills`, { method: 'POST' });
@@ -32,6 +34,7 @@ export function RestoreDefaultSkill({ name, agentId, onRestored }: {
   return (
     <div className="flex items-center gap-2 rounded-lg border p-3 text-sm">
       <span className="flex-1 break-all">{stage === 'confirm' ? t('agents.skills.restoreConfirm', { name }) : name}</span>
+      {stage === 'conflict' && <span role="alert" className="text-destructive">{t('agents.skills.restoreConflict')}</span>}
       {stage === 'failed' && <span role="alert" className="text-destructive">{t('agents.skills.restoreFailed')}</span>}
       {stage === 'confirm' ? (
         <>

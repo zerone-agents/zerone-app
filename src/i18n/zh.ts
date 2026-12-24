@@ -73,6 +73,7 @@ const zh: Record<TranslationKey, string> = {
   'agents.skills.subtitle': '为 {name} 配置可用技能',
   'agents.skills.restore': '恢复安装',
   'agents.skills.restoreConfirm': '确认重新安装并启用 {name}？',
+  'agents.skills.restoreConflict': '安装目录已被占用或发生变化。原文件已保留，请检查目录后重试。',
   'agents.skills.restoreFailed': '恢复安装失败，请重试。',
   'agents.skills.empty': '暂无已安装的技能',
   'agents.skills.startChat': '开始对话',

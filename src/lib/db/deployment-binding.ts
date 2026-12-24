@@ -60,6 +60,7 @@ export function ensureDeploymentBinding(
       DELETE FROM api_providers WHERE is_builtin = 1;
       DELETE FROM provider_presets;
       DELETE FROM scenes;
+      DELETE FROM uninstalled_skill_disables;
       DELETE FROM agent_skills;
       DELETE FROM agent_states;
       DELETE FROM agent_configs;

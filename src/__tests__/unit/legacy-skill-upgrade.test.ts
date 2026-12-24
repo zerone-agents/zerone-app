@@ -288,6 +288,9 @@ test('only confirmed UI restore reinstalls a removed default expert after hourly
   const name = 'removed-expert';
   const pkg = legacyPackage(name);
   const { agentId } = pkg;
+  const other = agentId + '-other';
+  saveAgentConfigs([{ id: other, config: { defaultSkills: [name] } }]);
+  setAgentActivationState(other, true);
   setAgentActivationState(agentId, true);
   const initial = await prompt(agentId);
   assert.ok(initial.includes('<name>' + pkg.sdkName + '</name>'));
@@ -299,6 +302,9 @@ test('only confirmed UI restore reinstalls a removed default expert after hourly
     method: 'POST', body: JSON.stringify({ skillName: key, enabled: false }),
   }), params);
   assert.equal(off.status, 200);
+  await prompt(other);
+  setAgentSkillEnabled(other, key, false);
+  assert.ok(!(await prompt(other)).includes('<name>' + pkg.sdkName + '</name>'));
   const preview = await pkg.usage();
   assert.equal((await pkg.remove('targetId=' + encodeURIComponent(preview.targetId))).status, 200);
   closeDb();
@@ -308,7 +314,7 @@ test('only confirmed UI restore reinstalls a removed default expert after hourly
   const original = Object.getOwnPropertyDescriptor(globalThis, 'window');
   Object.defineProperty(globalThis, 'window', { configurable: true, value: { electronAPI: { agents: {
     fetch: async (url: string) => ({ ok: true, data: { success: true, data: url === '/api/v1/agents'
-      ? { agents: [{ name: agentId, skills: [name] }] } : meta } }),
+      ? { agents: [agentId, other].map(id => ({ name: id, skills: [name] })) } : meta } }),
   } } } });
   t.after(() => {
     stopAgentUpdater();
@@ -326,7 +332,9 @@ test('only confirmed UI restore reinstalls a removed default expert after hourly
     requests.push(route);
     if (route === '/api/agents/activation-states') return activation();
     if (route === '/api/agents/persist-configs') return persist(request);
-    if (route.endsWith('/initialize-skills')) return initialize(request, params);
+    if (route.endsWith('/initialize-skills')) return initialize(request, {
+      params: Promise.resolve({ id: route.split('/')[3] }),
+    });
     if (route === '/api/skills/check-installed') return checkInstalled(request);
     if (route === '/api/skills/install-cloud') return installCloud(request);
     throw new Error(route);
@@ -386,11 +394,25 @@ test('only confirmed UI restore reinstalls a removed default expert after hourly
   assert.equal(downloads, 1);
   assert.deepEqual((await readSettings()).restorable, [name]);
   assert.equal(refreshed, false);
+  fs.mkdirSync(path.dirname(pkg.cloudFile));
+  await click('agents.skills.restore');
+  await click('common.confirm');
+  assert.ok(root.root.findByProps({ role: 'alert' }).children.includes('agents.skills.restoreConflict'));
+  assert.equal(downloads, 1);
+  fs.rmdirSync(path.dirname(pkg.cloudFile));
   failDownload = false;
   await click('agents.skills.restore');
   await click('common.confirm');
   assert.ok(refreshed);
   assert.equal(downloads, 2);
+  closeDb();
+  const newKey = getCloudSkill(name)!.settingKey;
+  assert.notEqual(newKey, key);
+  assert.ok(!(await prompt(other)).includes('<name>' + pkg.sdkName + '</name>'));
+  await refresh();
+  assert.ok(requests.includes('/api/agents/' + other + '/initialize-skills'));
+  assert.equal(getAgentSkills(other).find(s => s.skillName === newKey)?.enabled, false);
+  assert.ok(!(await prompt(other)).includes('<name>' + pkg.sdkName + '</name>'));
   assert.ok((await prompt(agentId)).includes('<name>' + pkg.sdkName + '</name>'));
 });
 
@@ -450,4 +472,82 @@ test('a declaration restored after partial migration respects legacy disables an
   assert.ok(!(await prompt(pkg.agentId)).includes('<name>' + pkg.sdkName + '</name>'));
   assert.equal(getAgentSkills(pkg.agentId).find(s => s.skillName === key)?.enabled, false);
   assert.ok((await prompt(edited)).includes('<name>' + pkg.sdkName + '</name>'));
+});
+
+for (const when of ['before download', 'during download']) {
+  test('restore preserves a local directory created ' + when, async t => {
+    const name = 'occupied-' + when.split(' ')[0];
+    const pkg = legacyPackage(name);
+    const preview = await pkg.usage();
+    assert.equal((await pkg.remove('targetId=' + encodeURIComponent(preview.targetId))).status, 200);
+    const data = path.join(path.dirname(pkg.cloudFile), 'notes.txt');
+    const content = '---\nname: user-local\ndescription: Local\n---\nBody';
+    const occupy = () => {
+      fs.mkdirSync(path.dirname(pkg.cloudFile));
+      fs.writeFileSync(pkg.cloudFile, content, { flag: 'wx' });
+      fs.writeFileSync(data, 'user notes', { flag: 'wx' });
+    };
+    const zip = await archive(pkg.sdkName);
+    if (when === 'before download') occupy();
+    const download = t.mock.method(globalThis, 'fetch', async () => {
+      if (when === 'during download') occupy();
+      return new Response(zip);
+    });
+    const result = await installCloud(new NextRequest('http://localhost/api/skills/install-cloud', {
+      method: 'POST', body: JSON.stringify({ name, restoreAgentId: pkg.agentId, url: 'https://example.test/pkg.zip', type: 'expert' }),
+    }));
+    assert.equal(result.status, 409);
+    assert.equal(download.mock.callCount(), when === 'before download' ? 0 : 1);
+    assert.equal(fs.readFileSync(data, 'utf8'), 'user notes');
+    assert.equal(fs.readFileSync(pkg.cloudFile, 'utf8'), content);
+    assert.equal(getCloudSkill(name), null);
+    const status = await checkInstalled(new NextRequest('http://localhost/api/skills/check-installed?name=' + name));
+    assert.equal((await status.json()).uninstalled, true);
+  });
+}
+
+test('a missing cloud placeholder keeps its manual disable when a local namesake arrives', async () => {
+  const name = 'editable-placeholder';
+  const pkg = legacyPackage(name);
+  const away = path.join(process.env.ZERONE_DATA_DIR!, name);
+  fs.renameSync(path.dirname(pkg.cloudFile), away);
+  const url = 'http://localhost/api/agents/' + pkg.agentId + '/skills';
+  const params = { params: Promise.resolve({ id: pkg.agentId }) };
+  await initialize(new NextRequest(url + '/initialize'), params);
+  const read = async () => (await settings(new NextRequest(url), params)).json();
+  const placeholder = (await read()).skills.find((s: { name: string }) => s.name === name);
+  assert.equal(placeholder.source, 'cloud');
+  assert.equal(placeholder.enabled, true);
+  const result = await toggle(new NextRequest(url, {
+    method: 'POST', body: JSON.stringify({ skillName: placeholder.settingKey, enabled: false }),
+  }), params);
+  assert.equal(result.status, 200);
+  pkg.local();
+  await read();
+  fs.renameSync(away, path.dirname(pkg.cloudFile));
+  closeDb();
+  const text = await prompt(pkg.agentId);
+  assert.ok(text.includes('<name>' + name + '</name>'));
+  assert.ok(!text.includes('<name>' + pkg.sdkName + '</name>'));
+  assert.equal(getCloudSkill(name)?.settingKey, placeholder.settingKey);
+  assert.notEqual(placeholder.settingKey, name);
+});
+
+test('an automatic update cannot replace a directory swapped during download', async t => {
+  const name = 'swapped-update';
+  const pkg = legacyPackage(name);
+  const dir = path.dirname(pkg.cloudFile);
+  const zip = await archive(pkg.sdkName);
+  t.mock.method(globalThis, 'fetch', async () => {
+    fs.renameSync(dir, path.join(process.env.ZERONE_DATA_DIR!, name));
+    fs.mkdirSync(dir);
+    fs.writeFileSync(pkg.cloudFile, 'user data', { flag: 'wx' });
+    return new Response(zip);
+  });
+  const result = await installCloud(new NextRequest('http://localhost/api/skills/install-cloud', {
+    method: 'POST', body: JSON.stringify({ name, automatic: true, url: 'https://example.test/pkg.zip', fileHash: 'new' }),
+  }));
+  assert.equal(result.status, 409);
+  assert.equal(fs.readFileSync(pkg.cloudFile, 'utf8'), 'user data');
+  assert.equal(getCloudSkill(name)?.fileHash, null);
 });

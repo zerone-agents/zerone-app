@@ -44,13 +44,36 @@ export function wasCloudSkillUninstalled(name: string): boolean {
   return !!getDb().prepare('SELECT 1 FROM cloud_skill_uninstalls WHERE skill_name = ?').get(name);
 }
 
-export function clearCloudSkillUninstall(name: string): void {
-  getDb().prepare('DELETE FROM cloud_skill_uninstalls WHERE skill_name = ?').run(name);
+// Called in the installation transaction before default seeding can see
+// the new key. Only the agent whose user confirmed restore opts back in.
+export function restoreCloudSkillPreferences(name: string, restoreAgentId?: string): void {
+  if (!wasCloudSkillUninstalled(name)) return;
+  const db = getDb();
+  const key = getCloudSkill(name)!.settingKey;
+  db.prepare(`
+    INSERT OR IGNORE INTO agent_skills (agent_id, skill_name, enabled, preference_locked)
+    SELECT agent_id, ?, 0, 1 FROM uninstalled_skill_disables
+    WHERE skill_name = ? AND agent_id IS NOT ?
+  `).run(key, name, restoreAgentId ?? null);
+  if (restoreAgentId) {
+    db.prepare(`
+      INSERT INTO agent_skills (agent_id, skill_name, enabled, preference_locked)
+      VALUES (?, ?, 1, 1)
+      ON CONFLICT(agent_id, skill_name) DO UPDATE SET enabled = 1, preference_locked = 1
+    `).run(restoreAgentId, key);
+  }
+  db.prepare('DELETE FROM uninstalled_skill_disables WHERE skill_name = ?').run(name);
+  db.prepare('DELETE FROM cloud_skill_uninstalls WHERE skill_name = ?').run(name);
 }
 
-// Called in the uninstall transaction, after the directory was removed.
-export function removeCloudSkill(skillName: string): void {
+// Snapshot only keys owned by this package, before deleting its switches.
+export function removeCloudSkill(skillName: string, keys: ReadonlySet<string>): void {
   const db = getDb();
+  const remember = db.prepare(`
+    INSERT OR IGNORE INTO uninstalled_skill_disables (skill_name, agent_id)
+    SELECT ?, agent_id FROM agent_skills WHERE skill_name = ? AND enabled = 0
+  `);
+  for (const key of keys) remember.run(skillName, key);
   db.prepare('DELETE FROM cloud_skills WHERE skill_name = ?').run(skillName);
   db.prepare('INSERT OR IGNORE INTO cloud_skill_uninstalls (skill_name) VALUES (?)').run(skillName);
 }

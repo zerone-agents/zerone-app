@@ -95,12 +95,7 @@ export function useAgentActivation(agents: RemoteAgent[]) {
                 continue;
               }
 
-              const success = await installCloudSkill(
-                meta.name,
-                meta.url,
-                meta.fileHash,
-                meta.type
-              );
+              const { ok: success } = await installCloudSkill(meta);
               updateSkillStatus(
                 agent.id,
                 skillName,

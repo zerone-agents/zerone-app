@@ -458,6 +458,12 @@ function runMigrations(db: Database.Database): void {
       skill_name TEXT PRIMARY KEY
     );
 
+    CREATE TABLE IF NOT EXISTS uninstalled_skill_disables (
+      skill_name TEXT NOT NULL,
+      agent_id TEXT NOT NULL,
+      PRIMARY KEY (skill_name, agent_id)
+    );
+
     CREATE TABLE IF NOT EXISTS cloud_skills (
       skill_name TEXT PRIMARY KEY,
       file_hash TEXT,
