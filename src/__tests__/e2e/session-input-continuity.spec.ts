@@ -207,17 +207,176 @@ test('a saved interrupted send survives navigation without a restore action or a
   expect(sends).toEqual([]);
 });
 
+async function confirmRollback(page: Page) {
+  const message = page.locator('#msg-sdk-record');
+  await message.hover();
+  await message.getByTitle('Rollback to here').click();
+  await message.getByRole('button', { name: 'Confirm rollback' }).click();
+}
+
 async function rollbackSavedInput(page: Page, content: string) {
   await page.route('**/api/chat/rollback', route => route.fulfill({ json: {
     success: true, deletedCount: 3, promptToRestore: content, filesChanged: false,
   } }));
   await page.route('**/api/chat/sessions/A/messages?*', route => route.fulfill({ json: { messages: [], hasMore: false } }));
-  const message = page.locator('#msg-sdk-record');
-  await message.hover();
-  await message.getByTitle('Rollback to here').click();
-  await message.getByRole('button', { name: 'Confirm rollback' }).click();
-  await expect(message).toHaveCount(0);
+  await confirmRollback(page);
+  await expect(page.locator('#msg-sdk-record')).toHaveCount(0);
 }
+
+test('rollback preserves a draft and lets the user retry after clearing it', async ({ page }) => {
+  const { sends } = await setup(page, { recoveredInput: '原始指令', checkpointed: true });
+  const input = page.locator('[data-chat-composer] textarea');
+  await input.fill('尚未发送的草稿');
+  let commits = 0;
+  await page.route('**/api/chat/rollback', route => {
+    if (!route.request().postDataJSON().dryRun) commits++;
+    return route.fulfill({ json: { success: true, deletedCount: 3, promptToRestore: '原始指令', filesChanged: false } });
+  });
+  await page.route('**/api/chat/sessions/A/messages?*', route => route.fulfill({ json: { messages: [], hasMore: false } }));
+  await confirmRollback(page);
+  await expect(page.getByText('Send or clear your current draft before restoring this message.')).toBeVisible();
+  await expect(input).toHaveValue('尚未发送的草稿');
+  expect(commits).toBe(0);
+  await input.fill('');
+  await confirmRollback(page);
+  await expect(input).toHaveValue('原始指令');
+  await expect(page.locator('#msg-sdk-record')).toHaveCount(0);
+  expect(commits).toBe(1);
+  expect(sends).toEqual([]);
+});
+
+test('delayed rollback keeps the old branch out of the next send and the session cache', async ({ page }) => {
+  const { sends } = await setup(page, { recoveredInput: '旧指令', checkpointed: true });
+  const input = page.locator('[data-chat-composer] textarea');
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let committed = false;
+  await page.route('**/api/chat/rollback', async route => {
+    if (!route.request().postDataJSON().dryRun) {
+      committed = true;
+      await gate;
+    }
+    await route.fulfill({ json: { success: true, promptToRestore: '旧指令', deletedCount: 3 } });
+  });
+  let refreshes = 0;
+  await page.route('**/api/chat/sessions/A/messages?*', async route => {
+    refreshes++;
+    await route.fulfill({ json: { messages: [], hasMore: false } });
+  });
+  await confirmRollback(page);
+  await expect.poll(() => committed).toBe(true);
+  await expect(input).toBeDisabled();
+  await page.keyboard.type('blocked');
+  await page.keyboard.press('Enter');
+  release();
+  await expect.poll(() => refreshes).toBeGreaterThan(0);
+  await expect(page.locator('#msg-sdk-record')).toHaveCount(0);
+  await expect(input).toHaveValue('旧指令');
+  expect(sends).toEqual([]);
+  await input.fill('新指令');
+  await input.press('Enter');
+  await expect.poll(() => sends).toMatchObject([{ session_id: 'A', content: '新指令' }]);
+  await page.getByRole('button', { name: 'Open B', exact: true }).click();
+  await expect(page.locator('[id^="msg-"]')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Open A', exact: true }).click();
+  await expect(page.locator('[id^="msg-"]')).toHaveText([/新指令/]);
+  expect(await page.evaluate(() => Reflect.get(window, 'fixtureCache')('A').messages))
+    .toMatchObject([{ role: 'user', content: expect.stringContaining('新指令') }]);
+  expect(sends).toHaveLength(1);
+});
+
+test('switching away during rollback keeps only that session locked and restores its prompt on return', async ({ page }) => {
+  const { sends } = await setup(page, { recoveredInput: '原始指令', checkpointed: true });
+  const input = page.locator('[data-chat-composer] textarea');
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let posted = false;
+  await page.route('**/api/chat/rollback', async route => {
+    if (!route.request().postDataJSON().dryRun) {
+      posted = true;
+      await gate;
+    }
+    await route.fulfill({ json: { success: true, promptToRestore: '原始指令', deletedCount: 3 } });
+  });
+  await confirmRollback(page);
+  await expect.poll(() => posted).toBe(true);
+  await page.getByRole('button', { name: 'Open B', exact: true }).click();
+  await expect(page.locator('#msg-sdk-record')).toHaveCount(0);
+  await expect(input).toBeEnabled();
+  await input.fill('B 的草稿');
+  await page.getByRole('button', { name: 'Open A', exact: true }).click();
+  await expect(input).toHaveValue('');
+  await page.route('**/api/chat/sessions/A/messages?*', route => route.fulfill({ json: { messages: [], hasMore: false } }));
+  release();
+  await expect(input).toHaveValue('原始指令');
+  await expect(input).toBeEnabled();
+  await expect(page.locator('[id^="msg-"]')).toHaveCount(0);
+  expect(sends).toEqual([]);
+});
+
+test('a draft arriving during a rollback can be cleared before retrying the original input', async ({ page }) => {
+  const { sends } = await setup(page, { recoveredInput: '原始指令', checkpointed: true });
+  const input = page.locator('[data-chat-composer] textarea');
+  await page.route('**/api/chat/rollback', route => route.fulfill({
+    json: { success: true, promptToRestore: '原始指令', deletedCount: 3 },
+  }));
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/chat/sessions/A/messages?*', async route => {
+    await gate;
+    await route.fulfill({ json: { messages: [], hasMore: false } });
+  });
+  const refreshing = page.waitForRequest('**/api/chat/sessions/A/messages?*');
+  await confirmRollback(page);
+  await refreshing;
+  await expect(input).toBeDisabled();
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('restore-input', { detail: '新草稿' })));
+  await expect(input).toHaveValue('新草稿');
+  release();
+  const retry = page.getByRole('button', { name: 'Restore to input' });
+  await expect(retry).toBeEnabled();
+  await expect(input).toHaveValue('新草稿');
+  await input.fill('');
+  await retry.click();
+  await expect(input).toHaveValue('原始指令');
+  await expect(retry).toHaveCount(0);
+  expect(sends).toEqual([]);
+});
+
+test('a committed rollback cannot leave the old branch visible when the history refresh fails', async ({ page }) => {
+  const { sends } = await setup(page, { recoveredInput: '原始指令', checkpointed: true });
+  await page.route('**/api/chat/rollback', route => route.fulfill({
+    json: { success: true, promptToRestore: '原始指令', deletedCount: 3 },
+  }));
+  await page.route('**/api/chat/sessions/A/messages?*', route => route.fulfill({ status: 503, json: {} }));
+  await confirmRollback(page);
+  const input = page.locator('[data-chat-composer] textarea');
+  await expect(input).toHaveValue('原始指令');
+  await expect(page.locator('[id^="msg-"]')).toHaveCount(0);
+  await expect(input).toBeDisabled();
+  expect(await page.evaluate(() => Reflect.get(window, 'fixtureCache')('A'))).toBeUndefined();
+  await page.route('**/api/chat/sessions/A/messages?*', route => route.fulfill({ json: { messages: [], hasMore: false } }));
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(input).toBeEnabled();
+  await expect(input).toHaveValue('原始指令');
+  await expect(page.locator('[id^="msg-"]')).toHaveCount(0);
+  expect(sends).toEqual([]);
+});
+
+test('a rejected rollback leaves history intact and unlocks the composer', async ({ page }) => {
+  const { sends } = await setup(page, { recoveredInput: '原始指令', checkpointed: true });
+  await page.route('**/api/chat/rollback', route => route.request().postDataJSON().dryRun
+    ? route.fulfill({ json: { success: true, deletedCount: 3 } })
+    : route.fulfill({ status: 409, json: { success: false } }));
+  await confirmRollback(page);
+  const input = page.locator('[data-chat-composer] textarea');
+  await expect(page.getByTitle('Rollback to here')).toBeEnabled();
+  await expect(input).toHaveValue('');
+  await expect(page.locator('#msg-sdk-record')).toContainText('原始指令');
+  await input.fill('继续');
+  await input.press('Enter');
+  await expect.poll(() => sends).toMatchObject([{ session_id: 'A', content: '继续' }]);
+});
 
 test('an SDK-stripped image retains its instruction and attachment through display, copy and rollback', async ({ page }) => {
   await page.addInitScript(() => {
@@ -239,11 +398,22 @@ test('an SDK-stripped image retains its instruction and attachment through displ
   await message.getByRole('button', { name: 'Copy', exact: true }).click();
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'copiedUserText'))).toBe('第一轮指令');
 
-  await page.route('**/api/files/raw?path=%2Frepo%2Fold.png', route => route.fulfill({
-    contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'),
-  }));
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/files/raw?path=%2Frepo%2Fold.png', async route => {
+    await gate;
+    await route.fulfill({
+      contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'),
+    });
+  });
+  const reading = page.waitForRequest('**/api/files/raw?path=%2Frepo%2Fold.png');
   await rollbackSavedInput(page, content);
+  await reading;
   const composer = page.locator('[data-chat-composer]');
+  await expect(composer.locator('textarea')).toBeDisabled();
+  await expect(composer.locator('textarea')).toHaveValue('');
+  release();
+  await expect(composer.locator('textarea')).toBeEnabled();
   await expect(composer.locator('textarea')).toHaveValue('第一轮指令');
   await expect(composer.getByAltText('old.png')).toHaveCount(1);
   expect(sends).toEqual([]);

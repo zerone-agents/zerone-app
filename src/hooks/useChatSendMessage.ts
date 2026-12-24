@@ -7,6 +7,7 @@ import {
 import { addPendingUserMessage, getSessionCache, removeCachedMessage, subscribeCachedMessageRemoval } from '@/lib/session-cache';
 import { TODO_TURN_STARTED_EVENT } from '@/lib/todo-panel-state';
 import { formatAttachmentMarker } from '@/lib/message-attachments';
+import { pendingRollback } from '@/lib/undo-trigger';
 import type { FileAttachment, Message, MessageContentBlock } from '@/types';
 
 interface UseChatSendMessageOptions {
@@ -50,7 +51,7 @@ export function useChatSendMessage({
 
   const sendMessage = useCallback(
     async (content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string): Promise<boolean> => {
-      if (!enabledRef.current || isStreamActive(sessionId)) return false;
+      if (!enabledRef.current || pendingRollback(sessionId) || isStreamActive(sessionId)) return false;
 
       clearSnapshot(sessionId);
 

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback } from 'react';
+import { flushSync } from 'react-dom';
 import type { PopoverItem, PopoverMode } from '@/types';
 import { detectPopoverTrigger, resolveItemSelection, resolveActionCommand } from '@/lib/message-input-logic';
 
@@ -161,7 +162,11 @@ export function useSkillsPopover(opts: {
 
     if (actionCommand === 'undo') {
       closePopover();
-      setInputValue('');
+      // Check the remaining draft, not the slash command that invokes undo.
+      if (triggerPos !== null) {
+        const remaining = inputValue.slice(0, triggerPos) + inputValue.slice(triggerPos + 1 + popoverFilter.length);
+        flushSync(() => setInputValue(remaining));
+      }
       onUndoTrigger();
       setTimeout(() => textareaRef.current?.focus(), 0);
       return;

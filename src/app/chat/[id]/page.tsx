@@ -16,6 +16,7 @@ import { acknowledgePendingUserMessages, getSessionCache, setSessionCache, type 
 import { mergeSessionHistory } from '@/lib/live-stream/reconcile-cache';
 import { resolveSessionDirectory } from '@/lib/session-directory';
 import { MESSAGE_PAGE_SIZE } from '@/lib/constants';
+import { pendingRollback } from '@/lib/undo-trigger';
 
 interface ChatSessionPageProps {
   params: Promise<{ id: string }>;
@@ -123,6 +124,11 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
 
     async function revalidate() {
       try {
+        const rollback = pendingRollback(id);
+        if (rollback) {
+          await rollback;
+          if (cancelled) return;
+        }
         const cacheAtRequest = getSessionCache(id);
         const [sessionRes, msgRes] = await Promise.all([
           fetch(`/api/chat/sessions/${id}`).then(requireHistoryResponse<{ session: ChatSession }>),
@@ -279,6 +285,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
           isUserBound={isUserBound}
           historyReady={!loading && sessionInfoLoaded && !error}
           historyFallback={historyFallback}
+          onHistoryRefreshFailed={() => setError('legacy.historyFailed')}
         />
       </div>
     </div>

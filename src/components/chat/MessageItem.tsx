@@ -13,13 +13,14 @@ import { FileAttachmentDisplay } from './FileAttachmentDisplay';
 import { SkillCard, type RestoreInput } from './MessageInputParts';
 import { parseUserInput } from './message-parsers';
 import { CopyButton, RollbackButton } from './message-actions';
+import type { RollbackHandler } from '@/lib/undo-trigger';
 import { parseDBDate } from '@/lib/utils';
 import { ChatErrorMessage } from './ChatErrorMessage';
 
 interface MessageItemProps {
   message: Message;
   sessionId?: string;
-  onRollback?: (promptToRestore?: string | null) => void;
+  onRollback?: RollbackHandler;
   canRollback?: boolean;
   onRestoreInput?: RestoreInput;
 }

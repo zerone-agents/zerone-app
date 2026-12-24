@@ -15,7 +15,7 @@ import { formatAttachmentMarker } from '@/lib/message-attachments';
 import { resolveKeyAction, cycleIndex, buildBadgeAppend } from '@/lib/message-input-logic';
 import { enqueueMessage } from '@/lib/message-queue';
 import { triggerCompact } from '@/lib/compact-trigger';
-import { triggerUndo } from '@/lib/undo-trigger';
+import type { RollbackHandler } from '@/lib/undo-trigger';
 import { isStreamActive } from '@/lib/stream-session-manager';
 import { addPendingUserMessage, removeCachedMessage } from '@/lib/session-cache';
 
@@ -50,7 +50,7 @@ export interface UseMessageInputProps {
   messages?: Message[];
   streamSnapshot?: SessionStreamSnapshot | null;
   onLocalUserMessage?: (message: Message) => void;
-  onRollback?: (promptToRestore?: string | null) => void;
+  onRollback?: RollbackHandler;
 }
 
 export interface UseMessageInputReturn {
@@ -229,7 +229,7 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
       .reverse()
       .find((m) => m.role === 'user' && m._rowid);
     if (!lastUser?.sources?.[0] || !onRollback) return;
-    void triggerUndo(sessionId, () => lastUser.sources?.[0] ?? null, onRollback);
+    void onRollback(lastUser.sources[0]);
   }, [sessionId, messages, onRollback]);
 
   const skillsPopover = useSkillsPopover({

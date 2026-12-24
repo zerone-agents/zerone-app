@@ -14,6 +14,7 @@ import {
 } from '@/components/ai-elements/conversation';
 import { MessageItem } from './MessageItem';
 import type { RestoreInput } from './MessageInputParts';
+import type { RollbackHandler } from '@/lib/undo-trigger';
 import { ChatErrorMessage } from './ChatErrorMessage';
 import { getStreamErrorContent } from '@/lib/stream-error-content';
 import { StreamingMessage } from './StreamingMessage';
@@ -83,7 +84,7 @@ interface MessageListProps {
   loadingMore?: boolean;
   onLoadMore?: () => void;
   sessionId?: string;
-  onRollback: (promptToRestore?: string | null) => void;
+  onRollback: RollbackHandler;
   onRestoreInput?: RestoreInput;
   streamSnapshot?: SessionStreamSnapshot | null;
   searchMatchIds?: Set<string>;

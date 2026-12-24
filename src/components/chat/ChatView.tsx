@@ -3,12 +3,14 @@
 import { useState, useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useAppRouter } from '@/hooks/useAppRouter';
+import { Button } from '@/components/ui/button';
 import { motion, useReducedMotion } from 'motion/react';
 import type { Message, MessagesResponse, SessionStreamSnapshot } from '@/types';
 import { MessageList } from './MessageList';
 import { MessageInput } from './MessageInput';
 import type { RestoreInput } from './MessageInputParts';
-import { parseUserInput } from './message-parsers';
+import { pendingRollback, triggerUndo, type RollbackHandler } from '@/lib/undo-trigger';
+import { useRollbackInput } from '@/hooks/useRollbackInput';
 import { FolderPicker } from './FolderPicker';
 import { PermissionPrompt } from './PermissionPrompt';
 import { UserQuestionPanel } from './UserQuestionPanel';
@@ -28,10 +30,12 @@ import { useMessageQueueDrain } from '@/hooks/useMessageQueueDrain';
 import {
   stopStream,
   getSnapshot,
+  isStreamActive,
   clearStreamAfterRollback,
   respondToPermission,
 } from '@/lib/stream-session-manager';
 import { clearPendingUserMessages, invalidateSessionCache, updateCachedSessionModelDisplayName } from '@/lib/session-cache';
+import { mergeSessionHistory } from '@/lib/live-stream/reconcile-cache';
 import { shouldShowWebSocketReconnecting } from '@/lib/runtime-websocket-status';
 import { persistSessionAgent } from '@/lib/session-agent-client';
 import { MESSAGE_PAGE_SIZE } from '@/lib/constants';
@@ -59,15 +63,14 @@ interface ChatViewProps {
   showFolderPicker?: boolean;
   historyReady?: boolean;
   historyFallback?: ReactNode;
+  onHistoryRefreshFailed: () => void;
 }
 
-export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0, initialHasMore = false, initialNextCursor, modelName, modelSelectionId, modelDisplayName, initialEffort, providerId, initialPermissionProfile, agentId, isUserBound = false, showFolderPicker = false, historyReady = true, historyFallback }: ChatViewProps) {
+export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0, initialHasMore = false, initialNextCursor, modelName, modelSelectionId, modelDisplayName, initialEffort, providerId, initialPermissionProfile, agentId, isUserBound = false, showFolderPicker = false, historyReady = true, historyFallback, onHistoryRefreshFailed }: ChatViewProps) {
   const reduceMotion = useReducedMotion();
   const { setStreamingSessionId, workingDirectory, setWorkingDirectory, setPendingApprovalSessionId, setIsUserBound: setPanelIsUserBound } = usePanel();
   const [localIsUserBound, setLocalIsUserBound] = useState(isUserBound);
   const { draft, clearDraft, updateDraft, isLoading: loadingDraft } = useDraft({ sessionId });
-  const restoreInputRef = useRef<RestoreInput>(null);
-  const restoreInput = useCallback<RestoreInput>(input => restoreInputRef.current?.(input), []);
   const { t } = useTranslation();
   const { isElectron, openNativePicker } = useNativeFolderPicker();
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
@@ -101,6 +104,10 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
   const [currentAgentId, setCurrentAgentId] = useState<string | undefined>(agentId);
   const [configurationApplied, setConfigurationApplied] = useState(historyReady);
   const ready = historyReady && configurationApplied;
+  const [rollingBack, setRollingBack] = useState(false);
+  const canSend = ready && !rollingBack;
+  const { restoreInputRef, restoreRollback, retryRestore, retry, dismiss } = useRollbackInput(sessionId, ready && !loadingDraft);
+  const restoreInput = useCallback<RestoreInput>(input => restoreInputRef.current?.restore(input), [restoreInputRef]);
 
   const updateSharedConversationConfig = useCallback((overrides: Partial<{
     agentId: string;
@@ -271,7 +278,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
   // ── Extracted hooks ──
 
   const { sendMessage, sendMessageRef, initMetaRef } = useChatSendMessage({
-    enabled: ready,
+    enabled: canSend,
     sessionId,
     mode,
     currentModel,
@@ -284,7 +291,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
   });
 
   const { queue, cancelMessage, steerQueuedMessage } = useMessageQueue(sessionId);
-  useMessageQueueDrain(ready ? sessionId : null, sendMessage);
+  useMessageQueueDrain(canSend ? sessionId : null, sendMessage);
 
   useStreamSubscription({
     sessionId,
@@ -295,7 +302,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
   });
 
   useAutoSendMessage({
-    enabled: ready,
+    enabled: canSend,
     sessionId,
     initialMessagesLength: initialMessages.length,
     sendMessageRef,
@@ -445,23 +452,38 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
 
   const stopStreaming = useCallback(() => { stopStream(sessionId); }, [sessionId]);
 
-  const handleRollback = useCallback(async (promptToRestore?: string | null) => {
-    if (!clearStreamAfterRollback(sessionId)) return;
-    clearPendingUserMessages(sessionId);
+  const applyRollback = useCallback(async (promptToRestore?: string | null) => {
+    // A newer stream owns its subscription, but the old branch is never valid
+    // after a successful commit. Retain only pending sends, not cached history.
+    if (clearStreamAfterRollback(sessionId)) {
+      clearPendingUserMessages(sessionId);
+      setStreamSnapshot(null);
+    }
     invalidateSessionCache(sessionId);
-    setStreamSnapshot(null);
     try {
       const res = await fetch(`/api/chat/sessions/${sessionId}/messages?limit=${MESSAGE_PAGE_SIZE}&_t=${Date.now()}`);
-      const data = res.ok ? await res.json() : null;
-      if (data?.messages) {
-        setMessages(data.messages);
-        setHasMore(Boolean(data.hasMore));
-        setNextCursor(data.nextCursor);
-      }
-    } catch { }
+      const data: MessagesResponse | null = res.ok ? await res.json() : null;
+      if (!Array.isArray(data?.messages)) throw new Error('Invalid rollback history');
+      setMessages(mergeSessionHistory(sessionId, [], data.messages, { matchCachedUserEchoes: false }).messages);
+      setHasMore(Boolean(data.hasMore));
+      setNextCursor(data.nextCursor);
+    } catch {
+      if (restoreInputRef.current) onHistoryRefreshFailed();
+    }
     window.dispatchEvent(new CustomEvent('session-updated'));
-    if (promptToRestore) restoreInput(parseUserInput(promptToRestore, 'sdk'));
-  }, [sessionId, setStreamSnapshot, restoreInput]);
+    await restoreRollback(promptToRestore);
+  }, [sessionId, setStreamSnapshot, restoreRollback, restoreInputRef, onHistoryRefreshFailed]);
+
+  const handleRollback = useCallback<RollbackHandler>(async source => {
+    if (!canSend || loadingDraft || retry || isStreaming || isStreamActive(sessionId)
+        || pendingRollback(sessionId) || !restoreInputRef.current?.canRestore()) return false;
+    setRollingBack(true);
+    try {
+      return await triggerUndo(sessionId, () => source, applyRollback);
+    } finally {
+      setRollingBack(false);
+    }
+  }, [canSend, loadingDraft, retry, isStreaming, sessionId, applyRollback, restoreInputRef]);
 
   const handlePermissionResponse = useCallback(
     async (decision: 'allow' | 'allow_session' | 'deny', updatedInput?: Record<string, unknown>, denyMessage?: string) => {
@@ -506,7 +528,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
           onLoadMore={loadEarlierMessages}
           sessionId={sessionId}
           onRollback={handleRollback}
-          onRestoreInput={ready && !loadingDraft ? restoreInput : undefined}
+          onRestoreInput={canSend && !loadingDraft ? restoreInput : undefined}
           streamSnapshot={streamSnapshot}
           searchMatchIds={new Set(sessionSearchMatches.map((match) => match.messageId))}
           activeSearchMessageId={sessionSearchMatches[sessionSearchIndex]?.messageId ?? null}
@@ -535,12 +557,21 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
         onDismiss={handleDismissQuestion}
       />
 
+      {retry && (
+        <div className="flex items-center justify-center gap-3 text-sm">
+          <span>{t('messageList.rollbackDone')}</span>
+          <Button variant="link" size="sm" onClick={retryRestore} disabled={!canSend || isStreaming}>
+            {t('message.restoreToInput')}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={dismiss}>{t('message.discardRollbackInput')}</Button>
+        </div>
+      )}
       <MessageInput
         key={sessionId}
         restoreInputRef={restoreInputRef}
         onSend={sendMessage}
         onStop={stopStreaming}
-        disabled={!ready}
+        disabled={!canSend}
         focusOnSessionReady
         configurationReady={ready}
         isStreaming={isStreaming}
@@ -566,7 +597,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
         onDraftSave={ready ? updateDraft : undefined}
         onOpenFolder={showFolderPicker ? handleSelectFolder : undefined}
         folderLocked={showFolderPicker ? localIsUserBound : undefined}
-        attachFileDisabled={!ready}
+        attachFileDisabled={!canSend}
         permissionProfile={permissionProfile}
         onPermissionChange={handlePermissionProfileChange}
         agentId={currentAgentId}

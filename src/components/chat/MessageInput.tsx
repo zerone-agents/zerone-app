@@ -22,7 +22,7 @@ import { EffortSelectorDropdown } from './EffortSelectorDropdown';
 import { PermissionSelectorDropdown } from './PermissionSelectorDropdown';
 import { ConversationSelectorSlot } from './ConversationSelectorSlot';
 import { ContextUsageIndicator } from './ContextUsageIndicator';
-import { FileAwareSubmitButton, AttachFileButton, FolderButton, FileTreeAttachmentBridge, RestoreFilesBridge, FileAttachmentsCapsules, SkillBadge, DirectoryCapsule, type RestoreInput } from './MessageInputParts';
+import { FileAwareSubmitButton, AttachFileButton, FolderButton, FileTreeAttachmentBridge, RestoreFilesBridge, FileAttachmentsCapsules, SkillBadge, DirectoryCapsule, type InputRestoreHandle, type RestoreInput } from './MessageInputParts';
 import {
   Tooltip,
   TooltipContent,
@@ -40,7 +40,7 @@ import {
 } from '@/components/ui/alert-dialog';
 
 interface MessageInputProps extends UseMessageInputProps {
-  restoreInputRef?: React.Ref<RestoreInput>;
+  restoreInputRef?: React.Ref<InputRestoreHandle>;
   onOpenFolder?: () => void;
   highlightFolder?: boolean;
   onFolderHighlightDismiss?: () => void;

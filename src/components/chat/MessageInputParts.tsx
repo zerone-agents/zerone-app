@@ -22,8 +22,12 @@ import { attachSecureFileOrMention, readSecureSessionAttachment } from '@/lib/se
 import { showToast } from '@/hooks/useToast';
 import type { FileAttachment } from '@/types';
 
-type RestorableInput = { text: string; files: FileAttachment[]; skillName: string | null };
+export type RestorableInput = { text: string; files: FileAttachment[]; skillName: string | null };
 export type RestoreInput = (input: RestorableInput) => void;
+export interface InputRestoreHandle {
+  canRestore: () => boolean;
+  restore: (input: RestorableInput) => Promise<boolean>;
+}
 
 const UNIFIED_PREVIEW = process.env.NEXT_PUBLIC_UNIFIED_PREVIEW === '1';
 
@@ -198,7 +202,7 @@ export function FileTreeAttachmentBridge() {
 }
 
 export function RestoreFilesBridge({ restoreInputRef, hasDraft, onRestore }: {
-  restoreInputRef?: React.Ref<RestoreInput>;
+  restoreInputRef?: React.Ref<InputRestoreHandle>;
   hasDraft: boolean;
   onRestore: RestoreInput;
 }) {
@@ -226,7 +230,7 @@ export function RestoreFilesBridge({ restoreInputRef, hasDraft, onRestore }: {
     const version = draftVersion.current;
     const loaded: { file: File; path: string }[] = [];
     for (const { filePath, name, type } of files) {
-      if (!isCurrent()) return;
+      if (!isCurrent()) return false;
       if (!filePath) continue;
       try {
         let blob: Blob | undefined;
@@ -239,12 +243,12 @@ export function RestoreFilesBridge({ restoreInputRef, hasDraft, onRestore }: {
         if (blob) loaded.push({ file: new File([blob], name, { type: type || blob.type || 'application/octet-stream' }), path: filePath });
       } catch { /* Report missing files together below. */ }
     }
-    if (!isCurrent()) return;
+    if (!isCurrent()) return false;
     // Apply the whole draft at once. A late attachment read must not change
     // another draft or allow Enter to send the text without its attachments.
     if (version !== draftVersion.current) {
       showToast({ type: 'info', message: t('message.restoreDraftConflict') });
-      return;
+      return false;
     }
     onRestore(input);
     for (const { file, path } of loaded) attachments.add([file], path);
@@ -254,16 +258,25 @@ export function RestoreFilesBridge({ restoreInputRef, hasDraft, onRestore }: {
         action: { label: t('messageInput.restoreFilesSelect'), onClick: () => { if (isCurrent()) attachments.openFileDialog(); } },
       });
     }
+    return true;
   }, [attachments, sessionId, t, onRestore]);
 
-  useImperativeHandle(restoreInputRef, () => input => {
-    if (restoring.current) return;
-    if (hasDraft || attachments.files.length) {
+  useImperativeHandle(restoreInputRef, () => {
+    const canRestore = () => {
+      if (restoring.current) return false;
+      if (!hasDraft && !attachments.files.length) return true;
       showToast({ type: 'info', message: t('message.restoreDraftConflict') });
-      return;
-    }
-    restoring.current = true;
-    void restoreFiles(input).finally(() => { restoring.current = false; });
+      return false;
+    };
+    return {
+      canRestore,
+      async restore(input) {
+        if (!canRestore()) return false;
+        restoring.current = true;
+        try { return await restoreFiles(input); }
+        finally { restoring.current = false; }
+      },
+    };
   }, [hasDraft, attachments.files.length, restoreFiles, t]);
 
   return null;
