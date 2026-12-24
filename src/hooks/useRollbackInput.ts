@@ -6,27 +6,30 @@ import { parseUserInput } from '@/components/chat/message-parsers';
 
 // A committed rollback no longer has a message to click. Keep just the parsed
 // draft (not SDK image data) if navigation or a draft change interrupts delivery.
-const undelivered = new Map<string, RestorableInput>();
+type PendingRestore = { input: RestorableInput; controller: AbortController };
+const undelivered = new Map<string, PendingRestore>();
 
 export function useRollbackInput(sessionId: string, ready: boolean) {
   const restoreInputRef = useRef<InputRestoreHandle>(null);
   const [retry, setRetry] = useState(false);
 
-  const deliver = useCallback(async (input: RestorableInput) => {
-    undelivered.set(sessionId, input);
-    const restored = await restoreInputRef.current?.restore(input);
-    if (undelivered.get(sessionId) !== input) return;
+  const deliver = useCallback(async (pending: PendingRestore) => {
+    const restored = await restoreInputRef.current?.restore(pending.input, pending.controller.signal);
+    if (undelivered.get(sessionId) !== pending) return;
     if (restored) undelivered.delete(sessionId);
     setRetry(!restored);
   }, [sessionId]);
 
   const restoreRollback = useCallback(async (prompt?: string | null) => {
-    if (prompt) await deliver(parseUserInput(prompt, 'sdk'));
-  }, [deliver]);
+    if (!prompt) return;
+    const pending = { input: parseUserInput(prompt, 'sdk'), controller: new AbortController() };
+    undelivered.set(sessionId, pending);
+    await deliver(pending);
+  }, [sessionId, deliver]);
 
   const retryRestore = useCallback(() => {
-    const input = undelivered.get(sessionId);
-    if (input) void deliver(input);
+    const pending = undelivered.get(sessionId);
+    if (pending) void deliver(pending);
   }, [sessionId, deliver]);
 
   useEffect(() => {
@@ -37,6 +40,7 @@ export function useRollbackInput(sessionId: string, ready: boolean) {
   }, [sessionId, ready, retryRestore]);
 
   const dismiss = useCallback(() => {
+    undelivered.get(sessionId)?.controller.abort();
     undelivered.delete(sessionId);
     setRetry(false);
   }, [sessionId]);

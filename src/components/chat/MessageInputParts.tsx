@@ -26,7 +26,7 @@ export type RestorableInput = { text: string; files: FileAttachment[]; skillName
 export type RestoreInput = (input: RestorableInput) => void;
 export interface InputRestoreHandle {
   canRestore: () => boolean;
-  restore: (input: RestorableInput) => Promise<boolean>;
+  restore: (input: RestorableInput, signal?: AbortSignal) => Promise<boolean>;
 }
 
 const UNIFIED_PREVIEW = process.env.NEXT_PUBLIC_UNIFIED_PREVIEW === '1';
@@ -209,24 +209,23 @@ export function RestoreFilesBridge({ restoreInputRef, hasDraft, onRestore }: {
   const attachments = usePromptInputAttachments();
   const { sessionId } = usePanel();
   const { t } = useTranslation();
-  const sessionGeneration = useRef(0);
   const sessionAbort = useRef<AbortController | null>(null);
   const restoring = useRef(false);
   const draftVersion = useRef(0);
   useLayoutEffect(() => { draftVersion.current++; }, [hasDraft, attachments.files.length]);
   useLayoutEffect(() => {
-    const generation = sessionGeneration;
-    generation.current++;
     const controller = new AbortController();
     sessionAbort.current = controller;
-    return () => { controller.abort(); generation.current++; };
+    return () => controller.abort();
   }, [sessionId]);
 
-  const restoreFiles = useCallback(async (input: RestorableInput) => {
+  const restoreFiles = useCallback(async (input: RestorableInput, discardSignal?: AbortSignal) => {
     const { files } = input;
-    const generation = sessionGeneration.current;
-    const isCurrent = () => generation === sessionGeneration.current;
-    const signal = sessionAbort.current?.signal;
+    const sessionSignal = sessionAbort.current?.signal;
+    if (!sessionSignal) return false;
+    // Navigation cancels only this read; explicit discard cancels the pending draft too.
+    const signal = discardSignal ? AbortSignal.any([sessionSignal, discardSignal]) : sessionSignal;
+    const isCurrent = () => !signal.aborted;
     const version = draftVersion.current;
     const loaded: { file: File; path: string }[] = [];
     for (const { filePath, name, type } of files) {
@@ -270,10 +269,10 @@ export function RestoreFilesBridge({ restoreInputRef, hasDraft, onRestore }: {
     };
     return {
       canRestore,
-      async restore(input) {
+      async restore(input, signal) {
         if (!canRestore()) return false;
         restoring.current = true;
-        try { return await restoreFiles(input); }
+        try { return await restoreFiles(input, signal); }
         finally { restoring.current = false; }
       },
     };

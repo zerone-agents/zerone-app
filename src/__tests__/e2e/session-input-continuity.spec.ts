@@ -314,11 +314,11 @@ test('switching away during rollback keeps only that session locked and restores
   expect(sends).toEqual([]);
 });
 
-test('a draft arriving during a rollback can be cleared before retrying the original input', async ({ page }) => {
-  const { sends } = await setup(page, { recoveredInput: '原始指令', checkpointed: true });
+async function prepareRollbackRetry(page: Page, content: string) {
+  const { sends, pageErrors } = await setup(page, { recoveredInput: content, checkpointed: true });
   const input = page.locator('[data-chat-composer] textarea');
   await page.route('**/api/chat/rollback', route => route.fulfill({
-    json: { success: true, promptToRestore: '原始指令', deletedCount: 3 },
+    json: { success: true, promptToRestore: content, deletedCount: 3 },
   }));
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
@@ -337,10 +337,58 @@ test('a draft arriving during a rollback can be cleared before retrying the orig
   await expect(retry).toBeEnabled();
   await expect(input).toHaveValue('新草稿');
   await input.fill('');
+  return { input, retry, sends, pageErrors };
+}
+
+test('a draft arriving during a rollback can be cleared before retrying the original input', async ({ page }) => {
+  const { input, retry, sends } = await prepareRollbackRetry(page, '原始指令');
   await retry.click();
   await expect(input).toHaveValue('原始指令');
   await expect(retry).toHaveCount(0);
   expect(sends).toEqual([]);
+});
+
+function strippedImageMessage(text: string) {
+  const file = { id: 'old', name: 'old.png', type: 'image/png', size: 3145728, filePath: '/repo/old.png' };
+  return JSON.stringify([
+    { type: 'text', text: '[Image: image/png, 3.0MB — removed to fit request size limit]' },
+    { type: 'text', text: `[User attached image: /repo/old.png (old.png)]\n\n<!--files:${JSON.stringify([file])}-->${text}` },
+  ]);
+}
+
+async function delayImageRead(page: Page) {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const imagePath = '**/api/files/raw?path=%2Frepo%2Fold.png';
+  await page.route(imagePath, async route => {
+    await gate;
+    await route.fulfill({
+      contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'),
+    });
+  });
+  return { reading: page.waitForRequest(imagePath), release };
+}
+
+test('discarding a rollback retry prevents a late image and prompt from returning', async ({ page }) => {
+  const { input, retry, sends, pageErrors } = await prepareRollbackRetry(page, strippedImageMessage('原始指令'));
+  const { reading, release } = await delayImageRead(page);
+  await retry.click();
+  const request = await reading;
+  await page.getByRole('button', { name: 'Discard rolled-back message' }).click();
+  await expect(retry).toHaveCount(0);
+  release();
+  // Wait for either cancellation or the delayed response, then let Chromium paint.
+  await (await request.response())?.finished();
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  expect(await input.inputValue()).toBe('');
+  await expect(page.locator('[data-chat-composer]').getByAltText('old.png')).toHaveCount(0);
+  await expect(retry).toHaveCount(0);
+  await expect(page.getByText('Some attachments could not be restored. Please add them again.')).toHaveCount(0);
+  await input.fill('仅发送新草稿');
+  await input.press('Enter');
+  await expect.poll(() => sends).toMatchObject([{ content: '仅发送新草稿' }]);
+  expect(sends[0]).not.toHaveProperty('files');
+  expect(pageErrors).toEqual([]);
 });
 
 test('a committed rollback cannot leave the old branch visible when the history refresh fails', async ({ page }) => {
@@ -384,11 +432,7 @@ test('an SDK-stripped image retains its instruction and attachment through displ
       writeText: async (text: string) => { Reflect.set(window, 'copiedUserText', text); },
     } });
   });
-  const file = { id: 'old', name: 'old.png', type: 'image/png', size: 3145728, filePath: '/repo/old.png' };
-  const content = JSON.stringify([
-    { type: 'text', text: '[Image: image/png, 3.0MB — removed to fit request size limit]' },
-    { type: 'text', text: `[User attached image: /repo/old.png (old.png)]\n\n<!--files:${JSON.stringify([file])}-->第一轮指令` },
-  ]);
+  const content = strippedImageMessage('第一轮指令');
   const { sends } = await setup(page, { recoveredInput: content, checkpointed: true });
   const message = page.locator('#msg-sdk-record');
   await expect(message).toContainText('第一轮指令');
@@ -398,15 +442,7 @@ test('an SDK-stripped image retains its instruction and attachment through displ
   await message.getByRole('button', { name: 'Copy', exact: true }).click();
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'copiedUserText'))).toBe('第一轮指令');
 
-  let release!: () => void;
-  const gate = new Promise<void>(resolve => { release = resolve; });
-  await page.route('**/api/files/raw?path=%2Frepo%2Fold.png', async route => {
-    await gate;
-    await route.fulfill({
-      contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'),
-    });
-  });
-  const reading = page.waitForRequest('**/api/files/raw?path=%2Frepo%2Fold.png');
+  const { reading, release } = await delayImageRead(page);
   await rollbackSavedInput(page, content);
   await reading;
   const composer = page.locator('[data-chat-composer]');
