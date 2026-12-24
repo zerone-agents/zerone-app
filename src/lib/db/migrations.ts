@@ -610,6 +610,14 @@ function runMigrations(db: Database.Database): void {
   addColumnIfMissing(db, 'cloud_skills', 'setting_key TEXT');
   addColumnIfMissing(db, 'cloud_skills', 'legacy_package INTEGER NOT NULL DEFAULT 0');
   addColumnIfMissing(db, 'agent_skills', 'preference_locked INTEGER NOT NULL DEFAULT 0');
+  // Before confirmation a marker-only install has no package key. Keep
+  // legacy opt-outs separate from local rows until that exact install is claimed.
+  db.exec(`CREATE TABLE IF NOT EXISTS pending_skill_disables (
+    skill_name TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    agent_id TEXT NOT NULL,
+    PRIMARY KEY (skill_name, target_id, agent_id)
+  )`);
   // A reset retires legacy inference for this package only. The original
   // row can still be the local copy's only record of a manual disable.
   db.exec(`CREATE TABLE IF NOT EXISTS legacy_skill_resets (

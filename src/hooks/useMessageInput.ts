@@ -289,7 +289,7 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
 
   const restoreDraft = useCallback((content: string) => {
     setCliBadge(null);
-    setInputValue(current => current && current !== content ? content + '\n' + current : content);
+    setInputValue(content);
     textareaRef.current?.focus();
   }, [setCliBadge]);
 

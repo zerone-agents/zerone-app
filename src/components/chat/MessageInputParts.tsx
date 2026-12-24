@@ -18,7 +18,7 @@ import {
 import type { ChatStatus } from 'ai';
 import { isSubmitEnabled } from '@/lib/message-input-logic';
 import { usePanel } from '@/hooks/usePanel';
-import { attachSecureFileOrMention, readSecureSessionAttachment } from '@/lib/secure-attachment-url';
+import { attachSecureFileOrMention, readSecureSessionAttachment, readStoredAttachment } from '@/lib/secure-attachment-url';
 import { showToast } from '@/hooks/useToast';
 
 const UNIFIED_PREVIEW = process.env.NEXT_PUBLIC_UNIFIED_PREVIEW === '1';
@@ -193,7 +193,7 @@ export function FileTreeAttachmentBridge() {
   return null;
 }
 
-export function RestoreFilesBridge() {
+export function RestoreFilesBridge({ workingDirectory }: { workingDirectory?: string }) {
   const attachments = usePromptInputAttachments();
   const { sessionId } = usePanel();
   const { t } = useTranslation();
@@ -217,30 +217,19 @@ export function RestoreFilesBridge() {
         if (sessionGeneration.current !== generation) return;
         if (!f.filePath) { unavailable = true; continue; }
         try {
-          if (UNIFIED_PREVIEW) {
-            const file = await readSecureSessionAttachment(sessionId, f.filePath, () => sessionGeneration.current === generation, undefined, sessionAbort.current?.signal);
-            if (sessionGeneration.current !== generation) return;
-            if (!file) { unavailable = true; continue; }
-            attachments.add([new File([file], f.name, { type: f.type || file.type })], f.filePath);
-            continue;
-          }
-          const params = new URLSearchParams({ path: f.filePath });
-          const res = await fetch(`/api/files/raw?${params}`);
+          const file = await readStoredAttachment(sessionId, f.filePath, f, workingDirectory, sessionAbort.current?.signal);
           if (sessionGeneration.current !== generation) return;
-          if (!res.ok) continue;
-          const blob = await res.blob();
-          if (sessionGeneration.current !== generation) return;
-          const file = new File([blob], f.name, { type: f.type || 'application/octet-stream' });
+          if (!file) { unavailable = true; continue; }
           attachments.add([file], f.filePath);
         } catch { unavailable = true; }
       }
-      if (UNIFIED_PREVIEW && unavailable && sessionGeneration.current === generation) {
+      if (unavailable && sessionGeneration.current === generation) {
         showToast({ type: 'warning', message: t('messageInput.restoreFilesUnavailable'), action: { label: t('messageInput.restoreFilesSelect'), onClick: () => { if (sessionGeneration.current === generation) attachments.openFileDialog(); } } });
       }
     };
     window.addEventListener('restore-files', handler);
     return () => window.removeEventListener('restore-files', handler);
-  }, [attachments, sessionId, t]);
+  }, [attachments, sessionId, t, workingDirectory]);
 
   return null;
 }

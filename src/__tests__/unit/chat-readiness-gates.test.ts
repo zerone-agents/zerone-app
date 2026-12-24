@@ -284,77 +284,138 @@ test('skill revalidation retains a rejected draft and only consumes submitted at
   } finally { if (renderer) await act(async () => renderer.unmount()); }
 });
 
-test('a rejected first skill message survives remount until the editor takes its text and uploaded file', async t => {
+for (const scenario of ['already rejected', 'rejected after returning', 'accepted']) {
+  test('first skill draft after remount: ' + scenario, async t => {
+    const { PromptInput, usePromptInputAttachments } = await import('../../components/ai-elements/prompt-input');
+    const { DraftRecovery } = await import('../../components/chat/DraftRecovery');
+    const { NextRequest } = await import('next/server');
+    const { GET } = await import('../../app/api/files/raw/route');
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    assert.equal(process.env.ZERONE_TEST_DATA_DIR_OWNER_PID, String(process.pid));
+    const workingDirectory = fs.mkdtempSync(path.join(process.env.ZERONE_DATA_DIR!, 'draft-'));
+    const filePath = path.join(workingDirectory, 'notes.txt');
+    fs.writeFileSync(filePath, 'notes', { flag: 'wx' });
+    const sessionId = 'first-draft';
+    const key = 'zerone:pending-msg:' + sessionId;
+    const storage = new Map([[key, JSON.stringify({
+      content: 'draft text', skillName: 'summary', skillSourceId: 'original',
+      files: [{ id: '1', name: 'notes.txt', type: 'text/plain', size: 5, filePath }],
+    })]]);
+    Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: {
+      getItem: storage.get.bind(storage), setItem: storage.set.bind(storage), removeItem: storage.delete.bind(storage),
+    } });
+    let url = new URL('http://localhost/chat/first-draft?pendingMsg=1');
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: Object.assign(new EventTarget(), {
+      location: url, history: { replaceState: (_: unknown, title: string, href: string) => { url = new URL(href); } },
+    }) });
+    t.mock.method(globalThis, 'fetch', async (input: string) => {
+      if (input.startsWith('/api/files/secure-attachment?')) return new Response('notes');
+      const request = new NextRequest('http://localhost' + input);
+      assert.equal(request.nextUrl.searchParams.get('baseDir'), workingDirectory);
+      return GET(request);
+    });
+    const { useAutoSendMessage } = loadHook<typeof import('../../hooks/useAutoSendMessage')>('src/hooks/useAutoSendMessage.ts',
+      { 'next/navigation': { useSearchParams: () => url.searchParams } });
+    const result = Promise.withResolvers<boolean>();
+    const waiting = scenario !== 'already rejected';
+    const attempts: string[] = [];
+    const sendMessageRef: { current: import('../../types').SendMessageFn } = {
+      current: async (text, files, append, display, skill) => {
+        attempts.push(skill!.skillSourceId);
+        return waiting ? result.promise : false;
+      },
+    };
+    let attachments!: ReturnType<typeof usePromptInputAttachments>;
+    const restored: string[] = [];
+    const restore = (text: string) => { restored.push(text); };
+    function Observe() {
+      const value = usePromptInputAttachments();
+      useEffect(() => { attachments = value; }, [value]);
+      return null;
+    }
+    function Harness({ editor }: { editor: boolean }) {
+      const draft = useAutoSendMessage({ sessionId, initialMessagesLength: editor && waiting ? 1 : 0, sendMessageRef });
+      return editor ? createElement(PromptInput, { onSubmit: () => {} },
+        createElement(DraftRecovery, { draft, sessionId, workingDirectory, restore }), createElement(Observe)) : null;
+    }
+    let root!: ReactTestRenderer;
+    const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 150)); });
+    try {
+      await act(async () => { root = create(createElement(Harness, { editor: false })); });
+      await settle();
+      assert.deepEqual(attempts, ['original']);
+      assert.equal(url.search, '');
+      assert.equal(JSON.parse(storage.get(key)!).editOnly, true);
+      await act(async () => root.unmount());
+      await act(async () => { root = create(createElement(Harness, { editor: true })); });
+      await settle();
+      if (waiting) {
+        assert.deepEqual(restored, []);
+        assert.equal(storage.has(key), true);
+        await act(async () => result.resolve(scenario === 'accepted'));
+        if (scenario === 'accepted') {
+          assert.deepEqual(restored, []);
+          assert.equal(attachments.files.length, 0);
+          assert.equal(storage.has(key), false);
+          assert.deepEqual(attempts, ['original']);
+          return;
+        }
+      }
+      for (let i = 0; !restored.length && i < 20; i++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 25)); });
+      assert.deepEqual(attempts, ['original']);
+      assert.deepEqual(restored, ['draft text']);
+      assert.equal(attachments.files.length, 1);
+      const file = (attachments.files[0] as unknown as { file: File }).file;
+      assert.equal(file.name, 'notes.txt');
+      assert.equal(await file.text(), 'notes');
+      assert.equal(storage.has(key), false);
+    } finally {
+      await act(async () => root?.unmount());
+    }
+  });
+}
+
+test('a delayed attachment cannot replace a new skill, text or file', async t => {
   const { PromptInput, usePromptInputAttachments } = await import('../../components/ai-elements/prompt-input');
   const { DraftRecovery } = await import('../../components/chat/DraftRecovery');
-  const { NextRequest } = await import('next/server');
-  const { GET } = await import('../../app/api/files/raw/route');
-  const fs = await import('node:fs');
-  const path = await import('node:path');
-  assert.equal(process.env.ZERONE_TEST_DATA_DIR_OWNER_PID, String(process.pid));
-  const workingDirectory = fs.mkdtempSync(path.join(process.env.ZERONE_DATA_DIR!, 'draft-'));
-  const filePath = path.join(workingDirectory, 'notes.txt');
-  fs.writeFileSync(filePath, 'notes', { flag: 'wx' });
-  const sessionId = 'first-draft';
-  const key = 'zerone:pending-msg:' + sessionId;
-  const storage = new Map([[key, JSON.stringify({
-    content: 'draft text', skillName: 'summary', skillSourceId: 'original',
-    files: [{ id: '1', name: 'notes.txt', type: 'text/plain', size: 5, filePath }],
-  })]]);
-  Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: {
-    getItem: storage.get.bind(storage), setItem: storage.set.bind(storage), removeItem: storage.delete.bind(storage),
-  } });
-  let url = new URL('http://localhost/chat/first-draft?pendingMsg=1');
-  Object.defineProperty(globalThis, 'window', { configurable: true, value: Object.assign(new EventTarget(), {
-    location: url, history: { replaceState: (_: unknown, title: string, href: string) => { url = new URL(href); } },
-  }) });
-  t.mock.method(globalThis, 'fetch', async (input: string) => {
-    if (input.startsWith('/api/files/secure-attachment?')) return new Response('notes');
-    const request = new NextRequest('http://localhost' + input);
-    assert.equal(request.nextUrl.searchParams.get('baseDir'), workingDirectory);
-    return GET(request);
-  });
-  const { useAutoSendMessage } = loadHook<typeof import('../../hooks/useAutoSendMessage')>('src/hooks/useAutoSendMessage.ts',
-    { 'next/navigation': { useSearchParams: () => url.searchParams } });
-  const attempts: string[] = [];
-  const sendMessageRef: { current: import('../../types').SendMessageFn } = {
-    current: async (text, files, append, display, skill) => {
-      attempts.push(skill!.skillSourceId);
-      return skill?.skillSourceId === 'replacement';
-    },
-  };
+  const response = Promise.withResolvers<Response>();
+  const read = t.mock.method(globalThis, 'fetch', async () => new Response('old'));
+  read.mock.mockImplementationOnce(() => response.promise);
+  const sessionId = 'delayed';
+  let accepted = 0;
+  const draft = { sessionId, content: 'old question', skillName: 'summary', accept: () => { accepted++; },
+    files: [{ id: 'old', name: 'old.txt', size: 3, type: 'text/plain', data: '', filePath: '/work/old.txt' }] };
   let attachments!: ReturnType<typeof usePromptInputAttachments>;
-  const restored: string[] = [];
-  const restore = (text: string) => { restored.push(text); };
-  function Observe() {
-    const value = usePromptInputAttachments();
-    useEffect(() => { attachments = value; }, [value]);
-    return null;
-  }
-  function Harness({ editor }: { editor: boolean }) {
-    const draft = useAutoSendMessage({ sessionId, initialMessagesLength: 0, sendMessageRef });
-    return editor ? createElement(PromptInput, { onSubmit: () => {} },
-      createElement(DraftRecovery, { draft, sessionId, workingDirectory, restore }), createElement(Observe)) : null;
+  let edit!: (input: { text: string; skill: string }) => void;
+  let visible!: { text: string; skill: string };
+  function Editor() {
+    const [input, setInput] = useState({ text: '', skill: '' });
+    const current = usePromptInputAttachments();
+    useEffect(() => { attachments = current; edit = setInput; visible = input; }, [current, input]);
+    return createElement(DraftRecovery, { sessionId, draft, hasInput: !!input.text || !!input.skill,
+      restore: (text: string) => setInput({ text, skill: '' }) });
   }
   let root!: ReactTestRenderer;
-  const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 150)); });
   try {
-    await act(async () => { root = create(createElement(Harness, { editor: false })); });
-    await settle();
-    assert.deepEqual(attempts, ['original']);
-    assert.equal(url.search, '');
-    assert.equal(JSON.parse(storage.get(key)!).editOnly, true);
-    await act(async () => root.unmount());
-    await act(async () => { root = create(createElement(Harness, { editor: true })); });
-    await settle();
-    for (let i = 0; !restored.length && i < 20; i++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 25)); });
-    assert.deepEqual(attempts, ['original']);
-    assert.deepEqual(restored, ['draft text']);
-    assert.equal(attachments.files.length, 1);
-    const file = (attachments.files[0] as unknown as { file: File }).file;
-    assert.equal(file.name, 'notes.txt');
-    assert.equal(await file.text(), 'notes');
-    assert.equal(storage.has(key), false);
+    await act(async () => { root = create(createElement(PromptInput, { onSubmit: () => {} }, createElement(Editor))); });
+    assert.equal(read.mock.callCount(), 1);
+    await act(async () => { edit({ text: '', skill: '/summary' }); });
+    await act(async () => {
+      edit({ text: 'request', skill: '/summary' });
+      attachments.add([new File(['new'], 'draft.txt', { type: 'text/plain' })]);
+    });
+    await act(async () => response.resolve(new Response('old')));
+    assert.deepEqual(visible, { text: 'request', skill: '/summary' });
+    assert.deepEqual(attachments.files.map(file => file.filename), ['draft.txt']);
+    assert.equal(accepted, 0);
+    await act(async () => {
+      attachments.clear();
+      edit({ text: '', skill: '' });
+    });
+    assert.equal(accepted, 1);
+    assert.equal(visible.text, 'old question');
+    assert.deepEqual(attachments.files.map(file => file.filename), ['old.txt']);
   } finally {
     await act(async () => root?.unmount());
   }

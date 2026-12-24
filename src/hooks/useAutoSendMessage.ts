@@ -19,13 +19,17 @@ interface PendingMessage {
   editOnly?: boolean;
 }
 
+// The request can outlive its ChatView. A returning editor must observe
+// the same result, even if its initial history includes an optimistic row.
+const pendingSends = new Map<string, Promise<boolean>>();
+
 export function useAutoSendMessage({ sessionId, enabled = true, initialMessagesLength, sendMessageRef }: UseAutoSendMessageOptions) {
   const searchParams = useSearchParams();
   const dispatched = useRef<string | null>(null);
   const [draft, setDraft] = useState<EditableDraft>();
 
   useEffect(() => {
-    if (!enabled || dispatched.current === sessionId || initialMessagesLength > 0) return;
+    if (!enabled || dispatched.current === sessionId) return;
     const key = `zerone:pending-msg:${sessionId}`;
     let stored: string | null = null;
     try { stored = sessionStorage.getItem(key); } catch { /* URL-only chat can run without storage. */ }
@@ -37,6 +41,7 @@ export function useAutoSendMessage({ sessionId, enabled = true, initialMessagesL
       } catch { /* Ignore malformed storage and try URL input. */ }
     }
 
+    if (initialMessagesLength > 0 && !pending?.editOnly) return;
     const content = pending?.content ?? searchParams.get('content');
     if (!content) return;
     let files = pending?.files;
@@ -44,13 +49,25 @@ export function useAutoSendMessage({ sessionId, enabled = true, initialMessagesL
       try { files = JSON.parse(searchParams.get('files')!); } catch { /* Ignore malformed URL input. */ }
     }
 
+    const consume = () => {
+      if (pending && sessionStorage.getItem(key) === stored) sessionStorage.removeItem(key);
+      setDraft(current => current?.sessionId === sessionId ? undefined : current);
+    };
+    const recover = () => setDraft({ sessionId, content, files, skillName: pending?.skillName, accept: consume });
+
+    const active = pendingSends.get(key);
+    if (active && pending) {
+      let subscribed = true;
+      void active.then(started => {
+        if (!subscribed || started || sessionStorage.getItem(key) !== stored) return;
+        dispatched.current = sessionId;
+        recover();
+      });
+      return () => { subscribed = false; };
+    }
+
     const timer = setTimeout(async () => {
       dispatched.current = sessionId;
-      const consume = () => {
-        if (pending && sessionStorage.getItem(key) === stored) sessionStorage.removeItem(key);
-        setDraft(current => current?.sessionId === sessionId ? undefined : current);
-      };
-      const recover = () => setDraft({ sessionId, content, files, skillName: pending?.skillName, accept: consume });
       // Once a skill request has been dispatched, a remount must never replay
       // the old selection. Keep the editable payload until acknowledged.
       if (pending?.skillName && !pending.editOnly) {
@@ -71,12 +88,15 @@ export function useAutoSendMessage({ sessionId, enabled = true, initialMessagesL
       if (pending?.editOnly || (pending?.skillName && !pending.skillSourceId)) return recover();
       const skill = pending?.skillName && pending.skillSourceId
         ? { skillName: pending.skillName, skillSourceId: pending.skillSourceId } : undefined;
-      const started = await sendMessageRef.current?.(
+      const request = sendMessageRef.current?.(
         content, files,
         pending ? pending.userPromptAppend : searchParams.get('userPromptAppend') || undefined,
         pending ? pending.displayOverride : searchParams.get('displayOverride') || undefined,
         skill,
-      ).catch(() => false);
+      ).catch(() => false) ?? Promise.resolve(false);
+      if (pending) pendingSends.set(key, request);
+      const started = await request;
+      if (pending) pendingSends.delete(key);
       if (started) consume();
       else if (pending) recover();
     }, 100);

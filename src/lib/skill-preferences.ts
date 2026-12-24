@@ -7,6 +7,16 @@ import { discoverSkills } from './skill-resolver';
 // Copy ambiguous disables before touching the local row. Never copy a grant.
 export function protectLegacyPreferences(inventory: Awaited<ReturnType<typeof discoverSkills>>, keys: Set<string>) {
   const db = getDb();
+  for (const [pkg, { targetId, names }] of inventory.pendingInstalls) {
+    for (const name of names) {
+      if (!keys.has(name)) continue;
+      db.prepare(`
+        INSERT OR IGNORE INTO pending_skill_disables (skill_name, target_id, agent_id)
+        SELECT ?, ?, agent_id FROM agent_skills
+        WHERE skill_name = ? AND enabled = 0 AND preference_locked = 0
+      `).run(pkg, targetId, name);
+    }
+  }
   for (const [pkg, names] of inventory.legacyNames) {
     const key = inventory.packages.get(pkg)!;
     if (keys.has(pkg) && key !== pkg && getCloudSkill(pkg)?.settingKey === pkg) {

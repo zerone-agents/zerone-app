@@ -147,9 +147,9 @@ export function MessageInput(props: MessageInputProps) {
           >
             {/* Bridge: listens for file tree "+" button events */}
             <FileTreeAttachmentBridge />
-            <RestoreFilesBridge />
+            <RestoreFilesBridge workingDirectory={props.workingDirectory} />
             {(props.recoveredDraft || editing) && (
-              <DraftRecovery draft={props.recoveredDraft ?? editing} sessionId={sessionId}
+              <DraftRecovery hasInput={!!inputValue || !!cliBadge} draft={props.recoveredDraft ?? editing} sessionId={sessionId}
                 workingDirectory={props.workingDirectory} restore={restoreDraft} />
             )}
             {/* Badge (Skill) */}

@@ -30,7 +30,7 @@ export function upsertCloudSkill(skillName: string, fileHash: string | null, typ
   `).run(skillName, fileHash, type ?? null, `cloud:${randomUUID()}`, installationId ?? null, commands ? JSON.stringify(commands) : null);
 }
 
-// The old versions endpoint wrote no DB row. Bind its opt-ins to this
+// The old versions endpoint wrote no DB row. Bind its opt-outs to this
 // directory only, without granting permission to overwrite it automatically.
 export function registerLegacyVersion(name: string, targetId: string) {
   if (wasCloudSkillUninstalled(name)) return;
@@ -47,7 +47,10 @@ export function registerLegacyVersion(name: string, targetId: string) {
     INSERT OR IGNORE INTO agent_skills (agent_id, skill_name, enabled)
     SELECT agent_id, ?, 0 FROM agent_skills
     WHERE skill_name = ? AND enabled = 0 AND preference_locked = 0
-  `).run(key, name);
+    UNION
+    SELECT agent_id, ?, 0 FROM pending_skill_disables WHERE skill_name = ? AND target_id = ?
+  `).run(key, name, key, name, targetId);
+  db.prepare('DELETE FROM pending_skill_disables WHERE skill_name = ?').run(name);
 }
 
 const selectCloudSkills = `

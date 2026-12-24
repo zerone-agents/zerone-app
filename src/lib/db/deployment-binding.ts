@@ -62,6 +62,7 @@ export function ensureDeploymentBinding(
       DELETE FROM scenes;
       DELETE FROM uninstalled_skill_disables;
       DELETE FROM legacy_skill_resets;
+      DELETE FROM pending_skill_disables;
       DELETE FROM agent_skills;
       DELETE FROM agent_states;
       DELETE FROM agent_configs;

@@ -177,6 +177,7 @@ export async function discoverSkills({ cwd, extraUserSkillDirs = [getZeroneSkill
     if (pkg && pkg !== skill.name) legacyNames.get(pkg)?.add(skill.name);
   }
   const pending = new Set<string>();
+  const pendingInstalls = new Map<string, { targetId: string; names: Set<string> }>();
   const checked = new Set<string>();
   const candidates: Candidate[] = [];
   const packages = new Map<string, string>();
@@ -187,8 +188,13 @@ export async function discoverSkills({ cwd, extraUserSkillDirs = [getZeroneSkill
     const folder = cloudPackageName(skill);
     if (folder && !cloud.has(folder) && !checked.has(folder)) {
       checked.add(folder);
-      if (readSkillVersion(folder)) pending.add(folder);
+      if (readSkillVersion(folder)) {
+        pending.add(folder);
+        const targetId = skillTargetId({ dir: path.join(getZeroneSkillsDir(), folder), source: 'cloud' });
+        if (targetId) pendingInstalls.set(folder, { targetId, names: new Set([folder]) });
+      }
     }
+    if (folder) pendingInstalls.get(folder)?.names.add(skill.name);
     const extra = skill.location && extraUserSkillDirs.some(dir => skill.location!.startsWith(path.resolve(dir) + path.sep));
     const key = pkg ? packages.get(pkg)! : folder && pending.has(folder) ? 'pending:' + folder : skill.name;
     candidates.push({ skill, pkg, key,
@@ -263,7 +269,7 @@ export async function discoverSkills({ cwd, extraUserSkillDirs = [getZeroneSkill
     }
     return { skills, rows };
   }
-  return { resolve, errors, records, declarations, packages, localNames, aliases, legacyNames };
+  return { resolve, errors, records, declarations, packages, localNames, aliases, legacyNames, pendingInstalls };
 }
 
 // Sending can select a project definition, but that must never make the

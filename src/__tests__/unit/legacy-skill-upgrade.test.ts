@@ -1051,3 +1051,43 @@ for (const firstEnable of [false, true]) {
     assert.equal((await cloud(other)).enabled, false);
   });
 }
+
+for (const action of ['untouched', 'enable', 'reset', 'replace']) {
+  test('marker-only opt-out survives local ' + action + ' only for the same installation', async t => {
+    const name = 'marker-local-' + action;
+    const agentId = 'owner-' + name;
+    const dir = path.dirname(localSkill('.zerone', name, name));
+    fs.writeFileSync(path.join(dir, '.version'), 'v1');
+    saveAgentConfigs([{ id: agentId, config: { defaultSkills: [name] } }]);
+    addAgentSkill(agentId, name, false);
+    localSkill('.agents', name, name);
+    if (action !== 'untouched') {
+      const response = await toggle(new NextRequest('http://localhost', {
+        method: 'POST', body: JSON.stringify({ skillName: name, enabled: action === 'reset' ? null : true, expected: false }),
+      }), { params: Promise.resolve({ id: agentId }) });
+      assert.equal(response.status, 200);
+    }
+    closeDb();
+    assert.equal(getCloudSkill(name), null);
+    if (action === 'replace') {
+      fs.renameSync(dir, path.join(process.env.ZERONE_DATA_DIR!, name));
+      localSkill('.zerone', name, name);
+      fs.writeFileSync(path.join(dir, '.version'), 'v1');
+    }
+    const zip = await archive(name);
+    t.mock.method(globalThis, 'fetch', async () => new Response(zip));
+    const install = (legacyTargetId?: string) => installCloud(new NextRequest('http://localhost/api/skills/install-cloud', {
+      method: 'POST', body: JSON.stringify({ name, url: 'https://example.test/pkg.zip', type: 'expert', fileHash: 'v2', legacyTargetId }),
+    }));
+    const challenge = await install();
+    assert.equal(challenge.status, 409);
+    const { legacyTargetId } = await challenge.json();
+    assert.ok(legacyTargetId);
+    assert.equal((await install(legacyTargetId)).status, 200);
+    closeDb();
+    const rows = await resolveSkills({ agentId });
+    assert.equal(rows.find(row => row.isCloud && row.name === name)?.enabled, action === 'replace');
+    assert.equal(rows.find(row => !row.isCloud && row.name === name)?.enabled, action !== 'untouched');
+    assert.equal((await prompt(agentId)).includes('<name>' + name + '</name>'), action === 'replace');
+  });
+}
