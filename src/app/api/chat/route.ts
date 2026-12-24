@@ -47,7 +47,8 @@ export async function POST(request: NextRequest) {
     };
     notifySessionStart(telegramNotifyOpts).catch(() => { });
 
-    const { fileMeta, promptContent, savedContent } = processFileAttachments(content, displayOverride, files, session);
+    const { fileMeta, promptContent, savedContent } = processFileAttachments(content, displayOverride, files, session,
+      prepared ? { skillName: body.skillName!, skillSourceId: body.skillSourceId! } : undefined);
     const { clientMessageId } = body;
     const input = !autoTrigger && typeof clientMessageId === 'string' && /^temp-[a-f0-9-]{36}$/.test(clientMessageId)
       ? { clientMessageId, content: savedContent, hasAttachments: !!fileMeta?.length } : undefined;

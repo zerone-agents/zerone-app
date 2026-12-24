@@ -516,6 +516,7 @@ const en = {
   'preview.secureSaveFailed': 'Could not save the file. Your draft has been kept.',
   'preview.unsafeFormatUnavailable': 'This file cannot be previewed safely or its format is not supported.',
   'preview.sourceChanged': 'The file changed while loading. Try opening it again.',
+  'messageInput.draftLoadFailed': 'Could not load the saved draft.',
   'messageInput.draftWaiting': 'Clear the editor to restore the previous draft.',
   'messageInput.discardWaitingDraft': 'Discard previous draft',
   'messageInput.uploadFailed': 'Could not upload attachments. Your draft is still in the editor.',

@@ -92,6 +92,9 @@ async function setup(page: Page, options: {
     : Promise.resolve();
   await page.route('**/api/**', async route => {
     const parsed = new URL(route.request().url());
+    if (parsed.pathname === '/api/skills') {
+      await route.fulfill({ json: { skills: [{ name: 'proofread', skillSourceId: 'original' }] } }); return;
+    }
     if (parsed.pathname === '/api/chat') {
       sends.push(route.request().postDataJSON());
       await route.fulfill({ json: { sessionId: sends.at(-1)?.session_id, started: true } }); return;
@@ -169,7 +172,7 @@ async function setup(page: Page, options: {
 async function setupRecovery(page: Page, withFile = false) {
   const file = { id: 'f', type: 'text/plain', name: 'sample.txt', size: 5, filePath: '/repo/sample.txt' };
   const blocks = withFile
-    ? [{ type: 'skill', name: 'proofread' }, { type: 'text', text: `<!--files:${JSON.stringify([file])}-->原始指令` }]
+    ? [{ type: 'skill', name: 'proofread', skillSourceId: 'original' }, { type: 'text', text: `<!--files:${JSON.stringify([file])}-->原始指令` }]
     : [{ type: 'text', text: '原始指令' }];
   const { sends } = await setup(page, { recoveredInput: JSON.stringify(blocks), hasAttachments: withFile || undefined });
   const input = page.locator('[data-chat-composer] textarea');
@@ -364,7 +367,7 @@ function strippedImageMessage(text: string) {
 async function delayImageRead(page: Page) {
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
-  const imagePath = '**/api/files/raw?path=%2Frepo%2Fold.png';
+  const imagePath = '**/api/files/raw?path=%2Frepo%2Fold.png*';
   await page.route(imagePath, async route => {
     await gate;
     await route.fulfill({
@@ -492,7 +495,7 @@ test('restore brings back the skill and attachment once without submitting', asy
   expect(sends).toEqual([]);
   await input.press('Enter');
   await expect.poll(() => sends).toMatchObject([{
-    session_id: 'A', content: '原始指令', files: [{ name: 'sample.txt' }], userPromptAppend: expect.stringContaining('proofread'),
+    session_id: 'A', content: '原始指令', files: [{ name: 'sample.txt' }], skillSourceId: 'original', userPromptAppend: expect.stringContaining('proofread'),
   }]);
 });
 
@@ -773,4 +776,60 @@ test('history failure and retry keep the composer mounted and cannot send until 
   await expect.poll(() => controls.sends.length).toBe(1);
   expect(controls.sends[0]).toMatchObject({ session_id: 'B', provider_id: 'provider-B', content: 'Draft B' });
   expect(controls.pageErrors).toEqual([]);
+});
+
+for (const delay of [0, 350]) {
+  test(`saved text stays separate from queued attachments after navigation (draft GET ${delay}ms)`, async ({ page }) => {
+    const { sends, pageErrors } = await setup(page);
+    const composer = page.locator('[data-chat-composer]');
+    const input = composer.locator('textarea');
+    await expect(input).toHaveValue('Draft A');
+    const writes: string[] = [];
+    await page.route('**/api/draft*', async route => {
+      const request = route.request();
+      if (request.method() === 'PUT') {
+        if (request.postDataJSON().sessionId === 'A') writes.push(request.postDataJSON().draftText);
+        await route.fulfill({ json: { success: true } });
+      } else if (new URL(request.url()).searchParams.get('sessionId') === 'A') {
+        await new Promise(resolve => setTimeout(resolve, delay));
+        await route.fulfill({ json: { draft: writes.at(-1) } });
+      } else await route.fallback();
+    });
+    await page.route('**/api/chat/sessions/A/stream-status', route => route.fulfill({ json: { active: true } }));
+    await input.fill('saved B');
+    await expect.poll(() => writes).toEqual(['saved B']);
+    await page.evaluate(() => Reflect.get(window, 'fixtureEnqueue')('A', {
+      content: 'queued A', files: [{ id: 'a', name: 'A.txt', type: 'text/plain', size: 1, data: 'QQ==' }],
+    }));
+    await composer.getByRole('button', { name: 'Edit', exact: true }).click();
+    await expect(composer.getByText('Discard previous draft')).toBeVisible();
+    await page.getByRole('button', { name: 'Open B', exact: true }).click();
+    await expect(input).toHaveValue('Draft B');
+    await page.getByRole('button', { name: 'Open A', exact: true }).click();
+    await expect(input).toHaveValue('saved B');
+    await expect(composer.getByText('Discard previous draft')).toBeVisible();
+    await expect(composer.getByText('A.txt')).toHaveCount(0);
+    expect(writes).toEqual(['saved B']);
+    await input.fill('');
+    await expect(input).toHaveValue('queued A');
+    await expect(composer.getByText('A.txt')).toHaveCount(1);
+    await expect(composer.getByText('Discard previous draft')).toHaveCount(0);
+    await expect.poll(() => writes).toEqual(['saved B', 'queued A']);
+    expect(sends).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  });
+}
+
+test('a restored name without a verified skill source cannot silently invoke a namesake', async ({ page }) => {
+  const { sends } = await setup(page, { recoveredInput: JSON.stringify([
+    { type: 'skill', name: 'proofread' }, { type: 'text', text: 'original question' },
+  ]) });
+  const input = page.locator('[data-chat-composer] textarea');
+  await expect(input).toBeEnabled();
+  await page.getByRole('button', { name: 'Restore to input' }).click();
+  await expect(input).toHaveValue('original question');
+  await input.press('Enter');
+  await expect(page.getByText(/reselect|select the skill again/i)).toBeVisible();
+  await expect(input).toHaveValue('original question');
+  expect(sends).toEqual([]);
 });

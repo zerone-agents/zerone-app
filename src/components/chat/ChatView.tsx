@@ -70,7 +70,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
   const reduceMotion = useReducedMotion();
   const { setStreamingSessionId, workingDirectory, setWorkingDirectory, setPendingApprovalSessionId, setIsUserBound: setPanelIsUserBound } = usePanel();
   const [localIsUserBound, setLocalIsUserBound] = useState(isUserBound);
-  const { draft, clearDraft, updateDraft, isLoading: loadingDraft } = useDraft({ sessionId });
+  const { draft, clearDraft, updateDraft, isLoading: loadingDraft, loadFailed, loadDraft } = useDraft({ sessionId });
   const { t } = useTranslation();
   const { isElectron, openNativePicker } = useNativeFolderPicker();
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
@@ -566,12 +566,18 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
           <Button variant="ghost" size="sm" onClick={dismiss}>{t('message.discardRollbackInput')}</Button>
         </div>
       )}
+      {loadFailed && (
+        <div role="alert" className="text-center text-sm">
+          {t('messageInput.draftLoadFailed')}
+          <Button variant="link" size="sm" onClick={loadDraft}>{t('error.retry')}</Button>
+        </div>
+      )}
       <MessageInput
         key={sessionId}
         restoreInputRef={restoreInputRef}
         onSend={sendMessage}
         onStop={stopStreaming}
-        disabled={!canSend}
+        disabled={!canSend || loadingDraft}
         focusOnSessionReady
         configurationReady={ready}
         isStreaming={isStreaming}
@@ -594,12 +600,13 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
         onEffortSupportChange={setModelSupportsEffort}
         sdkInitMeta={initMetaRef.current}
         prefill={prefill}
+        loadingDraft={loadingDraft}
         initialDraft={draft}
         onDraftClear={clearDraft}
         onDraftSave={ready ? updateDraft : undefined}
         onOpenFolder={showFolderPicker ? handleSelectFolder : undefined}
         folderLocked={showFolderPicker ? localIsUserBound : undefined}
-        attachFileDisabled={!canSend}
+        attachFileDisabled={!canSend || loadingDraft}
         permissionProfile={permissionProfile}
         onPermissionChange={handlePermissionProfileChange}
         agentId={currentAgentId}

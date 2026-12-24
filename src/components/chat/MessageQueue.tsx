@@ -1,5 +1,6 @@
 'use client';
 
+import { useId } from 'react';
 import { Button } from '@/components/ui/button';
 import { ArrowBendDownRight, Hourglass, ICON_SIZE, PencilSimple, X } from '@/components/ui/icon';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -16,11 +17,13 @@ interface MessageQueueProps {
 
 export function MessageQueue({ queue, onCancel, onSteer, onEdit, inline }: MessageQueueProps) {
   const { t } = useTranslation();
+  const editHint = useId();
 
   if (queue.length === 0) return null;
 
   return (
     <div aria-live="polite" className={cn(!inline && 'px-8')}>
+      {!onEdit && <span id={editHint} className="sr-only">{t('chat.queue.editPending')}</span>}
       <div
         className={cn(
           'mx-auto w-full overflow-hidden rounded-t-lg border border-b-0 border-border bg-muted/40',
@@ -65,18 +68,20 @@ export function MessageQueue({ queue, onCancel, onSteer, onEdit, inline }: Messa
                 <ArrowBendDownRight size={ICON_SIZE.sm} />
                 {msg.steerOrder !== undefined ? t('chat.queue.steering') : t('chat.queue.steer')}
               </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                disabled={!onEdit}
-                title={!onEdit ? t('chat.queue.editPending') : undefined}
-                onClick={() => onEdit?.(msg.id)}
-                className="shrink-0 text-muted-foreground hover:bg-muted hover:text-foreground"
-                aria-label={t('chat.queue.edit')}
-              >
-                <PencilSimple size={ICON_SIZE.sm} />
-              </Button>
+              <span title={!onEdit ? t('chat.queue.editPending') : undefined}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  disabled={!onEdit}
+                  aria-describedby={!onEdit ? editHint : undefined}
+                  onClick={() => onEdit?.(msg.id)}
+                  className="shrink-0 text-muted-foreground hover:bg-muted hover:text-foreground"
+                  aria-label={t('chat.queue.edit')}
+                >
+                  <PencilSimple size={ICON_SIZE.sm} />
+                </Button>
+              </span>
               <Button
                 type="button"
                 variant="ghost"

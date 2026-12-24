@@ -22,7 +22,7 @@ import { attachSecureFileOrMention, readSecureSessionAttachment, readStoredAttac
 import { showToast } from '@/hooks/useToast';
 import type { FileAttachment } from '@/types';
 
-export type RestorableInput = { text: string; files: FileAttachment[]; skillName: string | null };
+export type RestorableInput = { text: string; files: FileAttachment[]; skillName: string | null; skillSourceId?: string };
 export type RestoreInput = (input: RestorableInput) => void;
 export interface InputRestoreHandle {
   canRestore: () => boolean;

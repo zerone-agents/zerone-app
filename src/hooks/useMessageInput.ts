@@ -40,6 +40,7 @@ export interface UseMessageInputProps {
   workingDirectory?: string;
   sdkInitMeta?: { tools?: unknown; slash_commands?: unknown; skills?: unknown } | null;
   prefill?: string;
+  loadingDraft?: boolean;
   initialDraft?: string;
   onDraftClear?: () => void;
   onDraftSave?: (text: string) => void;
@@ -116,9 +117,15 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
   const { t } = useTranslation();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const [inputValue, setInputValue] = useState('');
+  const [inputValue, setInputValue] = useState(prefill || initialDraft || '');
   const [showCompactConfirm, setShowCompactConfirm] = useState(false);
-  const draftAppliedRef = useRef(false);
+  // ChatView keys this composer by session. Apply the saved text before any
+  // child can observe an empty editor or an autosave can run.
+  const [draftApplied, setDraftApplied] = useState(!props.loadingDraft);
+  if (!draftApplied && !props.loadingDraft) {
+    setDraftApplied(true);
+    setInputValue(prefill || initialDraft || '');
+  }
   const disabledRef = useRef(Boolean(disabled));
 
   useLayoutEffect(() => {
@@ -136,15 +143,6 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
       setTimeout(() => textareaRef.current?.focus(), 100);
     }
   }, [prefill]);
-
-  useEffect(() => {
-    if (prefill) return;
-    if (initialDraft && !draftAppliedRef.current) {
-      draftAppliedRef.current = true;
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- draft loads async from API, must apply when available
-      setInputValue(initialDraft);
-    }
-  }, [initialDraft, prefill]);
 
   // Only session pages request this. The new-chat composer shares this hook and
   // must not steal focus when agent configuration becomes ready.
@@ -164,8 +162,8 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
   }, []);
 
   useEffect(() => {
-    onDraftSave?.(inputValue);
-  }, [inputValue, onDraftSave]);
+    if (draftApplied) onDraftSave?.(inputValue);
+  }, [draftApplied, inputValue, onDraftSave]);
 
   const popover = usePopoverState();
   const { agents, resolveName } = useRemoteAgents();
