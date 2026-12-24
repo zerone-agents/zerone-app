@@ -8,6 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { RestoreDefaultSkill } from './RestoreDefaultSkill';
 import { Switch } from '@/components/ui/switch';
 import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from '@/components/ui/tooltip';
 import { Input } from '@/components/ui/input';
@@ -99,6 +100,7 @@ export function AgentSkillDialog({
   onSkillsChanged,
 }: AgentSkillDialogProps) {
   const { t, locale } = useTranslation();
+  const [restorable, setRestorable] = useState<string[]>([]);
   const [skills, setSkills] = useState<SkillItem[]>([]);
   const [cloudSkillsMap, setCloudSkillsMap] = useState<Map<string, CloudSkillEntry>>(new Map());
   const [loading, setLoading] = useState(false);
@@ -117,7 +119,8 @@ export function AgentSkillDialog({
       if (!res.ok) {
         throw new Error('Failed to fetch skills');
       }
-      const data = await res.json() as { skills: SkillItem[] };
+      const data = await res.json() as { skills: SkillItem[]; restorable?: string[] };
+      setRestorable(data.restorable ?? []);
       const { skills: cloudMap, error: cloudError } = cloudResult;
 
       const mergedSkills = data.skills.map((skill) => {
@@ -168,6 +171,7 @@ export function AgentSkillDialog({
   };
 
   const q = search.toLowerCase();
+  const removed = restorable.filter(name => name.toLowerCase().includes(q));
   const filtered = q
     ? skills.filter(
         (s) =>
@@ -215,6 +219,17 @@ export function AgentSkillDialog({
             />
           </div>
           <div className="space-y-4 min-h-0 max-h-[60vh] flex-1 overflow-y-auto pr-2">
+            {removed.map(name => (
+              <RestoreDefaultSkill
+                key={name}
+                name={name}
+                agentId={agentId}
+                onRestored={async () => {
+                  await fetchSkills();
+                  onSkillsChanged?.();
+                }}
+              />
+            ))}
             <SkillGroup
               title={t('skills.expertSkills')}
               skills={expertSkills}
@@ -231,12 +246,7 @@ export function AgentSkillDialog({
               onToggle={toggleSkill}
             />
 
-            {filtered.length === 0 && skills.length > 0 && (
-              <p className="text-sm text-muted-foreground text-center py-4">
-                {t('agents.skills.empty')}
-              </p>
-            )}
-            {skills.length === 0 && (
+            {filtered.length === 0 && removed.length === 0 && (
               <p className="text-sm text-muted-foreground text-center py-4">
                 {t('agents.skills.empty')}
               </p>

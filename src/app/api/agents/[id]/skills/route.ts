@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  getAgentConfig,
+  wasCloudSkillUninstalled,
   getAgentSkills,
   addAgentSkill,
   setAgentSkillEnabled,
@@ -13,7 +15,11 @@ export async function GET(
   try {
     const { id: agentId } = await params;
     const skills = await resolveSkills({ agentId, enabledOnly: false });
-    return NextResponse.json({ skills });
+    const defaults = getAgentConfig(agentId)?.config.defaultSkills;
+    const restorable = Array.isArray(defaults)
+      ? [...new Set(defaults)].filter(name => typeof name === "string" && wasCloudSkillUninstalled(name))
+      : [];
+    return NextResponse.json({ skills, restorable });
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Failed to load agent skills" },

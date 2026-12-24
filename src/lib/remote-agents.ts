@@ -3,7 +3,7 @@
 import type { RemoteAgent, AgentConfig, AgentManifestEntry, BackendSkillMeta } from '@/types';
 import { ipcFetch } from '@/lib/ipc-fetch';
 import { setAgentCache } from '@/lib/agent-config-cache';
-import { initializeAgentSkills, persistAgentSetup } from '@/lib/agent-activation';
+import { fetchSkillMeta, initializeAgentSkills, installCloudSkill, persistAgentSetup } from '@/lib/agent-activation';
 
 let agentsCache: RemoteAgent[] | null = null;
 let manifestHash = '';
@@ -25,6 +25,15 @@ async function initializeActivatedAgentSkills(agents: RemoteAgent[]): Promise<vo
   await Promise.all(agents.map((agent) => initializeAgentSkills(agent.id)));
 }
 
+async function pendingSkillUpdate(name: string): Promise<BackendSkillMeta | null> {
+  const response = await fetch(`/api/skills/check-installed?name=${encodeURIComponent(name)}`);
+  if (!response.ok) return null;
+  const { installed, hash, uninstalled } = await response.json();
+  if (uninstalled) return null;
+  const meta = await fetchSkillMeta(name);
+  return meta?.fileHash && (!installed || hash !== meta.fileHash) ? meta : null;
+}
+
 async function checkSkillUpdates(agents: RemoteAgent[]): Promise<void> {
   const allSkills = new Set<string>();
   for (const agent of agents) {
@@ -35,22 +44,9 @@ async function checkSkillUpdates(agents: RemoteAgent[]): Promise<void> {
 
   for (const skillName of allSkills) {
     try {
-      const meta = await fetchSkillMeta(skillName);
-      if (!meta?.fileHash) continue;
-
-      const hashRes = await fetch(`/api/skills/check-installed?name=${encodeURIComponent(skillName)}`);
-      if (!hashRes.ok) continue;
-      const { installed, hash, uninstalled } = await hashRes.json();
-      if (uninstalled) continue;
-
-      if (installed && hash === meta.fileHash) continue;
-
-      const installRes = await fetch('/api/skills/install-cloud', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: meta.name, url: meta.url, fileHash: meta.fileHash, type: meta.type, automatic: true }),
-      });
-      if (installRes.ok) {
+      const meta = await pendingSkillUpdate(skillName);
+      if (!meta) continue;
+      if (await installCloudSkill(meta.name, meta.url, meta.fileHash, meta.type)) {
         console.log(`[agent-updater] Updated skill: ${skillName}`);
       } else {
         console.warn(`[agent-updater] Failed to update skill: ${skillName}`);
@@ -67,16 +63,7 @@ export async function checkAgentNeedsUpdate(agent: RemoteAgent): Promise<boolean
 
   for (const skillName of skillNames) {
     try {
-      const meta = await fetchSkillMeta(skillName);
-      if (!meta?.fileHash) continue;
-
-      const hashRes = await fetch(`/api/skills/check-installed?name=${encodeURIComponent(skillName)}`);
-      if (!hashRes.ok) continue;
-      const { installed, hash, uninstalled } = await hashRes.json();
-      if (uninstalled) continue;
-
-      if (!installed) return true;
-      if (hash !== meta.fileHash) return true;
+      if (await pendingSkillUpdate(skillName)) return true;
     } catch {
       // ignore
     }
@@ -87,16 +74,6 @@ export async function checkAgentNeedsUpdate(agent: RemoteAgent): Promise<boolean
 
 export async function updateAgentSkills(agent: RemoteAgent): Promise<void> {
   await checkSkillUpdates([agent]);
-}
-
-async function fetchSkillMeta(name: string): Promise<BackendSkillMeta | null> {
-  const json = (await ipcFetch(
-    `/api/v1/skills/${encodeURIComponent(name)}`
-  )) as Record<string, unknown> | null;
-  if (!json) return null;
-  const data = json.data as Record<string, unknown> | undefined;
-  if (!json.success || !data) return null;
-  return data as unknown as BackendSkillMeta;
 }
 
 function computeManifestHash(entries: AgentManifestEntry[]): string {

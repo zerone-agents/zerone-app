@@ -599,6 +599,10 @@ function runMigrations(db: Database.Database): void {
   }
 
   addColumnIfMissing(db, 'cloud_skills', 'setting_key TEXT');
+  addColumnIfMissing(db, 'cloud_skills', 'legacy_package INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing(db, 'agent_skills', 'preference_locked INTEGER NOT NULL DEFAULT 0');
+  db.exec(`CREATE INDEX IF NOT EXISTS agent_skills_pending_disables
+    ON agent_skills(skill_name) WHERE enabled = 0 AND preference_locked = 0`);
   addColumnIfMissing(db, 'chat_sessions', "effort TEXT NOT NULL DEFAULT ''");
 
   db.exec(`

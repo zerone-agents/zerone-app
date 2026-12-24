@@ -3,6 +3,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { createElement } from 'react';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { RestoreDefaultSkill } from '../../components/agents/RestoreDefaultSkill';
 import JSZip from 'jszip';
 import { POST as installCloud } from '../../app/api/skills/install-cloud/route';
 import { POST as initialize } from '../../app/api/agents/[id]/initialize-skills/route';
@@ -281,7 +284,7 @@ test('a UUID-backed package does not own the matching legacy bare alias', async 
   assert.equal(getAgentSkills(pkg.agentId).find(row => row.skillName === key)?.enabled, true);
 });
 
-test('hourly refresh cannot reinstall an explicitly removed default expert', async t => {
+test('only confirmed UI restore reinstalls a removed default expert after hourly refresh', async t => {
   const name = 'removed-expert';
   const pkg = legacyPackage(name);
   const { agentId } = pkg;
@@ -301,6 +304,7 @@ test('hourly refresh cannot reinstall an explicitly removed default expert', asy
   closeDb();
   const zip = await archive(pkg.sdkName);
   let downloads = 0;
+  let failDownload = true;
   const original = Object.getOwnPropertyDescriptor(globalThis, 'window');
   Object.defineProperty(globalThis, 'window', { configurable: true, value: { electronAPI: { agents: {
     fetch: async (url: string) => ({ ok: true, data: { success: true, data: url === '/api/v1/agents'
@@ -313,7 +317,10 @@ test('hourly refresh cannot reinstall an explicitly removed default expert', asy
   });
   const requests: string[] = [];
   t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
-    if (url === meta.url) { downloads++; return new Response(zip); }
+    if (url === meta.url) {
+      downloads++;
+      return failDownload ? new Response(null, { status: 503 }) : new Response(zip);
+    }
     const request = new NextRequest(new Request('http://localhost' + url, init));
     const route = request.nextUrl.pathname;
     requests.push(route);
@@ -342,7 +349,105 @@ test('hourly refresh cannot reinstall an explicitly removed default expert', asy
   }));
   await install(true);
   assert.equal(downloads, 0);
-  assert.equal((await install(false)).status, 200);
+  const readSettings = async () => (await settings(new NextRequest('http://localhost/api/agents/' + agentId + '/skills'), params)).json();
+  const { restorable } = await readSettings();
+  assert.deepEqual(restorable, [name]);
+  const unbound = await settings(new NextRequest('http://localhost/api/agents/unbound/skills'), {
+    params: Promise.resolve({ id: 'unbound' }),
+  });
+  assert.deepEqual((await unbound.json()).restorable, []);
+  const environment = Object.getOwnPropertyDescriptor(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
+  Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true });
+  let root!: ReactTestRenderer;
+  let refreshed = false;
+  t.after(async () => {
+    await act(async () => { root?.unmount(); });
+    if (environment) Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', environment);
+    else Reflect.deleteProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
+  });
+  await act(async () => {
+    root = create(createElement(RestoreDefaultSkill, {
+      name: restorable[0], agentId, onRestored: async () => {
+        const data = await readSettings();
+        refreshed = !data.restorable.length && data.skills.some((s: { name: string; enabled: boolean }) => s.name === name && s.enabled);
+      },
+    }));
+  });
+  const click = async (label: string) => {
+    const button = root.root.findAllByType('button').find(b => b.children.includes(label));
+    assert.ok(button, label);
+    await act(async () => { await button.props.onClick(); });
+  };
+  await click('agents.skills.restore');
+  await click('common.cancel');
+  assert.equal(downloads, 0);
+  await click('agents.skills.restore');
+  await click('common.confirm');
   assert.equal(downloads, 1);
+  assert.deepEqual((await readSettings()).restorable, [name]);
+  assert.equal(refreshed, false);
+  failDownload = false;
+  await click('agents.skills.restore');
+  await click('common.confirm');
+  assert.ok(refreshed);
+  assert.equal(downloads, 2);
   assert.ok((await prompt(agentId)).includes('<name>' + pkg.sdkName + '</name>'));
+});
+
+test('an absent legacy expert does not classify a local namesake as an expert', async () => {
+  const name = 'missing-expert';
+  const pkg = legacyPackage(name, false);
+  getDb().prepare('DELETE FROM agent_skills WHERE agent_id = ?').run(pkg.agentId);
+  const away = path.join(process.env.ZERONE_DATA_DIR!, name);
+  fs.renameSync(path.dirname(pkg.cloudFile), away);
+  pkg.local();
+  closeDb();
+  assert.ok((await prompt(pkg.agentId)).includes('<name>' + name + '</name>'));
+  const bound = pkg.agentId + '-bound';
+  saveAgentConfigs([{ id: bound, config: { defaultSkills: [name] } }]);
+  await prompt(bound);
+  setAgentSkillEnabled(bound, name, false);
+  fs.renameSync(away, path.dirname(pkg.cloudFile));
+  const restored = await prompt(pkg.agentId);
+  assert.ok(restored.includes('<name>' + name + '</name>'));
+  assert.ok(!restored.includes('<name>' + pkg.sdkName + '</name>'));
+  assert.notEqual(getCloudSkill(name)?.settingKey, name);
+  const other = await prompt(bound);
+  assert.ok(!other.includes('<name>' + name + '</name>'));
+  assert.ok(other.includes('<name>' + pkg.sdkName + '</name>'));
+});
+
+test('a declaration restored after partial migration respects legacy disables and newer choices', async t => {
+  const name = 'multi-version';
+  const pkg = legacyPackage(name);
+  const edited = pkg.agentId + '-edited';
+  for (const id of [pkg.agentId, edited]) {
+    addAgentSkill(id, name, true);
+    addAgentSkill(id, pkg.sdkName, false);
+  }
+  const installVersion = async (version: number) => {
+    const zip = new JSZip();
+    for (const alias of ['always-present', ...(version === 2 ? [] : [pkg.sdkName])]) {
+      zip.file('skills/' + alias + '/SKILL.md', `---\nname: ${alias}\ndescription: Test\n---\nBody`);
+    }
+    const data = await zip.generateAsync({ type: 'arraybuffer' });
+    const download = t.mock.method(globalThis, 'fetch', async () => new Response(data));
+    const response = await installCloud(new NextRequest('http://localhost/api/skills/install-cloud', {
+      method: 'POST', body: JSON.stringify({ name, url: 'https://example.test/pkg.zip', type: 'expert', fileHash: String(version) }),
+    }));
+    download.mock.restore();
+    assert.equal(response.status, 200);
+  };
+  await installVersion(1);
+  await installVersion(2);
+  assert.equal((await list(new NextRequest('http://localhost/api/skills?scope=global'))).status, 200);
+  const key = getCloudSkill(name)!.settingKey;
+  assert.notEqual(key, name);
+  setAgentSkillEnabled(edited, key, false);
+  setAgentSkillEnabled(edited, key, true);
+  await installVersion(3);
+  closeDb();
+  assert.ok(!(await prompt(pkg.agentId)).includes('<name>' + pkg.sdkName + '</name>'));
+  assert.equal(getAgentSkills(pkg.agentId).find(s => s.skillName === key)?.enabled, false);
+  assert.ok((await prompt(edited)).includes('<name>' + pkg.sdkName + '</name>'));
 });

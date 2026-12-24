@@ -54,7 +54,7 @@ export function addAgentSkill(agentId: string, skillName: string, defaultEnabled
 
 export function setAgentSkillEnabled(agentId: string, skillName: string, enabled: boolean): void {
   const db = getDb();
-  db.prepare('UPDATE agent_skills SET enabled = ? WHERE agent_id = ? AND skill_name = ?').run(enabled ? 1 : 0, agentId, skillName);
+  db.prepare('UPDATE agent_skills SET enabled = ?, preference_locked = 1 WHERE agent_id = ? AND skill_name = ?').run(enabled ? 1 : 0, agentId, skillName);
 }
 
 export function isSkillInAgent(agentId: string, skillName: string): boolean {

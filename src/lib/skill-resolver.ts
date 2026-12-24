@@ -1,7 +1,7 @@
 import { readFile } from 'fs/promises';
 import path from 'path';
 import { loadSkillsFromFilesystem, type SkillDefinition, SkillRegistry } from '@zerone-agent/agent-sdk';
-import { getAgentSkills, getAllCloudSkills, separateCloudSkillSetting, type CloudSkillRecord } from '@/lib/db';
+import { getAgentSkills, getAllCloudSkills, reconcileLegacyDisables, separateCloudSkillSetting, type CloudSkillRecord } from '@/lib/db';
 import { locateSkillInstallation, skillTargetId } from './skill-installation';
 import { getZeroneSkillsDir } from '@/lib/skill-scanner';
 
@@ -85,21 +85,32 @@ export class UserSkillRegistry extends SkillRegistry {
 
   resolveInstallations(cloud: CloudSkillRecord[]) {
     const { declarations, localNames, aliases } = this.inspectInstallations(cloud);
-    // A metadata row without a readable declaration cannot identify old aliases.
-    // Leave its legacy key untouched until a subsequent scan sees the package.
+    // Keep absent packages pending unless a local namesake needs the bare
+    // key now. In either case, future scans can still merge legacy aliases.
     const present = new Set(declarations.map(d => d.pkg));
     const packages = new Map<string, string>();
     for (const { skillName, settingKey } of cloud) {
-      const key = settingKey === skillName && present.has(skillName)
+      const key = settingKey === skillName && (present.has(skillName) || localNames.has(skillName))
         ? separateCloudSkillSetting(skillName, aliases.get(skillName) ?? [], localNames.has(skillName))
         : settingKey;
-      packages.set(skillName, key);
+      // Never expose stale metadata as a second switch beside a local copy.
+      if (present.has(skillName) || !localNames.has(skillName)) packages.set(skillName, key);
+    }
+    const legacy = cloud.filter(record => record.legacyPackage || record.settingKey === record.skillName);
+    if (legacy.length) {
+      const owners = new Map<string, string>();
+      for (const record of legacy) {
+        for (const alias of aliases.get(record.skillName) ?? []) {
+          owners.set(alias, packages.get(record.skillName)!);
+        }
+      }
+      reconcileLegacyDisables(owners, localNames);
     }
     const installations = new Map<string, string>();
     for (const { skill, pkg } of declarations) {
       installations.set(skill.name, pkg ? packages.get(pkg)! : skill.name);
     }
-    const experts = new Map(cloud.filter(record => record.type === 'expert')
+    const experts = new Map(cloud.filter(record => record.type === 'expert' && present.has(record.skillName))
       .map(record => [packages.get(record.skillName)!, record.skillName]));
     return { installations, packages, experts, declarations };
   }

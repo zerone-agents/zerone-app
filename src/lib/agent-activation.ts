@@ -32,13 +32,14 @@ export async function installCloudSkill(
   name: string,
   url: string,
   fileHash?: string,
-  type?: string
+  type?: string,
+  mode: 'automatic' | 'manual' = 'automatic',
 ): Promise<boolean> {
   try {
     const res = await fetch('/api/skills/install-cloud', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, url, fileHash, type, automatic: true }),
+      body: JSON.stringify({ name, url, fileHash, type, automatic: mode === 'automatic' }),
     });
     return res.ok;
   } catch {
