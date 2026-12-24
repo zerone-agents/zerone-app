@@ -4,6 +4,7 @@ import type { ChatSession } from '@/types';
 import crypto from 'crypto';
 
 type ChatRequestBody = SendMessageRequest & {
+  clientMessageId?: string;
   files?: import('@/types').FileAttachment[];
   toolTimeout?: number;
   provider_id?: string;

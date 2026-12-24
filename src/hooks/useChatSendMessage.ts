@@ -6,6 +6,8 @@ import {
 } from '@/lib/stream-session-manager';
 import { addPendingUserMessage, getSessionCache, removeCachedMessage, subscribeCachedMessageRemoval } from '@/lib/session-cache';
 import { TODO_TURN_STARTED_EVENT } from '@/lib/todo-panel-state';
+import { formatAttachmentMarker } from '@/lib/message-attachments';
+import { pendingRollback } from '@/lib/undo-trigger';
 import type { SendMessageFn, FileAttachment, Message, MessageContentBlock } from '@/types';
 
 interface UseChatSendMessageOptions {
@@ -50,7 +52,7 @@ export function useChatSendMessage({
   const sendMessage = useCallback<SendMessageFn>(
     async (content, files, userPromptAppend, displayOverride, skill) => {
       const skillName = skill?.skillName;
-      if (!enabledRef.current || isStreamActive(sessionId)) return false;
+      if (!enabledRef.current || pendingRollback(sessionId) || isStreamActive(sessionId)) return false;
 
       clearSnapshot(sessionId);
 
@@ -79,7 +81,7 @@ export function useChatSendMessage({
             size: f.size,
             ...(f.type.startsWith('image/') ? { data: f.data } : {}),
           }));
-          contentBlocks.push({ type: 'text', text: `<!--files:${JSON.stringify(fileMeta)}-->${content}` });
+          contentBlocks.push({ type: 'text', text: formatAttachmentMarker(fileMeta) + content });
         } else {
           contentBlocks.push({ type: 'text', text: content });
         }
@@ -87,7 +89,7 @@ export function useChatSendMessage({
       }
 
       const userMessage: Message = {
-        id: 'temp-' + Date.now(),
+        id: 'temp-' + crypto.randomUUID(),
         session_id: sessionId,
         role: 'user',
         content: blocksJson,
@@ -110,6 +112,7 @@ export function useChatSendMessage({
 
       const started = await startStream({
         sessionId,
+        clientMessageId: userMessage.id,
         content,
         mode,
         model: currentModel,

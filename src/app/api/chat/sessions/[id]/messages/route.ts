@@ -17,7 +17,7 @@ export async function GET(request:NextRequest,{params}:{params:Promise<{id:strin
       return Response.json(result.body,{status:result.status,headers:{'Cache-Control':'no-store'}});
     }
     const limit=Math.min(Math.max(Number.parseInt(query.get('limit')??'',10)||MESSAGE_PAGE_SIZE,1),500);
-    const result=await readAppHistory(getDb(),id,{limit,cursor:query.get('cursor')??query.get('before')??undefined,around:query.get('around')??undefined});
+    const result=await readAppHistory(getDb(),id,{includeRecoveredInputs:true,limit,cursor:query.get('cursor')??query.get('before')??undefined,around:query.get('around')??undefined});
     if(!result) return Response.json({error:'Message not found'},{status:404});
     return Response.json(result,{headers:{'Cache-Control':'no-store'}});
   } catch(error){

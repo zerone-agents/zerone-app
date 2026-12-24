@@ -101,7 +101,6 @@ test('disabled input rejects compact and undo even through an earlier command ca
       '@/hooks/useProviderModels': { useProviderModels: () => ({ providerGroups: [], modelOptions: [], currentProviderIdValue: '' }) },
       '@/lib/stream-session-manager': { isStreamActive: () => false },
       '@/lib/compact-trigger': { triggerCompact: () => { commands.push('compact'); } },
-      '@/lib/undo-trigger': { triggerUndo: () => { commands.push('undo'); } },
     });
   const messages: Message[] = [{ id: 'user', session_id: 'commands', role: 'user', content: 'hello',
     created_at: '2026-12-03T00:00:00.000Z', _rowid: 1,
@@ -110,7 +109,7 @@ test('disabled input rejects compact and undo even through an earlier command ca
   let root!: ReactTestRenderer;
   function Harness({ disabled }: { disabled: boolean }) {
     const result = useMessageInput({ disabled, sessionId: 'commands', messages, onSend: () => {},
-      onRollback: () => {}, onLocalUserMessage: message => localMessages.push(message) });
+      onRollback: () => { commands.push('undo'); }, onLocalUserMessage: message => localMessages.push(message) });
     useEffect(() => { input = result; }, [result]);
     return null;
   }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useCallback, useLayoutEffect, useRef } from 'react';
+import { useEffect, useCallback, useImperativeHandle, useLayoutEffect, useRef } from 'react';
 import { ArrowUp, Plus, X, Stop, Lightning, FolderOpen, Lock } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -20,6 +20,14 @@ import { isSubmitEnabled } from '@/lib/message-input-logic';
 import { usePanel } from '@/hooks/usePanel';
 import { attachSecureFileOrMention, readSecureSessionAttachment, readStoredAttachment } from '@/lib/secure-attachment-url';
 import { showToast } from '@/hooks/useToast';
+import type { FileAttachment } from '@/types';
+
+export type RestorableInput = { text: string; files: FileAttachment[]; skillName: string | null };
+export type RestoreInput = (input: RestorableInput) => void;
+export interface InputRestoreHandle {
+  canRestore: () => boolean;
+  restore: (input: RestorableInput, signal?: AbortSignal) => Promise<boolean>;
+}
 
 const UNIFIED_PREVIEW = process.env.NEXT_PUBLIC_UNIFIED_PREVIEW === '1';
 
@@ -193,43 +201,77 @@ export function FileTreeAttachmentBridge() {
   return null;
 }
 
-export function RestoreFilesBridge({ workingDirectory }: { workingDirectory?: string }) {
+export function RestoreFilesBridge({ workingDirectory, restoreInputRef, hasDraft, onRestore }: {
+  workingDirectory?: string;
+  restoreInputRef?: React.Ref<InputRestoreHandle>;
+  hasDraft: boolean;
+  onRestore: RestoreInput;
+}) {
   const attachments = usePromptInputAttachments();
   const { sessionId } = usePanel();
   const { t } = useTranslation();
-  const sessionGeneration = useRef(0);
   const sessionAbort = useRef<AbortController | null>(null);
+  const restoring = useRef(false);
+  const draftVersion = useRef(0);
+  useLayoutEffect(() => { draftVersion.current++; }, [hasDraft, attachments.files.length]);
   useLayoutEffect(() => {
-    const generation = sessionGeneration;
-    generation.current++;
     const controller = new AbortController();
     sessionAbort.current = controller;
-    return () => { controller.abort(); generation.current++; };
+    return () => controller.abort();
   }, [sessionId]);
 
-  useEffect(() => {
-    const handler = async (e: Event) => {
-      const files = (e as CustomEvent<Array<{ id: string; name: string; type: string; size: number; filePath?: string }>>).detail;
-      if (!files || files.length === 0) return;
-      const generation = sessionGeneration.current;
-      let unavailable = false;
-      for (const f of files) {
-        if (sessionGeneration.current !== generation) return;
-        if (!f.filePath) { unavailable = true; continue; }
-        try {
-          const file = await readStoredAttachment(sessionId, f.filePath, f, workingDirectory, sessionAbort.current?.signal);
-          if (sessionGeneration.current !== generation) return;
-          if (!file) { unavailable = true; continue; }
-          attachments.add([file], f.filePath);
-        } catch { unavailable = true; }
-      }
-      if (unavailable && sessionGeneration.current === generation) {
-        showToast({ type: 'warning', message: t('messageInput.restoreFilesUnavailable'), action: { label: t('messageInput.restoreFilesSelect'), onClick: () => { if (sessionGeneration.current === generation) attachments.openFileDialog(); } } });
-      }
+  const restoreFiles = useCallback(async (input: RestorableInput, discardSignal?: AbortSignal) => {
+    const { files } = input;
+    const sessionSignal = sessionAbort.current?.signal;
+    if (!sessionSignal) return false;
+    // Navigation cancels only this read; explicit discard cancels the pending draft too.
+    const signal = discardSignal ? AbortSignal.any([sessionSignal, discardSignal]) : sessionSignal;
+    const isCurrent = () => !signal.aborted;
+    const version = draftVersion.current;
+    const loaded: { file: File; path: string }[] = [];
+    for (const { filePath, name, type } of files) {
+      if (!isCurrent()) return false;
+      if (!filePath) continue;
+      try {
+        const file = await readStoredAttachment(sessionId, filePath, { name, type }, workingDirectory, signal);
+        if (file) loaded.push({ file, path: filePath });
+      } catch { /* Report missing files together below. */ }
+    }
+    if (!isCurrent()) return false;
+    // Apply the whole draft at once. A late attachment read must not change
+    // another draft or allow Enter to send the text without its attachments.
+    if (version !== draftVersion.current) {
+      showToast({ type: 'info', message: t('message.restoreDraftConflict') });
+      return false;
+    }
+    onRestore(input);
+    for (const { file, path } of loaded) attachments.add([file], path);
+    if (loaded.length < files.length) {
+      showToast({
+        type: 'warning', message: t('messageInput.restoreFilesUnavailable'),
+        action: { label: t('messageInput.restoreFilesSelect'), onClick: () => { if (isCurrent()) attachments.openFileDialog(); } },
+      });
+    }
+    return true;
+  }, [attachments, sessionId, workingDirectory, t, onRestore]);
+
+  useImperativeHandle(restoreInputRef, () => {
+    const canRestore = () => {
+      if (restoring.current) return false;
+      if (!hasDraft && !attachments.files.length) return true;
+      showToast({ type: 'info', message: t('message.restoreDraftConflict') });
+      return false;
     };
-    window.addEventListener('restore-files', handler);
-    return () => window.removeEventListener('restore-files', handler);
-  }, [attachments, sessionId, t, workingDirectory]);
+    return {
+      canRestore,
+      async restore(input, signal) {
+        if (!canRestore()) return false;
+        restoring.current = true;
+        try { return await restoreFiles(input, signal); }
+        finally { restoring.current = false; }
+      },
+    };
+  }, [hasDraft, attachments.files.length, restoreFiles, t]);
 
   return null;
 }

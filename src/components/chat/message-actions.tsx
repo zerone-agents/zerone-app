@@ -9,6 +9,7 @@ import { Copy, Check, Rewind, SpinnerGap, ThumbsUp, ThumbsDown, GitFork } from "
 import { useTranslation } from '@/hooks/useTranslation';
 import type { TranslationKey } from '@/i18n';
 import type { MessageIdentity } from '@/lib/session-store/types';
+import type { RollbackHandler } from '@/lib/undo-trigger';
 
 const ACTION_BUTTON_CLASS = "inline-flex items-center gap-1 !p-1.5 text-xs text-muted-foreground hover:text-muted-foreground h-auto";
 
@@ -181,7 +182,7 @@ export function RollbackButton({
 }: {
   sessionId: string;
   source: MessageIdentity;
-  onRollback: (promptToRestore?: string | null) => void;
+  onRollback: RollbackHandler;
 }) {
   const { t } = useTranslation();
   const [state, setState] = useState<'idle' | 'preview' | 'loading' | 'done'>('idle');
@@ -210,15 +211,8 @@ export function RollbackButton({
   const handleRollback = useCallback(async () => {
     setState('loading');
     try {
-      const res = await fetch('/api/chat/rollback', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionId, source }),
-      });
-      const data = await res.json();
-      if (data.success) {
+      if (await onRollback(source)) {
         setState('done');
-        onRollback(data.promptToRestore);
         setTimeout(() => setState('idle'), 3000);
       } else {
         setState('idle');
@@ -226,7 +220,7 @@ export function RollbackButton({
     } catch {
       setState('idle');
     }
-  }, [sessionId, source, onRollback]);
+  }, [source, onRollback]);
 
   if (state === 'done') {
     return (

@@ -188,13 +188,19 @@ export function subscribeSessionLifecycle(
 }
 
 export function removeSessionSnapshot(sessionId: string): void {
-  if (!snapshots.delete(sessionId)) return;
-  emitView(sessionId);
+  if (snapshots.delete(sessionId)) emitView(sessionId);
   if (summaries.has(sessionId)) {
     summaries = new Map(summaries);
     summaries.delete(sessionId);
     for (const listener of summaryListeners) listener();
   }
+}
+
+/** A rolled-back turn has no history to reconcile. Do not notify history listeners. */
+export function discardSessionStream(sessionId: string): void {
+  liveGenerations.delete(sessionId);
+  liveStarts.delete(sessionId);
+  removeSessionSnapshot(sessionId);
 }
 
 export function clearSessionStreamStore(): void {

@@ -40,8 +40,10 @@ export interface GenerationDescriptor {
   state: 'running' | 'terminal-awaiting-persist' | 'persisted-awaiting-reconciliation' | 'interrupted';
   headSeq: number | null;
   startedAt: number;
-  /** Durable process-restart marker. Present only for interrupted, uncommitted generations. */
+  /** Durable interruption marker for an uncommitted generation. */
   interruptedAt?: number;
+  /** An interrupted send can be reconciled from history (SDK input or local copy). */
+  recoveredInputId?: string;
   persistedProof: Pick<PersistedProof, 'committedThroughSeq' | 'commitToken'> | null;
 }
 

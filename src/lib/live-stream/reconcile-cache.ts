@@ -3,7 +3,7 @@ import { acknowledgePendingUserMessages, getPendingUserMessages, getSessionCache
 import { MESSAGE_PAGE_SIZE } from '../constants';
 import { parseMessageFiles } from '../message-attachments';
 import { isPersistedProof, isRecord } from './control-validation';
-import type { PersistedProof } from './protocol';
+import type { PersistedProof, StreamIdentity } from './protocol';
 
 function attachmentEcho(text: string): { text: string; imageCount: number } | undefined {
   if (text.split('<!--files:').length !== 2) return undefined;
@@ -71,6 +71,13 @@ function skillBadgeEchoKey(content: string): string | undefined {
 
 function isCompactCommand(message: Message): boolean {
   return message.sdk_message_id?.startsWith('compact-command:') === true;
+}
+
+/** SDK revisions change record IDs but not the logical input on this branch. */
+function inputKey(message: Message): string | undefined {
+  const source = message.sources?.[0];
+  if (message.role !== 'user' || !source || message.id.startsWith('temp-')) return;
+  return JSON.stringify([message.session_id, source.sessionId, source.branchId, source.messageId]);
 }
 
 /** A grouped projection supersedes only records it can identify completely. */
@@ -148,10 +155,17 @@ function mergeMessageOrder(previous: Message[], incoming: Message[]): Message[] 
 /** Merge by durable identity; preserve newer optimistic messages while replacing matched user echoes. */
 export function mergeLiveMessages(
   previous: Message[], incoming: Message[],
-  options: { matchCachedUserEchoes?: boolean } = {},
+  options: { matchCachedUserEchoes?: boolean; matchUserEchoes?: boolean } = {},
 ): Message[] {
   const previousIds = new Set(previous.map(message => message.id));
   const incomingIds = new Set(incoming.map(message => message.id));
+  // Both local copies and SDK checkpoints identify a specific send. Never
+  // consume a later identical retry as a text echo of that same record.
+  const acknowledged = new Map<string, string>();
+  for (const message of [...previous, ...incoming]) {
+    const id = message._clientMessageId ?? message._recoveredInput?.clientMessageId;
+    if (message.role === 'user' && id) acknowledged.set(id, message.session_id);
+  }
   const lastPreviousAssistant = previous.findLastIndex(message => message.role === 'assistant');
   const echoes = [
     ...incoming.filter(message => message.role === 'user' && !previousIds.has(message.id)),
@@ -161,15 +175,18 @@ export function mergeLiveMessages(
       && incomingIds.has(message.id),
     )),
   ];
+  const inputs = new Map(incoming.map(message => [inputKey(message), message]));
   const remaining = previous.filter(message => {
     if (!message.id.startsWith('temp-') || message.role !== 'user') return true;
+    if (acknowledged.get(message.id) === message.session_id) return false;
     if (isCompactCommand(message)) {
       // Commands can repeat verbatim. Their stable request identity is the
       // acknowledgement, even when the localized display text has changed.
       return !incoming.some(echo => echo.role === 'user' && !echo.id.startsWith('temp-')
         && echo.session_id === message.session_id && echo.sdk_message_id === message.sdk_message_id);
     }
-    const matchEcho = (key: string) => echoes.findIndex(echo => !isCompactCommand(echo)
+    if (options.matchUserEchoes === false) return true;
+    const matchEcho = (key: string) => echoes.findIndex(echo => !echo._clientMessageId && !echo._recoveredInput && !isCompactCommand(echo)
       && !message._optimisticBaselineUserIds?.includes(echo.id)
       && userEchoKey(echo.content) === key);
     let index = matchEcho(userEchoKey(message.content));
@@ -181,6 +198,9 @@ export function mergeLiveMessages(
     }
     if (index < 0) return true;
     echoes.splice(index, 1); return false;
+  }).map(message => {
+    const key = inputKey(message);
+    return key ? inputs.get(key) ?? message : message;
   });
   // Establish one stable order before sorting. Equal commit timestamps must not
   // leave a newly discovered compact card after an already-cached final reply.
@@ -204,46 +224,79 @@ export async function reconcileGenerationCache(proof: PersistedProof, signal: Ab
       && ['user', 'assistant', 'error'].includes(String(message.role)) && typeof message.content === 'string' && typeof message.created_at === 'string')) {
     throw new Error('Invalid generation persistence proof');
   }
-  const exact = result.messages as Message[];
+  await refreshSessionHistory(proof.sessionId, signal, { exact: result.messages as Message[] });
+  return result.proof;
+}
+
+export function refreshInterruptedInput(identity: StreamIdentity, clientMessageId: string, pending: Message | undefined, signal: AbortSignal): Promise<boolean> {
+  return refreshSessionHistory(identity.sessionId, signal, { generationId: identity.generationId, clientMessageId, pending });
+}
+
+async function refreshSessionHistory(
+  sessionId: string, signal: AbortSignal, source: { exact: Message[] } | { generationId: string; clientMessageId: string; pending?: Message },
+): Promise<boolean> {
+  // Navigation can acknowledge the send before this read starts. If that
+  // checkpoint disappears while waiting, rollback has invalidated this page.
+  const checkpointed = 'clientMessageId' in source && !source.pending
+    && getSessionCache(sessionId)?.messages.some(m => m._clientMessageId === source.clientMessageId);
+  const sessionUrl = `/api/chat/sessions/${encodeURIComponent(sessionId)}`;
   const pageResponse = await fetch(`${sessionUrl}/messages?limit=${MESSAGE_PAGE_SIZE}`, { signal, cache: 'no-store' });
   if (!pageResponse.ok) throw new Error('Session history unavailable');
   const page = await pageResponse.json() as MessagesResponse;
   if (!Array.isArray(page.messages)) throw new Error('Invalid session history');
-  let existing = getSessionCache(proof.sessionId);
+  let existing = getSessionCache(sessionId);
   let session: ChatSession | undefined;
   if (!existing) {
     const sessionResponse = await fetch(sessionUrl, { signal, cache: 'no-store' });
     if (!sessionResponse.ok) throw new Error('Session metadata unavailable');
     session = (await sessionResponse.json() as { session?: ChatSession }).session;
-    if (!session || session.id !== proof.sessionId) throw new Error('Invalid session metadata');
+    if (!session || session.id !== sessionId) throw new Error('Invalid session metadata');
   }
   if (signal.aborted) throw new Error('Reconciliation cancelled');
   // Re-read after awaiting: another generation or the page loader may have updated the cache.
-  existing = getSessionCache(proof.sessionId) ?? existing;
+  existing = getSessionCache(sessionId) ?? existing;
+  if ('clientMessageId' in source) {
+    const matches = (m: Message) => m.session_id === sessionId && m.role === 'user' && (
+      m._clientMessageId === source.clientMessageId ||
+      (m.id === `recovery:${source.generationId}` && m._recoveredInput?.clientMessageId === source.clientMessageId));
+    // A local recovery is already terminal. Early SDK checkpoints, however,
+    // may still need the error that was recorded after the first history read.
+    if (checkpointed || (source.pending && !getPendingUserMessages(sessionId).includes(source.pending))) {
+      const acknowledged = existing?.messages.find(matches);
+      if (!acknowledged || acknowledged._recoveredInput) return !!acknowledged;
+    }
+    if (!page.messages.some(matches)) return false;
+  }
   const info = existing?.sessionInfo ?? {
     title: session!.title, model: session!.model || '', modelSelectionId: session!.model_selection_id || '',
     effort: session!.effort || '', providerId: session!.provider_id || '', workspaceDirectory: session!.workspace_directory || '',
     workingDirectory: session!.working_directory || '', permissionProfile: session!.permission_profile || 'default',
     agentId: session!.agent_id || '', isUserBound: session!.is_user_bound || false,
   };
-  const merged = mergeSessionHistory(proof.sessionId, existing?.messages ?? [], mergeLiveMessages(page.messages, exact));
-  setSessionCache(proof.sessionId, { sessionInfo: info, hasMore: existing?.hasMore ?? page.hasMore ?? false,
+  // The page can already include a newer revision than a late generation proof.
+  const currentInputs = new Set(page.messages.map(inputKey));
+  const merged = 'exact' in source
+    ? mergeSessionHistory(sessionId, existing?.messages ?? [], mergeLiveMessages(page.messages, source.exact.filter(message => {
+      const key = inputKey(message);
+      return !key || !currentInputs.has(key);
+    })))
+    : mergeSessionHistory(sessionId, existing?.messages ?? [], page.messages, { matchUserEchoes: false });
+  setSessionCache(sessionId, { sessionInfo: info, hasMore: existing?.hasMore ?? page.hasMore ?? false,
     messages: merged.messages, cachedAt: Date.now() });
-  acknowledgePendingUserMessages(proof.sessionId, merged.acknowledgedPendingIds);
-  return result.proof;
+  acknowledgePendingUserMessages(sessionId, merged.acknowledgedPendingIds);
+  return true;
 }
 
 /** Include sends even when rollback/eviction removed the history cache. */
 export function mergeSessionHistory(
   sessionId: string, previous: Message[], incoming: Message[],
-  options: { matchCachedUserEchoes?: boolean } = {},
+  options: { matchCachedUserEchoes?: boolean; matchUserEchoes?: boolean } = {},
 ): { messages: Message[]; acknowledgedPendingIds: string[] } {
   const pending = getPendingUserMessages(sessionId);
   const previousById = new Map(previous.map(message => [message.id, message]));
   for (const message of pending) previousById.set(message.id, message);
   const messages = mergeLiveMessages([...previousById.values()], incoming, options);
   const retained = new Set(messages.map(message => message.id));
-  // mergeLiveMessages only removes an optimistic user when a durable echo
-  // matches it. An old/partial history page leaves the pending ID intact.
+  // An old/partial page without a durable echo or recovery leaves the ID intact.
   return { messages, acknowledgedPendingIds: pending.filter(message => !retained.has(message.id)).map(message => message.id) };
 }

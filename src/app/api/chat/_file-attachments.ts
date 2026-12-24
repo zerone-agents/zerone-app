@@ -1,5 +1,6 @@
 import { updateSessionTitle } from '@/lib/db';
 import { normalizeAttachmentFilename } from '@/lib/file-utils';
+import { formatAttachmentMarker, readAttachmentMarker } from '@/lib/message-attachments';
 import { persistFileToUploadsDir, readImageBase64 } from '@/lib/file-upload';
 import { isPathInWorkspace } from '@/lib/permission-policy';
 import type { ChatSession, FileAttachment } from '@/types';
@@ -25,7 +26,6 @@ export function processFileAttachments(
   files: FileAttachment[] | undefined,
   session: ChatSession,
 ): ProcessedFileResult {
-  let savedContent = displayOverride || content;
   let fileMeta: FileMeta[] | undefined;
 
   if (files && files.length > 0) {
@@ -55,23 +55,6 @@ export function processFileAttachments(
         }
         return { id: f.id || `file-${Date.now()}`, name: normalizedName, type: f.type, size: f.size || 0, filePath: '' };
       });
-      if (displayOverride) {
-        try {
-          const blocks = JSON.parse(displayOverride);
-          if (Array.isArray(blocks)) {
-            const textBlock = blocks.find((b: { type: string }) => b.type === 'text');
-            if (textBlock && typeof textBlock.text === 'string') {
-              const stripped = textBlock.text.replace(/^<!--files:.*?-->\n?/, '');
-              textBlock.text = `<!--files:${JSON.stringify(fileMeta)}-->${stripped}`;
-            }
-            savedContent = JSON.stringify(blocks);
-          }
-        } catch {
-          savedContent = `<!--files:${JSON.stringify(fileMeta)}-->${displayOverride}`;
-        }
-      } else {
-        savedContent = `<!--files:${JSON.stringify(fileMeta)}-->${content}`;
-      }
   }
 
   if (session.title === 'New Chat') {
@@ -79,9 +62,26 @@ export function processFileAttachments(
     updateSessionTitle(session.id, title);
   }
 
-  // Only SDK checkpointing persists the body. Display overrides remain transient;
-  // the actual prompt and attachment references share the SDK transcript.
-  const promptContent = fileMeta ? `<!--files:${JSON.stringify(fileMeta)}-->${content}` : content;
+  // Only the SDK owns the model transcript. For local recovery rebuild the
+  // visible input, excluding transport notices, preview bytes and other blocks.
+  const references = fileMeta ? formatAttachmentMarker(fileMeta) : '';
+  const promptContent = references + content;
+  let text = content;
+  let skill: string | undefined;
+  if (displayOverride) {
+    try {
+      const blocks = JSON.parse(displayOverride);
+      if (Array.isArray(blocks)) {
+        skill = blocks.find(block => block?.type === 'skill' && typeof block.name === 'string')?.name;
+        const body = blocks.find(block => block?.type === 'text' && typeof block.text === 'string');
+        if (body) {
+          text = fileMeta && body.text.startsWith('<!--files:')
+            ? readAttachmentMarker(body.text)?.body ?? content : body.text;
+        }
+      }
+    } catch { if (!fileMeta) text = displayOverride; }
+  }
+  const savedContent = JSON.stringify([...(skill ? [{ type: 'skill', name: skill }] : []), { type: 'text', text: references + text }]);
   return { savedContent, fileMeta, promptContent };
 }
 

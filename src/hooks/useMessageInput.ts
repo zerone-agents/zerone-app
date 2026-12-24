@@ -12,10 +12,11 @@ import { useCommandBadge, type UseCommandBadgeReturn } from '@/hooks/useCommandB
 import { showToast } from '@/hooks/useToast';
 import { skillMenuUrl, verifySkillSelection, useSkillsPopover, type UseSkillsPopoverReturn } from '@/hooks/useSkillsPopover';
 import { dataUrlToFileAttachment } from '@/lib/file-utils';
+import { formatAttachmentMarker } from '@/lib/message-attachments';
 import { resolveKeyAction, cycleIndex, buildBadgeAppend } from '@/lib/message-input-logic';
 import { enqueueMessage } from '@/lib/message-queue';
 import { triggerCompact } from '@/lib/compact-trigger';
-import { triggerUndo } from '@/lib/undo-trigger';
+import type { RollbackHandler } from '@/lib/undo-trigger';
 import { isStreamActive } from '@/lib/stream-session-manager';
 import { addPendingUserMessage, removeCachedMessage } from '@/lib/session-cache';
 
@@ -50,7 +51,7 @@ export interface UseMessageInputProps {
   messages?: Message[];
   streamSnapshot?: SessionStreamSnapshot | null;
   onLocalUserMessage?: (message: Message) => void;
-  onRollback?: (promptToRestore?: string | null) => void;
+  onRollback?: RollbackHandler;
 }
 
 export interface UseMessageInputReturn {
@@ -74,6 +75,7 @@ export interface UseMessageInputReturn {
   currentModelOption: UseProviderModelsReturn['currentModelOption'];
   usage: ContextUsageData;
   cliBadge: UseCommandBadgeReturn['cliBadge'];
+  setCliBadge: UseCommandBadgeReturn['setCliBadge'];
   removeCliBadge: UseCommandBadgeReturn['removeCliBadge'];
   currentModelValue: string;
   chatStatus: ChatStatus;
@@ -223,7 +225,7 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
       .reverse()
       .find((m) => m.role === 'user' && m._rowid);
     if (!lastUser?.sources?.[0] || !onRollback) return;
-    void triggerUndo(sessionId, () => lastUser.sources?.[0] ?? null, onRollback);
+    void onRollback(lastUser.sources[0]);
   }, [sessionId, messages, onRollback]);
 
   const skillsPopover = useSkillsPopover({
@@ -274,18 +276,6 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
     window.addEventListener('restore-input', handler);
     return () => window.removeEventListener('restore-input', handler);
   }, []);
-
-  useEffect(() => {
-    const handler = (e: Event) => {
-      const name = (e as CustomEvent<string>).detail;
-      if (name) {
-        setCliBadge({ id: `skill-${name}`, name, type: 'skill' });
-        setTimeout(() => textareaRef.current?.focus(), 0);
-      }
-    };
-    window.addEventListener('restore-badge', handler);
-    return () => window.removeEventListener('restore-badge', handler);
-  }, [setCliBadge]);
 
   const restoreDraft = useCallback((content: string) => {
     setCliBadge(null);
@@ -349,7 +339,7 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
         size: f.size,
         ...(f.type.startsWith('image/') && f.data ? { data: f.data } : {}),
       }));
-      blocks.push({ type: 'text', text: `<!--files:${JSON.stringify(fileMeta)}-->${content || 'Please review the attached file(s).'}` });
+      blocks.push({ type: 'text', text: formatAttachmentMarker(fileMeta) + (content || 'Please review the attached file(s).') });
     } else {
       blocks.push({ type: 'text', text: content || 'Please review the attached file(s).' });
     }
@@ -474,6 +464,7 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
     currentModelOption,
     usage,
     cliBadge,
+    setCliBadge,
     removeCliBadge,
     currentModelValue,
     chatStatus,
