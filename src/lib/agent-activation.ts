@@ -4,19 +4,36 @@ import { ipcFetch } from '@/lib/ipc-fetch';
 
 export const CONCURRENCY = 3;
 
-export async function shouldSkipDefaultSkillInstall(name: string): Promise<boolean> {
+export interface SkillStatus {
+  name: string;
+  installed: boolean;
+  uninstalled?: boolean;
+  hash?: string | null;
+  version?: string;
+}
+
+export async function loadSkillStatuses(names: string[]): Promise<Map<string, SkillStatus>> {
+  if (!names.length) return new Map();
+  const endpoint = '/api/skills/check-installed';
+  const res = names.length === 1
+    ? await fetch(endpoint + '?name=' + encodeURIComponent(names[0]))
+    : await fetch(endpoint, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ names }),
+      });
+  if (!res.ok) throw new Error('Cannot check installed skills');
+  const data = await res.json();
+  const rows: SkillStatus[] = names.length === 1 ? [{ ...data, name: names[0] }] : data.skills;
+  return new Map(rows.map(row => [row.name, row]));
+}
+
+export async function shouldSkipDefaultSkillInstall(name: string, inventory?: Map<string, SkillStatus>): Promise<boolean> {
   try {
-    const res = await fetch(
-      `/api/skills/check-installed?name=${encodeURIComponent(name)}`
-    );
-    if (res.ok) {
-      const data = (await res.json()) as { installed: boolean; uninstalled?: boolean };
-      return data.installed || data.uninstalled === true;
-    }
+    const status = (inventory ?? await loadSkillStatuses([name])).get(name);
+    return !!(status?.installed || status?.uninstalled);
   } catch {
-    // ignore
+    return false;
   }
-  return false;
 }
 
 export async function fetchSkillMeta(name: string): Promise<BackendSkillMeta | null> {
@@ -38,14 +55,16 @@ export function confirmLegacyUpdate(t: (key: TranslationKey, params: Record<stri
 export async function installCloudSkill(
   { name, url, fileHash, type }: Pick<BackendSkillMeta, 'name' | 'url'> & Partial<Pick<BackendSkillMeta, 'fileHash' | 'type'>>,
   mode: 'automatic' | { restoreAgentId: string } | { confirm: ConfirmLegacyUpdate; updateOnly?: boolean } = 'automatic',
+  version?: string,
 ): Promise<{ ok: boolean; status: number; cancelled?: boolean }> {
   try {
     const intent = mode === 'automatic' ? { automatic: true }
       : 'confirm' in mode ? { updateOnly: mode.updateOnly } : { restoreAgentId: mode.restoreAgentId };
-    const send = (legacyTargetId?: string) => fetch('/api/skills/install-cloud', {
+    const endpoint = version ? '/api/skills/' + encodeURIComponent(name) + '/versions' : '/api/skills/install-cloud';
+    const send = (legacyTargetId?: string) => fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, url, fileHash, type, ...intent, legacyTargetId }),
+      body: JSON.stringify({ name, url, fileHash, type, version, ...intent, legacyTargetId }),
     });
     let res = await send();
     if (res.status === 409 && mode !== 'automatic' && 'confirm' in mode) {
@@ -132,6 +151,7 @@ export async function activateAgentSkills(
     return { success: true, completedCount: 0, totalCount: 0 };
   }
 
+  const inventory = await loadSkillStatuses(skillNames).catch(() => undefined);
   let completedCount = 0;
   let index = 0;
 
@@ -140,7 +160,7 @@ export async function activateAgentSkills(
       const skillName = skillNames[index++];
 
       try {
-        if (await shouldSkipDefaultSkillInstall(skillName)) {
+        if (await shouldSkipDefaultSkillInstall(skillName, inventory)) {
           completedCount++;
           onProgress?.({ completedCount, totalCount });
           continue;

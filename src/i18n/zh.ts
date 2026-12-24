@@ -549,7 +549,7 @@ const zh: Record<TranslationKey, string> = {
   'skills.other': '其他',
   'skills.install': '安装',
   'skills.update': '更新',
-  'skills.confirmLegacyUpdate': '无法确认旧目录 {directory} 是否仍属于此云端技能。更新会把整个目录移到 {backupRoot} 下的独立备份中，原文件将保留，但不再自动加载。确认备份并更新吗？',
+  'skills.confirmLegacyUpdate': '目录 {directory} 中的技能无法加载或归属未确认。更新会把整个目录移到 {backupRoot} 下的独立备份中，原文件将保留，但不再自动加载。确认备份并更新吗？',
   'skills.installFailed': '安装技能失败',
   'skills.installing': '安装中...',
   'skills.expertSkillHint': '专家技能通过智能体管理。请前往智能体页面为特定智能体激活此技能。',

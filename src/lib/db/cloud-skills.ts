@@ -28,6 +28,16 @@ export function upsertCloudSkill(skillName: string, fileHash: string | null, typ
   `).run(skillName, fileHash, type ?? null, `cloud:${randomUUID()}`, installationId ?? null);
 }
 
+// The old versions endpoint wrote no DB row. Bind its opt-ins to this
+// directory only, without granting permission to overwrite it automatically.
+export function registerLegacyVersion(name: string, targetId: string) {
+  if (wasCloudSkillUninstalled(name)) return;
+  getDb().prepare(`
+    INSERT OR IGNORE INTO cloud_skills (skill_name, setting_key, installation_id, type, legacy_package)
+    VALUES (?, ?, ?, 'expert', 1)
+  `).run(name, `cloud:${randomUUID()}`, 'unverified:' + targetId);
+}
+
 const selectCloudSkills = `
   SELECT skill_name AS skillName, COALESCE(setting_key, skill_name) AS settingKey,
          installation_id AS installationId, legacy_package AS legacyPackage, file_hash AS fileHash, type, installed_at AS installedAt, updated_at AS updatedAt

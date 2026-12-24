@@ -21,7 +21,7 @@ import {
 import { Plus, SpinnerGap, ArrowClockwise, X } from '@/components/ui/icon';
 import { AgentSkillDialog } from '@/components/agents/AgentSkillDialog';
 import { UpdateAgentSkills } from '@/components/agents/UpdateAgentSkills';
-import { checkAgentNeedsUpdate } from '@/lib/remote-agents';
+import { checkAgentsNeedingUpdates } from '@/lib/remote-agents';
 import type { RemoteAgent, AgentActivationState } from '@/types';
 
 function AgentIcon({ agent }: { agent: RemoteAgent }) {
@@ -235,19 +235,12 @@ export default function AgentsPage() {
   const [needsUpdateMap, setNeedsUpdateMap] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
-    const checkUpdates = async () => {
-      const activatedAgents = agents.filter(
-        (a) => activationMap[a.id]?.status === 'activated'
-      );
-      const results: Record<string, boolean> = {};
-      for (const agent of activatedAgents) {
-        results[agent.id] = await checkAgentNeedsUpdate(agent);
-      }
-      setNeedsUpdateMap(results);
-    };
-    if (agents.length > 0) {
-      void checkUpdates();
-    }
+    let cancelled = false;
+    const activated = agents.filter(agent => activationMap[agent.id]?.status === 'activated');
+    void checkAgentsNeedingUpdates(activated).then(results => {
+      if (!cancelled) setNeedsUpdateMap(results);
+    });
+    return () => { cancelled = true; };
   }, [agents, activationMap]);
 
   const handleSkillsUpdated = useCallback((agent: RemoteAgent) => {

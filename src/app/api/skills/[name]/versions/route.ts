@@ -1,7 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import fs from "fs";
-import path from "path";
-import os from "os";
+import { readSkillVersion } from "@/lib/skill-installation";
 
 import { installCloudPackage } from '@/lib/cloud-skill-installer';
 import { getCloudSkill } from '@/lib/db/cloud-skills';
@@ -22,11 +20,7 @@ export async function GET(
   try {
     const { name: skillName } = await params;
 
-    let currentVersion: string | null = null;
-    const versionFile = path.join(os.homedir(), ".zerone", "skills", skillName, ".version");
-    if (fs.existsSync(versionFile)) {
-      currentVersion = fs.readFileSync(versionFile, "utf-8").trim() || null;
-    }
+    const currentVersion = readSkillVersion(skillName) ?? null;
 
     const res = await fetch(`${VERSIONS_BASE_URL}/${skillName}/version.json`);
     if (!res.ok) {
@@ -84,6 +78,8 @@ export async function POST(
       type: getCloudSkill(skillName)?.type ?? "expert",
       fileHash: target.file_hash,
       legacyTargetId: body.legacyTargetId,
+      automatic: body.automatic === true,
+      updateOnly: body.updateOnly === true,
     }, version);
   } catch (error) {
     return NextResponse.json(

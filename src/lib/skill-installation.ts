@@ -30,11 +30,28 @@ export function cloudDirectoryState(record: { skillName: string; installationId:
   const dir = path.join(getZeroneSkillsDir(), record.skillName);
   const id = skillTargetId({ dir, source: 'cloud' });
   if (!id) return 'missing';
-  if (!record.installationId) return 'legacy';
+  if (!record.installationId || record.installationId === 'unverified:' + id) return 'legacy';
   return id === record.installationId ? 'owned' : 'replaced';
 }
 
 export function isCloudDirectory(record: Parameters<typeof cloudDirectoryState>[0]) {
   const state = cloudDirectoryState(record);
   return state === 'owned' || state === 'legacy';
+}
+
+// Old version installs wrote only this marker. It restricts automatic loading,
+// but is never proof of ownership for an unattended overwrite.
+export function readSkillVersion(name: string): string | undefined {
+  if (!name || name === '.' || name === '..' || /[/\\]/.test(name)) return;
+  const dir = path.join(getZeroneSkillsDir(), name);
+  const marker = path.join(dir, '.version');
+  try {
+    if (!fs.lstatSync(dir).isDirectory()) return;
+    const stat = fs.lstatSync(marker, { throwIfNoEntry: false });
+    if (!stat?.isFile() || stat.size > 256) return;
+    const value = fs.readFileSync(marker, 'utf8').trim();
+    return value && !/[\r\n]/.test(value) ? value : undefined;
+  } catch {
+    return;
+  }
 }

@@ -17,8 +17,8 @@ export async function POST(
     const defaultSkills = new Set(
       Array.isArray(config.defaultSkills) ? config.defaultSkills.filter((skill): skill is string => typeof skill === 'string') : [],
     );
-    const cloudTypes = new Map(getAllCloudSkills().map((skill) => [skill.skillName, skill.type]));
     const availableSkills = await resolveSkills({ agentId, enabledOnly: false });
+    const cloudTypes = new Map(getAllCloudSkills().map((skill) => [skill.skillName, skill.type]));
     const cloudKeys = new Map(availableSkills.filter(s => s.isCloud).map(s => [s.name, s.settingKey]));
     const enabledSkillNames = new Set([...defaultSkills]
       .filter(name => !wasCloudSkillUninstalled(name))

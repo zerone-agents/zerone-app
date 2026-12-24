@@ -8,14 +8,14 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { RestoreDefaultSkill } from '../../components/agents/RestoreDefaultSkill';
 import Database from 'better-sqlite3';
 import JSZip from 'jszip';
-import { POST as changeVersion } from '../../app/api/skills/[name]/versions/route';
+import { GET as getVersions, POST as changeVersion } from '../../app/api/skills/[name]/versions/route';
 import { GET as installedList } from '../../app/api/skills/installed/route';
 import { POST as installCloud } from '../../app/api/skills/install-cloud/route';
 import { POST as initialize } from '../../app/api/agents/[id]/initialize-skills/route';
-import { GET as checkInstalled } from '../../app/api/skills/check-installed/route';
+import { POST as batchInstalled, GET as checkInstalled } from '../../app/api/skills/check-installed/route';
 import { POST as persist } from '../../app/api/agents/persist-configs/route';
 import { GET as activation } from '../../app/api/agents/activation-states/route';
-import { startAgentUpdater, stopAgentUpdater } from '../../lib/remote-agents';
+import { checkAgentsNeedingUpdates, fetchAllAgents, startAgentUpdater, stopAgentUpdater } from '../../lib/remote-agents';
 import { NextRequest } from 'next/server';
 import { createAgent } from '@zerone-agent/agent-sdk';
 import { GET, DELETE } from '../../app/api/skills/[name]/route';
@@ -781,4 +781,146 @@ test('SDK discovery controls installed status, same-hash repair and staged packa
     assert.deepEqual(getCloudSkill(name), current);
     assert.match(fs.readFileSync(file, 'utf8'), /nested-working/);
   }
+});
+
+test('background repair preserves drafts and rechecks changes during download and confirmation', async t => {
+  assert.equal(process.env.ZERONE_TEST_DATA_DIR_OWNER_PID, String(process.pid));
+  assert.equal(os.homedir(), process.env.HOME);
+  const name = 'repair-drafts';
+  const dir = path.join(os.homedir(), '.zerone', 'skills', name);
+  const file = path.join(dir, 'SKILL.md');
+  const note = path.join(dir, 'notes.txt');
+  const data = await archive(name);
+  let edit = false;
+  t.mock.method(globalThis, 'fetch', async () => {
+    if (edit) fs.writeFileSync(note, 'during download');
+    return new Response(data);
+  });
+  const repair = (legacyTargetId?: string) => installCloud(new NextRequest('http://localhost/api/skills/install-cloud', {
+    method: 'POST', body: JSON.stringify({ name, fileHash: 'v2', url: 'https://example.test/pkg.zip', legacyTargetId }),
+  }));
+  assert.equal((await requestInstall(name, 'v2')).status, 200);
+  fs.renameSync(file, file + '.bak');
+  fs.writeFileSync(note, 'draft');
+  assert.equal((await requestInstall(name, 'v2')).status, 409);
+  assert.equal(fs.readFileSync(note, 'utf8'), 'draft');
+  const { legacyTargetId } = await (await repair()).json();
+  assert.ok(legacyTargetId);
+  fs.writeFileSync(file, 'unfinished');
+  assert.equal((await repair(legacyTargetId)).status, 409);
+  assert.equal((await requestInstall(name, 'v2')).status, 409);
+  const result = await repair((await (await repair()).json()).legacyTargetId);
+  assert.equal(result.status, 200);
+  const { backup } = await result.json();
+  assert.equal(fs.readFileSync(path.join(backup, 'notes.txt'), 'utf8'), 'draft');
+  assert.ok(fs.existsSync(path.join(backup, 'SKILL.md.bak')));
+  fs.renameSync(file, path.join(backup, 'fresh'));
+  edit = true;
+  assert.equal((await requestInstall(name, 'v2')).status, 409);
+  assert.equal(fs.readFileSync(note, 'utf8'), 'during download');
+});
+
+test('relative links survive staging cleanup and broken links cannot replace the package', {
+  skip: process.platform === 'win32',
+}, async t => {
+  assert.equal(process.env.ZERONE_TEST_DATA_DIR_OWNER_PID, String(process.pid));
+  assert.equal(os.homedir(), process.env.HOME);
+  const name = 'linked-expert';
+  saveAgentConfigs([{ id: name, config: { defaultSkills: [name] } }]);
+  const zip = new JSZip();
+  const prefix = 'group/nested/';
+  zip.file(prefix + 'declaration.md', '---\nname: linked-declaration\ndescription: Example\n---\nBody');
+  zip.file(prefix + 'SKILL.md', 'declaration.md', { unixPermissions: 0o120777 });
+  t.mock.method(globalThis, 'fetch', async () => new Response(await zip.generateAsync({ type: 'arraybuffer', platform: 'UNIX' })));
+  assert.equal((await requestInstall(name, 'first')).status, 200);
+  const file = path.join(os.homedir(), '.zerone', 'skills', name, prefix, 'SKILL.md');
+  assert.equal(fs.readlinkSync(file), 'declaration.md');
+  assert.match(await prompt(name), /<name>linked-declaration<\/name>/);
+  zip.file('outside', '../missing', { unixPermissions: 0o120777 });
+  assert.equal((await requestInstall(name, 'second')).status, 422);
+  assert.match(fs.readFileSync(file, 'utf8'), /linked-declaration/);
+});
+
+test('marker-only experts require confirmation, then hashless updates use the manifest once per version', async t => {
+  const name = 'marker-only';
+  const file = localSkill('.zerone', name, name);
+  const marker = path.join(path.dirname(file), '.version');
+  fs.writeFileSync(marker, 'v1');
+  const id = 'marker-unbound';
+  saveAgentConfigs([{ id, config: { defaultSkills: [] } }]);
+  assert.equal(getCloudSkill(name), null);
+  assert.equal((await initialize(new NextRequest('http://localhost'), { params: Promise.resolve({ id }) })).status, 200);
+  assert.equal(getCloudSkill(name)?.type, 'expert');
+  assert.ok(!(await prompt(id)).includes('<name>' + name + '</name>'));
+
+  const zip = await archive(name);
+  const params = { params: Promise.resolve({ name }) };
+  const endpoint = '/api/skills/' + name + '/versions';
+  const versions = ['v2', 'v1'];
+  let downloads = 0;
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const names = [name, ...Array.from({ length: 19 }, (_, i) => 'batch-' + i)];
+  const agents = Array.from({ length: 5 }, (_, i) => ({ name: 'batch-agent-' + i, skills: names }));
+  for (const skill of names.slice(1)) {
+    localSkill('.zerone', skill, skill);
+    upsertCloudSkill(skill, 'hash', 'expert');
+  }
+  for (let i = 0; i < 80; i++) localSkill('.agents', 'regular-' + i, 'regular-' + i);
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { electronAPI: { agents: {
+    fetch: async (url: string) => ({ ok: true, data: { success: true, data: url === '/api/v1/agents'
+      ? { agents } : { name: url.split('/').pop(), fileHash: 'hash' } } }),
+  } } } });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'window', original);
+    else Reflect.deleteProperty(globalThis, 'window');
+  });
+  let scans = 0;
+  t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/version.json')) return Response.json(versions.map(version => ({ version, file_name: version + '.zip' })));
+    if (url.endsWith('.zip')) { downloads++; return new Response(zip); }
+    const request = new NextRequest(new Request('http://localhost' + url, init));
+    if (url === endpoint) return init?.method === 'POST' ? changeVersion(request, params) : getVersions(request, params);
+    if (url === '/api/skills/check-installed') { scans++; return batchInstalled(request); }
+    if (url === '/api/agents/activation-states') return Response.json({ states: Object.fromEntries(agents.map(a => [a.name, true])) });
+    if (url === '/api/agents/persist-configs' || url.endsWith('/initialize-skills')) return Response.json({ success: true });
+    throw new Error(url);
+  });
+  const change = (legacyTargetId?: string) => changeVersion(new NextRequest('http://localhost' + endpoint, {
+    method: 'POST', body: JSON.stringify({ version: 'v2', legacyTargetId }),
+  }), params);
+  assert.equal((await requestInstall(name, 'hash')).status, 409);
+  const challenge = await change();
+  assert.equal(challenge.status, 409);
+  const { legacyTargetId } = await challenge.json();
+  assert.ok(legacyTargetId);
+  const switched = await change(legacyTargetId);
+  assert.equal(switched.status, 200);
+  assert.equal(fs.readFileSync(path.join((await switched.json()).backup, '.version'), 'utf8'), 'v1');
+  assert.ok(!(await prompt(id)).includes('<name>' + name + '</name>'));
+  const remote = await fetchAllAgents();
+  assert.equal(remote?.length, 5);
+  const check = async (pending: boolean) => {
+    const before = scans;
+    assert.deepEqual(Object.values(await checkAgentsNeedingUpdates(remote!)), agents.map(() => pending));
+    assert.equal(scans, before + 1);
+  };
+  let refresh!: () => Promise<void>;
+  const timer = t.mock.method(globalThis, 'setInterval', (fn: () => Promise<void>) => { refresh = fn; return 1; });
+  startAgentUpdater();
+  timer.mock.restore();
+  stopAgentUpdater();
+  await check(false);
+  await refresh();
+  assert.equal(scans, 2);
+  assert.equal(downloads, 1);
+  assert.equal(fs.readFileSync(marker, 'utf8'), 'v2');
+  versions.unshift('v3');
+  await check(true);
+  await refresh();
+  await refresh();
+  assert.equal(downloads, 2);
+  assert.equal(fs.readFileSync(marker, 'utf8'), 'v3');
+  await check(false);
+  fs.renameSync(file, file + '.bak');
+  await check(true);
 });

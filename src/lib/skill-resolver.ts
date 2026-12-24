@@ -1,8 +1,8 @@
 import { readFile } from 'fs/promises';
 import path from 'path';
 import { loadSkillsFromFilesystem, type SkillDefinition, SkillRegistry } from '@zerone-agent/agent-sdk';
-import { getAgentSkills, getAllCloudSkills, reconcileLegacyDisables, separateCloudSkillSetting, type CloudSkillRecord } from '@/lib/db';
-import { isCloudDirectory, locateSkillInstallation, skillTargetId } from './skill-installation';
+import { getAgentSkills, getAllCloudSkills, registerLegacyVersion, reconcileLegacyDisables, separateCloudSkillSetting, type CloudSkillRecord } from '@/lib/db';
+import { isCloudDirectory, readSkillVersion, locateSkillInstallation, skillTargetId } from './skill-installation';
 import { getZeroneSkillsDir } from '@/lib/skill-scanner';
 
 export interface ResolvedSkill {
@@ -84,6 +84,21 @@ export class UserSkillRegistry extends SkillRegistry {
   }
 
   resolveInstallations(cloud: CloudSkillRecord[], includePlaceholders = false) {
+    const seen = new Set(cloud.map(record => record.skillName));
+    let migrated = false;
+    for (const skill of this.declarations) {
+      const installation = locateSkillInstallation(skill.location, true);
+      if (installation?.source !== 'cloud') continue;
+      const name = path.basename(installation.dir);
+      if (seen.has(name)) continue;
+      seen.add(name);
+      if (!readSkillVersion(name)) continue;
+      const id = skillTargetId(installation);
+      if (!id) continue;
+      registerLegacyVersion(name, id);
+      migrated = true;
+    }
+    if (migrated) cloud = getAllCloudSkills();
     const { declarations, localNames, aliases } = this.inspectInstallations(cloud);
     // An editable cloud placeholder needs its own key even before the files
     // return. Later scans can still reconcile newly discovered aliases.

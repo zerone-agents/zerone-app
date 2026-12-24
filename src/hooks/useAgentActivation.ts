@@ -8,6 +8,7 @@ import type {
 } from '@/types';
 import {
   shouldSkipDefaultSkillInstall,
+  loadSkillStatuses,
   fetchSkillMeta,
   installCloudSkill,
   persistActivation,
@@ -76,6 +77,7 @@ export function useAgentActivation(agents: RemoteAgent[]) {
       setActivationMap((prev) => ({ ...prev, [agent.id]: initialState }));
 
       if (skillNames.length > 0) {
+        const inventory = await loadSkillStatuses(skillNames).catch(() => undefined);
         let index = 0;
         const nextSkill = async (): Promise<void> => {
           while (index < skillNames.length) {
@@ -84,7 +86,7 @@ export function useAgentActivation(agents: RemoteAgent[]) {
             updateSkillStatus(agent.id, skillName, 'downloading');
 
             try {
-              if (await shouldSkipDefaultSkillInstall(skillName)) {
+              if (await shouldSkipDefaultSkillInstall(skillName, inventory)) {
                 updateSkillStatus(agent.id, skillName, 'skipped');
                 continue;
               }

@@ -44,8 +44,9 @@ test('activated Agent keeps configuration, chat and retry after cancel, director
   t.mock.method(globalThis, 'fetch', async (url: string) => {
     if (url === '/api/agents/activation-states') return Response.json({ states: { owner: true } });
     if (url.endsWith('/initialize-skills')) return Response.json({});
-    if (url.endsWith('/check-installed?name=removed')) return Response.json({ uninstalled: true });
-    if (url.endsWith('/check-installed?name=bundle')) return Response.json({ installed: true, hash: 'v1' });
+    if (url === '/api/skills/check-installed') return Response.json({ skills: [
+      { name: 'bundle', installed: true, hash: 'v1' }, { name: 'removed', uninstalled: true },
+    ] });
     if (url === '/api/skills/install-cloud') {
       if (outcome === 'cancel') return Response.json({ legacyTargetId: 'old', directory: 'dir', backupRoot: 'backup' }, { status: 409 });
       return Response.json({}, { status: outcome === 'conflict' ? 409 : 502 });
