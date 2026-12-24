@@ -5,7 +5,7 @@ import { formatChatError } from '@/lib/chat-error-display';
 import { notifySessionComplete, notifySessionError } from '@/lib/telegram-bot';
 import type { AgentRuntimeEvent, CompactStreamPayload, MessageContentBlock, TokenUsage } from '@/types';
 import { isTerminalCompactPhase } from '@/types';
-import { getDb } from '@/lib/db';
+import { getDb, StreamGenerationStore } from '@/lib/db';
 import { settleStreamGeneration } from '@/lib/session-store/stream-settlement';
 import { recordCompactFailure } from '@/lib/session-store/events';
 import type { StreamGenerationHandle } from '@/lib/stream-registry';
@@ -274,7 +274,10 @@ async function persistGenerationWithRetry(sessionId: string, state: CollectorSta
     } catch (error) {
       // Invalid/missing SDK proof requires recovery, not an endless local retry.
       if (!(error instanceof Error) || !('code' in error) ||
-          !/^SQLITE_(BUSY|LOCKED|IOERR|FULL)/.test(String(error.code))) throw error;
+          !/^SQLITE_(BUSY|LOCKED|IOERR|FULL)/.test(String(error.code))) {
+        new StreamGenerationStore(db).interruptUncommittedInput(sessionId, generationId);
+        throw error;
+      }
       console.error('[collectStreamResponse] Persistence failed; retry scheduled:', error);
       await new Promise<void>(resolve => {
         const timer = setTimeout(resolve, delay);

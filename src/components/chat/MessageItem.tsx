@@ -10,22 +10,24 @@ import { Button } from "@/components/ui/button";
 import { CaretDown, CaretUp } from "@/components/ui/icon";
 import { useTranslation } from "@/hooks/useTranslation";
 import { FileAttachmentDisplay } from './FileAttachmentDisplay';
-import { SkillCard } from './MessageInputParts';
-import { parseContentBlocks, parseMessageFiles } from './message-parsers';
+import { SkillCard, type RestoreInput } from './MessageInputParts';
+import { parseUserInput } from './message-parsers';
 import { CopyButton, RollbackButton } from './message-actions';
+import type { RollbackHandler } from '@/lib/undo-trigger';
 import { parseDBDate } from '@/lib/utils';
 import { ChatErrorMessage } from './ChatErrorMessage';
 
 interface MessageItemProps {
   message: Message;
   sessionId?: string;
-  onRollback?: (promptToRestore?: string | null) => void;
+  onRollback?: RollbackHandler;
   canRollback?: boolean;
+  onRestoreInput?: RestoreInput;
 }
 
 const COLLAPSE_HEIGHT = 300;
 
-export const MessageItem = memo(function MessageItem({ message, sessionId, onRollback, canRollback }: MessageItemProps) {
+export const MessageItem = memo(function MessageItem({ message, sessionId, onRollback, canRollback, onRestoreInput }: MessageItemProps) {
   const { t } = useTranslation();
   const isUser = message.role === 'user';
   const isError = message.role === 'error';
@@ -34,21 +36,14 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
   const [isOverflowing, setIsOverflowing] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
 
-  const blocks = useMemo(() => parseContentBlocks(message.content), [message.content]);
-
   const userTextBlock = useMemo(() => {
     if (!isUser) return null;
-    const textBlock = blocks.find(b => b.type === 'text');
-    if (!textBlock) return null;
-    const { files, text } = parseMessageFiles(textBlock.content);
-    return { files, text };
-  }, [blocks, isUser]);
-
-  const skillName = useMemo(() => {
-    if (!isUser) return null;
-    const skillBlock = blocks.find(b => b.type === 'skill');
-    return skillBlock && 'name' in skillBlock ? (skillBlock as { type: 'skill'; name: string }).name : null;
-  }, [blocks, isUser]);
+    const source = message._recoveredInput
+      ? (message._recoveredInput.hasAttachments ? 'local' : 'literal')
+      : message.sdk_message_id ? 'sdk' : 'local';
+    return parseUserInput(message.content, source);
+  }, [isUser, message.content, message._recoveredInput, message.sdk_message_id]);
+  const skillName = userTextBlock?.skillName;
 
   const textForCopy = userTextBlock?.text ?? '';
   const timestamp = useMemo(() => {
@@ -127,11 +122,21 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
 
         </MessageContent>
 
+      {isUser && message._recoveredInput && (
+        <div className="flex flex-wrap items-center justify-end gap-x-2 text-xs text-muted-foreground">
+          <span>{t('message.keptLocally')}</span>
+          <Button type="button" variant="link" size="xs" className="h-auto cursor-pointer p-0 text-xs"
+            disabled={!onRestoreInput || !userTextBlock}
+            onClick={() => userTextBlock && onRestoreInput?.(userTextBlock)}>
+            {t('message.restoreToInput')}
+          </Button>
+        </div>
+      )}
       <div className={`flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity duration-200 ${isUser ? 'justify-end' : ''}`}>
         {isUser && timestamp && (
           <span className="p-1.5 text-xs text-muted-foreground">{timestamp}</span>
         )}
-        {isUser && canRollback && sessionId && onRollback && message.sources?.[0] && (
+        {isUser && !message._recoveredInput && canRollback && sessionId && onRollback && message.sources?.[0] && (
           <RollbackButton
             sessionId={sessionId}
             source={message.sources[0]}

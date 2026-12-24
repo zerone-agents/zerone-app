@@ -1,4 +1,5 @@
-import type { CompactPhase, StreamingBlock } from '@/types';
+import { isImageFile, type CompactPhase, type StreamingBlock } from '@/types';
+import { isAttachmentPreamble, parseMessageFiles, readAttachmentMarker } from '@/lib/message-attachments';
 
 export { parseMessageFiles } from '@/lib/message-attachments';
 
@@ -14,6 +15,7 @@ export type ParsedContentBlock =
 interface RawBlock {
   type: string;
   text?: string;
+  source?: { type?: string; media_type?: string; data?: string };
   reasoning?: string;
   id?: string;
   name?: string;
@@ -45,7 +47,50 @@ function toParsedBlock(block: RawBlock): ParsedContentBlock | null {
   return null;
 }
 
-export function parseContentBlocks(content: string): ParsedContentBlock[] {
+const strippedImage = /^\[Image: image\/(?:jpeg|png|webp|gif), (?:\d+B|\d+\.\d[KM]B) \u2014 removed to fit request size limit\]$/;
+
+// SDK 4.2.9 replaces the oldest images with text in-place. Match the
+// whole image(s) + prompt shape, not a placeholder or a marker alone.
+function sdkAttachments(blocks: RawBlock[]) {
+  const prompt = blocks.at(-1);
+  if (prompt?.type !== 'text' || typeof prompt.text !== 'string') return;
+  const index = prompt.text.indexOf('<!--files:');
+  if (index < 0) return;
+  let i = 0;
+  while (i < blocks.length - 1 && blocks[i]?.type === 'text' && strippedImage.test(blocks[i].text ?? '')) i++;
+  if (!blocks.slice(i, -1).every(block => block?.type === 'image' && block.source?.type === 'base64'
+    && typeof block.source.data === 'string' && typeof block.source.media_type === 'string'
+    && block.source.media_type.startsWith('image/'))) return;
+
+  const marker = readAttachmentMarker(prompt.text.slice(index));
+  if (!marker?.files.length || !marker.files.every(file => file && typeof file.id === 'string' && file.id
+    && Number.isSafeInteger(file.size) && file.size >= 0 && typeof file.type === 'string'
+    && typeof file.name === 'string' && file.name && typeof file.filePath === 'string' && file.filePath)) return;
+  const images = marker.files.filter(file => isImageFile(file.type)).length;
+  if (images !== blocks.length - 1) return;
+  // Only image-agent mode omits the path preamble for images.
+  if (index === 0 ? images !== marker.files.length : !isAttachmentPreamble(prompt.text.slice(0, index), marker.files)) return;
+  return { files: marker.files, text: marker.body.replace(/^\n/, '') };
+}
+
+/** History, copy and rollback must agree on the user-visible part of the same turn. */
+export function parseUserInput(content: string, source: 'sdk' | 'local' | 'literal') {
+  let blocks: RawBlock[] | null = null;
+  if (content.startsWith('[')) {
+    try { blocks = parseRawBlocks(content); } catch { /* A path preamble also starts with [. */ }
+  }
+  const skillName = blocks?.find(block => block?.type === 'skill' && typeof block.name === 'string')?.name ?? null;
+  const first = blocks?.find(block => block?.type === 'text');
+  const text = typeof first?.text === 'string' ? first.text : typeof first?.content === 'string' ? first.content : content;
+  if (source === 'local') return { ...parseMessageFiles(text), skillName };
+  if (source === 'sdk') {
+    const attachment = sdkAttachments(blocks ?? [{ type: 'text', text }]);
+    if (attachment) return { ...attachment, skillName };
+  }
+  return { text, files: [], skillName };
+}
+
+export function parseContentBlocks(content: string, options?: { sdkUser: boolean }): ParsedContentBlock[] {
   if (!content.startsWith('[')) {
     return [{ type: 'text', content }];
   }
@@ -53,7 +98,8 @@ export function parseContentBlocks(content: string): ParsedContentBlock[] {
   try {
     const blocks = parseRawBlocks(content);
     if (!blocks) return [{ type: 'text', content }];
-    return blocks.map(toParsedBlock).filter((b): b is ParsedContentBlock => b !== null);
+    const visible = options?.sdkUser && sdkAttachments(blocks) ? blocks.slice(-1) : blocks;
+    return visible.map(toParsedBlock).filter((b): b is ParsedContentBlock => b !== null);
   } catch {
     return [{ type: 'text', content }];
   }

@@ -12,6 +12,7 @@ import { LastConversationConfigProvider } from '../../hooks/useLastConversationC
 import { translate } from '../../i18n';
 import { getSessionCache } from '../../lib/session-cache';
 import { TooltipProvider } from '../../components/ui/tooltip';
+import { Toaster } from '../../components/ui/toast';
 import { SessionListItem } from '../../components/layout/SessionListItem';
 import type { ChatSession } from '../../types';
 
@@ -66,6 +67,7 @@ function App() {
     sessionTitle, setSessionTitle, workingDirectory, setWorkingDirectory,
     workspaceDirectory, setWorkspaceDirectory };
   return <AppRouterProvider router={router}><I18nContext.Provider value={i18n}><LastConversationConfigProvider><PanelContext.Provider value={sessionPanel}><TooltipProvider>
+    <Toaster />
     <div className="flex h-full flex-col">
       <nav className="flex h-10 shrink-0 items-center gap-4">
         {isNewChat && <input data-testid="focus-sentinel" aria-label="Focus sentinel" className="h-6 w-24" />}

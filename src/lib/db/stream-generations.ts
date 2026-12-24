@@ -1,7 +1,14 @@
 import { withSessionWrite } from '../session-store/origins';
+import { recordSessionError } from '../session-store/events';
 import type Database from 'better-sqlite3';
 import { realpathSync } from 'node:fs';
 import type { GenerationDescriptor, PersistedProof, StreamGenerationInventory, StreamReconciledAck } from '../live-stream/protocol';
+
+export interface ChatInput {
+  clientMessageId: string;
+  content: string;
+  hasAttachments?: boolean;
+}
 
 interface GenerationRow {
   session_id: string;
@@ -13,6 +20,7 @@ interface GenerationRow {
   committed_through_seq: number | null;
   reconciled_at: number | null;
   interrupted_at: number | null;
+  recovered_input_id?: string | null;
 }
 
 function identifier(value: string): void {
@@ -131,7 +139,7 @@ export class StreamGenerationStore {
     });
   }
 
-  registerStreamGeneration(sessionId: string, generationId: string, startedAt: number): void {
+  registerStreamGeneration(sessionId: string, generationId: string, startedAt: number, input?: ChatInput): void {
     identifier(sessionId); identifier(generationId); sequence(startedAt);
     this.mutate(sessionId, () => {
       const existing = this.row(sessionId, generationId);
@@ -142,6 +150,16 @@ export class StreamGenerationStore {
       this.db.prepare('INSERT OR IGNORE INTO stream_session_revisions(session_id, revision) VALUES (?, 0)').run(sessionId);
       this.db.prepare("INSERT INTO stream_generations(session_id, generation_id, state, started_at) VALUES (?, ?, 'running', ?)")
         .run(sessionId, generationId, startedAt);
+      if (input) {
+        // Keep the input and its send boundary atomically, before the SDK starts.
+        this.db.prepare(`INSERT INTO session_input_recovery
+          (app_session_id, generation_id, client_message_id, content, has_attachments, anchor_record_id)
+          VALUES (?, ?, ?, ?, ?, (SELECT b.record_id FROM chat_sessions c
+            JOIN sdk_sessions s ON s.session_id=c.sdk_session_id
+            JOIN sdk_branch_effective b ON b.session_id=s.session_id AND b.branch_id=s.current_branch_id
+            WHERE c.id=? ORDER BY b.ordinal DESC LIMIT 1))`)
+          .run(sessionId, generationId, input.clientMessageId, input.content, Number(!!input.hasAttachments), sessionId);
+      }
       this.db.prepare('UPDATE stream_session_revisions SET active_generation_id = ? WHERE session_id = ?').run(generationId, sessionId);
       this.recordActivity(sessionId, startedAt);
       this.advance(sessionId);
@@ -192,6 +210,26 @@ export class StreamGenerationStore {
     });
   }
 
+  /** The stream factory threw before POST could accept the input. */
+  discardRejectedInput(sessionId: string, generationId: string): void {
+    withSessionWrite(this.db, () => {
+      this.db.prepare('DELETE FROM session_input_recovery WHERE app_session_id=? AND generation_id=?')
+        .run(sessionId, generationId);
+    });
+  }
+
+  /** A failed handoff is not a persistence proof. Only close this collector's own turn. */
+  interruptUncommittedInput(sessionId: string, generationId: string): void {
+    this.mutate(sessionId, () => {
+      const result = this.db.prepare(`UPDATE stream_generations SET interrupted_at=?
+        WHERE session_id=? AND generation_id=? AND commit_token IS NULL AND interrupted_at IS NULL
+          AND (EXISTS (SELECT 1 FROM session_input_recovery WHERE app_session_id=? AND generation_id=?)
+            OR EXISTS (SELECT 1 FROM session_input_receipts WHERE app_session_id=? AND generation_id=?))`)
+        .run(Date.now(), sessionId, generationId, sessionId, generationId, sessionId, generationId);
+      if (result.changes) this.advance(sessionId);
+    });
+  }
+
   /** Mark every generation whose live producer vanished before durable commit. */
   commitGenerationReferences(proof: PersistedProof, finalize: (db: Database.Database) => void): void {
     identifier(proof.commitToken); sequence(proof.committedThroughSeq);
@@ -221,10 +259,21 @@ export class StreamGenerationStore {
     let changed = 0;
     for (const { session_id: sessionId } of sessions) {
       changed += this.mutate(sessionId, () => {
-        const result = this.db.prepare("UPDATE stream_generations SET interrupted_at = ? WHERE session_id = ? AND interrupted_at IS NULL AND commit_token IS NULL AND state IN ('running', 'terminal-awaiting-persist')" + filter)
-          .run(interruptedAt, sessionId, ...params);
-        if (result.changes) this.advance(sessionId);
-        return result.changes;
+        const interrupted = this.db.prepare(`UPDATE stream_generations SET interrupted_at = ?
+          WHERE session_id = ? AND interrupted_at IS NULL AND commit_token IS NULL
+            AND state IN ('running', 'terminal-awaiting-persist')${filter}
+          RETURNING generation_id`).pluck().all(interruptedAt, sessionId, ...params) as string[];
+        // A checkpointed input is recovered through history, not a restart signal.
+        // Record the missing failure before publishing inventory; the generation's
+        // stable error ID preserves a more specific error written by the collector.
+        const receipt = this.db.prepare('SELECT 1 FROM session_input_receipts WHERE app_session_id=? AND generation_id=?');
+        for (const generationId of interrupted) {
+          if (receipt.get(sessionId, generationId)) {
+            recordSessionError(this.db, sessionId, generationId, JSON.stringify({ errorCode: 'chat.error.responseInterrupted' }));
+          }
+        }
+        if (interrupted.length) this.advance(sessionId);
+        return interrupted.length;
       });
     }
     return changed;
@@ -267,12 +316,16 @@ export class StreamGenerationStore {
     return this.db.transaction((): StreamGenerationInventory => {
       const version = this.db.prepare('SELECT revision, active_generation_id FROM stream_session_revisions WHERE session_id = ?')
         .get(sessionId) as { revision: number; active_generation_id: string | null } | undefined;
-      const rows = this.db.prepare("SELECT * FROM stream_generations WHERE session_id = ? AND state != 'reconciled' ORDER BY started_at, generation_id")
+      const rows = this.db.prepare(`SELECT g.*, coalesce(i.client_message_id, r.client_message_id) AS recovered_input_id FROM stream_generations g
+        LEFT JOIN session_input_recovery i ON g.interrupted_at IS NOT NULL AND i.app_session_id=g.session_id AND i.generation_id=g.generation_id
+        LEFT JOIN session_input_receipts r ON g.interrupted_at IS NOT NULL AND r.app_session_id=g.session_id AND r.generation_id=g.generation_id
+        WHERE g.session_id = ? AND g.state != 'reconciled' ORDER BY g.started_at, g.generation_id`)
         .all(sessionId) as GenerationRow[];
       const descriptor = (row: GenerationRow): GenerationDescriptor => ({
         generationId: row.generation_id, state: row.interrupted_at === null ? row.state as GenerationDescriptor['state'] : 'interrupted',
         startedAt: row.started_at, headSeq: row.terminal_seq,
         ...(row.interrupted_at === null ? {} : { interruptedAt: row.interrupted_at }),
+        ...(row.recovered_input_id ? { recoveredInputId: row.recovered_input_id } : {}),
         persistedProof: row.commit_token !== null && row.committed_through_seq !== null
           ? { committedThroughSeq: row.committed_through_seq, commitToken: row.commit_token } : null,
       });

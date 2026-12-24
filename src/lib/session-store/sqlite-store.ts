@@ -138,6 +138,26 @@ function createStore(db:Database.Database,options:SQLiteStoreOptions,forkAttempt
         if(p.kind==='save-todos') db.prepare('UPDATE sdk_sessions SET todos_json=?,todos_updated_at=?,updated_at=? WHERE session_id=?').run(JSON.stringify(p.payload.todos),now,now,sid);
         else if(p.kind!=='register'){
           applyChangeSetSQL(db,sid,p.payload,now);
+          // The transcript may commit even if a later operation or the final
+          // handoff fails. Retire the local copy in this same transaction.
+          const accepted = sid === ownership.rootSessionId && 'newRecords' in p.payload &&
+            p.payload.newRecords.find(({ kind, message }) => kind !== 'summary' && message.role === 'user' &&
+              !(Array.isArray(message.content) && message.content.length && message.content.every(b => b.type === 'tool_result')));
+          if (accepted) {
+            const send = db.prepare(`SELECT i.app_session_id, i.generation_id, i.client_message_id FROM sdk_operation_journal j
+              JOIN session_input_recovery i USING (app_session_id, generation_id)
+              WHERE j.session_id=? AND j.operation_id=?`).get(sid, p.operationId) as
+              { app_session_id: string; generation_id: string; client_message_id: string } | undefined;
+            if (send) {
+              // SDK 4.2.9 checkpoints input before model execution. Keep its identity
+              // even when the reply never commits, without retaining another body.
+              db.prepare(`INSERT INTO session_input_receipts
+                (app_session_id, generation_id, client_message_id, record_id, message_id) VALUES (?, ?, ?, ?, ?)`)
+                .run(send.app_session_id, send.generation_id, send.client_message_id, accepted.recordId, accepted.message.id);
+              db.prepare('DELETE FROM session_input_recovery WHERE app_session_id=? AND generation_id=?')
+                .run(send.app_session_id, send.generation_id);
+            }
+          }
           receipt.revision=readSessionRow(db,sid)!.transcript_revision!;
         }
       }

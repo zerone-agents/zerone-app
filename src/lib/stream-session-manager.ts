@@ -14,6 +14,7 @@ import {
   subscribeLiveSession,
 } from './live-stream/browser-runtime';
 import {
+  discardSessionStream,
   getSessionSnapshot,
   getSessionSequence,
   getSessionStreamSummaries,
@@ -278,6 +279,7 @@ async function startBackendStream(stream: ActiveStream, params: StartStreamParam
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         session_id: params.sessionId,
+        clientMessageId: params.clientMessageId,
         content: effectiveContent,
         mode: params.mode,
         model: params.model,
@@ -461,6 +463,21 @@ export async function respondToPermission(
     if (stream) stream.snapshot = resolved;
     setSessionSnapshot(sessionId, getSessionSequence(sessionId), resolved, !isLiveSessionSnapshot(sessionId, resolved));
   }, 1000);
+}
+
+/** A delayed rollback response must not tear down a newer send. */
+export function clearStreamAfterRollback(sessionId: string): boolean {
+  const stream = getStreamsMap().get(sessionId);
+  if (isStreamActive(sessionId) || stream?.snapshot.phase === 'active' || stream?.snapshot.phase === 'reconnecting') return false;
+  resetLiveSession(sessionId);
+  if (stream) {
+    cleanupTimers(stream);
+    getStreamsMap().delete(sessionId);
+    websocketSubscriptions.get(sessionId)?.();
+    websocketSubscriptions.delete(sessionId);
+  }
+  discardSessionStream(sessionId);
+  return true;
 }
 
 export function clearSnapshot(sessionId: string): void {

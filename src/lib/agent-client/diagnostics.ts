@@ -9,6 +9,13 @@ function readPromptDate(prompt: string | undefined): string | null {
   if (tags.length !== 2 || tags[0][0] !== '<environment>' || tags[1][0] !== '</environment>') return null;
   const fields = prompt.slice(tags[0].index, tags[1].index).match(/^Today's date:.*$/gm);
   if (fields?.length !== 1) return null;
+  // SDK 4.2.9 reports a local calendar date with a zone and UTC offset.
+  // Validate the day without converting it to the host's timezone.
+  const iso = fields[0].match(/^Today's date: (\d{4}-\d{2}-\d{2}) \((?:local time|[A-Za-z0-9_+./:-]+), UTC[+-](?:[01]\d|2[0-3]):[0-5]\d\)$/)?.[1];
+  if (iso) {
+    const day = new Date(iso);
+    return Number.isFinite(day.getTime()) && day.toISOString().slice(0, 10) === iso ? iso : null;
+  }
   const value = fields[0].match(/^Today's date: ([A-Za-z]{3} [A-Za-z]{3} \d{2} \d{4})$/)?.[1];
   if (!value) return null;
   const date = new Date(value);
@@ -24,7 +31,7 @@ export function logPromptDate(sessionId: string, generationId: string | undefine
       sessionId,
       generationId,
       sdkVersion: process.env.AGENT_SDK_VERSION || 'unknown',
-      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'local time',
       localDate,
       promptDate,
       status: !promptDate ? 'unknown' : promptDate === localDate ? 'match' : 'mismatch',

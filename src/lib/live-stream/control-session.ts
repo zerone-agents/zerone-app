@@ -60,6 +60,8 @@ export class StreamControlSession {
     for (const generation of generations) {
       if (this.disposed) return;
       if (generation.state === 'interrupted') {
+        // Recovery is already represented in history. Do not synthesize a second error.
+        if (generation.recoveredInputId) continue;
         const eventId = createHash('sha256').update(JSON.stringify([inventory.sessionId, generation.generationId, 'server-restart'])).digest('hex');
         this.send({ type: 'stream.signal', sessionId: inventory.sessionId, generationId: generation.generationId,
           eventId, eventSeq: generation.headSeq ?? 0, kind: 'failed', action: 'terminal', reason: 'server-restart',

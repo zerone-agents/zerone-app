@@ -2,12 +2,13 @@ import type Database from 'better-sqlite3';
 import { createHash } from 'node:crypto';
 import type { MessageRecord } from '@zerone-agent/agent-sdk/store';
 import type { Message } from '@/types';
-import { orderHistoryForDisplay, projectHistory } from './history';
+import { foldEffectiveHistory, orderHistoryForDisplay, projectHistory } from './history';
 import { indexHistoryPage } from './history-page-index';
 import { prepareAppSessionAccess } from './first-access';
 import { assertSessionStoreReady } from './cutover';
 import { readAnnotation, type MessageAnnotation } from './annotations';
-import { readSessionEvents, readSessionEventEntries } from './events';
+import { readSessionEventEntries } from './events';
+import { attachInputReceipts, historyEventOrder, readRecoveredInputs } from './input-recovery';
 import { StreamGenerationStore } from '../db/stream-generations';
 import { requireRecord } from './reads';
 import type { MessageIdentity } from './types';
@@ -61,14 +62,16 @@ export function projectRecordSnapshot(appId:string,sid:string,bid:string,records
   });
 }
 
-export async function readAppHistory(db:Database.Database,appId:string,options:{limit?:number;cursor?:string;around?:string}={}) {
+type HistoryOptions = { limit?: number; cursor?: string; around?: string; includeRecoveredInputs?: boolean };
+
+export async function readAppHistory(db:Database.Database,appId:string,options:HistoryOptions={}) {
   assertSessionStoreReady(db);
   await prepareAppSessionAccess(db, appId);
   return readAppHistorySnapshot(db, appId, options);
 }
 
 /** Synchronous read seam: callers must complete session admission first. */
-export function readAppHistorySnapshot(db:Database.Database,appId:string,options:{limit?:number;cursor?:string;around?:string}={}) {
+export function readAppHistorySnapshot(db:Database.Database,appId:string,options:HistoryOptions={}) {
   // One read transaction binds revision, grouping, annotations and bodies to
   // the same SQLite snapshot, including writes from another app process.
   return db.transaction(()=>{
@@ -76,14 +79,20 @@ export function readAppHistorySnapshot(db:Database.Database,appId:string,options
       LEFT JOIN sdk_sessions s ON s.session_id=c.sdk_session_id AND s.app_scope_id=c.id AND s.deleted_at IS NULL
       WHERE c.id=?`).get(appId) as {session_id:string|null;current_branch_id:string|null;transcript_revision:number|null}|undefined;
     const sid=state?.session_id,bid=state?.current_branch_id;
-    if(!sid||!bid) return {messages:readSessionEvents(db,appId),hasMore:false};
-    const revision=state.transcript_revision;
-    const {groups,timestamps,inlineSummaryIds,branchRecords}=indexHistoryPage(db,sid,bid);
+    const revision=state?.transcript_revision;
+    const {groups,timestamps,inlineSummaryIds,branchRecords}=sid && bid ? indexHistoryPage(db,sid,bid)
+      : { groups: [], timestamps: new Map<string,string>(), inlineSummaryIds: new Set<string>(), branchRecords: new Map() };
     type Entry={group:(typeof groups)[number];created_at:string}|{event:Message;created_at:string};
-    const events=groupRuntimeEvents(db,appId,sid,groups,timestamps,readSessionEventEntries(db,appId),branchRecords);
+    const {inputs, discarded, ordinal} = readRecoveredInputs(db, appId, branchRecords, options.includeRecoveredInputs);
+    const runtimeEvents = readSessionEventEntries(db,appId).filter(event => !discarded.has(event.generationId));
+    const events=groupRuntimeEvents(db,appId,sid ?? '',groups,timestamps,runtimeEvents,branchRecords);
     const entries:Entry[]=groups.map(group=>({group,created_at:[timestamps.get(group.sources[0].recordId)!,...(events.inline.get(group)??[]).map(event=>event.created_at)].sort()[0]}));
-    for(const event of events.standalone) {
-      const index=entries.findIndex(entry=>entry.created_at>event.created_at);
+    const {messages: standalone, after} = historyEventOrder(inputs, runtimeEvents, events.standalone);
+    for(const event of standalone) {
+      const boundary = after.get(event);
+      const index=entries.findIndex(entry=>entry.created_at>event.created_at ||
+        (boundary !== undefined && entry.created_at===event.created_at && 'group' in entry &&
+          ordinal.get(entry.group.sources[0].messageId)! > boundary));
       entries.splice(index<0?entries.length:index,0,{event,created_at:event.created_at});
     }
     // Hidden annotations and runtime events change page positions without a
@@ -109,6 +118,7 @@ export function readAppHistorySnapshot(db:Database.Database,appId:string,options
     }
     const messages=entries.slice(start,end).flatMap(entry=>{
       if('event' in entry)return [entry.event];
+      if(!sid||!bid)throw new Error('Missing session for SDK history group');
       const records=entry.group.sources.map(source=>({...requireRecord(db,sid,source.recordId),createdAt:timestamps.get(source.recordId)!}));
       const messages=projectAppRecords(db,appId,sid,bid,records,inlineSummaryIds);
       const failures=events.inline.get(entry.group)??[];
@@ -116,6 +126,7 @@ export function readAppHistorySnapshot(db:Database.Database,appId:string,options
       const parts=records.map(record=>({created_at:record.createdAt,blocks:recordBlocks(record)}));
       return messages.map(message=>interleaveRuntimeEvents(message,parts,failures));
     });
+    if(options.includeRecoveredInputs) attachInputReceipts(db,appId,messages);
     return {messages,hasMore:start>0,nextCursor:start?Buffer.from(JSON.stringify({sid,bid,revision,inventory,end:start})).toString('base64url'):undefined};
   })();
 }
@@ -131,7 +142,15 @@ export function readGenerationMessages(db:Database.Database,appId:string,generat
     const messages:Message[]=[];
     // A generation can switch branch during rollback; never group across branches.
     let group:typeof rows=[];
-    const flush=()=>{if(group.length) messages.push(...projectAppRecords(db,appId,sid,group[0].branch_id,orderHistoryForDisplay(group.map(row=>requireRecord(db,sid,row.record_id)))));group=[];};
+    const flush=()=>{
+      if(!group.length) return;
+      const records=group.map(row=>requireRecord(db,sid,row.record_id));
+      // A revision (e.g. image stripping) can follow the early user checkpoint.
+      // Fold only these certified versions, never pull a later generation into this proof.
+      const effective=foldEffectiveHistory(records, records.map(record=>record.recordId));
+      messages.push(...projectAppRecords(db,appId,sid,group[0].branch_id,effective));
+      group=[];
+    };
     for(const row of rows){if(group.length&&group[0].branch_id!==row.branch_id) flush();group.push(row);}flush();
     const timestamps=new Map(rows.map(row=>{
       const record=orderHistoryForDisplay([requireRecord(db,sid,row.record_id)])[0];
@@ -149,6 +168,7 @@ export function readGenerationMessages(db:Database.Database,appId:string,generat
       const index=projected.findIndex(message=>message.created_at>event.created_at);
       projected.splice(index<0?projected.length:index,0,event);
     }
+    attachInputReceipts(db,appId,projected);
     return {status:200,body:{messages:projected,hasMore:false,proof:persisted.proof}};
   })();
 }

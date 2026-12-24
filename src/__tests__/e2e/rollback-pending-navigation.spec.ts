@@ -55,7 +55,7 @@ async function setup(page: Page, options: { delayStart: boolean; failStart?: boo
   const exact = [message('new-user', 'user', '你好'), message('new-answer', 'assistant', 'New answer')];
   await page.route('**/api/**', async route => {
     const parsed = new URL(route.request().url());
-    if (parsed.pathname === '/api/chat/sessions/A/rollback') {
+    if (parsed.pathname === '/api/chat/rollback') {
       rolledBack = true; await route.fulfill({ json: { success: true } }); return;
     }
     if (parsed.pathname === '/api/chat') {

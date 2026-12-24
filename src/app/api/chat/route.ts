@@ -38,7 +38,10 @@ export async function POST(request: NextRequest) {
     };
     notifySessionStart(telegramNotifyOpts).catch(() => { });
 
-    const { fileMeta, promptContent } = processFileAttachments(content, displayOverride, files, session);
+    const { fileMeta, promptContent, savedContent } = processFileAttachments(content, displayOverride, files, session);
+    const { clientMessageId } = body;
+    const input = !autoTrigger && typeof clientMessageId === 'string' && /^temp-[a-f0-9-]{36}$/.test(clientMessageId)
+      ? { clientMessageId, content: savedContent, hasAttachments: !!fileMeta?.length } : undefined;
 
     const effectiveModel = model || session.model || getSetting('default_model') || undefined;
     if (effectiveModel && effectiveModel !== session.model) {
@@ -110,7 +113,7 @@ export async function POST(request: NextRequest) {
         agentId: session.agent_id || undefined,
         ...createRuntimeCallbacks(sessionId),
       }),
-      { sdkSessionId: session.sdk_session_id || '', lifecycle: new StreamGenerationStore(getDb()) },
+      { sdkSessionId: session.sdk_session_id || '', lifecycle: new StreamGenerationStore(getDb()), input },
     );
 
     // DB collector consumes independently — agent keeps running even if the

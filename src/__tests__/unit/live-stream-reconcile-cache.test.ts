@@ -16,6 +16,22 @@ describe('generation cache reconciliation', () => {
   beforeEach(() => clearAllSessionCache());
   afterEach(() => { globalThis.fetch = originalFetch; clearAllSessionCache(); });
 
+  it('replaces only the interrupted send, keeping its position across navigation and a same-text retry', () => {
+    addPendingUserMessage(message('temp-first', 'same', 'user'));
+    addPendingUserMessage(message('temp-retry', 'same', 'user'));
+    const recovery = { ...message('recovery:g', 'same', 'user'), _recoveredInput: { clientMessageId: 'temp-first' } };
+    const error = message('e', 'interrupted', 'error');
+    const initial = mergeSessionHistory('s', [], [recovery, error], { matchCachedUserEchoes: false });
+    assert.deepEqual(initial.acknowledgedPendingIds, ['temp-first']);
+    assert.deepEqual(initial.messages.map(m => m.id), ['recovery:g', 'e', 'temp-retry']);
+    const next = mergeLiveMessages(initial.messages, [recovery, error]);
+    assert.deepEqual(next, initial.messages);
+    const saved = [message('u', 'same', 'user'), message('a', 'done')];
+    const complete = mergeSessionHistory('s', next, [recovery, error, ...saved]);
+    assert.deepEqual(complete.messages, [recovery, error, ...saved]);
+    assert.deepEqual(complete.acknowledgedPendingIds, ['temp-first', 'temp-retry']);
+  });
+
   it('merges durable messages idempotently and preserves the next generation optimistic user message', () => {
     const old = [message('temp-1', 'first question', 'user'), message('temp-2', 'next question', 'user')];
     const persisted = [message('u', 'first question', 'user', 1), message('a', 'answer', 'assistant', 2)];
@@ -202,6 +218,22 @@ describe('generation cache reconciliation', () => {
     const plain = message('temp-plain', JSON.stringify([textBlock]), 'user');
     assert.deepEqual(mergeLiveMessages([plain], [durable]), [durable, plain]);
     assert.deepEqual(mergeLiveMessages([literal], [message('literal-blocks', literal.content, 'user', 1)]).map(item => item.id), ['literal-blocks']);
+  });
+
+  it('prefers current SDK input over a late proof for its original checkpoint and preserves a same-text retry', async () => {
+    const revision = (recordId: string, content: string): Message => ({
+      ...message(recordId, content, 'user'), _clientMessageId: 'temp-first',
+      sources: [{ sessionId: 'sdk', branchId: 'main', messageId: 'input', recordId }],
+    });
+    const original = revision('original', 'old');
+    const latest = revision('latest', 'same');
+    setSessionCache('s', { ...base, messages: [original] });
+    addPendingUserMessage(message('temp-next', 'same', 'user'));
+    globalThis.fetch = async input => Response.json(String(input).includes('generationId=')
+      ? { proof, messages: [original] } : { messages: [latest], hasMore: false });
+    await reconcileGenerationCache(proof, new AbortController().signal);
+    assert.deepEqual(getSessionCache('s')?.messages.map(m => m.id), ['latest', 'temp-next']);
+    assert.deepEqual(getPendingUserMessages('s').map(m => m.id), ['temp-next']);
   });
 
   it('validates exact proof before changing cache and rereads concurrent cache updates after fetch', async () => {
