@@ -1,5 +1,7 @@
-import type { QueuedMessage } from '@/types';
+import type { EditableDraft, QueuedMessage } from '@/types';
 
+const edits = new Map<string, EditableDraft>();
+const sending = new Set<string>();
 const queues = new Map<string, QueuedMessage[]>();
 const listeners = new Map<string, Set<() => void>>();
 const snapshotCache = new Map<string, QueuedMessage[]>();
@@ -41,14 +43,43 @@ export function peekMessage(sessionId: string): QueuedMessage | null {
   return queue[0];
 }
 
-export function removeMessage(sessionId: string, id: string): void {
+// Editing and dispatch compete for the same item. A drain that is still
+// waiting for idle will re-read the queue, but a started send cannot be edited.
+export function setQueueSending(id: string, active: boolean) {
+  if (active) sending.add(id);
+  else sending.delete(id);
+}
+
+export function getQueueEdit(sessionId: string) {
+  return edits.get(sessionId);
+}
+
+export function beginQueueEdit(sessionId: string, id: string) {
+  if (edits.has(sessionId) || sending.has(id)) return;
+  const item = queues.get(sessionId)?.find(message => message.id === id);
+  if (!item) return;
+  const draft: EditableDraft = {
+    sessionId, content: item.content, files: item.files, skillName: item.skillName,
+    consume() {
+      if (edits.get(sessionId) !== draft) return;
+      edits.delete(sessionId);
+      notify(sessionId);
+    },
+  };
+  edits.set(sessionId, draft);
+  removeMessage(sessionId, id);
+  return item;
+}
+
+export function removeMessage(sessionId: string, id: string): QueuedMessage | undefined {
   const queue = queues.get(sessionId);
   if (!queue) return;
   const idx = queue.findIndex((m) => m.id === id);
   if (idx === -1) return;
-  queue.splice(idx, 1);
+  const [removed] = queue.splice(idx, 1);
   if (queue.length === 0) queues.delete(sessionId);
   notify(sessionId);
+  return removed;
 }
 
 /**
@@ -76,7 +107,8 @@ export function steerMessage(sessionId: string, id: string): boolean {
 }
 
 export function clearQueue(sessionId: string): void {
-  if (queues.has(sessionId)) {
+  const hadEdit = edits.delete(sessionId);
+  if (hadEdit || queues.has(sessionId)) {
     queues.delete(sessionId);
     notify(sessionId);
   }

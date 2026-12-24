@@ -1179,7 +1179,7 @@ export interface EditableDraft {
   content: string;
   files?: FileAttachment[];
   skillName?: string;
-  accept: () => void;
+  consume: () => void;
 }
 
 export interface QueuedMessage {

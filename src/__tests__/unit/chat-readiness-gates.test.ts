@@ -384,7 +384,7 @@ test('a delayed attachment cannot replace a new skill, text or file', async t =>
   read.mock.mockImplementationOnce(() => response.promise);
   const sessionId = 'delayed';
   let accepted = 0;
-  const draft = { sessionId, content: 'old question', skillName: 'summary', accept: () => { accepted++; },
+  const draft = { sessionId, content: 'old question', skillName: 'summary', consume: () => { accepted++; },
     files: [{ id: 'old', name: 'old.txt', size: 3, type: 'text/plain', data: '', filePath: '/work/old.txt' }] };
   let attachments!: ReturnType<typeof usePromptInputAttachments>;
   let edit!: (input: { text: string; skill: string }) => void;

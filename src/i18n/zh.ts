@@ -251,6 +251,7 @@ const zh: Record<TranslationKey, string> = {
   // ── Message Queue ───────────────────────────────────────────
   'chat.queue.waiting': '排队中',
   'chat.queue.cancel': '取消',
+  'chat.queue.editPending': '请先恢复或丢弃待处理的草稿，再编辑其他消息。',
   'chat.queue.edit': '编辑',
   'chat.queue.steer': '插入',
   'chat.queue.steering': '待插入',

@@ -1,5 +1,5 @@
 import { isStreamActive, recoverStaleStream } from '@/lib/stream-session-manager';
-import { peekMessage, dequeueMessage } from '@/lib/message-queue';
+import { peekMessage, removeMessage, setQueueSending } from '@/lib/message-queue';
 import { subscribeSessionLifecycle } from '@/lib/session-stream-store';
 import type { SendMessageFn as Send } from '@/types';
 
@@ -83,6 +83,7 @@ async function drainSession(sessionId: string): Promise<void> {
   if (!next || !sendFns.has(sessionId)) return;
 
   drainingSessions.add(sessionId);
+  let sendingId: string | undefined;
   try {
     if (!await waitForBackendIdle(sessionId)) return;
     if (isStreamActive(sessionId)) recoverStaleStream(sessionId);
@@ -93,6 +94,8 @@ async function drainSession(sessionId: string): Promise<void> {
     // queue notification because this session is already marked as draining.
     if (!current || !fn || (current.skillName && !current.skillSourceId)) return;
 
+    sendingId = current.id;
+    setQueueSending(sendingId, true);
     const started = await fn(
       current.content,
       current.files,
@@ -104,12 +107,11 @@ async function drainSession(sessionId: string): Promise<void> {
         ? { skillName: current.skillName, skillSourceId: current.skillSourceId }
         : undefined,
     );
-    if (started && peekMessage(sessionId)?.id === current.id) {
-      dequeueMessage(sessionId);
-    }
+    if (started) removeMessage(sessionId, current.id);
   } catch (error) {
     console.error('[queue-drainer] drain failed:', error);
   } finally {
+    if (sendingId) setQueueSending(sendingId, false);
     drainingSessions.delete(sessionId);
   }
 }

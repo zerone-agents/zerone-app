@@ -53,7 +53,7 @@ export function useAutoSendMessage({ sessionId, enabled = true, initialMessagesL
       if (pending && sessionStorage.getItem(key) === stored) sessionStorage.removeItem(key);
       setDraft(current => current?.sessionId === sessionId ? undefined : current);
     };
-    const recover = () => setDraft({ sessionId, content, files, skillName: pending?.skillName, accept: consume });
+    const recover = () => setDraft({ sessionId, content, files, skillName: pending?.skillName, consume });
 
     const active = pendingSends.get(key);
     if (active && pending) {

@@ -2,6 +2,8 @@
 
 import { useSyncExternalStore, useCallback } from 'react';
 import {
+  beginQueueEdit,
+  getQueueEdit,
   enqueueMessage,
   removeMessage,
   steerMessage,
@@ -12,16 +14,12 @@ import {
 import type { QueuedMessage } from '@/types';
 
 export function useMessageQueue(sessionId: string | null) {
-  const queue = useSyncExternalStore(
-    useCallback(
-      (onChange) => {
-        if (!sessionId) return () => {};
-        return subscribeQueue(sessionId, onChange);
-      },
-      [sessionId],
-    ),
-    useCallback(() => (sessionId ? getQueue(sessionId) : []), [sessionId]),
-  );
+  const subscribe = useCallback((onChange: () => void) => {
+    if (!sessionId) return () => {};
+    return subscribeQueue(sessionId, onChange);
+  }, [sessionId]);
+  const queue = useSyncExternalStore(subscribe, () => getQueue(sessionId ?? ''));
+  const editing = useSyncExternalStore(subscribe, () => sessionId ? getQueueEdit(sessionId) : undefined);
 
   const enqueue = useCallback(
     (payload: Omit<QueuedMessage, 'id' | 'sessionId' | 'createdAt'>) => {
@@ -31,12 +29,11 @@ export function useMessageQueue(sessionId: string | null) {
     [sessionId],
   );
 
-  const cancelMessage = useCallback(
-    (id: string) => {
+  const withdraw = useCallback(
+    (id: string, take: typeof removeMessage) => {
       if (!sessionId) return;
-      const wasSteered = getQueue(sessionId).find((message) => message.id === id)?.steerOrder !== undefined;
-      removeMessage(sessionId, id);
-      if (wasSteered) {
+      const message = take(sessionId, id);
+      if (message?.steerOrder !== undefined) {
         void fetch('/api/chat/steer', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -46,6 +43,9 @@ export function useMessageQueue(sessionId: string | null) {
     },
     [sessionId],
   );
+
+  const cancelMessage = useCallback((id: string) => withdraw(id, removeMessage), [withdraw]);
+  const editMessage = useCallback((id: string) => withdraw(id, beginQueueEdit), [withdraw]);
 
   const steerQueuedMessage = useCallback(
     (id: string) => {
@@ -66,5 +66,5 @@ export function useMessageQueue(sessionId: string | null) {
     clearQueue(sessionId);
   }, [sessionId]);
 
-  return { queue, enqueue, cancelMessage, steerQueuedMessage, clearAll };
+  return { queue, editing, editMessage, enqueue, cancelMessage, steerQueuedMessage, clearAll };
 }

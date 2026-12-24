@@ -10,7 +10,7 @@ interface MessageQueueProps {
   queue: QueuedMessage[];
   onCancel: (id: string) => void;
   onSteer: (id: string) => void;
-  onEdit: (message: QueuedMessage) => void;
+  onEdit?: (id: string) => void;
   inline?: boolean;
 }
 
@@ -69,7 +69,9 @@ export function MessageQueue({ queue, onCancel, onSteer, onEdit, inline }: Messa
                 type="button"
                 variant="ghost"
                 size="icon-xs"
-                onClick={() => onEdit(msg)}
+                disabled={!onEdit}
+                title={!onEdit ? t('chat.queue.editPending') : undefined}
+                onClick={() => onEdit?.(msg.id)}
                 className="shrink-0 text-muted-foreground hover:bg-muted hover:text-foreground"
                 aria-label={t('chat.queue.edit')}
               >

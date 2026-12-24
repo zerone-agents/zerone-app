@@ -1,13 +1,24 @@
+import path from 'node:path';
 import {
   getDb, getCloudSkill, removeAgentSkill, separateCloudSkillSetting, setAgentSkillEnabled,
 } from './db';
+import { getZeroneSkillsDir } from './skill-scanner';
+import { readSkillVersion, skillTargetId } from './skill-installation';
 import { discoverSkills } from './skill-resolver';
 
 // Run inside the same transaction as a local toggle, reset or uninstall.
 // Copy ambiguous disables before touching the local row. Never copy a grant.
 export function protectLegacyPreferences(inventory: Awaited<ReturnType<typeof discoverSkills>>, keys: Set<string>) {
   const db = getDb();
-  for (const [pkg, { targetId, names }] of inventory.pendingInstalls) {
+  // The SDK may have skipped an unreadable declaration. Probe only the
+  // affected bare names inside the transaction, without claiming the folder.
+  const pending = new Map(inventory.pendingInstalls);
+  for (const key of keys) {
+    if (pending.has(key) || getCloudSkill(key) || !readSkillVersion(key)) continue;
+    const targetId = skillTargetId({ dir: path.join(getZeroneSkillsDir(), key), source: 'cloud' });
+    if (targetId) pending.set(key, { targetId, names: new Set([key]) });
+  }
+  for (const [pkg, { targetId, names }] of pending) {
     for (const name of names) {
       if (!keys.has(name)) continue;
       db.prepare(`

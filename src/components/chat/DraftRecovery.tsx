@@ -29,7 +29,7 @@ export function DraftRecovery({ draft, sessionId, workingDirectory, restore, has
   const occupied = !!hasInput || currentFiles.length > 0;
   // Only consume after React commits the restored text and attachments.
   useEffect(() => {
-    if (received && received === draft && received.sessionId === sessionId) received.accept();
+    if (received && received === draft && received.sessionId === sessionId) received.consume();
   }, [received, draft, sessionId]);
 
   // Cancel at commit, before a late read can write into another draft.
@@ -57,7 +57,7 @@ export function DraftRecovery({ draft, sessionId, workingDirectory, restore, has
   return (
     <div className="flex items-center gap-2 px-3 py-1 text-xs text-muted-foreground">
       {t('messageInput.draftWaiting')}
-      <Button type="button" variant="link" size="xs" onClick={draft.accept}>{t('messageInput.discardWaitingDraft')}</Button>
+      <Button type="button" variant="link" size="xs" onClick={draft.consume}>{t('messageInput.discardWaitingDraft')}</Button>
     </div>
   );
 }

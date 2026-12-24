@@ -1052,21 +1052,37 @@ for (const firstEnable of [false, true]) {
   });
 }
 
-for (const action of ['untouched', 'enable', 'reset', 'replace']) {
-  test('marker-only opt-out survives local ' + action + ' only for the same installation', async t => {
-    const name = 'marker-local-' + action;
+for (const [action, declaration] of [
+  ['untouched', 'present'], ['enable', 'present'], ['reset', 'present'], ['replace', 'present'],
+  ['uninstall', 'missing'], ['reset', 'missing'], ['enable', 'broken'], ['replace', 'missing'],
+]) {
+  test('marker-only opt-out survives local ' + action + ' with declaration ' + declaration + ' only for the same installation', async t => {
+    const name = 'marker-local-' + action + '-' + declaration;
     const agentId = 'owner-' + name;
     const dir = path.dirname(localSkill('.zerone', name, name));
     fs.writeFileSync(path.join(dir, '.version'), 'v1');
     saveAgentConfigs([{ id: agentId, config: { defaultSkills: [name] } }]);
     addAgentSkill(agentId, name, false);
-    localSkill('.agents', name, name);
-    if (action !== 'untouched') {
+    const local = localSkill('.agents', name, name);
+    const file = path.join(dir, 'SKILL.md');
+    const original = fs.readFileSync(file);
+    if (declaration === 'missing') fs.renameSync(file, file + '.away');
+    if (declaration === 'broken') fs.writeFileSync(file, '---\nname: [\n---\n');
+    if (action === 'uninstall') {
+      const target = (await resolveSkills({ includeContent: true })).find(s => s.filePath === local)!.targetId!;
+      assert.ok(target);
+      const api = routes(name);
+      assert.equal((await api.preview(target)).status, 200);
+      assert.equal((await api.remove(target)).status, 200);
+      assert.equal(fs.existsSync(local), false);
+    } else if (action !== 'untouched') {
       const response = await toggle(new NextRequest('http://localhost', {
         method: 'POST', body: JSON.stringify({ skillName: name, enabled: action === 'reset' ? null : true, expected: false }),
       }), { params: Promise.resolve({ id: agentId }) });
       assert.equal(response.status, 200);
     }
+    if (declaration === 'missing') fs.renameSync(file + '.away', file);
+    if (declaration === 'broken') fs.writeFileSync(file, original);
     closeDb();
     assert.equal(getCloudSkill(name), null);
     if (action === 'replace') {
@@ -1087,7 +1103,7 @@ for (const action of ['untouched', 'enable', 'reset', 'replace']) {
     closeDb();
     const rows = await resolveSkills({ agentId });
     assert.equal(rows.find(row => row.isCloud && row.name === name)?.enabled, action === 'replace');
-    assert.equal(rows.find(row => !row.isCloud && row.name === name)?.enabled, action !== 'untouched');
+    assert.equal(rows.find(row => !row.isCloud && row.name === name)?.enabled, action === 'uninstall' ? undefined : action !== 'untouched');
     assert.equal((await prompt(agentId)).includes('<name>' + name + '</name>'), action === 'replace');
   });
 }

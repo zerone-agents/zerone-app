@@ -1,7 +1,7 @@
 'use client';
 
 import type { EditableDraft } from '@/types';
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import { Lightning } from "@/components/ui/icon";
 import type { TranslationKey } from '@/i18n';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -43,6 +43,7 @@ import {
 
 interface MessageInputProps extends UseMessageInputProps {
   recoveredDraft?: EditableDraft;
+  onEditQueued?: (id: string) => void;
   onOpenFolder?: () => void;
   highlightFolder?: boolean;
   onFolderHighlightDismiss?: () => void;
@@ -95,7 +96,6 @@ export function MessageInput(props: MessageInputProps) {
     setSelectedEffort,
     supportedEfforts,
   } = useMessageInput(props);
-  const [editing, setEditing] = useState<EditableDraft>();
   const compactConfirmRef = useRef<HTMLButtonElement>(null);
   const configurationReady = props.configurationReady !== false;
 
@@ -107,15 +107,7 @@ export function MessageInput(props: MessageInputProps) {
             queue={props.queuedMessages}
             onCancel={props.onCancelQueued ?? (() => {})}
             onSteer={props.onSteerQueued ?? (() => {})}
-            onEdit={(message) => {
-              setEditing({
-                ...message,
-                accept: () => {
-                  props.onCancelQueued?.(message.id);
-                  setEditing(undefined);
-                },
-              });
-            }}
+            onEdit={props.recoveredDraft ? undefined : props.onEditQueued}
             inline
           />
         )}
@@ -148,8 +140,8 @@ export function MessageInput(props: MessageInputProps) {
             {/* Bridge: listens for file tree "+" button events */}
             <FileTreeAttachmentBridge />
             <RestoreFilesBridge workingDirectory={props.workingDirectory} />
-            {(props.recoveredDraft || editing) && (
-              <DraftRecovery hasInput={!!inputValue || !!cliBadge} draft={props.recoveredDraft ?? editing} sessionId={sessionId}
+            {props.recoveredDraft && (
+              <DraftRecovery hasInput={!!inputValue || !!cliBadge} draft={props.recoveredDraft} sessionId={sessionId}
                 workingDirectory={props.workingDirectory} restore={restoreDraft} />
             )}
             {/* Badge (Skill) */}

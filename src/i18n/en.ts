@@ -254,6 +254,7 @@ const en = {
   // ── Message Queue ───────────────────────────────────────────
   'chat.queue.waiting': 'Queued',
   'chat.queue.cancel': 'Cancel',
+  'chat.queue.editPending': 'Restore or discard the pending draft before editing another message.',
   'chat.queue.edit': 'Edit',
   'chat.queue.steer': 'Steer',
   'chat.queue.steering': 'Steering',

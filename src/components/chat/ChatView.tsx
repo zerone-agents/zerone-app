@@ -279,7 +279,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
     setMessages,
   });
 
-  const { queue, cancelMessage, steerQueuedMessage } = useMessageQueue(sessionId);
+  const { queue, editing, editMessage, cancelMessage, steerQueuedMessage } = useMessageQueue(sessionId);
   useMessageQueueDrain(ready ? sessionId : null, sendMessage);
 
   useStreamSubscription({
@@ -573,7 +573,8 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
         configurationReady={ready}
         isStreaming={isStreaming}
         sessionId={sessionId}
-        recoveredDraft={recoveredDraft}
+        recoveredDraft={recoveredDraft ?? editing}
+        onEditQueued={editMessage}
         queuedMessages={queue}
         onCancelQueued={cancelMessage}
         onSteerQueued={steerQueuedMessage}
