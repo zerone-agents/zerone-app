@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import path from "path";
 import os from "os";
 import {
-  getAgentConfig, getCloudSkill, getDb, registerLegacyVersion, restoreCloudSkillPreferences,
+  cloudSkillSettingKey, preserveLegacyDisables, getAgentConfig, getCloudSkill, getDb, registerLegacyVersion, restoreCloudSkillPreferences,
   upsertCloudSkill, wasCloudSkillUninstalled,
 } from "@/lib/db";
 import { cloudDirectoryState, readSkillVersion, skillTargetId } from "@/lib/skill-installation";
@@ -25,6 +25,7 @@ interface InstallCloudBody {
 // Do not follow links while checking whether a download raced a local edit.
 function directorySnapshot(root: string) {
   const hash = createHash("sha256");
+  const declarationFiles = new Set<string>();
   let hasFiles = false;
   function visit(dir: string) {
     for (const entry of fs.readdirSync(dir).sort()) {
@@ -33,11 +34,14 @@ function directorySnapshot(root: string) {
       hash.update(JSON.stringify([path.relative(root, file), String(stat.ino), String(stat.size),
         String(stat.mtimeNs), String(stat.ctimeNs)]));
       if (stat.isDirectory()) visit(file);
-      else hasFiles = true;
+      else {
+        hasFiles = true;
+        if (entry.toLowerCase() === "skill.md") declarationFiles.add(path.resolve(file));
+      }
     }
   }
   visit(root);
-  return { hasFiles, fingerprint: hash.digest("hex") };
+  return { hasFiles, declarationFiles, fingerprint: hash.digest("hex") };
 }
 
 // A published link must remain valid without the extraction directory.
@@ -157,7 +161,8 @@ export async function installCloudPackage(body: InstallCloudBody, version?: stri
 
     const snapshot = updateId ? directorySnapshot(skillDir) : undefined;
     const sameHash = !version && fileHash && existing?.fileHash === fileHash;
-    const usable = updateId && !legacy && (await discoverZeronePackages()).has(name);
+    const discovered = updateId && !legacy ? await discoverZeronePackages() : undefined;
+    const usable = discovered?.has(name);
     if (sameHash && usable && skillTargetId(target) === updateId) return skipped();
 
     // Never discard drafts in an apparently broken installation. Only an
@@ -173,7 +178,12 @@ export async function installCloudPackage(body: InstallCloudBody, version?: stri
       return NextResponse.json({ legacyTargetId: confirmation, directory: skillDir, backupRoot }, { status: 409 });
     }
 
-    const oldDeclarations = legacy && !existing ? (await discoverZeronePackages()).get(name) : undefined;
+    const needsMigration = existing ? existing.legacyPackage || existing.settingKey === name : legacy;
+    const old = updateId && needsMigration ? (discovered ?? await discoverZeronePackages()).get(name) : undefined;
+    const oldNames = [...old?.names ?? []].filter(alias => alias !== name);
+    // One successful declaration can hide a parse failure in a sibling file.
+    const complete = !!old && !!snapshot && snapshot.declarationFiles.size === old.locations.size
+      && [...snapshot.declarationFiles].every(file => old.locations.has(file));
 
     // Download zip from CDN URL
     const zipRes = await fetch(url);
@@ -217,8 +227,10 @@ export async function installCloudPackage(body: InstallCloudBody, version?: stri
           if (snapshot && directorySnapshot(skillDir).fingerprint !== snapshot.fingerprint) return conflict();
 
           // Complete all fallible SQL writes before publishing any files.
-          if (!existing && legacy && updateId) {
-            registerLegacyVersion(name, updateId, oldDeclarations, staged.declarations);
+          if (current && needsMigration) {
+            preserveLegacyDisables(cloudSkillSettingKey(current), oldNames);
+          } else if (!current && legacy && updateId) {
+            registerLegacyVersion(name, updateId, oldNames, complete, staged.declarations);
           }
           upsertCloudSkill(name, fileHash ?? null, type ?? null, nextId, staged.commands);
           if (!body.automatic) restoreCloudSkillPreferences(name, restoreAgentId);

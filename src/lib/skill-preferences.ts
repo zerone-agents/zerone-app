@@ -1,7 +1,7 @@
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import {
-  getDb, getCloudSkill, removeAgentSkill, separateCloudSkillSetting, setAgentSkillEnabled,
+  getDb, getCloudSkill, preserveLegacyDisables, removeAgentSkill, separateCloudSkillSetting, setAgentSkillEnabled,
 } from './db';
 import { getZeroneSkillsDir } from './skill-scanner';
 import { readSkillVersion, skillTargetId } from './skill-installation';
@@ -45,16 +45,7 @@ export function protectLegacyPreferences(inventory: Awaited<ReturnType<typeof di
     if (keys.has(pkg) && key !== pkg && getCloudSkill(pkg)?.settingKey === pkg) {
       separateCloudSkillSetting(pkg, [], true, key);
     }
-    for (const name of names) {
-      if (!keys.has(name)) continue;
-      db.prepare(`
-        INSERT INTO agent_skills (agent_id, skill_name, enabled)
-        SELECT agent_id, ?, 0 FROM agent_skills WHERE skill_name = ? AND enabled = 0 AND preference_locked = 0
-          AND NOT EXISTS (SELECT 1 FROM legacy_skill_resets r
-            WHERE r.agent_id = agent_skills.agent_id AND r.setting_key = ?)
-        ON CONFLICT(agent_id, skill_name) DO UPDATE SET enabled = 0 WHERE preference_locked = 0
-      `).run(key, name, key);
-    }
+    preserveLegacyDisables(key, [...names].filter(name => keys.has(name)));
   }
 }
 

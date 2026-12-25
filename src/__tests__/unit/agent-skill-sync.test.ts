@@ -18,8 +18,9 @@ import { FileMemoryProvider } from '../../lib/memory/file-provider';
 
 // Stop at init, before the first model request.
 async function systemPrompt(options: AgentOptions) {
+  assert.equal(options.autoDiscoverSkills, false);
   const agent = createAgent({
-    agent: options.agent, cwd: options.cwd, settingSources: options.settingSources, autoDiscoverSkills: false,
+    agent: options.agent, cwd: options.cwd, settingSources: options.settingSources, autoDiscoverSkills: options.autoDiscoverSkills,
     extraUserSkillDirs: options.extraUserSkillDirs,
     sessionId: 'same-sdk', persistSession: false, enableFileRevert: false,
     apiKey: 'test', baseURL: 'http://127.0.0.1:1',

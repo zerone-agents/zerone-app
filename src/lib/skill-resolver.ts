@@ -2,7 +2,7 @@ import { lstatSync, realpathSync } from 'node:fs';
 import { readFile } from 'fs/promises';
 import path from 'path';
 import { defaultRegistry, loadSkillsFromFilesystem, type SkillDefinition, SkillRegistry } from '@zerone-agent/agent-sdk';
-import { getAgentConfig, getAllCloudSkills, readLegacySkillResets, readSkillPreferences, type CloudSkillRecord } from '@/lib/db';
+import { cloudSkillSettingKey, getAgentConfig, getAllCloudSkills, readLegacySkillResets, readSkillPreferences, type CloudSkillRecord } from '@/lib/db';
 import { cloudDirectoryState, isCloudDirectory, readSkillVersion, locateSkillInstallation, skillTargetId } from './skill-installation';
 import { resolveWorkingDirectory } from './working-directory';
 import { getGlobalSkillsDir, getZeroneSkillsDir } from '@/lib/skill-scanner';
@@ -94,10 +94,6 @@ class UserSkillRegistry extends SkillRegistry {
 
 }
 
-function legacyKey(name: string) {
-  return 'cloud:legacy:' + name;
-}
-
 export function matchesSkillTool(tool: string) {
   return tool === 'Skill' || (typeof tool === 'string' && tool.endsWith('*') && 'Skill'.startsWith(tool.slice(0, -1)));
 }
@@ -181,7 +177,7 @@ export async function discoverSkills({ cwd, extraUserSkillDirs = [getZeroneSkill
   const candidates: Candidate[] = [];
   const packages = new Map<string, string>();
   for (const row of records) {
-    packages.set(row.skillName, row.settingKey === row.skillName ? legacyKey(row.skillName) : row.settingKey);
+    packages.set(row.skillName, cloudSkillSettingKey(row));
   }
   for (const { skill, pkg } of declarations) {
     const folder = cloudPackageName(skill);

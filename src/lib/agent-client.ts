@@ -304,8 +304,7 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
           useHistory: false,
           workingDirectory: resolvedWorkingDirectory.path,
         });
-        // Keep AGENTS.md sources while using only the resolved skill definitions.
-        sdkAgent = createAgent({ ...agentOptions, autoDiscoverSkills: false });
+        sdkAgent = createAgent(agentOptions);
         sessionRuntime.attach(sdkAgent);
         const activeAgent = sdkAgent;
         const pendingMcpStatus = Object.keys(agentOptions.mcpServers || {}).map((name) => ({

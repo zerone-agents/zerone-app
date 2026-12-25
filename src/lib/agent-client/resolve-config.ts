@@ -241,7 +241,9 @@ export async function resolveAgentStreamConfig(
     cwd: resolvedWorkingDirectory.path,
     abortController,
     permissionMode: permissionRuntime.permissionMode,
+    // Keep AGENTS.md sources while using only the resolved skill definitions.
     settingSources: ['user', 'project'],
+    autoDiscoverSkills: false,
     apiKey: resolved.provider?.api_key ?? undefined,
     baseURL: resolved.provider?.base_url ?? undefined,
     apiType: resolved.apiType,

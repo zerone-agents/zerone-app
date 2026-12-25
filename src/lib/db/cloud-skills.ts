@@ -30,10 +30,28 @@ export function upsertCloudSkill(skillName: string, fileHash: string | null, typ
   `).run(skillName, fileHash, type ?? null, `cloud:${randomUUID()}`, installationId ?? null, commands ? JSON.stringify(commands) : null);
 }
 
+export function cloudSkillSettingKey(row: CloudSkillRecord) {
+  return row.settingKey === row.skillName ? 'cloud:legacy:' + row.skillName : row.settingKey;
+}
+
+// Called under the write lock before removing local rows or replacing declarations.
+// Keep the original rows for local copies and respect newer choices on both sides.
+export function preserveLegacyDisables(key: string, names: readonly string[]) {
+  if (!names.length) return;
+  getDb().prepare(`
+    INSERT INTO agent_skills (agent_id, skill_name, enabled)
+    SELECT DISTINCT agent_id, ?, 0 FROM agent_skills
+    WHERE skill_name IN (SELECT value FROM json_each(?)) AND enabled = 0 AND preference_locked = 0
+      AND NOT EXISTS (SELECT 1 FROM legacy_skill_resets r
+        WHERE r.agent_id = agent_skills.agent_id AND r.setting_key = ?)
+    ON CONFLICT(agent_id, skill_name) DO UPDATE SET enabled = 0 WHERE preference_locked = 0
+  `).run(key, JSON.stringify(names), key);
+}
+
 // The old versions endpoint wrote no DB row. Bind its opt-outs to this
 // directory only, without granting permission to overwrite it automatically.
 export function registerLegacyVersion(
-  name: string, targetId: string, oldDeclarations: ReadonlySet<string> | undefined, stagedDeclarations: readonly string[],
+  name: string, targetId: string, oldDeclarations: readonly string[], complete: boolean, stagedDeclarations: readonly string[],
 ) {
   if (wasCloudSkillUninstalled(name)) return;
   const db = getDb();
@@ -41,22 +59,18 @@ export function registerLegacyVersion(
   const result = db.prepare(`
     INSERT OR IGNORE INTO cloud_skills (skill_name, setting_key, installation_id, type, legacy_package)
     VALUES (?, ?, ?, 'expert', ?)
-  `).run(name, key, 'unverified:' + targetId, oldDeclarations?.size ? 0 : 1);
+  `).run(name, key, 'unverified:' + targetId, complete ? 0 : 1);
   if (!result.changes) return;
-  // Only the old names identify bare switches. Once copied, a readable
-  // installation no longer needs alias inference from future versions.
-  const oldNames = JSON.stringify([name, ...(oldDeclarations ?? [])]);
-  // When the original declaration is missing, the staged manifest can
-  // corroborate opt-outs already tied to this exact directory.
-  const pendingNames = oldDeclarations?.size ? oldNames : JSON.stringify([name, ...stagedDeclarations]);
+  const oldNames = [name, ...oldDeclarations];
+  preserveLegacyDisables(key, oldNames);
+  // Only an incomplete inventory needs the new manifest as additional evidence
+  // for pending opt-outs tied to this exact directory.
+  const pendingNames = complete ? oldNames : [...oldNames, ...stagedDeclarations];
   db.prepare(`
     INSERT OR IGNORE INTO agent_skills (agent_id, skill_name, enabled)
-    SELECT agent_id, ?, 0 FROM agent_skills
-    WHERE skill_name IN (SELECT value FROM json_each(?)) AND enabled = 0 AND preference_locked = 0
-    UNION
     SELECT agent_id, ?, 0 FROM pending_skill_disables
     WHERE target_id = ? AND skill_name IN (SELECT value FROM json_each(?))
-  `).run(key, oldNames, key, targetId, pendingNames);
+  `).run(key, targetId, JSON.stringify(pendingNames));
   db.prepare('DELETE FROM pending_skill_disables WHERE target_id = ?').run(targetId);
 }
 
