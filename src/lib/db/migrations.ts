@@ -454,6 +454,16 @@ function runMigrations(db: Database.Database): void {
       scheduled_fire_time INTEGER
     );
 
+    CREATE TABLE IF NOT EXISTS cloud_skill_uninstalls (
+      skill_name TEXT PRIMARY KEY
+    );
+
+    CREATE TABLE IF NOT EXISTS uninstalled_skill_disables (
+      skill_name TEXT NOT NULL,
+      agent_id TEXT NOT NULL,
+      PRIMARY KEY (skill_name, agent_id)
+    );
+
     CREATE TABLE IF NOT EXISTS cloud_skills (
       skill_name TEXT PRIMARY KEY,
       file_hash TEXT,
@@ -594,6 +604,54 @@ function runMigrations(db: Database.Database): void {
     }
   }
 
+  addColumnIfMissing(db, 'cloud_skills', 'installation_id TEXT');
+  addColumnIfMissing(db, 'cloud_skills', 'command_names TEXT');
+  addColumnIfMissing(db, 'cloud_skill_uninstalls', 'legacy_package INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing(db, 'cloud_skill_uninstalls', 'target_id TEXT');
+  addColumnIfMissing(db, 'cloud_skills', 'setting_key TEXT');
+  addColumnIfMissing(db, 'cloud_skills', 'legacy_package INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing(db, 'agent_skills', 'preference_locked INTEGER NOT NULL DEFAULT 0');
+  // Before confirmation a marker-only install has no package key. Keep
+  // legacy opt-outs separate from local rows until that exact install is claimed.
+  db.exec(`CREATE TABLE IF NOT EXISTS pending_skill_disables (
+    skill_name TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    agent_id TEXT NOT NULL,
+    PRIMARY KEY (skill_name, target_id, agent_id)
+  )`);
+  // Archive unresolved pending disables when an incomplete legacy package is
+  // uninstalled so restoring a complete version matches only that installation.
+  db.exec(`CREATE TABLE IF NOT EXISTS uninstalled_pending_skill_disables (
+    package_name TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    skill_name TEXT NOT NULL,
+    agent_id TEXT NOT NULL,
+    PRIMARY KEY (package_name, target_id, skill_name, agent_id)
+  )`);
+  // Preserve explicit cloud grants and legacy resets across uninstall + restore
+  // so same-named local opt-outs cannot override cloud choices after restore.
+  db.exec(`CREATE TABLE IF NOT EXISTS uninstalled_skill_choices (
+    skill_name TEXT NOT NULL,
+    agent_id TEXT NOT NULL,
+    choice TEXT NOT NULL CHECK (choice IN ('enable', 'reset')),
+    PRIMARY KEY (skill_name, agent_id)
+  )`);
+  // Track declarations confirmed on each legacy installation target so moving
+  // one SKILL.md away later cannot lose opt-outs or confuse unrelated names.
+  db.exec(`CREATE TABLE IF NOT EXISTS legacy_installation_declarations (
+    target_id TEXT NOT NULL,
+    skill_name TEXT NOT NULL,
+    PRIMARY KEY (target_id, skill_name)
+  )`);
+  // A reset retires legacy inference for this package only. The original
+  // row can still be the local copy's only record of a manual disable.
+  db.exec(`CREATE TABLE IF NOT EXISTS legacy_skill_resets (
+    agent_id TEXT NOT NULL,
+    setting_key TEXT NOT NULL,
+    PRIMARY KEY (agent_id, setting_key)
+  )`);
+  db.exec(`CREATE INDEX IF NOT EXISTS agent_skills_pending_disables
+    ON agent_skills(skill_name) WHERE enabled = 0 AND preference_locked = 0`);
   addColumnIfMissing(db, 'chat_sessions', "effort TEXT NOT NULL DEFAULT ''");
 
   db.exec(`

@@ -7,12 +7,12 @@ import type {
   SkillDownloadStatus,
 } from '@/types';
 import {
-  isSkillInstalled,
+  shouldSkipDefaultSkillInstall,
+  loadSkillStatuses,
   fetchSkillMeta,
   installCloudSkill,
   persistActivation,
   persistAgentSetup,
-  initializeAgentSkills,
   loadActivationStates,
   CONCURRENCY,
 } from '@/lib/agent-activation';
@@ -76,6 +76,7 @@ export function useAgentActivation(agents: RemoteAgent[]) {
       setActivationMap((prev) => ({ ...prev, [agent.id]: initialState }));
 
       if (skillNames.length > 0) {
+        const inventory = await loadSkillStatuses(skillNames).catch(() => undefined);
         let index = 0;
         const nextSkill = async (): Promise<void> => {
           while (index < skillNames.length) {
@@ -84,8 +85,7 @@ export function useAgentActivation(agents: RemoteAgent[]) {
             updateSkillStatus(agent.id, skillName, 'downloading');
 
             try {
-              const installed = await isSkillInstalled(skillName);
-              if (installed) {
+              if (await shouldSkipDefaultSkillInstall(skillName, inventory)) {
                 updateSkillStatus(agent.id, skillName, 'skipped');
                 continue;
               }
@@ -96,12 +96,7 @@ export function useAgentActivation(agents: RemoteAgent[]) {
                 continue;
               }
 
-              const success = await installCloudSkill(
-                meta.name,
-                meta.url,
-                meta.fileHash,
-                meta.type
-              );
+              const { ok: success } = await installCloudSkill(meta);
               updateSkillStatus(
                 agent.id,
                 skillName,
@@ -141,7 +136,6 @@ export function useAgentActivation(agents: RemoteAgent[]) {
         await persistAgentSetup([agent]);
       }
 
-      await initializeAgentSkills(agent.id);
       await persistActivation(agent.id, true);
       window.dispatchEvent(new CustomEvent('agent-activation-changed'));
       void fetch(`/api/memory`).catch(() => {});
@@ -156,8 +150,6 @@ export function useAgentActivation(agents: RemoteAgent[]) {
     const initialize = async () => {
       const dbStates = await loadActivationStates();
 
-      const activatedAgents: RemoteAgent[] = [];
-
       for (const agent of agentsRef.current) {
         if (dbStates[agent.id]) {
           setActivationMap((prev) => ({
@@ -169,16 +161,7 @@ export function useAgentActivation(agents: RemoteAgent[]) {
               totalCount: 0,
             },
           }));
-          activatedAgents.push(agent);
         }
-      }
-
-      if (activatedAgents.length === 0) return;
-
-      try {
-        await Promise.all(activatedAgents.map((agent) => initializeAgentSkills(agent.id)));
-      } catch (err) {
-        console.error('[agent-activation] Failed to initialize agent skills:', err);
       }
     };
 

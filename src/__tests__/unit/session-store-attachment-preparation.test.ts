@@ -97,3 +97,14 @@ test('image and mixed attachment prefixes project without changing the user ques
     assert.deepEqual(parseMessageFiles(content).files,files);
   }
 });
+
+test('local input recovery stores only the validated skill source and keeps it out of the prompt', () => {
+  try {
+    const session = createSession('skill recovery');
+    const display = JSON.stringify([{ type: 'skill', name: 'wrong', skillSourceId: 'spoofed' }, { type: 'text', text: 'question' }]);
+    const selection = { skillName: 'summary', skillSourceId: 'selected-source' };
+    const result = processFileAttachments('question', display, undefined, session, selection);
+    assert.deepEqual(JSON.parse(result.savedContent)[0], { type: 'skill', name: 'summary', skillSourceId: 'selected-source' });
+    assert.equal(result.promptContent, 'question');
+  } finally { closeDb(); }
+});

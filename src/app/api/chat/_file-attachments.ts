@@ -3,7 +3,7 @@ import { normalizeAttachmentFilename } from '@/lib/file-utils';
 import { formatAttachmentMarker, readAttachmentMarker } from '@/lib/message-attachments';
 import { persistFileToUploadsDir, readImageBase64 } from '@/lib/file-upload';
 import { isPathInWorkspace } from '@/lib/permission-policy';
-import type { ChatSession, FileAttachment } from '@/types';
+import type { ChatSession, FileAttachment, SkillSelection } from '@/types';
 import fs from 'fs';
 
 interface FileMeta {
@@ -25,6 +25,7 @@ export function processFileAttachments(
   displayOverride: string | undefined,
   files: FileAttachment[] | undefined,
   session: ChatSession,
+  selection?: SkillSelection,
 ): ProcessedFileResult {
   let fileMeta: FileMeta[] | undefined;
 
@@ -81,7 +82,11 @@ export function processFileAttachments(
       }
     } catch { if (!fileMeta) text = displayOverride; }
   }
-  const savedContent = JSON.stringify([...(skill ? [{ type: 'skill', name: skill }] : []), { type: 'text', text: references + text }]);
+  // Only persist the validated identity in local recovery, never in the SDK prompt.
+  const skillBlock = selection
+    ? { type: 'skill', name: selection.skillName, skillSourceId: selection.skillSourceId }
+    : skill ? { type: 'skill', name: skill } : undefined;
+  const savedContent = JSON.stringify([...(skillBlock ? [skillBlock] : []), { type: 'text', text: references + text }]);
   return { savedContent, fileMeta, promptContent };
 }
 

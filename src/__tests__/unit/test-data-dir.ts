@@ -12,10 +12,12 @@ export function installTestDataDir(env: NodeJS.ProcessEnv = process.env): () => 
 
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-unit-'));
   const originalHome = env.HOME;
+  const originalProfile = env.USERPROFILE;
   const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-unit-home-'));
   env.ZERONE_DATA_DIR = dataDir;
   env.ZERONE_TEST_DATA_DIR_OWNER_PID = ownerPid;
   env.HOME = homeDir;
+  env.USERPROFILE = homeDir;
 
   return () => {
     if (env.ZERONE_DATA_DIR === dataDir) {
@@ -27,6 +29,10 @@ export function installTestDataDir(env: NodeJS.ProcessEnv = process.env): () => 
     if (env.HOME === homeDir) {
       if (originalHome === undefined) delete env.HOME;
       else env.HOME = originalHome;
+    }
+    if (env.USERPROFILE === homeDir) {
+      if (originalProfile === undefined) delete env.USERPROFILE;
+      else env.USERPROFILE = originalProfile;
     }
     try {
       fs.rmSync(dataDir, { recursive: true, force: true });

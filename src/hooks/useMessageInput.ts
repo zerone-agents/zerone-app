@@ -2,14 +2,15 @@
 
 import { useRef, useState, useEffect, useLayoutEffect, useCallback, type KeyboardEvent, type FormEvent } from 'react';
 import type { ChatStatus } from 'ai';
-import type { FileAttachment, Message, QueuedMessage, SessionStreamSnapshot } from '@/types';
+import type { SendMessageFn, FileAttachment, Message, QueuedMessage, SessionStreamSnapshot } from '@/types';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useContextUsage, type ContextUsageData } from '@/hooks/useContextUsage';
 import { usePopoverState, type UsePopoverStateReturn } from '@/hooks/usePopoverState';
 import { useRemoteAgents, type UseRemoteAgentsReturn } from '@/hooks/useRemoteAgents';
 import { useProviderModels, type UseProviderModelsReturn } from '@/hooks/useProviderModels';
 import { useCommandBadge, type UseCommandBadgeReturn } from '@/hooks/useCommandBadge';
-import { useSkillsPopover, type UseSkillsPopoverReturn } from '@/hooks/useSkillsPopover';
+import { showToast } from '@/hooks/useToast';
+import { skillMenuUrl, verifySkillSelection, useSkillsPopover, type UseSkillsPopoverReturn } from '@/hooks/useSkillsPopover';
 import { dataUrlToFileAttachment } from '@/lib/file-utils';
 import { formatAttachmentMarker } from '@/lib/message-attachments';
 import { resolveKeyAction, cycleIndex, buildBadgeAppend } from '@/lib/message-input-logic';
@@ -20,7 +21,7 @@ import { isStreamActive } from '@/lib/stream-session-manager';
 import { addPendingUserMessage, removeCachedMessage } from '@/lib/session-cache';
 
 export interface UseMessageInputProps {
-  onSend: (content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string) => void;
+  onSend: SendMessageFn<void | Promise<boolean | void>>;
   onStop?: () => void;
   disabled?: boolean;
   focusOnSessionReady?: boolean;
@@ -39,6 +40,7 @@ export interface UseMessageInputProps {
   workingDirectory?: string;
   sdkInitMeta?: { tools?: unknown; slash_commands?: unknown; skills?: unknown } | null;
   prefill?: string;
+  loadingDraft?: boolean;
   initialDraft?: string;
   onDraftClear?: () => void;
   onDraftSave?: (text: string) => void;
@@ -58,10 +60,11 @@ export interface UseMessageInputReturn {
   searchInputRef: React.RefObject<HTMLInputElement | null>;
   inputValue: string;
   setInputValue: (value: string) => void;
+  restoreDraft: (content: string) => void;
   showCompactConfirm: boolean;
   setShowCompactConfirm: (open: boolean) => void;
   executeCompact: () => void;
-  handleSubmit: (msg: { text: string; files: Array<{ type: string; url: string; filename?: string; mediaType?: string; sourcePath?: string }> }, e: FormEvent<HTMLFormElement>) => Promise<void>;
+  handleSubmit: (msg: { text: string; files: Array<{ type: string; url: string; filename?: string; mediaType?: string; sourcePath?: string }> }, e: FormEvent<HTMLFormElement>) => Promise<void | false>;
   handleKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => void;
   popover: UsePopoverStateReturn;
   skillsPopover: UseSkillsPopoverReturn;
@@ -114,9 +117,15 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
   const { t } = useTranslation();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const [inputValue, setInputValue] = useState('');
+  const [inputValue, setInputValue] = useState(prefill || initialDraft || '');
   const [showCompactConfirm, setShowCompactConfirm] = useState(false);
-  const draftAppliedRef = useRef(false);
+  // ChatView keys this composer by session. Apply the saved text before any
+  // child can observe an empty editor or an autosave can run.
+  const [draftApplied, setDraftApplied] = useState(!props.loadingDraft);
+  if (!draftApplied && !props.loadingDraft) {
+    setDraftApplied(true);
+    setInputValue(prefill || initialDraft || '');
+  }
   const disabledRef = useRef(Boolean(disabled));
 
   useLayoutEffect(() => {
@@ -134,15 +143,6 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
       setTimeout(() => textareaRef.current?.focus(), 100);
     }
   }, [prefill]);
-
-  useEffect(() => {
-    if (prefill) return;
-    if (initialDraft && !draftAppliedRef.current) {
-      draftAppliedRef.current = true;
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- draft loads async from API, must apply when available
-      setInputValue(initialDraft);
-    }
-  }, [initialDraft, prefill]);
 
   // Only session pages request this. The new-chat composer shares this hook and
   // must not steal focus when agent configuration becomes ready.
@@ -162,8 +162,8 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
   }, []);
 
   useEffect(() => {
-    onDraftSave?.(inputValue);
-  }, [inputValue, onDraftSave]);
+    if (draftApplied) onDraftSave?.(inputValue);
+  }, [draftApplied, inputValue, onDraftSave]);
 
   const popover = usePopoverState();
   const { agents, resolveName } = useRemoteAgents();
@@ -275,6 +275,15 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
     return () => window.removeEventListener('restore-input', handler);
   }, []);
 
+  const restoreDraft = useCallback((content: string) => {
+    setCliBadge(null);
+    setInputValue(content);
+    textareaRef.current?.focus();
+  }, [setCliBadge]);
+
+  const draftRef = useRef({ inputValue, cliBadge, sessionId });
+  useLayoutEffect(() => { draftRef.current = { inputValue, cliBadge, sessionId }; }, [inputValue, cliBadge, sessionId]);
+
   const handleSubmit = useCallback(async (msg: { text: string; files: Array<{ type: string; url: string; filename?: string; mediaType?: string; sourcePath?: string }> }, e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const content = msg.text.trim();
@@ -305,12 +314,16 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
     const files = await convertFiles();
     const hasFiles = files.length > 0;
 
-    if ((!content && !hasFiles && !cliBadge) || disabledRef.current) return;
-    if (isStreaming && !sessionId) return;
+    if ((!content && !hasFiles && !cliBadge) || disabledRef.current) return false;
+    if (isStreaming && !sessionId) return false;
 
+    if (cliBadge && !await verifySkillSelection(cliBadge, skillMenuUrl(agentId, sessionId, workingDirectory))) {
+      showToast({ type: 'warning', message: t('agents.skills.reselect') });
+      return false;
+    }
     const badgeAppend = buildBadgeAppend(cliBadge);
     const skillName = cliBadge?.type === 'skill' ? cliBadge.name : undefined;
-    if (cliBadge) setCliBadge(null);
+    const skill = skillName && cliBadge?.skillSourceId ? { skillName, skillSourceId: cliBadge.skillSourceId } : undefined;
 
     const blocks: Array<{ type: string; name?: string; text?: string }> = [];
     if (skillName) {
@@ -339,15 +352,20 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
         files: sendFiles,
         badgeAppend,
         blocksJson,
-        skillName,
+        ...skill,
       });
     } else {
-      onSend(sendContent, sendFiles, badgeAppend, blocksJson, skillName);
+      if (await onSend(sendContent, sendFiles, badgeAppend, blocksJson, skill) === false) return false;
     }
 
-    setInputValue('');
-    onDraftClear?.();
-  }, [onSend, isStreaming, sessionId, popover, cliBadge, setCliBadge, onDraftClear]);
+    const current = draftRef.current;
+    if (current.sessionId !== sessionId) return;
+    if (current.cliBadge === cliBadge) setCliBadge(null);
+    if (current.inputValue === inputValue) {
+      setInputValue('');
+      onDraftClear?.();
+    }
+  }, [onSend, inputValue, isStreaming, sessionId, agentId, workingDirectory, t, popover, cliBadge, setCliBadge, onDraftClear]);
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -428,6 +446,7 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
     searchInputRef,
     inputValue,
     setInputValue,
+    restoreDraft,
     showCompactConfirm,
     setShowCompactConfirm,
     executeCompact,

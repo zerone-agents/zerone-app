@@ -6,6 +6,7 @@ import { useAppRouter } from '@/hooks/useAppRouter';
 import type {
   Message,
   SessionResponse,
+  SendMessageFn,
   FileAttachment,
   StreamingBlock,
   PermissionRequestEvent,
@@ -328,12 +329,12 @@ export default function NewChatPage() {
     }, 1000);
   }, [pendingPermission, setPendingApprovalSessionId]);
 
-  const sendFirstMessage = useCallback(
-    async (content: string, _files?: FileAttachment[], _userPromptAppend?: string, _displayOverride?: string) => {
-      if (isStreaming) return;
+  const sendFirstMessage = useCallback<SendMessageFn>(
+    async (content, _files, _userPromptAppend, _displayOverride, skill) => {
+      if (isStreaming) return false;
 
       // Wait for model/provider to be resolved from the global default before allowing send
-      if (!configurationMatchesAgent) return;
+      if (!configurationMatchesAgent) return false;
 
 
 
@@ -343,7 +344,7 @@ export default function NewChatPage() {
           message: t('error.providerUnavailable'),
           description: t('chat.empty.noProvider'),
         });
-        return;
+        return false;
       }
 
       setIsStreaming(true);
@@ -403,17 +404,16 @@ export default function NewChatPage() {
               files: _files.map(f => ({ id: f.id, name: f.name, type: f.type, data: f.data, sourcePath: f.sourcePath })),
             }),
           });
-          if (uploadRes.ok) {
-            const { files: persistedFiles } = await uploadRes.json();
-            pendingFiles = persistedFiles.map((f: { id: string; name: string; type: string; size: number; filePath: string }) => ({
-              id: f.id,
-              name: f.name,
-              type: f.type,
-              size: f.size,
-              data: '',
-              filePath: f.filePath,
-            }));
-          }
+          if (!uploadRes.ok) throw new Error(t('messageInput.uploadFailed'));
+          const { files: persistedFiles } = await uploadRes.json();
+          pendingFiles = persistedFiles.map((f: { id: string; name: string; type: string; size: number; filePath: string }) => ({
+            id: f.id,
+            name: f.name,
+            type: f.type,
+            size: f.size,
+            data: '',
+            filePath: f.filePath,
+          }));
         }
 
         const pendingKey = `zerone:pending-msg:${sessionId}`;
@@ -422,8 +422,10 @@ export default function NewChatPage() {
           files: pendingFiles,
           userPromptAppend: _userPromptAppend || undefined,
           displayOverride: _displayOverride || undefined,
+          ...skill,
         }));
         router.push(`/chat/${sessionId}?pendingMsg=1`);
+        return true;
       } catch (error) {
         if (error instanceof DOMException && error.name === 'AbortError') {
           // User stopped
@@ -434,6 +436,7 @@ export default function NewChatPage() {
           const errMsg = error instanceof Error ? error.message : 'Unknown error';
           setErrorBanner({ message: t('error.sessionCreateFailed'), description: errMsg });
         }
+        return false;
       } finally {
         setIsStreaming(false);
         setStreamingBlocks([]);

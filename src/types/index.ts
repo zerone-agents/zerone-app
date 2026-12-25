@@ -259,6 +259,7 @@ export type IconComponent = ComponentType<
 
 /** Shared model for popover items (file mentions, CLI tools). */
 export interface PopoverItem {
+  skillSourceId?: string;
   label: string;
   value: string;
   description?: string;
@@ -273,6 +274,7 @@ export type PopoverMode = 'file' | 'skill' | null;
 
 /** Active badge shown above the textarea (Skill). */
 export interface CliBadge {
+  skillSourceId?: string;
   id: string;
   name: string;
   type: 'skill';
@@ -1166,6 +1168,24 @@ export type CronRuntimeWebSocketEvent =
   | { type: 'cron.task.changed'; payload: CronTask }
   | { type: 'cron.execution.changed'; payload: CronExecution };
 
+export interface SkillSelection {
+  skillName: string;
+  skillSourceId: string;
+}
+
+export type SendMessageFn<Result = Promise<boolean>> = (
+  content: string, files?: FileAttachment[], userPromptAppend?: string,
+  displayOverride?: string, skill?: SkillSelection,
+) => Result;
+
+export interface EditableDraft {
+  sessionId: string;
+  content: string;
+  files?: FileAttachment[];
+  skillName?: string;
+  consume: () => void;
+}
+
 export interface QueuedMessage {
   id: string;
   sessionId: string;
@@ -1175,6 +1195,7 @@ export interface QueuedMessage {
   /** JSON string of MessageContentBlock[] for structured content */
   blocksJson?: string;
   skillName?: string;
+  skillSourceId?: string;
   /** Set when the user chooses this item as the next steering message. */
   steerOrder?: number;
   createdAt: number;

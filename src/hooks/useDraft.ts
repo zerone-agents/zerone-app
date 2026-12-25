@@ -8,22 +8,26 @@ interface UseDraftOptions {
 }
 
 export function useDraft({ sessionId, debounceMs = 300 }: UseDraftOptions = {}) {
-  const [draft, setDraft] = useState<string>('');
-  const [isLoading, setIsLoading] = useState(false);
+  const [loaded, setLoaded] = useState<{ sessionId: string; text: string; failed?: boolean }>();
+  const current = loaded?.sessionId === sessionId ? loaded : undefined;
+  const request = useRef<AbortController | null>(null);
   const saveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSavedRef = useRef<string>('');
 
   const loadDraft = useCallback(async () => {
     if (!sessionId) return;
-    setIsLoading(true);
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
     try {
-      const res = await fetch(`/api/draft?sessionId=${sessionId}`);
+      const res = await fetch(`/api/draft?sessionId=${encodeURIComponent(sessionId)}`, { signal: controller.signal });
+      if (!res.ok) throw new Error('Draft unavailable');
       const data = await res.json();
-      setDraft(data.draft ?? '');
+      if (controller.signal.aborted) return;
       lastSavedRef.current = data.draft ?? '';
+      setLoaded({ sessionId, text: lastSavedRef.current });
     } catch {
-    } finally {
-      setIsLoading(false);
+      if (!controller.signal.aborted) setLoaded({ sessionId, text: '', failed: true });
     }
   }, [sessionId]);
 
@@ -44,8 +48,7 @@ export function useDraft({ sessionId, debounceMs = 300 }: UseDraftOptions = {}) 
     if (saveTimeoutRef.current) {
       clearTimeout(saveTimeoutRef.current);
     }
-    // Use a sentinel that won't match any real text value
-    if (lastSavedRef.current !== null && text === lastSavedRef.current) return;
+    if (text === lastSavedRef.current) return;
     saveTimeoutRef.current = setTimeout(() => {
       saveDraft(text);
     }, debounceMs);
@@ -55,20 +58,19 @@ export function useDraft({ sessionId, debounceMs = 300 }: UseDraftOptions = {}) 
     if (!sessionId) return;
     try {
       await fetch(`/api/draft?sessionId=${sessionId}`, { method: 'DELETE' });
-      setDraft('');
       lastSavedRef.current = '';
     } catch {
     }
   }, [sessionId]);
 
   const updateDraft = useCallback((text: string) => {
-    setDraft(text);
     debouncedSave(text);
   }, [debouncedSave]);
 
   useEffect(() => {
     loadDraft();
     return () => {
+      request.current?.abort();
       if (saveTimeoutRef.current) {
         clearTimeout(saveTimeoutRef.current);
       }
@@ -76,8 +78,9 @@ export function useDraft({ sessionId, debounceMs = 300 }: UseDraftOptions = {}) 
   }, [loadDraft]);
 
   return {
-    draft,
-    isLoading,
+    draft: current?.text ?? '',
+    isLoading: !!sessionId && (!current || !!current.failed),
+    loadFailed: current?.failed,
     updateDraft,
     clearDraft,
     loadDraft,

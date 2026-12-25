@@ -14,6 +14,7 @@ import {
 import { useTranslation } from "@/hooks/useTranslation";
 import { cn } from "@/lib/utils";
 import { ipcFetch } from "@/lib/ipc-fetch";
+import { confirmLegacyUpdate, installCloudSkill } from "@/lib/agent-activation";
 import { clearCloudSkillsCache, resolveLocalizedField } from "@/lib/skill-api";
 import type { BackendSkillMeta } from "@/types";
 
@@ -67,16 +68,8 @@ export function MarketplacePlaceholder({ onInstalled }: MarketplaceViewProps) {
     setInstalling(skill.name);
     setInstallError(null);
     try {
-      const res = await fetch("/api/skills/install-cloud", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: skill.name,
-          url: skill.url,
-          fileHash: skill.fileHash,
-          type: skill.type,
-        }),
-      });
+      const res = await installCloudSkill(skill, { confirm: confirmLegacyUpdate(t) });
+      if (res.cancelled) return;
       if (res.ok) {
         clearCloudSkillsCache();
         setInstalledMap((prev) => new Map(prev).set(skill.name, skill.fileHash ?? null));
@@ -93,8 +86,7 @@ export function MarketplacePlaceholder({ onInstalled }: MarketplaceViewProps) {
 
         onInstalled?.();
       } else {
-        const data = await res.json();
-        setInstallError(data.error || t("skills.installFailed"));
+        setInstallError(t(res.status === 409 ? "agents.skills.restoreConflict" : "skills.installFailed"));
       }
     } catch {
       setInstallError(t("skills.installFailed"));

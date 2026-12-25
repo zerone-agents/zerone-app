@@ -1,15 +1,9 @@
 import { isStreamActive, recoverStaleStream } from '@/lib/stream-session-manager';
-import { peekMessage, dequeueMessage } from '@/lib/message-queue';
+import { peekMessage, removeMessage, setQueueSending } from '@/lib/message-queue';
 import { subscribeSessionLifecycle } from '@/lib/session-stream-store';
-import type { FileAttachment } from '@/types';
+import type { SendMessageFn as Send } from '@/types';
 
-type SendMessageFn = (
-  content: string,
-  files?: FileAttachment[],
-  userPromptAppend?: string,
-  displayOverride?: string,
-  skillName?: string,
-) => boolean | Promise<boolean>;
+type SendMessageFn = Send<boolean | Promise<boolean>>;
 
 const sendFns = new Map<string, SendMessageFn>();
 const drainingSessions = new Set<string>();
@@ -89,6 +83,7 @@ async function drainSession(sessionId: string): Promise<void> {
   if (!next || !sendFns.has(sessionId)) return;
 
   drainingSessions.add(sessionId);
+  let sendingId: string | undefined;
   try {
     if (!await waitForBackendIdle(sessionId)) return;
     if (isStreamActive(sessionId)) recoverStaleStream(sessionId);
@@ -97,8 +92,10 @@ async function drainSession(sessionId: string): Promise<void> {
     // The queue may have been reordered while this drain was waiting for the
     // old stream. Always send the current head: rejecting it here loses the
     // queue notification because this session is already marked as draining.
-    if (!current || !fn) return;
+    if (!current || !fn || (current.skillName && !current.skillSourceId)) return;
 
+    sendingId = current.id;
+    setQueueSending(sendingId, true);
     const started = await fn(
       current.content,
       current.files,
@@ -106,14 +103,15 @@ async function drainSession(sessionId: string): Promise<void> {
         ? [current.badgeAppend, STEER_MESSAGE_PROMPT].filter(Boolean).join('\n\n')
         : current.badgeAppend,
       current.blocksJson,
-      current.skillName ?? undefined,
+      current.skillName && current.skillSourceId
+        ? { skillName: current.skillName, skillSourceId: current.skillSourceId }
+        : undefined,
     );
-    if (started && peekMessage(sessionId)?.id === current.id) {
-      dequeueMessage(sessionId);
-    }
+    if (started) removeMessage(sessionId, current.id);
   } catch (error) {
     console.error('[queue-drainer] drain failed:', error);
   } finally {
+    if (sendingId) setQueueSending(sendingId, false);
     drainingSessions.delete(sessionId);
   }
 }

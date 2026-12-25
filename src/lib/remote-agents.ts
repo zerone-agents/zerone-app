@@ -1,9 +1,9 @@
 'use client';
 
-import type { RemoteAgent, AgentConfig, AgentManifestEntry, BackendSkillMeta } from '@/types';
+import type { RemoteAgent, AgentConfig, AgentManifestEntry } from '@/types';
 import { ipcFetch } from '@/lib/ipc-fetch';
 import { setAgentCache } from '@/lib/agent-config-cache';
-import { initializeAgentSkills, persistAgentSetup } from '@/lib/agent-activation';
+import { type ConfirmLegacyUpdate, type SkillStatus, loadSkillStatuses, fetchSkillMeta, installCloudSkill, persistAgentSetup } from '@/lib/agent-activation';
 
 let agentsCache: RemoteAgent[] | null = null;
 let manifestHash = '';
@@ -21,80 +21,73 @@ async function loadActivationStates(): Promise<Set<string>> {
   return new Set();
 }
 
-async function initializeActivatedAgentSkills(agents: RemoteAgent[]): Promise<void> {
-  await Promise.all(agents.map((agent) => initializeAgentSkills(agent.id)));
+async function pendingSkillUpdate(name: string, state?: SkillStatus) {
+  if (!state) throw new Error('Missing installation status');
+  if (state.uninstalled) return null;
+  // A version manifest need not publish the marketplace hash. Compare
+  // versions in that case and switch via the same versioned endpoint.
+  if (state.version && !state.hash) {
+    const res = await fetch('/api/skills/' + encodeURIComponent(name) + '/versions');
+    if (!res.ok) throw new Error('Cannot check skill versions');
+    const { latestVersion, currentVersion } = await res.json();
+    if (!latestVersion || currentVersion !== state.version) throw new Error('Unknown skill version');
+    if (state.installed && currentVersion === latestVersion) return null;
+    return { meta: { name, url: '' }, version: latestVersion as string };
+  }
+  const meta = await fetchSkillMeta(name);
+  if (!meta?.fileHash || meta.name !== name) throw new Error('Cannot check cloud skill');
+  return !state.installed || state.hash !== meta.fileHash ? { meta, version: undefined } : null;
 }
 
-async function checkSkillUpdates(agents: RemoteAgent[]): Promise<void> {
-  const allSkills = new Set<string>();
-  for (const agent of agents) {
-    for (const skill of (agent.config.defaultSkills ?? [])) {
-      allSkills.add(skill);
-    }
-  }
+function defaultNames(agents: RemoteAgent[]) {
+  return [...new Set(agents.flatMap(agent => agent.config.defaultSkills ?? []))];
+}
 
+export interface SkillUpdateFailure {
+  name: string;
+  status: number;
+  cancelled?: boolean;
+}
+
+async function checkSkillUpdates(agents: RemoteAgent[], confirm?: ConfirmLegacyUpdate) {
+  const failures: SkillUpdateFailure[] = [];
+  const allSkills = defaultNames(agents);
+  const inventory = await loadSkillStatuses(allSkills).catch(() => new Map<string, SkillStatus>());
   for (const skillName of allSkills) {
     try {
-      const meta = await fetchSkillMeta(skillName);
-      if (!meta?.fileHash) continue;
-
-      const hashRes = await fetch(`/api/skills/check-installed?name=${encodeURIComponent(skillName)}`);
-      if (!hashRes.ok) continue;
-      const { installed, hash } = (await hashRes.json()) as { installed: boolean; hash: string | null };
-
-      if (installed && hash === meta.fileHash) continue;
-
-      const installRes = await fetch('/api/skills/install-cloud', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: meta.name, url: meta.url, fileHash: meta.fileHash, type: meta.type }),
-      });
-      if (installRes.ok) {
-        console.log(`[agent-updater] Updated skill: ${skillName}`);
-      } else {
-        console.warn(`[agent-updater] Failed to update skill: ${skillName}`);
-      }
+      const pending = await pendingSkillUpdate(skillName, inventory.get(skillName));
+      if (!pending) continue;
+      const result = await installCloudSkill(pending.meta, confirm ? { confirm, updateOnly: true } : 'automatic', pending.version);
+      if (!result.ok) failures.push({ name: skillName, status: result.status, cancelled: result.cancelled });
     } catch {
-      console.warn(`[agent-updater] Error checking skill: ${skillName}`);
+      failures.push({ name: skillName, status: 0 });
     }
   }
+  return failures;
+}
+
+export async function checkAgentsNeedingUpdates(agents: RemoteAgent[]): Promise<Record<string, boolean>> {
+  const names = defaultNames(agents);
+  const inventory = await loadSkillStatuses(names).catch(() => new Map<string, SkillStatus>());
+  const pending = new Set<string>();
+  for (const name of names) {
+    try {
+      if (await pendingSkillUpdate(name, inventory.get(name))) pending.add(name);
+    } catch {
+      // Other defaults can still be checked when one endpoint is unavailable.
+    }
+  }
+  return Object.fromEntries(agents.map(agent => [
+    agent.id, (agent.config.defaultSkills ?? []).some(name => pending.has(name)),
+  ]));
 }
 
 export async function checkAgentNeedsUpdate(agent: RemoteAgent): Promise<boolean> {
-  const skillNames = agent.config.defaultSkills ?? [];
-  if (skillNames.length === 0) return false;
-
-  for (const skillName of skillNames) {
-    try {
-      const meta = await fetchSkillMeta(skillName);
-      if (!meta?.fileHash) continue;
-
-      const hashRes = await fetch(`/api/skills/check-installed?name=${encodeURIComponent(skillName)}`);
-      if (!hashRes.ok) continue;
-      const { installed, hash } = (await hashRes.json()) as { installed: boolean; hash: string | null };
-
-      if (!installed) return true;
-      if (hash !== meta.fileHash) return true;
-    } catch {
-      // ignore
-    }
-  }
-
-  return false;
+  return (await checkAgentsNeedingUpdates([agent]))[agent.id];
 }
 
-export async function updateAgentSkills(agent: RemoteAgent): Promise<void> {
-  await checkSkillUpdates([agent]);
-}
-
-async function fetchSkillMeta(name: string): Promise<BackendSkillMeta | null> {
-  const json = (await ipcFetch(
-    `/api/v1/skills/${encodeURIComponent(name)}`
-  )) as Record<string, unknown> | null;
-  if (!json) return null;
-  const data = json.data as Record<string, unknown> | undefined;
-  if (!json.success || !data) return null;
-  return data as unknown as BackendSkillMeta;
+export async function updateAgentSkills(agent: RemoteAgent, confirm: ConfirmLegacyUpdate) {
+  return checkSkillUpdates([agent], confirm);
 }
 
 function computeManifestHash(entries: AgentManifestEntry[]): string {
@@ -187,7 +180,6 @@ export async function refreshAgentsIfNeeded(): Promise<{
     const activatedAgents = agents.filter(a => activatedIds.has(a.id));
     setAgentCache(activatedAgents);
     await persistAgentSetup(activatedAgents);
-    await initializeActivatedAgentSkills(activatedAgents);
   }
   return { agents, updated: !!agents };
 }
@@ -201,10 +193,10 @@ async function updateActivatedAgents(): Promise<void> {
 
   setAgentCache(activatedAgents);
   await persistAgentSetup(activatedAgents);
-  await initializeActivatedAgentSkills(activatedAgents);
 
   if (activatedAgents.length > 0) {
-    await checkSkillUpdates(activatedAgents);
+    const failures = await checkSkillUpdates(activatedAgents);
+    for (const { name, status } of failures) console.warn('[agent-updater] Skill update failed', name, status);
   }
 
   console.log(`[agent-updater] Updated ${activatedAgents.length} activated agents`);
@@ -213,9 +205,7 @@ async function updateActivatedAgents(): Promise<void> {
 export function startAgentUpdater(): void {
   if (updaterTimer) return;
 
-  updaterTimer = setInterval(() => {
-    void updateActivatedAgents();
-  }, 60 * 60 * 1000);
+  updaterTimer = setInterval(updateActivatedAgents, 60 * 60 * 1000);
 
   console.log('[agent-updater] Started (interval: 1 hour)');
 }

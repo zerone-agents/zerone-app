@@ -12,6 +12,9 @@ import { cn } from "@/lib/utils";
 export type SkillCategory = "expert" | "community" | "custom";
 
 export interface SkillItem {
+  settingKey: string;
+  targetId?: string;
+  isCloud: boolean;
   name: string;
   description: string;
   content: string;

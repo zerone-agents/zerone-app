@@ -62,6 +62,8 @@ export interface StartStreamParams {
   providerId: string;
   files?: FileAttachment[];
   userPromptAppend?: string;
+  skillName?: string;
+  skillSourceId?: string;
   pendingImageNotices?: string[];
   autoTrigger?: boolean;
   onModeChanged?: (mode: string) => void;

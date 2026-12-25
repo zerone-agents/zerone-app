@@ -4,8 +4,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { addAgentSkill } from '../../lib/db';
-import { resolveAvailableSkills } from '../../lib/agent-client/resolve-config';
-import { DISABLED_SKILL_SENTINEL, resolveSkills } from '../../lib/skill-resolver';
+import { discoverSkills, resolveSkills } from '../../lib/skill-resolver';
 
 test('recursively resolves a user skill through the SDK filesystem loader', async () => {
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'user-skill-'));
@@ -45,8 +44,8 @@ test('resolves a top-level symlinked user skill through the SDK filesystem loade
   }
 });
 
-test('constructs availableSkills only from enabled database records', () => {
-  addAgentSkill('allowlist-test-agent', 'unrelated-skill', false);
-
-  assert.deepEqual(resolveAvailableSkills('allowlist-test-agent'), [DISABLED_SKILL_SENTINEL]);
+test('stale database grants cannot create executable definitions', async () => {
+  addAgentSkill('allowlist-test-agent', 'unrelated-skill', true);
+  const inventory = await discoverSkills();
+  assert.deepEqual(inventory.resolve('allowlist-test-agent').skills, []);
 });

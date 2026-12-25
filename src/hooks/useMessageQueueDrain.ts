@@ -8,15 +8,9 @@ import {
   unregisterSendFn,
 } from '@/lib/queue-drainer';
 import { subscribeQueue } from '@/lib/message-queue';
-import type { FileAttachment } from '@/types';
+import type { SendMessageFn as Send } from '@/types';
 
-type SendMessageFn = (
-  content: string,
-  files?: FileAttachment[],
-  userPromptAppend?: string,
-  displayOverride?: string,
-  skillName?: string,
-) => boolean | Promise<boolean>;
+type SendMessageFn = Send<boolean | Promise<boolean>>;
 
 export function useMessageQueueDrain(
   sessionId: string | null,

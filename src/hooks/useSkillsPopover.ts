@@ -2,8 +2,29 @@
 
 import { useCallback } from 'react';
 import { flushSync } from 'react-dom';
-import type { PopoverItem, PopoverMode } from '@/types';
+import type { CliBadge, PopoverItem, PopoverMode } from '@/types';
 import { detectPopoverTrigger, resolveItemSelection, resolveActionCommand } from '@/lib/message-input-logic';
+
+export function skillMenuUrl(agentId?: string, sessionId?: string, workingDirectory?: string) {
+  const params = new URLSearchParams();
+  if (workingDirectory) params.set('cwd', workingDirectory);
+  if (sessionId) params.set('sessionId', sessionId);
+  if (agentId) params.set('agent_id', agentId);
+  return '/api/skills' + (params.size ? '?' + params : '');
+}
+
+export async function verifySkillSelection(badge: CliBadge, url: string) {
+  if (!badge.skillSourceId) return false;
+  try {
+    const response = await fetch(url);
+    if (!response.ok) return false;
+    const { skills } = await response.json();
+    return skills.some((item: { name: string; skillSourceId?: string }) =>
+      item.name === badge.name && badge.skillSourceId === item.skillSourceId);
+  } catch {
+    return false;
+  }
+}
 
 export interface UseSkillsPopoverReturn {
   insertItem: (item: PopoverItem) => void;
@@ -28,14 +49,13 @@ export function useSkillsPopover(opts: {
   setSelectedIndex: React.Dispatch<React.SetStateAction<number>>;
   setTriggerPos: (pos: number | null) => void;
   closePopover: () => void;
-  setCliBadge: (badge: { id: string; name: string; type: 'skill' } | null) => void;
+  setCliBadge: (badge: CliBadge | null) => void;
   onCompactTrigger: () => void;
   onUndoTrigger: () => void;
 }): UseSkillsPopoverReturn {
   const {
     sessionId,
     workingDirectory,
-    sdkInitMeta,
     agentId,
     textareaRef,
     inputValue,
@@ -80,17 +100,12 @@ export function useSkillsPopover(opts: {
   const fetchSkills = useCallback(async () => {
     let apiSkills: PopoverItem[] = [];
     try {
-      const params = new URLSearchParams();
-      if (workingDirectory) params.set('cwd', workingDirectory);
-      if (sessionId) params.set('sessionId', sessionId);
-      if (agentId) params.set('agent_id', agentId);
-
-      const qs = params.toString();
-      const res = await fetch(`/api/skills${qs ? `?${qs}` : ''}`);
+      const res = await fetch(skillMenuUrl(agentId, sessionId, workingDirectory));
       if (res.ok) {
         const data = await res.json();
         const skills = data.skills || [];
-        apiSkills = skills.map((s: { name: string; description: string; source?: 'global' | 'project' | 'installed' | 'sdk'; kind?: string; installedSource?: string }) => ({
+        apiSkills = skills.map((s: { name: string; description: string; skillSourceId?: string; source?: 'global' | 'project' | 'installed' | 'sdk'; kind?: string; installedSource?: string }) => ({
+          skillSourceId: s.skillSourceId,
           label: s.name,
           value: `/${s.name}`,
           description: s.description || '',
@@ -99,34 +114,6 @@ export function useSkillsPopover(opts: {
       }
     } catch {
       // API not available
-    }
-
-    if (sdkInitMeta) {
-      const rawSkills = sdkInitMeta.skills;
-      const sdkSkillNames = new Set(
-        Array.isArray(rawSkills) ? rawSkills.map(s => typeof s === 'string' ? s : (s as { name?: string })?.name).filter(Boolean) as string[] : []
-      );
-
-      const apiSkillNames = new Set(apiSkills.map(s => s.label));
-
-      if (sdkSkillNames.size > 0) {
-        apiSkills = apiSkills.filter(item => {
-          if (item.source === 'sdk') return sdkSkillNames.has(item.label);
-          return true;
-        });
-      }
-
-      const existingNames = new Set(apiSkills.map(s => s.label));
-
-      for (const skillName of sdkSkillNames) {
-        if (!existingNames.has(skillName) && apiSkillNames.has(skillName)) {
-          apiSkills.push({
-            label: skillName,
-            value: `/${skillName}`,
-            description: `Skill: /${skillName}`,
-          });
-        }
-      }
     }
 
     const compactItem: PopoverItem = {
@@ -148,7 +135,7 @@ export function useSkillsPopover(opts: {
     apiSkills = [compactItem, undoItem, ...apiSkills];
 
     return apiSkills;
-  }, [sessionId, workingDirectory, sdkInitMeta, agentId]);
+  }, [sessionId, workingDirectory, agentId]);
 
   const insertItem = useCallback((item: PopoverItem) => {
     const actionCommand = resolveActionCommand(item);
@@ -188,7 +175,7 @@ export function useSkillsPopover(opts: {
       const after = inputValue.slice(triggerPos + popoverFilter.length + 1);
       setInputValue((before + after).trimStart());
       closePopover();
-      setCliBadge({ id: item.value, name: item.label, type: 'skill' });
+      setCliBadge({ skillSourceId: item.skillSourceId, id: item.value, name: item.label, type: 'skill' });
       setTimeout(() => textareaRef.current?.focus(), 0);
       return;
     }

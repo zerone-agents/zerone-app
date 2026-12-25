@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
-  getAgentSkills,
-  addAgentSkill,
-  setAgentSkillEnabled,
+  getAgentConfig,
+  wasCloudSkillUninstalled,
 } from "@/lib/db";
-import { resolveSkills } from "@/lib/skill-resolver";
+import { applySkillPreference } from '@/lib/skill-preferences';
+import { resolveSkillView } from "@/lib/skill-resolver";
 
 export async function GET(
   request: NextRequest,
@@ -12,8 +12,12 @@ export async function GET(
 ) {
   try {
     const { id: agentId } = await params;
-    const skills = await resolveSkills({ agentId, enabledOnly: false });
-    return NextResponse.json({ skills });
+    const view = await resolveSkillView({ agentId, enabledOnly: false });
+    const defaults = getAgentConfig(agentId)?.config.defaultSkills;
+    const restorable = Array.isArray(defaults)
+      ? [...new Set(defaults)].filter(name => typeof name === "string" && wasCloudSkillUninstalled(name))
+      : [];
+    return NextResponse.json({ ...view, restorable });
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Failed to load agent skills" },
@@ -28,24 +32,13 @@ export async function POST(
 ) {
   try {
     const { id: agentId } = await params;
-    const body = await request.json() as { skillName: string; enabled: boolean };
-    const { skillName, enabled } = body;
-
-    if (!skillName || typeof enabled !== "boolean") {
-      return NextResponse.json(
-        { error: "Invalid request body; expected { skillName: string, enabled: boolean }" },
-        { status: 400 }
-      );
+    const { skillName, enabled, expected } = await request.json();
+    if (typeof skillName !== 'string' || !skillName || (enabled !== null && typeof enabled !== 'boolean')) {
+      return NextResponse.json({ error: 'Invalid skill preference' }, { status: 400 });
     }
-
-    // Ensure skill exists in DB before toggling
-    const dbSkills = getAgentSkills(agentId);
-    const exists = dbSkills.some((s) => s.skillName === skillName);
-    if (!exists) {
-      addAgentSkill(agentId, skillName);
+    if (!await applySkillPreference(agentId, skillName, enabled, expected)) {
+      return NextResponse.json({ error: 'Skill or preference changed' }, { status: 409 });
     }
-
-    setAgentSkillEnabled(agentId, skillName, enabled);
 
     return NextResponse.json({ success: true });
   } catch (error) {

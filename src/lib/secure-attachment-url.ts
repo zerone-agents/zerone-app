@@ -58,3 +58,21 @@ export async function readSecureSessionAttachment(sessionId: string, filePath: s
   const name = filePath.split(/[\\/]/).pop() || 'file';
   return new File([blob], name, { type: response.headers.get('content-type') || 'application/octet-stream' });
 }
+
+/** Use the same session scope for rejected drafts and history restores. */
+export async function readStoredAttachment(sessionId: string, filePath: string, file: { name: string; type: string },
+  workingDirectory?: string, signal?: AbortSignal): Promise<File | undefined> {
+  let data: Blob;
+  if (process.env.NEXT_PUBLIC_UNIFIED_PREVIEW === '1') {
+    const result = await readSecureSessionAttachment(sessionId, filePath, () => !signal?.aborted, undefined, signal);
+    if (!result) return;
+    data = result;
+  } else {
+    const params = new URLSearchParams({ path: filePath });
+    if (workingDirectory) params.set('baseDir', workingDirectory);
+    const response = await fetch('/api/files/raw?' + params, { signal });
+    if (!response.ok) return;
+    data = await response.blob();
+  }
+  if (!signal?.aborted) return new File([data], file.name, { type: file.type || data.type });
+}

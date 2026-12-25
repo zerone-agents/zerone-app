@@ -10,6 +10,7 @@ import { rightWorkspace } from './right-workspace-controller';
 import { I18nContext } from '../../components/layout/I18nProvider';
 import { LastConversationConfigProvider } from '../../hooks/useLastConversationConfig';
 import { translate } from '../../i18n';
+import { enqueueMessage } from '../../lib/message-queue';
 import { getSessionCache } from '../../lib/session-cache';
 import { TooltipProvider } from '../../components/ui/tooltip';
 import { Toaster } from '../../components/ui/toast';
@@ -35,6 +36,7 @@ const session = (id: 'A' | 'B'): ChatSession => ({
   runtime_status: 'idle', runtime_updated_at: '', runtime_error: '', workspace_directory: `/workspaces/${id}`, is_user_bound: true,
 });
 Reflect.set(window, 'fixtureCache', getSessionCache);
+Reflect.set(window, 'fixtureEnqueue', enqueueMessage);
 function App() {
   const pathname = window.location.pathname;
   const isNewChat = pathname === '/chat';

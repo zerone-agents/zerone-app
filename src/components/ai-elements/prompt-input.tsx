@@ -397,7 +397,7 @@ export type PromptInputProps = Omit<
   onSubmit: (
     message: PromptInputMessage,
     event: FormEvent<HTMLFormElement>
-  ) => void | Promise<void>;
+  ) => void | false | Promise<void | false>;
 };
 
 export const PromptInput = ({
@@ -606,11 +606,6 @@ export const PromptInput = ({
     ? controller.attachments.openFileDialog
     : openFileDialogLocal;
 
-  const clear = useCallback(() => {
-    clearAttachments();
-    clearReferencedSources();
-  }, [clearAttachments, clearReferencedSources]);
-
   // Let provider know about our hidden file input so external menus can call openFileDialog()
   useEffect(() => {
     if (!usingProvider) {
@@ -739,6 +734,10 @@ export const PromptInput = ({
     [referencedSources, clearReferencedSources]
   );
 
+  const submitting = useRef(false);
+  const latestController = useRef(controller);
+  useEffect(() => { latestController.current = controller; }, [controller]);
+
   const handleSubmit: FormEventHandler<HTMLFormElement> = useCallback(
     async (event) => {
       event.preventDefault();
@@ -751,12 +750,8 @@ export const PromptInput = ({
             return (formData.get("message") as string) || "";
           })();
 
-      // Reset form immediately after capturing text to avoid race condition
-      // where user input during async blob conversion would be lost
-      if (!usingProvider) {
-        form.reset();
-      }
-
+      if (submitting.current) return;
+      submitting.current = true;
       try {
         // Convert blob URLs to data URLs asynchronously
         const convertedFiles: FileUIPart[] = await Promise.all(
@@ -776,31 +771,25 @@ export const PromptInput = ({
           })
         );
 
-        const result = onSubmit({ files: convertedFiles, text }, event);
-
-        // Handle both sync and async onSubmit
-        if (result instanceof Promise) {
-          try {
-            await result;
-            clear();
-            if (usingProvider) {
-              controller.textInput.clear();
-            }
-          } catch {
-            // Don't clear on error - user may want to retry
-          }
+        // A cancelled submission still owns its draft. On success only
+        // consume the submitted snapshot, including attachments by identity.
+        if (await onSubmit({ files: convertedFiles, text }, event) === false) return;
+        for (const file of files) remove(file.id);
+        setReferencedSources(current => current.filter(source => !referencedSources.includes(source)));
+        if (usingProvider) {
+          const input = latestController.current?.textInput;
+          if (input?.value === text) input.clear();
         } else {
-          // Sync function completed without throwing, clear inputs
-          clear();
-          if (usingProvider) {
-            controller.textInput.clear();
-          }
+          const input = form.elements.namedItem("message");
+          if (input && "value" in input && input.value === text) input.value = "";
         }
       } catch {
-        // Don't clear on error - user may want to retry
+        // Retain the draft for retry.
+      } finally {
+        submitting.current = false;
       }
     },
-    [usingProvider, controller, files, onSubmit, clear]
+    [usingProvider, controller, files, onSubmit, remove, referencedSources]
   );
 
   // Render with or without local provider

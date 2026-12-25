@@ -18,11 +18,11 @@ import {
 import type { ChatStatus } from 'ai';
 import { isSubmitEnabled } from '@/lib/message-input-logic';
 import { usePanel } from '@/hooks/usePanel';
-import { attachSecureFileOrMention, readSecureSessionAttachment } from '@/lib/secure-attachment-url';
+import { attachSecureFileOrMention, readSecureSessionAttachment, readStoredAttachment } from '@/lib/secure-attachment-url';
 import { showToast } from '@/hooks/useToast';
 import type { FileAttachment } from '@/types';
 
-export type RestorableInput = { text: string; files: FileAttachment[]; skillName: string | null };
+export type RestorableInput = { text: string; files: FileAttachment[]; skillName: string | null; skillSourceId?: string };
 export type RestoreInput = (input: RestorableInput) => void;
 export interface InputRestoreHandle {
   canRestore: () => boolean;
@@ -201,7 +201,8 @@ export function FileTreeAttachmentBridge() {
   return null;
 }
 
-export function RestoreFilesBridge({ restoreInputRef, hasDraft, onRestore }: {
+export function RestoreFilesBridge({ workingDirectory, restoreInputRef, hasDraft, onRestore }: {
+  workingDirectory?: string;
   restoreInputRef?: React.Ref<InputRestoreHandle>;
   hasDraft: boolean;
   onRestore: RestoreInput;
@@ -232,14 +233,8 @@ export function RestoreFilesBridge({ restoreInputRef, hasDraft, onRestore }: {
       if (!isCurrent()) return false;
       if (!filePath) continue;
       try {
-        let blob: Blob | undefined;
-        if (UNIFIED_PREVIEW) {
-          blob = await readSecureSessionAttachment(sessionId, filePath, isCurrent, undefined, signal);
-        } else {
-          const res = await fetch(`/api/files/raw?${new URLSearchParams({ path: filePath })}`, { signal });
-          if (res.ok) blob = await res.blob();
-        }
-        if (blob) loaded.push({ file: new File([blob], name, { type: type || blob.type || 'application/octet-stream' }), path: filePath });
+        const file = await readStoredAttachment(sessionId, filePath, { name, type }, workingDirectory, signal);
+        if (file) loaded.push({ file, path: filePath });
       } catch { /* Report missing files together below. */ }
     }
     if (!isCurrent()) return false;
@@ -258,7 +253,7 @@ export function RestoreFilesBridge({ restoreInputRef, hasDraft, onRestore }: {
       });
     }
     return true;
-  }, [attachments, sessionId, t, onRestore]);
+  }, [attachments, sessionId, workingDirectory, t, onRestore]);
 
   useImperativeHandle(restoreInputRef, () => {
     const canRestore = () => {

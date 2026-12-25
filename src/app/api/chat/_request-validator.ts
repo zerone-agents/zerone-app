@@ -9,6 +9,8 @@ type ChatRequestBody = SendMessageRequest & {
   toolTimeout?: number;
   provider_id?: string;
   userPromptAppend?: string;
+  skillName?: string;
+  skillSourceId?: string;
   autoTrigger?: boolean;
   thinking?: unknown;
   effort?: string;

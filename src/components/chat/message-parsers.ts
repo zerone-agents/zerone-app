@@ -19,6 +19,7 @@ interface RawBlock {
   reasoning?: string;
   id?: string;
   name?: string;
+  skillSourceId?: string;
   input?: unknown;
   tool_use_id?: string;
   content?: string;
@@ -79,15 +80,16 @@ export function parseUserInput(content: string, source: 'sdk' | 'local' | 'liter
   if (content.startsWith('[')) {
     try { blocks = parseRawBlocks(content); } catch { /* A path preamble also starts with [. */ }
   }
-  const skillName = blocks?.find(block => block?.type === 'skill' && typeof block.name === 'string')?.name ?? null;
+  const skill = blocks?.find(block => block?.type === 'skill' && typeof block.name === 'string');
+  const skillName = skill?.name ?? null;
   const first = blocks?.find(block => block?.type === 'text');
   const text = typeof first?.text === 'string' ? first.text : typeof first?.content === 'string' ? first.content : content;
-  if (source === 'local') return { ...parseMessageFiles(text), skillName };
-  if (source === 'sdk') {
-    const attachment = sdkAttachments(blocks ?? [{ type: 'text', text }]);
-    if (attachment) return { ...attachment, skillName };
-  }
-  return { text, files: [], skillName };
+  if (source !== 'sdk') return {
+    ...(source === 'local' ? parseMessageFiles(text) : { text, files: [] }), skillName,
+    ...(typeof skill?.skillSourceId === 'string' ? { skillSourceId: skill.skillSourceId } : {}),
+  };
+  const attachment = sdkAttachments(blocks ?? [{ type: 'text', text }]);
+  return { ...(attachment ?? { text, files: [] }), skillName };
 }
 
 export function parseContentBlocks(content: string, options?: { sdkUser: boolean }): ParsedContentBlock[] {

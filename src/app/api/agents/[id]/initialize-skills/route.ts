@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { addAgentSkill, getAgentConfig, getAllCloudSkills } from '@/lib/db';
-import { resolveSkills } from '@/lib/skill-resolver';
+import { getAgentConfig } from '@/lib/db';
 
 export async function POST(
   _request: NextRequest,
@@ -13,25 +12,8 @@ export async function POST(
       return NextResponse.json({ error: 'Agent configuration not found' }, { status: 404 });
     }
 
-    const config = agentConfig.config as Record<string, unknown>;
-    const defaultSkills = new Set(
-      Array.isArray(config.defaultSkills) ? config.defaultSkills.filter((skill): skill is string => typeof skill === 'string') : [],
-    );
-    const cloudTypes = new Map(getAllCloudSkills().map((skill) => [skill.skillName, skill.type]));
-    const availableSkills = await resolveSkills({ agentId, enabledOnly: false });
-    const enabledSkillNames = new Set(defaultSkills);
-
-    for (const skill of availableSkills) {
-      if (cloudTypes.get(skill.name) !== 'expert') {
-        enabledSkillNames.add(skill.name);
-      }
-    }
-
-    for (const skillName of enabledSkillNames) {
-      addAgentSkill(agentId, skillName, true);
-    }
-
-    return NextResponse.json({ success: true, initialized: enabledSkillNames.size });
+    // Compatibility endpoint. Activation persists bindings, never preferences.
+    return NextResponse.json({ success: true, initialized: 0 });
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : 'Failed to initialize agent skills' },
