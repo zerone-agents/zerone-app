@@ -271,7 +271,7 @@ test('stage 3: marker-only legacy package requires explicit confirmation and pre
   assert.equal(applied.migrated[0].kind, 'marker-only');
   assert.ok(applied.backupPath && verifySkillMigrationBackup(applied.backupPath));
   const record = getCloudSkill('marker-pkg')!;
-  assert.equal(record.type, 'expert');
+  assert.equal(record.type, null);
   assert.equal(record.legacyPackage, 0);
   assert.ok(record.packageId && record.activeVersionId);
   assert.equal(fs.existsSync(path.join(dir, 'SKILL.md')), true);
@@ -282,7 +282,8 @@ test('stage 3: marker-only legacy package requires explicit confirmation and pre
   assert.equal(bound.enabled, true);
   assert.equal(bound.preference, undefined);
   const unbound = await cloudRow('marker-unbound');
-  assert.equal(unbound.enabled, false);
+  assert.equal(unbound.enabled, true);
+  assert.equal(unbound.effective, true);
   assert.equal(unbound.preference, undefined);
   const explicitEnable = await cloudRow('marker-enabled');
   assert.equal(explicitEnable.enabled, true);
@@ -295,7 +296,8 @@ test('stage 3: marker-only legacy package requires explicit confirmation and pre
   assert.equal(legacyDeny.enabled, false);
   assert.equal(legacyDeny.preferenceSource, 'legacy');
   const unlockedGrant = await cloudRow('marker-unlocked-grant');
-  assert.equal(unlockedGrant.enabled, false);
+  assert.equal(unlockedGrant.enabled, true);
+  assert.equal(unlockedGrant.effective, true);
   assert.equal(unlockedGrant.preference, undefined);
 });
 
@@ -518,6 +520,20 @@ test('stage 3: fallback API selects verified older version when active managed r
   const payload = await activated.json() as { versionId: string; revision: number; version: string };
   assert.equal(payload.versionId, v1.versionId);
   assert.equal(payload.version, '1.0.0');
+  assert.equal(getCloudSkill('fallback-pkg')!.activeVersionId, v1.versionId);
+  // Fallback defaults to pinning the selected version so following-latest
+  // automatic updates cannot reinstall the broken version on the next cycle.
+  assert.equal(getCloudSkill('fallback-pkg')!.versionChoice, '1.0.0');
+  setFetchResponse(await simpleZip('managed-cmd', 'AUTO_V3_BODY'));
+  const autoUpdate = await publishManagedCloudPackage({
+    name: 'fallback-pkg',
+    url: 'https://example.test/fallback-pkg-3.0.0.zip',
+    fileHash: 'hash-3.0.0',
+    type: 'expert',
+    automatic: true,
+  }, '3.0.0');
+  assert.equal(autoUpdate.status, 200);
+  assert.equal((await autoUpdate.json() as { skipped?: boolean }).skipped, true);
   assert.equal(getCloudSkill('fallback-pkg')!.activeVersionId, v1.versionId);
   const rows = await resolveSkills({ agentId: 'fallback-agent', includeContent: true });
   const row = rows.find(item => item.isCloud && item.name === 'fallback-pkg')!;

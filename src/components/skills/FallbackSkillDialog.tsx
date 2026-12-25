@@ -78,7 +78,7 @@ export function FallbackSkillDialog({ open, onOpenChange, skillName, onConfirm }
       const res = await fetch(`/api/skills/${encodeURIComponent(skillName)}/fallback`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ versionId: selectedVersionId, expectedRevision: preview.revision }),
+        body: JSON.stringify({ versionId: selectedVersionId, expectedRevision: preview.revision, pin: true }),
       });
       if (!res.ok) throw new Error("fallback failed");
       onConfirm();

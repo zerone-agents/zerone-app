@@ -73,7 +73,7 @@ export async function POST(request: NextRequest, { params }: Context) {
     }
     const outcome = activateManagedSkillVersion(name, versionId, {
       expectedRevision: (body.expectedRevision as number | undefined) ?? preview.revision,
-      pin: body.pin === true,
+      pin: body.pin !== false,
     });
     return NextResponse.json({
       success: true,

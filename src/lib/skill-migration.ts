@@ -533,12 +533,15 @@ export async function applySkillMigration(options: ApplySkillMigrationOptions = 
             if (updated.changes !== 1) throw new SkillMigrationConflictError();
             revision = existing.revision + 1;
           } else {
+            // Marker-only packages are ordinary managed packages after explicit
+            // confirmation: leave type NULL so unbound Agents do not treat
+            // them as opt-in experts.
             db.prepare(`
               INSERT INTO cloud_skills (
                 skill_name, file_hash, type, setting_key, installation_id, command_names,
                 installed_at, updated_at, package_id, active_version_id, version_choice, revision,
                 legacy_package
-              ) VALUES (?, NULL, 'expert', ?, ?, ?, datetime('now'), datetime('now'), ?, ?, NULL, 1, 0)
+              ) VALUES (?, NULL, NULL, ?, ?, ?, datetime('now'), datetime('now'), ?, ?, NULL, 1, 0)
             `).run(plan.candidate.name, plan.newKey, `managed:${plan.versionId}`,
               JSON.stringify(plan.commands), plan.packageId, plan.versionId);
           }
