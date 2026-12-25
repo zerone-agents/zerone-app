@@ -227,10 +227,17 @@ export async function installCloudPackage(body: InstallCloudBody, version?: stri
           if (snapshot && directorySnapshot(skillDir).fingerprint !== snapshot.fingerprint) return conflict();
 
           // Complete all fallible SQL writes before publishing any files.
-          if (current && needsMigration) {
-            preserveLegacyDisables(cloudSkillSettingKey(current), oldNames);
-          } else if (!current && legacy && updateId) {
-            registerLegacyVersion(name, updateId, oldNames, complete, staged.declarations);
+          if (needsMigration && updateId) {
+            const key = current ? cloudSkillSettingKey(current) : registerLegacyVersion(name, updateId, complete);
+            if (key) {
+              // A registered package already has a switch. Only marker installs
+              // need to import the bare package name as well as its declarations.
+              const names = current ? oldNames : [name, ...oldNames];
+              preserveLegacyDisables(key, names, {
+                targetId: updateId,
+                names: complete ? names : [...names, ...staged.declarations],
+              });
+            }
           }
           upsertCloudSkill(name, fileHash ?? null, type ?? null, nextId, staged.commands);
           if (!body.automatic) restoreCloudSkillPreferences(name, restoreAgentId);

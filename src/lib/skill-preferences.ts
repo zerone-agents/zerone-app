@@ -4,7 +4,7 @@ import {
   getDb, getCloudSkill, preserveLegacyDisables, removeAgentSkill, separateCloudSkillSetting, setAgentSkillEnabled,
 } from './db';
 import { getZeroneSkillsDir } from './skill-scanner';
-import { readSkillVersion, skillTargetId } from './skill-installation';
+import { isCloudDirectory, readSkillVersion, skillTargetId } from './skill-installation';
 import { discoverSkills } from './skill-resolver';
 
 // Run inside the same transaction as a local toggle, reset or uninstall.
@@ -24,9 +24,9 @@ export function protectLegacyPreferences(inventory: Awaited<ReturnType<typeof di
       WHERE skill_name = ? AND enabled = 0 AND preference_locked = 0
     `);
     const root = getZeroneSkillsDir();
-    const registered = new Set(inventory.records.map(record => record.skillName));
-    // A directory without SKILL.md is invisible to SDK discovery. Keep the
-    // original declaration key until confirmation proves which package owns it.
+    const registered = new Map(inventory.records.map(record => [record.skillName, record]));
+    // Even a registered package may have an unreadable sibling declaration.
+    // Keep unresolved names scoped to the installation that might own them.
     let folders: string[] = [];
     try {
       folders = readdirSync(root);
@@ -34,10 +34,16 @@ export function protectLegacyPreferences(inventory: Awaited<ReturnType<typeof di
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
     for (const folder of folders) {
-      if (registered.has(folder) || !readSkillVersion(folder)) continue;
+      const record = registered.get(folder);
+      const known = inventory.legacyNames.get(folder);
+      if (record ? !known || !isCloudDirectory(record) : !readSkillVersion(folder)) continue;
       const targetId = skillTargetId({ dir: path.join(root, folder), source: 'cloud' });
       if (!targetId) continue;
-      for (const key of affected) save.run(key, targetId, key);
+      for (const key of affected) {
+        // The registered package switch and readable aliases are handled below.
+        if (record && (key === folder || known?.has(key))) continue;
+        save.run(key, targetId, key);
+      }
     }
   }
   for (const [pkg, names] of inventory.legacyNames) {

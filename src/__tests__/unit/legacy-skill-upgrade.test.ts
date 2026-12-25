@@ -21,7 +21,7 @@ import { createAgent } from '@zerone-agent/agent-sdk';
 import { GET, DELETE } from '../../app/api/skills/[name]/route';
 import { GET as settings, POST as toggle } from '../../app/api/agents/[id]/skills/route';
 import { GET as list } from '../../app/api/skills/route';
-import { resolveSkills } from '../../lib/skill-resolver';
+import { resolveSkills, type ResolvedSkill } from '../../lib/skill-resolver';
 import { resolveAgentStreamConfig } from '../../lib/agent-client/resolve-config';
 import { addAgentSkill, closeDb, getAgentSkills, getCloudSkill, getDb, saveAgentConfigs, setAgentActivationState, upsertCloudSkill, setAgentSkillEnabled } from '../../lib/db';
 import { FileMemoryProvider } from '../../lib/memory/file-provider';
@@ -1181,26 +1181,71 @@ test('registered legacy rename respects resets, explicit grants and local-only d
   assert.equal((await cloud(granted)).preference, true);
 });
 
-for (const scenario of ['complete', 'broken', 'uninstall']) {
-  test('multi-declaration marker upgrade: ' + scenario, async t => {
-    const name = 'multi-marker-' + scenario;
-    const declaration = name + '-first';
-    const other = name + '-second';
-    const file = localSkill('.zerone', name + '/one', declaration);
-    localSkill('.zerone', name + '/two', other);
-    fs.writeFileSync(path.join(path.dirname(path.dirname(file)), '.version'), 'v1');
-    const agents = bindLegacyAgents(name, declaration);
-    if (scenario !== 'complete') fs.writeFileSync(file, `---\nname: ${declaration}\n---\nBody`);
-    if (scenario === 'uninstall') {
-      const copy = localSkill('.agents', declaration, declaration);
-      const target = (await resolveSkills({ includeContent: true })).find(row => row.filePath === copy)!.targetId!;
-      assert.ok(target);
-      assert.equal((await routes(declaration).remove(target)).status, 200);
+for (const source of ['registered', 'marker']) {
+  for (const broken of [false, true]) {
+    for (const action of ['none', 'uninstall', 'reset', 'enable']) {
+      const name = ['legacy-matrix', source, broken, action].join('-');
+      test(name, async t => {
+        const first = name + '-first';
+        const second = name + '-second';
+        const file = localSkill('.zerone', name + '/one', first);
+        localSkill('.zerone', name + '/two', second);
+        if (source === 'registered') {
+          getDb().prepare("INSERT INTO cloud_skills (skill_name, type) VALUES (?, 'expert')").run(name);
+        } else {
+          fs.writeFileSync(path.join(path.dirname(file), '..', '.version'), 'v1');
+        }
+        const agents = bindLegacyAgents(name, first);
+        if (broken) fs.writeFileSync(file, '---\nname: ' + first + '\n---\nBody');
+        if (action !== 'none') {
+          const copy = localSkill('.agents', first, first);
+          if (action === 'uninstall') {
+            const rows = await resolveSkills({ includeContent: true });
+            const target = rows.find(row => row.filePath === copy)?.targetId;
+            assert.ok(target);
+            assert.equal((await routes(first).remove(target)).status, 200);
+          } else {
+            const body = { skillName: first, enabled: action === 'enable' ? true : null, expected: false };
+            const result = await toggle(new NextRequest('http://localhost', {
+              method: 'POST', body: JSON.stringify(body),
+            }), { params: Promise.resolve({ id: agents[0] }) });
+            assert.equal(result.status, 200);
+          }
+        }
+        await confirmLegacyUpgrade(t, name, [first, second]);
+        await checkLegacyAgents(agents, name, [first, second]);
+      });
     }
-    await confirmLegacyUpgrade(t, name, [declaration, other]);
-    await checkLegacyAgents(agents, name, [declaration, other]);
-  });
+  }
 }
+
+test('pending registered opt-outs respect subsequent cloud resets and explicit grants', async t => {
+  const name = 'pending-registered-choices';
+  const pkg = legacyPackage(name);
+  const [reset, grant] = bindLegacyAgents(name, pkg.sdkName, pkg.agentId);
+  const copy = pkg.local(pkg.sdkName);
+  fs.writeFileSync(pkg.cloudFile, `---\nname: ${pkg.sdkName}\n---\nBody`);
+  const rows = await resolveSkills({ includeContent: true });
+  const target = rows.find(row => row.filePath === copy)?.targetId;
+  const key = rows.find(row => row.isCloud && row.name === name)?.settingKey;
+  assert.ok(target && key);
+  assert.equal((await routes(pkg.sdkName).remove(target)).status, 200);
+  const pending = () => getDb().prepare('SELECT agent_id FROM pending_skill_disables WHERE skill_name = ?')
+    .all(pkg.sdkName) as { agent_id: string }[];
+  assert.deepEqual(new Set(pending().map(row => row.agent_id)), new Set([reset, grant]));
+  for (const [id, enabled] of [[reset, null], [grant, true]] as const) {
+    const result = await toggle(new NextRequest('http://localhost', {
+      method: 'POST', body: JSON.stringify({ skillName: key, enabled }),
+    }), { params: Promise.resolve({ id }) });
+    assert.equal(result.status, 200);
+  }
+  await confirmLegacyUpgrade(t, name, pkg.sdkName);
+  for (const agentId of [reset, grant]) {
+    const row: ResolvedSkill | undefined = (await resolveSkills({ agentId })).find(item => item.settingKey === key);
+    assert.equal(row?.enabled, true);
+    assert.equal(row.preference, agentId === reset ? undefined : true);
+  }
+});
 
 for (const scenario of ['same', 'replacement', 'unrelated', 'renamed', 'manifest', 'new-only']) {
   test('uninstall while a differently named expert declaration is missing: ' + scenario, async t => {
