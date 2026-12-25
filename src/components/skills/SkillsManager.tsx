@@ -18,7 +18,7 @@ type ViewTab = "local" | "marketplace";
 function getSkillCategory(type: string | undefined, source?: string): SkillCategory {
   if (type === "expert") return "expert";
   if (type === "community") return "community";
-  if (source === "zerone") return "community";
+  if (source === "zerone" || source === "cloud") return "community";
   return "custom";
 }
 

@@ -616,6 +616,7 @@ test('a failed update commit restores the previous directory and allows retry', 
   const name = 'rollback-update';
   assert.equal(process.env.ZERONE_TEST_DATA_DIR_OWNER_PID, String(process.pid));
   assert.equal(os.homedir(), process.env.HOME);
+  getDb().prepare("INSERT INTO cloud_skills (skill_name, type) VALUES (?, 'expert')").run(name);
   const file = path.join(os.homedir(), '.zerone', 'skills', name, 'SKILL.md');
   let data = await archive('old-declaration');
   t.mock.method(globalThis, 'fetch', async () => new Response(data));
@@ -673,6 +674,7 @@ test('a replacement directory uses local preferences across Query, listing and u
   const name = 'directory-reuse';
   const localName = 'personal-disabled';
   const agentId = 'reuse-owner';
+  getDb().prepare("INSERT INTO cloud_skills (skill_name, type) VALUES (?, 'expert')").run(name);
   const other = localSkill('.agents', 'original-copy', localName);
   saveAgentConfigs([{ id: agentId, config: { defaultSkills: [name] } }]);
   await prompt(agentId);
@@ -714,6 +716,8 @@ test('switching expert versions preserves disabled and unbound Agent restriction
   const disabled = 'version-disabled';
   const unbound = 'version-unbound';
   const bound = 'version-bound';
+  getDb().prepare("INSERT INTO cloud_skills (skill_name, type, setting_key) VALUES (?, 'expert', ?)")
+    .run(name, `cloud:${name}`);
   saveAgentConfigs([disabled, unbound, bound].map(id => ({ id, config: { defaultSkills: id === unbound ? [] : [name] } })));
   const data = await archive(name);
   t.mock.method(globalThis, 'fetch', async (url: string) => url.endsWith('/version.json')
@@ -756,6 +760,7 @@ test('SDK discovery controls installed status, same-hash repair and staged packa
   assert.equal(process.env.ZERONE_TEST_DATA_DIR_OWNER_PID, String(process.pid));
   assert.equal(os.homedir(), process.env.HOME);
   const name = 'nested-repair';
+  getDb().prepare("INSERT INTO cloud_skills (skill_name, type) VALUES (?, 'expert')").run(name);
   const zip = new JSZip();
   zip.file('group/deep/SKILL.md', '---\nname: nested-working\ndescription: Nested\n---\nBody');
   let data = await zip.generateAsync({ type: 'arraybuffer' });
@@ -794,6 +799,7 @@ test('background repair preserves drafts and rechecks changes during download an
   assert.equal(process.env.ZERONE_TEST_DATA_DIR_OWNER_PID, String(process.pid));
   assert.equal(os.homedir(), process.env.HOME);
   const name = 'repair-drafts';
+  getDb().prepare("INSERT INTO cloud_skills (skill_name, type) VALUES (?, 'expert')").run(name);
   const dir = path.join(os.homedir(), '.zerone', 'skills', name);
   const file = path.join(dir, 'SKILL.md');
   const note = path.join(dir, 'notes.txt');
@@ -833,6 +839,7 @@ test('relative links survive staging cleanup and broken links cannot replace the
   assert.equal(process.env.ZERONE_TEST_DATA_DIR_OWNER_PID, String(process.pid));
   assert.equal(os.homedir(), process.env.HOME);
   const name = 'linked-expert';
+  getDb().prepare("INSERT INTO cloud_skills (skill_name, type) VALUES (?, 'expert')").run(name);
   saveAgentConfigs([{ id: name, config: { defaultSkills: [name] } }]);
   const zip = new JSZip();
   const prefix = 'group/nested/';
@@ -944,6 +951,7 @@ test('an unreadable published command stays reserved until explicit uninstall', 
   const pkg = 'reserved-package';
   const name = 'reserved-command';
   const agentId = 'reserved-owner';
+  getDb().prepare("INSERT INTO cloud_skills (skill_name, type) VALUES (?, 'expert')").run(pkg);
   const local = localSkill('.agents', name, name);
   const zip = await archive(name);
   t.mock.method(globalThis, 'fetch', async () => new Response(zip));

@@ -64,6 +64,9 @@ export function ensureDeploymentBinding(
       DELETE FROM uninstalled_pending_skill_disables;
       DELETE FROM uninstalled_skill_choices;
       DELETE FROM uninstalled_skill_disables;
+      DELETE FROM cloud_skill_versions;
+      DELETE FROM cloud_skill_uninstalls;
+      DELETE FROM cloud_skills;
       DELETE FROM legacy_skill_resets;
       DELETE FROM legacy_installation_declarations;
       DELETE FROM pending_skill_disables;

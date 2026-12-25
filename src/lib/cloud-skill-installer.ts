@@ -4,24 +4,15 @@ import { createHash } from "node:crypto";
 import path from "path";
 import os from "os";
 import {
-  clearObservedLegacyDeclarations, cloudSkillSettingKey, flushObservedLegacyDeclarations, preserveLegacyDisables,
-  getAgentConfig, getCloudSkill, getDb, registerLegacyVersion, restoreCloudSkillPreferences, upsertCloudSkill,
-  wasCloudSkillUninstalled,
+  clearObservedLegacyDeclarations, cloudSkillSettingKey, flushObservedLegacyDeclarations, getAgentConfig,
+  getCloudSkill, getDb, hasLegacyCloudUninstall, isManagedCloudSkill, preserveLegacyDisables,
+  registerLegacyVersion, restoreCloudSkillPreferences, upsertCloudSkill, wasCloudSkillUninstalled,
 } from "@/lib/db";
 import { cloudDirectoryState, readSkillVersion, skillTargetId } from "@/lib/skill-installation";
+import { extractSkillArchive, isValidSkillName, portableSkillLinks } from "@/lib/managed-skill-storage";
+import { publishManagedCloudPackage, type InstallCloudBody } from "@/lib/managed-skill-publisher";
 
 import { discoverZeronePackages, stagedManifest } from "@/lib/skill-discovery";
-
-interface InstallCloudBody {
-  name: string;
-  url: string;
-  fileHash?: string;
-  type?: string;
-  automatic?: boolean;
-  restoreAgentId?: string;
-  legacyTargetId?: string;
-  updateOnly?: boolean;
-}
 
 // Do not follow links while checking whether a download raced a local edit.
 function directorySnapshot(root: string) {
@@ -45,46 +36,10 @@ function directorySnapshot(root: string) {
   return { hasFiles, declarationFiles, fingerprint: hash.digest("hex") };
 }
 
-// A published link must remain valid without the extraction directory.
-function portableLinks(root: string, dir = root): boolean {
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const file = path.join(dir, entry.name);
-    if (entry.isDirectory() && !portableLinks(root, file)) return false;
-    if (!entry.isSymbolicLink()) continue;
-    const target = fs.readlinkSync(file);
-    if (path.isAbsolute(target)) return false;
-    try {
-      for (const resolved of [path.resolve(dir, target), fs.realpathSync(file)]) {
-        const relative = path.relative(root, resolved);
-        if (relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative)) return false;
-      }
-    } catch {
-      return false;
-    }
-  }
-  return true;
-}
-
 async function preparePackage(tmpDir: string, name: string, zipBuffer: Buffer, version?: string) {
-  const archive = path.join(tmpDir, "package.zip");
-  const extracted = path.join(tmpDir, "extracted");
-  fs.mkdirSync(extracted);
-  fs.writeFileSync(archive, zipBuffer);
-  const extractZip = (await import("extract-zip")).default;
-  await extractZip(archive, { dir: extracted });
-  const entries = fs.readdirSync(extracted, { withFileTypes: true }).filter(entry => !entry.name.startsWith("."));
-  const wrapper = entries.length === 1 && entries[0].isDirectory() ? path.join(extracted, entries[0].name) : undefined;
-  const source = wrapper && fs.existsSync(path.join(wrapper, "SKILL.md")) ? wrapper : extracted;
   const prepared = path.join(tmpDir, ".agents", "skills", name);
-  fs.mkdirSync(path.dirname(prepared), { recursive: true });
-  // errorOnExist requires a fresh destination even for the root directory.
-  fs.cpSync(source, prepared, { recursive: true, force: false, errorOnExist: true, verbatimSymlinks: true });
-  if (version) {
-    const marker = path.join(prepared, ".version");
-    fs.rmSync(marker, { force: true });
-    fs.writeFileSync(marker, version, { flag: "wx" });
-  }
-  if (!portableLinks(fs.realpathSync(prepared))) return null;
+  if (!(await extractSkillArchive(zipBuffer, tmpDir, prepared, version))) return null;
+  if (!portableSkillLinks(fs.realpathSync(prepared))) return null;
   const manifest = await stagedManifest(tmpDir);
   if (!manifest) return null;
   const nextId = skillTargetId({ dir: prepared, source: "cloud" });
@@ -121,10 +76,25 @@ function directorySwitch(dir: string, prepared: string, backup: string, nextId: 
 }
 
 export async function installCloudPackage(body: InstallCloudBody, version?: string) {
+  const name = body?.name;
+  if (!isValidSkillName(name) || !body.url) {
+    return NextResponse.json({ error: 'Invalid skill name or URL' }, { status: 400 });
+  }
+  const existing = getCloudSkill(name);
+  // Managed packages always stay on the managed pipeline regardless of any
+  // same-named personal directory under ~/.zerone/skills. Only concrete legacy
+  // evidence routes to the legacy in-place installer.
+  const useManaged = isManagedCloudSkill(existing)
+    || (!existing && !readSkillVersion(name) && !hasLegacyCloudUninstall(name));
+  if (useManaged) return publishManagedCloudPackage(body, version);
+  return installLegacyCloudPackage(body, version);
+}
+
+async function installLegacyCloudPackage(body: InstallCloudBody, version?: string) {
   try {
     const { name, url, fileHash, type, restoreAgentId } = body;
 
-    if (typeof name !== "string" || !name || name === "." || name === ".." || /[/\\]/.test(name) || !url) {
+    if (!isValidSkillName(name) || !url) {
       return NextResponse.json(
         { error: "Invalid skill name or URL" },
         { status: 400 }
@@ -231,7 +201,7 @@ export async function installCloudPackage(body: InstallCloudBody, version?: stri
           // Every committed install/update preserves all observed legacy
           // declarations before replacing skill rows. Rollback keeps the
           // in-memory observations because flush does not clear them.
-          flushObservedLegacyDeclarations();
+          flushObservedLegacyDeclarations(getDb());
 
           // Complete all fallible SQL writes before publishing any files.
           if (needsMigration && updateId) {

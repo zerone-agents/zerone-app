@@ -38,9 +38,15 @@ export class UserSkillRegistry extends SkillRegistry {
 
   // Read-only inventory shared by uninstall previews and settings migration.
   // Track ownership before SDK overrides and before assigning any new keys.
-  inspectInstallations(cloud: CloudSkillRecord[]) {
+  inspectInstallations(cloud: CloudSkillRecord[], managedRoots: readonly { root: string; pkg: string }[] = []) {
     const cloudNames = new Set(cloud.filter(isCloudDirectory).map(record => record.skillName));
-    const declarations = this.declarations.map(skill => ({ skill, pkg: cloudPackageName(skill, cloudNames) }));
+    const managedPackage = (location: string | undefined) => location
+      ? managedRoots.find(entry => location === entry.root || location.startsWith(entry.root + path.sep))?.pkg
+      : undefined;
+    const declarations = this.declarations.map(skill => ({
+      skill,
+      pkg: managedPackage(skill.location) ?? cloudPackageName(skill, cloudNames),
+    }));
     const localNames = new Set<string>();
     const owners = new Map<string, string | null>();
     for (const { skill, pkg } of declarations) {

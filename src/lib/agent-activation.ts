@@ -7,9 +7,11 @@ export const CONCURRENCY = 3;
 export interface SkillStatus {
   name: string;
   installed: boolean;
+  missing?: boolean;
   uninstalled?: boolean;
   hash?: string | null;
   version?: string;
+  pinnedVersion?: string | null;
 }
 
 export async function loadSkillStatuses(names: string[]): Promise<Map<string, SkillStatus>> {

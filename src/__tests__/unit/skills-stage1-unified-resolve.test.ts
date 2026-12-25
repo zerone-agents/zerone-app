@@ -234,7 +234,10 @@ test('stage 1: PR #288 same-name command lifecycle table (finance expert + local
     assert.deepEqual(await querySources(emptyCwd), { main: 'disabled', sub: 'expert' });
 
     // Row 4: Expert temporarily unreadable — unavailable for both (no fallback to local!).
-    const cloudSkillFile = path.join(os.homedir(), '.zerone', 'skills', 'finance', 'skills', 'summary', 'SKILL.md');
+    const financeRoot = getDb().prepare(
+      "SELECT root_path FROM cloud_skill_versions WHERE version_id = (SELECT active_version_id FROM cloud_skills WHERE skill_name = 'finance')",
+    ).pluck().get() as string;
+    const cloudSkillFile = path.join(process.env.ZERONE_DATA_DIR!, 'skill-packages', financeRoot, 'finance', 'skills', 'summary', 'SKILL.md');
     const originalCloudSkill = fs.readFileSync(cloudSkillFile);
     fs.writeFileSync(cloudSkillFile, '---\nname: [\n---\n');
     assert.deepEqual(await querySources(emptyCwd), { main: 'disabled', sub: 'disabled' });

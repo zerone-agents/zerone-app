@@ -12,7 +12,7 @@ import { discoverSkills } from './skill-resolver';
 // Copy ambiguous disables before touching the local row. Never copy a grant.
 export function protectLegacyPreferences(inventory: Awaited<ReturnType<typeof discoverSkills>>, keys: Set<string>) {
   const db = getDb();
-  flushObservedLegacyDeclarations();
+  flushObservedLegacyDeclarations(db);
   // A bare name may be the declaration of a differently named package.
   // Snapshot only existing legacy opt-outs, never grants or explicit local choices.
   const hasLegacyDisable = db.prepare(`
@@ -66,7 +66,7 @@ export async function applySkillPreference(agentId: string, key: string, enabled
     if (item.isCloud) {
       const record = inventory.records.find(row => inventory.packages.get(row.skillName) === key);
       if (!record || getCloudSkill(record.skillName)?.settingKey !== record.settingKey) return false;
-      flushObservedLegacyDeclarations();
+      flushObservedLegacyDeclarations(getDb());
       if (enabled === null && inventory.legacyNames.has(record.skillName)) {
         getDb().prepare('INSERT OR IGNORE INTO legacy_skill_resets (agent_id, setting_key) VALUES (?, ?)')
           .run(agentId, key);

@@ -18,7 +18,7 @@ export async function GET(request: NextRequest) {
       purpose: global ? 'settings' : 'menu',
     });
     const view = await snapshot.viewFor(agentId, { includeContent: global });
-    const skills = view.skills.filter((s) => !global || s.content);
+    const skills = view.skills.filter((s) => !global || s.content || (s.isCloud && s.reason === 'missing' && s.targetId));
 
     return NextResponse.json({ skills });
   } catch (error) {
