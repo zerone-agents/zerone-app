@@ -628,6 +628,14 @@ function runMigrations(db: Database.Database): void {
     agent_id TEXT NOT NULL,
     PRIMARY KEY (package_name, target_id, skill_name, agent_id)
   )`);
+  // Preserve explicit cloud grants and legacy resets across uninstall + restore
+  // so same-named local opt-outs cannot override cloud choices after restore.
+  db.exec(`CREATE TABLE IF NOT EXISTS uninstalled_skill_choices (
+    skill_name TEXT NOT NULL,
+    agent_id TEXT NOT NULL,
+    choice TEXT NOT NULL CHECK (choice IN ('enable', 'reset')),
+    PRIMARY KEY (skill_name, agent_id)
+  )`);
   // Track declarations confirmed on each legacy installation target so moving
   // one SKILL.md away later cannot lose opt-outs or confuse unrelated names.
   db.exec(`CREATE TABLE IF NOT EXISTS legacy_installation_declarations (

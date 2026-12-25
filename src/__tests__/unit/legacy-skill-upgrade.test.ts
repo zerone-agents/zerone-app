@@ -1682,6 +1682,118 @@ test('confirmed declaration history survives moving file away before local unins
   assert.equal((await prompt(control)).includes('<name>' + second + '</name>'), true);
 });
 
+for (const mode of ['intact', 'repaired', 'removed-one', 'broken-partial'] as const) {
+  test('uninstalling and restoring with a same-named local copy preserves cloud resets and explicit grants: ' + mode, async t => {
+    const name = 'legacy-kept-local-' + mode;
+    const first = name + '-first';
+    const second = name + '-second';
+    const file = localSkill('.zerone', name + '/one', first);
+    const original = fs.readFileSync(file);
+    localSkill('.zerone', name + '/two', second);
+    getDb().prepare("INSERT INTO cloud_skills (skill_name, type) VALUES (?, 'expert')").run(name);
+    const [kept, reset, grant, resetDisabled, unboundGrant, unboundReset, control] = [
+      'kept', 'reset', 'grant', 'reset-disabled', 'unbound-grant', 'unbound-reset', 'control',
+    ].map(role => role + '-' + name);
+    saveAgentConfigs([
+      ...[kept, reset, grant, resetDisabled, control].map(id => ({ id, config: { defaultSkills: [name] } })),
+      ...[unboundGrant, unboundReset].map(id => ({ id, config: { defaultSkills: [] } })),
+    ]);
+    for (const id of [kept, reset, grant, resetDisabled, unboundGrant, unboundReset]) addAgentSkill(id, first, false);
+    if (mode !== 'intact') fs.writeFileSync(file, '---\nname: ' + first + '\n---\nBody');
+    localSkill('.agents', first, first);
+    if (mode === 'repaired' || mode === 'removed-one') {
+      fs.writeFileSync(file, original);
+      closeDb();
+    }
+    const key = (await resolveSkills({ includeContent: true })).find(row => row.isCloud && row.name === name)?.settingKey;
+    assert.ok(key);
+    for (const [id, enabled] of [
+      [reset, null], [grant, true], [resetDisabled, null], [resetDisabled, false], [unboundGrant, true], [unboundReset, null],
+    ] as const) {
+      const result = await toggle(new NextRequest('http://localhost', {
+        method: 'POST', body: JSON.stringify({ skillName: key, enabled }),
+      }), { params: Promise.resolve({ id }) });
+      assert.equal(result.status, 200);
+    }
+    const assertState = async (expectSecondInSdk: boolean) => {
+      for (const [id, enabled, preference] of [
+        [kept, false, false],
+        [reset, true, undefined],
+        [grant, true, true],
+        [resetDisabled, false, false],
+        [unboundGrant, true, true],
+        [unboundReset, false, undefined],
+        [control, true, undefined],
+      ] as const) {
+        const rows = await resolveSkills({ agentId: id });
+        const cloudRow = rows.find(item => item.isCloud && item.name === name);
+        assert.equal(cloudRow?.enabled, enabled, `${id}:cloud:enabled`);
+        if (id !== control && id !== kept) assert.equal(cloudRow?.preference, preference, `${id}:cloud:pref`);
+        const localRow = rows.find(item => !item.isCloud && item.name === first);
+        assert.equal(localRow?.enabled, id === control, `${id}:local:enabled`);
+        if (expectSecondInSdk) {
+          const init = await prompt(id);
+          assert.equal(init.includes('<name>' + second + '</name>'), enabled, `${id}:sdk:${second}`);
+        }
+      }
+    };
+    if (mode !== 'broken-partial') await assertState(true);
+    if (mode === 'removed-one') {
+      fs.renameSync(file, file + '.away');
+      closeDb();
+    }
+
+    const cloudTarget = (await resolveSkills({ includeContent: true })).find(row => row.isCloud && row.name === name)?.targetId;
+    assert.ok(cloudTarget);
+    assert.equal((await routes(name).remove(cloudTarget)).status, 200);
+
+    // An unrelated cloud package declaring `first` must not inherit `name`'s cloud choices.
+    const sibling = 'kept-local-sibling-' + mode;
+    saveAgentConfigs([{ id: grant, config: { defaultSkills: [name] } }]);
+    const siblingZip = await archive([first]);
+    const v2Zip = await archive([first, second]);
+    t.mock.method(globalThis, 'fetch', async (url: string | URL | Request) =>
+      new Response(String(url).includes('sibling') ? siblingZip : v2Zip));
+    const siblingRes = await installCloud(new NextRequest('http://localhost/api/skills/install-cloud', {
+      method: 'POST', body: JSON.stringify({ name: sibling, url: 'https://example.test/sibling.zip', type: 'expert', fileHash: 's1' }),
+    }));
+    assert.equal(siblingRes.status, 200);
+    assert.equal((await resolveSkills({ agentId: grant })).find(item => item.isCloud && item.name === sibling)?.enabled, false);
+    const siblingPreview = await (await routes(sibling).preview()).json();
+    assert.equal((await routes(sibling).remove(siblingPreview.targetId)).status, 200);
+
+    // Restore v2 with both declarations and verify cloud choices + untouched local disables.
+    const restored = await installCloud(new NextRequest('http://localhost/api/skills/install-cloud', {
+      method: 'POST', body: JSON.stringify({ name, url: 'https://example.test/pkg.zip', type: 'expert', fileHash: 'v2', restoreAgentId: control }),
+    }));
+    assert.equal(restored.status, 200);
+    assert.equal(getDb().prepare('SELECT COUNT(*) FROM uninstalled_skill_choices WHERE skill_name = ?').pluck().get(name), 0);
+    assert.equal(getDb().prepare('SELECT COUNT(*) FROM uninstalled_skill_disables WHERE skill_name = ?').pluck().get(name), 0);
+    assert.equal(getDb().prepare('SELECT COUNT(*) FROM uninstalled_pending_skill_disables WHERE package_name = ?').pluck().get(name), 0);
+    assert.equal(getDb().prepare('SELECT COUNT(*) FROM cloud_skill_uninstalls WHERE skill_name = ?').pluck().get(name), 0);
+    closeDb();
+    await assertState(true);
+
+    // Verify `reset` still follows defaultSkills dynamically (not hardcoded as an explicit grant).
+    saveAgentConfigs([{ id: reset, config: { defaultSkills: [] } }]);
+    assert.equal((await resolveSkills({ agentId: reset })).find(item => item.isCloud && item.name === name)?.enabled, false);
+    saveAgentConfigs([{ id: reset, config: { defaultSkills: [name] } }]);
+    assert.equal((await resolveSkills({ agentId: reset })).find(item => item.isCloud && item.name === name)?.enabled, true);
+
+    // Second uninstall + manual reinstall (without restoreAgentId) preserves the exact same states.
+    const v2Target = (await resolveSkills({ includeContent: true })).find(row => row.isCloud && row.name === name)?.targetId;
+    assert.ok(v2Target);
+    assert.equal((await routes(name).remove(v2Target)).status, 200);
+    const restoredV3 = await installCloud(new NextRequest('http://localhost/api/skills/install-cloud', {
+      method: 'POST', body: JSON.stringify({ name, url: 'https://example.test/pkg.zip', type: 'expert', fileHash: 'v3' }),
+    }));
+    assert.equal(restoredV3.status, 200);
+    assert.equal(getDb().prepare('SELECT COUNT(*) FROM uninstalled_skill_choices WHERE skill_name = ?').pluck().get(name), 0);
+    closeDb();
+    await assertState(true);
+  });
+}
+
 for (const scenario of ['same', 'replacement', 'unrelated', 'renamed', 'manifest', 'new-only']) {
   test('uninstall while a differently named expert declaration is missing: ' + scenario, async t => {
     const name = 'bundle-' + scenario;
