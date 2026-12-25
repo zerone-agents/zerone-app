@@ -2,7 +2,10 @@ import { lstatSync, realpathSync } from 'node:fs';
 import { readFile } from 'fs/promises';
 import path from 'path';
 import { defaultRegistry, loadSkillsFromFilesystem, type SkillDefinition, SkillRegistry } from '@zerone-agent/agent-sdk';
-import { cloudSkillSettingKey, getAgentConfig, getAllCloudSkills, readLegacySkillResets, readSkillPreferences, type CloudSkillRecord } from '@/lib/db';
+import {
+  cloudSkillSettingKey, getAgentConfig, getAllCloudSkills, readLegacySkillResets, readPendingSkillDisables,
+  readSkillPreferences, type CloudSkillRecord,
+} from '@/lib/db';
 import { cloudDirectoryState, isCloudDirectory, readSkillVersion, locateSkillInstallation, skillTargetId } from './skill-installation';
 import { resolveWorkingDirectory } from './working-directory';
 import { getGlobalSkillsDir, getZeroneSkillsDir } from '@/lib/skill-scanner';
@@ -172,6 +175,12 @@ export async function discoverSkills({ cwd, extraUserSkillDirs = [getZeroneSkill
   for (const { skill, pkg } of declarations) {
     if (pkg && pkg !== skill.name) legacyNames.get(pkg)?.add(skill.name);
   }
+  const legacyTargets = new Map<string, string>();
+  for (const [pkg, names] of legacyNames) {
+    if (!names.size) continue;
+    const targetId = skillTargetId({ dir: path.join(getZeroneSkillsDir(), pkg), source: 'cloud' });
+    if (targetId) legacyTargets.set(pkg, targetId);
+  }
   const pending = new Set<string>();
   const checked = new Set<string>();
   const candidates: Candidate[] = [];
@@ -209,6 +218,7 @@ export async function discoverSkills({ cwd, extraUserSkillDirs = [getZeroneSkill
     const tools = config?.allowedTools;
     const restricted = Array.isArray(tools) && tools.length > 0 && !tools.some(matchesSkillTool);
     const resets = agentId && legacyNames.size ? readLegacySkillResets(agentId) : undefined;
+    const pendingDisables = agentId && legacyTargets.size ? readPendingSkillDisables(agentId) : undefined;
     const preferences = agentId ? readSkillPreferences(agentId) : new Map<string, never>();
     const skills: SkillDefinition[] = [];
     const rows: ResolvedSkill[] = [];
@@ -222,9 +232,11 @@ export async function discoverSkills({ cwd, extraUserSkillDirs = [getZeroneSkill
         const old = preferences.get(row.skillName);
         if (row.settingKey === pkg && old?.explicit && !localNames.has(row.skillName)) return !!old.enabled;
         if (row.settingKey === pkg && old?.enabled === 0 && !old.explicit) return false;
+        const targetId = legacyTargets.get(row.skillName);
+        const staged = targetId ? pendingDisables?.get(targetId) : undefined;
         if ([...legacyNames.get(row.skillName) ?? []].some(alias => {
           const prior = preferences.get(alias);
-          return prior?.enabled === 0 && !prior.explicit;
+          return (prior?.enabled === 0 && !prior.explicit) || !!staged?.has(alias);
         })) return false;
       }
       return undefined;

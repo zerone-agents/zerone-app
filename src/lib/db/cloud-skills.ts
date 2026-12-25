@@ -117,13 +117,32 @@ export function restoreCloudSkillPreferences(name: string, restoreAgentId?: stri
 }
 
 // Snapshot only keys owned by this package, before deleting its switches.
-export function removeCloudSkill(skillName: string, keys: ReadonlySet<string>): void {
+export function removeCloudSkill(
+  skillName: string,
+  keys: ReadonlySet<string>,
+  pending?: { targetId: string; settingKey: string; names: readonly string[]; explicitKeys: readonly string[] },
+): void {
   const db = getDb();
   const remember = db.prepare(`
     INSERT OR IGNORE INTO uninstalled_skill_disables (skill_name, agent_id)
     SELECT ?, agent_id FROM agent_skills WHERE skill_name = ? AND enabled = 0
   `);
   for (const key of keys) remember.run(skillName, key);
+  if (pending) {
+    if (pending.names.length) {
+      db.prepare(`
+        INSERT OR IGNORE INTO uninstalled_skill_disables (skill_name, agent_id)
+        SELECT ?, p.agent_id FROM pending_skill_disables p
+        WHERE p.target_id = ? AND p.skill_name IN (SELECT value FROM json_each(?))
+          AND NOT EXISTS (SELECT 1 FROM legacy_skill_resets r
+            WHERE r.agent_id = p.agent_id AND r.setting_key = ?)
+          AND NOT EXISTS (SELECT 1 FROM agent_skills a
+            WHERE a.agent_id = p.agent_id AND a.skill_name IN (SELECT value FROM json_each(?))
+              AND a.preference_locked = 1 AND a.enabled = 1)
+      `).run(skillName, pending.targetId, JSON.stringify(pending.names), pending.settingKey, JSON.stringify(pending.explicitKeys));
+    }
+    db.prepare('DELETE FROM pending_skill_disables WHERE target_id = ?').run(pending.targetId);
+  }
   db.prepare(`
     INSERT OR REPLACE INTO cloud_skill_uninstalls (skill_name, legacy_package)
     SELECT skill_name, legacy_package OR setting_key IS NULL FROM cloud_skills WHERE skill_name = ?

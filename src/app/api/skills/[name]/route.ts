@@ -35,11 +35,19 @@ async function resolveTarget(name: string, request: NextRequest) {
   const key = isCloud ? packages.get(name)! : name;
   if (oldKey !== null && oldKey !== key) return;
   const keys = new Set<string>();
+  let pending: { targetId: string; settingKey: string; names: string[]; explicitKeys: string[] } | undefined;
   if (isCloud) {
     keys.add(key);
-    if (cloud!.settingKey === name && !localNames.has(name)) keys.add(name);
+    const unsharedBare = cloud!.settingKey === name && !localNames.has(name);
+    if (unsharedBare) keys.add(name);
     if (cloud!.settingKey === name || cloud!.legacyPackage) {
       for (const alias of aliases.get(name) ?? []) keys.add(alias);
+      pending = {
+        targetId: id,
+        settingKey: key,
+        names: [...inventory.legacyNames.get(name) ?? []],
+        explicitKeys: unsharedBare ? [key, name] : [key],
+      };
     }
   } else {
     // A local declaration shares one switch across all its copies.
@@ -56,7 +64,7 @@ async function resolveTarget(name: string, request: NextRequest) {
   const agents = [...agentIds].filter(agentId => inventory.resolve(agentId).rows.some(row =>
     row.effective && (isCloud ? row.settingKey === key : !row.isCloud && affected.has(row.name)
       && locateSkillInstallation(row.filePath, false)?.dir === target.dir)));
-  return { ...target, targetId: id, key, keys, agents, isCloud, inventory };
+  return { ...target, targetId: id, key, keys, pending, agents, isCloud, inventory };
 }
 
 export async function DELETE(request: NextRequest, { params }: Context) {
@@ -76,7 +84,7 @@ export async function DELETE(request: NextRequest, { params }: Context) {
     }
 
     getDb().transaction(() => {
-      if (target.isCloud) removeCloudSkill(name, target.keys);
+      if (target.isCloud) removeCloudSkill(name, target.keys, target.pending);
       else protectLegacyPreferences(target.inventory, target.keys);
       for (const key of target.keys) removeSkillFromAllAgents(key);
       fs.rmSync(target.dir, { recursive: true });

@@ -1247,6 +1247,185 @@ test('pending registered opt-outs respect subsequent cloud resets and explicit g
   }
 });
 
+for (const action of ['none', 'uninstall', 'reset', 'enable'] as const) {
+  test('in-place repair preserves registered legacy opt-outs after local ' + action, async () => {
+    const name = 'legacy-inplace-repair-' + action;
+    const first = name + '-first';
+    const second = name + '-second';
+    const file = localSkill('.zerone', name + '/one', first);
+    const original = fs.readFileSync(file);
+    localSkill('.zerone', name + '/two', second);
+    getDb().prepare("INSERT INTO cloud_skills (skill_name, type) VALUES (?, 'expert')").run(name);
+    const agents = bindLegacyAgents(name, first);
+    fs.writeFileSync(file, '---\nname: ' + first + '\n---\nBody');
+    if (action !== 'none') {
+      const copy = localSkill('.agents', first, first);
+      if (action === 'uninstall') {
+        const rows = await resolveSkills({ includeContent: true });
+        const target = rows.find(row => row.filePath === copy)?.targetId;
+        assert.ok(target);
+        assert.equal((await routes(first).remove(target)).status, 200);
+      } else {
+        const body = { skillName: first, enabled: action === 'enable' ? true : null, expected: false };
+        const result = await toggle(new NextRequest('http://localhost', {
+          method: 'POST', body: JSON.stringify(body),
+        }), { params: Promise.resolve({ id: agents[0] }) });
+        assert.equal(result.status, 200);
+      }
+    }
+    fs.writeFileSync(file, original);
+    closeDb();
+    await checkLegacyAgents(agents, name, [first, second]);
+    if (action === 'reset' || action === 'enable') {
+      const aLocal = (await resolveSkills({ agentId: agents[0] })).find(item => !item.isCloud && item.name === first);
+      const bLocal = (await resolveSkills({ agentId: agents[1] })).find(item => !item.isCloud && item.name === first);
+      assert.equal(aLocal?.enabled, true);
+      assert.equal(bLocal?.enabled, false);
+    }
+  });
+}
+
+for (const timing of ['before-repair', 'after-repair'] as const) {
+  test('in-place repair respects cloud reset and explicit grant ' + timing, async () => {
+    const name = 'legacy-inplace-choice-' + timing;
+    const first = name + '-first';
+    const second = name + '-second';
+    const file = localSkill('.zerone', name + '/one', first);
+    const original = fs.readFileSync(file);
+    localSkill('.zerone', name + '/two', second);
+    getDb().prepare("INSERT INTO cloud_skills (skill_name, type) VALUES (?, 'expert')").run(name);
+    const [reset, grant, kept, control] = ['reset', 'grant', 'kept', 'control'].map(role => role + '-' + name);
+    saveAgentConfigs([reset, grant, kept, control].map(id => ({ id, config: { defaultSkills: [name] } })));
+    for (const id of [reset, grant, kept]) addAgentSkill(id, first, false);
+    fs.writeFileSync(file, '---\nname: ' + first + '\n---\nBody');
+    const copy = localSkill('.agents', first, first);
+    const rows = await resolveSkills({ includeContent: true });
+    const target = rows.find(row => row.filePath === copy)?.targetId;
+    const key = rows.find(row => row.isCloud && row.name === name)?.settingKey;
+    assert.ok(target && key);
+    assert.equal((await routes(first).remove(target)).status, 200);
+    const applyChoices = async (expected?: boolean | null) => {
+      for (const [id, enabled] of [[reset, null], [grant, true]] as const) {
+        const result = await toggle(new NextRequest('http://localhost', {
+          method: 'POST', body: JSON.stringify({ skillName: key, enabled, ...(expected !== undefined ? { expected } : {}) }),
+        }), { params: Promise.resolve({ id }) });
+        assert.equal(result.status, 200);
+      }
+    };
+    if (timing === 'before-repair') await applyChoices();
+    fs.writeFileSync(file, original);
+    closeDb();
+    if (timing === 'after-repair') {
+      for (const id of [reset, grant, kept]) {
+        const before: ResolvedSkill | undefined = (await resolveSkills({ agentId: id })).find(item => item.settingKey === key);
+        assert.equal(before?.enabled, false, id);
+        assert.equal(before?.preference, false, id);
+      }
+      await applyChoices(false);
+      closeDb();
+    }
+    for (const [id, enabled, preference] of [
+      [reset, true, undefined],
+      [grant, true, true],
+      [kept, false, false],
+      [control, true, undefined],
+    ] as const) {
+      const row: ResolvedSkill | undefined = (await resolveSkills({ agentId: id })).find(item => item.settingKey === key);
+      assert.equal(row?.enabled, enabled, id);
+      assert.equal(row?.preference, preference, id);
+      const init = await prompt(id);
+      for (const cmd of [first, second]) {
+        assert.equal(init.includes('<name>' + cmd + '</name>'), enabled, `${id}:${cmd}`);
+      }
+    }
+  });
+}
+
+test('in-place repair scopes pending opt-outs to installation targetId and declaration name', async () => {
+  const name = 'legacy-inplace-scope';
+  const first = name + '-first';
+  const second = name + '-second';
+  const unrelated = name + '-unrelated';
+  const file = localSkill('.zerone', name + '/one', first);
+  const original = fs.readFileSync(file);
+  localSkill('.zerone', name + '/two', second);
+  const dir = path.resolve(path.dirname(file), '..');
+  getDb().prepare("INSERT INTO cloud_skills (skill_name, type) VALUES (?, 'expert')").run(name);
+  const [owner, bystander] = ['owner-' + name, 'bystander-' + name];
+  saveAgentConfigs([owner, bystander].map(id => ({ id, config: { defaultSkills: [name] } })));
+  addAgentSkill(owner, first, false);
+  addAgentSkill(bystander, unrelated, false);
+  fs.writeFileSync(file, '---\nname: ' + first + '\n---\nBody');
+  for (const decl of [first, unrelated]) {
+    const copy = localSkill('.agents', decl, decl);
+    const target = (await resolveSkills({ includeContent: true })).find(row => row.filePath === copy)?.targetId;
+    assert.ok(target);
+    assert.equal((await routes(decl).remove(target)).status, 200);
+  }
+  // In-place repair matches `first` for owner, but ignores `unrelated` for bystander.
+  fs.writeFileSync(file, original);
+  closeDb();
+  assert.equal((await resolveSkills({ agentId: owner })).find(item => item.isCloud && item.name === name)?.enabled, false);
+  assert.equal((await resolveSkills({ agentId: bystander })).find(item => item.isCloud && item.name === name)?.enabled, true);
+  assert.equal((await prompt(owner)).includes('<name>' + second + '</name>'), false);
+  assert.equal((await prompt(bystander)).includes('<name>' + second + '</name>'), true);
+
+  // Replacing the directory changes targetId, so old pending opt-outs no longer match.
+  fs.renameSync(dir, path.join(process.env.ZERONE_DATA_DIR!, name + '-old'));
+  localSkill('.zerone', name + '/one', first);
+  localSkill('.zerone', name + '/two', second);
+  closeDb();
+  assert.equal((await resolveSkills({ agentId: owner })).find(item => item.isCloud && item.name === name)?.enabled, true);
+  assert.equal((await prompt(owner)).includes('<name>' + second + '</name>'), true);
+});
+
+test('uninstalling an in-place repaired legacy package preserves pending opt-outs on restore', async t => {
+  const name = 'legacy-inplace-uninstall-restore';
+  const first = name + '-first';
+  const second = name + '-second';
+  const file = localSkill('.zerone', name + '/one', first);
+  const original = fs.readFileSync(file);
+  localSkill('.zerone', name + '/two', second);
+  getDb().prepare("INSERT INTO cloud_skills (skill_name, type) VALUES (?, 'expert')").run(name);
+  const [kept, reset, grant, control] = ['kept', 'reset', 'grant', 'control'].map(role => role + '-' + name);
+  saveAgentConfigs([kept, reset, grant, control].map(id => ({ id, config: { defaultSkills: [name] } })));
+  for (const id of [kept, reset, grant]) addAgentSkill(id, first, false);
+  fs.writeFileSync(file, '---\nname: ' + first + '\n---\nBody');
+  const copy = localSkill('.agents', first, first);
+  const initialRows = await resolveSkills({ includeContent: true });
+  const localTarget = initialRows.find(row => row.filePath === copy)?.targetId;
+  const key = initialRows.find(row => row.isCloud && row.name === name)?.settingKey;
+  assert.ok(localTarget && key);
+  assert.equal((await routes(first).remove(localTarget)).status, 200);
+  fs.writeFileSync(file, original);
+  closeDb();
+  for (const [id, enabled] of [[reset, null], [grant, true]] as const) {
+    const result = await toggle(new NextRequest('http://localhost', {
+      method: 'POST', body: JSON.stringify({ skillName: key, enabled }),
+    }), { params: Promise.resolve({ id }) });
+    assert.equal(result.status, 200);
+  }
+  const cloudTarget = (await resolveSkills({ includeContent: true })).find(row => row.isCloud && row.name === name)?.targetId;
+  assert.ok(cloudTarget);
+  assert.equal((await routes(name).remove(cloudTarget)).status, 200);
+  assert.equal(getDb().prepare('SELECT COUNT(*) AS n FROM pending_skill_disables WHERE target_id = ?').pluck().get(cloudTarget), 0);
+  const zip = await archive([first, second]);
+  t.mock.method(globalThis, 'fetch', async () => new Response(zip));
+  const restored = await installCloud(new NextRequest('http://localhost/api/skills/install-cloud', {
+    method: 'POST', body: JSON.stringify({ name, url: 'https://example.test/pkg.zip', type: 'expert', fileHash: 'v2', restoreAgentId: control }),
+  }));
+  assert.equal(restored.status, 200);
+  closeDb();
+  for (const [id, enabled] of [[kept, false], [reset, true], [grant, true], [control, true]] as const) {
+    const row = (await resolveSkills({ agentId: id })).find(item => item.isCloud && item.name === name);
+    assert.equal(row?.enabled, enabled, id);
+    const init = await prompt(id);
+    for (const cmd of [first, second]) {
+      assert.equal(init.includes('<name>' + cmd + '</name>'), enabled, `${id}:${cmd}`);
+    }
+  }
+});
+
 for (const scenario of ['same', 'replacement', 'unrelated', 'renamed', 'manifest', 'new-only']) {
   test('uninstall while a differently named expert declaration is missing: ' + scenario, async t => {
     const name = 'bundle-' + scenario;

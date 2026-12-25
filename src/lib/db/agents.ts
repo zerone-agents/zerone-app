@@ -128,3 +128,16 @@ export function readLegacySkillResets(agentId: string) {
   return new Set(getDb().prepare('SELECT setting_key FROM legacy_skill_resets WHERE agent_id = ?')
     .pluck().all(agentId) as string[]);
 }
+
+export function readPendingSkillDisables(agentId: string) {
+  const rows = getDb().prepare(`
+    SELECT target_id AS targetId, skill_name AS name FROM pending_skill_disables WHERE agent_id = ?
+  `).all(agentId) as { targetId: string; name: string }[];
+  const pending = new Map<string, Set<string>>();
+  for (const row of rows) {
+    const names = pending.get(row.targetId) ?? new Set<string>();
+    names.add(row.name);
+    pending.set(row.targetId, names);
+  }
+  return pending;
+}
