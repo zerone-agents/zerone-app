@@ -10,6 +10,7 @@ export interface SkillStatus {
   uninstalled?: boolean;
   hash?: string | null;
   version?: string;
+  pinnedVersion?: string | null;
 }
 
 export async function loadSkillStatuses(names: string[]): Promise<Map<string, SkillStatus>> {

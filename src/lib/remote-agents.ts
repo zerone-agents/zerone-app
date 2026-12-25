@@ -24,6 +24,8 @@ async function loadActivationStates(): Promise<Set<string>> {
 async function pendingSkillUpdate(name: string, state?: SkillStatus) {
   if (!state) throw new Error('Missing installation status');
   if (state.uninstalled) return null;
+  // An explicit version pin opts out of automatic/marketplace latest tracking.
+  if (state.pinnedVersion) return null;
   // A version manifest need not publish the marketplace hash. Compare
   // versions in that case and switch via the same versioned endpoint.
   if (state.version && !state.hash) {

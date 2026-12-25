@@ -3,6 +3,7 @@ import { readSkillVersion } from "@/lib/skill-installation";
 
 import { installCloudPackage } from '@/lib/cloud-skill-installer';
 import { getCloudSkill } from '@/lib/db/cloud-skills';
+import { getActiveManagedSkill } from '@/lib/db/skill-packages';
 import { CDN } from '@/lib/cdn';
 
 const VERSIONS_BASE_URL = CDN.EXPERT_SKILLS;
@@ -20,7 +21,11 @@ export async function GET(
   try {
     const { name: skillName } = await params;
 
-    const currentVersion = readSkillVersion(skillName) ?? null;
+    const record = getCloudSkill(skillName);
+    const managed = record?.packageId ? getActiveManagedSkill(skillName) : null;
+    const currentVersion = record?.packageId
+      ? (managed?.version.version ?? null)
+      : (readSkillVersion(skillName) ?? null);
 
     const res = await fetch(`${VERSIONS_BASE_URL}/${skillName}/version.json`);
     if (!res.ok) {
@@ -80,6 +85,7 @@ export async function POST(
       legacyTargetId: body.legacyTargetId,
       automatic: body.automatic === true,
       updateOnly: body.updateOnly === true,
+      ...(typeof body.expectedRevision === "number" ? { expectedRevision: body.expectedRevision } : {}),
     }, version);
   } catch (error) {
     return NextResponse.json(

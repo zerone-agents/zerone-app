@@ -5,9 +5,10 @@ import { isCloudDirectory, locateSkillInstallation, skillTargetId, type SkillIns
 import { protectLegacyPreferences } from '@/lib/skill-preferences';
 import { resolveSkillSnapshot } from '@/lib/skill-resolver';
 import { getZeroneSkillsDir } from '@/lib/skill-scanner';
+import { resolveManagedRootPath } from '@/lib/managed-skill-storage';
 import {
-  clearObservedLegacyDeclarations, getAgentsUsingSkill, getAllAgentConfigs, getDb, removeCloudSkill,
-  removeSkillFromAllAgents,
+  clearObservedLegacyDeclarations, getActiveManagedSkill, getAgentsUsingSkill, getAllAgentConfigs, getDb,
+  removeCloudSkill, removeSkillFromAllAgents, uninstallManagedSkill,
 } from '@/lib/db';
 
 type Context = { params: Promise<{ name: string }> };
@@ -42,48 +43,60 @@ async function resolveTarget(name: string, request: NextRequest) {
     const id = skillTargetId(entry.installation);
     if (id && (targetId === null || id === targetId)) candidates.set(id, entry.installation);
   }
-  if (cloud && isCloudDirectory(cloud)) {
+  if (cloud && !cloud.packageId && isCloudDirectory(cloud)) {
     const installation: SkillInstallation = { dir: path.join(getZeroneSkillsDir(), name), source: 'cloud' };
     const id = skillTargetId(installation);
     if (id && (targetId === null || id === targetId)) candidates.set(id, installation);
+  }
+  if (cloud?.packageId && cloud.activeVersionId) {
+    const managed = getActiveManagedSkill(name);
+    const root = managed ? resolveManagedRootPath(managed.version.rootPath) : undefined;
+    if (root) {
+      const installation: SkillInstallation = { dir: root, source: 'managed' };
+      const id = skillTargetId(installation);
+      if (id && (targetId === null || id === targetId)) candidates.set(id, installation);
+    }
   }
   if (candidates.size > 1) return 'ambiguous';
   const [match] = candidates;
   if (!match) return;
   const [id, target] = match;
-  const isCloud = target.source === 'cloud';
+  const managed = target.source === 'managed';
+  const isCloud = target.source === 'cloud' || managed;
   const key = isCloud ? packages.get(name)! : name;
   if (oldKey !== null && oldKey !== key) return;
   const keys = new Set<string>();
   let pending: { targetId: string; settingKey: string; names: string[]; explicitKeys: string[]; complete: boolean } | undefined;
   if (isCloud) {
     keys.add(key);
-    const unsharedBare = cloud!.settingKey === name && !localNames.has(name);
-    if (unsharedBare) keys.add(name);
-    if (cloud!.settingKey === name || cloud!.legacyPackage) {
-      for (const alias of aliases.get(name) ?? []) keys.add(alias);
-      const discoveredFiles = new Set(
-        declarations
-          .filter(entry => entry.pkg === name && entry.skill.location)
-          .map(entry => path.resolve(entry.skill.location!)),
-      );
-      const declarationFiles = collectDeclarationFiles(target.dir);
-      const complete = discoveredFiles.size > 0
-        && declarationFiles.size === discoveredFiles.size
-        && [...declarationFiles].every(file => discoveredFiles.has(file));
-      pending = {
-        targetId: id,
-        settingKey: key,
-        names: [...inventory.legacyNames.get(name) ?? []],
-        explicitKeys: unsharedBare ? [key, name] : [key],
-        complete,
-      };
+    if (!managed) {
+      const unsharedBare = cloud!.settingKey === name && !localNames.has(name);
+      if (unsharedBare) keys.add(name);
+      if (cloud!.settingKey === name || cloud!.legacyPackage) {
+        for (const alias of aliases.get(name) ?? []) keys.add(alias);
+        const discoveredFiles = new Set(
+          declarations
+            .filter(entry => entry.pkg === name && entry.skill.location)
+            .map(entry => path.resolve(entry.skill.location!)),
+        );
+        const declarationFiles = collectDeclarationFiles(target.dir);
+        const complete = discoveredFiles.size > 0
+          && declarationFiles.size === discoveredFiles.size
+          && [...declarationFiles].every(file => discoveredFiles.has(file));
+        pending = {
+          targetId: id,
+          settingKey: key,
+          names: [...inventory.legacyNames.get(name) ?? []],
+          explicitKeys: unsharedBare ? [key, name] : [key],
+          complete,
+        };
+      }
     }
   } else {
     // A local declaration shares one switch across all its copies.
     const outside = new Set<string>();
     for (const entry of entries) {
-      if (entry.installation?.source === 'cloud') continue;
+      if (entry.installation?.source === 'cloud' || entry.installation?.source === 'managed') continue;
       if (entry.installation?.dir === target.dir) keys.add(entry.name);
       else outside.add(entry.name);
     }
@@ -118,13 +131,18 @@ export async function DELETE(request: NextRequest, { params }: Context) {
       return NextResponse.json({ error: 'Installation changed' }, { status: 409 });
     }
 
+    const managed = target.source === 'managed';
     getDb().transaction(() => {
+      if (managed) {
+        if (!uninstallManagedSkill(name)) throw new Error('Installation changed');
+        return;
+      }
       if (target.isCloud) removeCloudSkill(name, target.keys, target.pending);
       else protectLegacyPreferences(target.inventory, target.keys);
       for (const key of target.keys) removeSkillFromAllAgents(key);
       fs.rmSync(target.dir, { recursive: true });
     }).immediate();
-    if (target.isCloud && target.pending) {
+    if (!managed && target.isCloud && target.pending) {
       clearObservedLegacyDeclarations(getDb(), target.pending.targetId);
     }
     return NextResponse.json({ success: true, skillName: name, removedFromAgents: target.agents });

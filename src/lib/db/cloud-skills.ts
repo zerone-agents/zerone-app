@@ -26,6 +26,10 @@ export interface CloudSkillRecord {
   type: string | null;
   installedAt: string;
   updatedAt: string | null;
+  packageId: string | null;
+  activeVersionId: string | null;
+  versionChoice: string | null;
+  revision: number;
 }
 
 export function upsertCloudSkill(skillName: string, fileHash: string | null, type?: string | null, installationId?: string, commands?: string[]): void {
@@ -123,7 +127,8 @@ export function registerLegacyVersion(name: string, targetId: string, complete: 
 
 const selectCloudSkills = `
   SELECT skill_name AS skillName, COALESCE(setting_key, skill_name) AS settingKey,
-         command_names AS commandNames, installation_id AS installationId, legacy_package AS legacyPackage, file_hash AS fileHash, type, installed_at AS installedAt, updated_at AS updatedAt
+         command_names AS commandNames, installation_id AS installationId, legacy_package AS legacyPackage, file_hash AS fileHash, type, installed_at AS installedAt, updated_at AS updatedAt,
+         package_id AS packageId, active_version_id AS activeVersionId, version_choice AS versionChoice, revision
   FROM cloud_skills
 `;
 
@@ -133,7 +138,10 @@ export function getCloudSkill(skillName: string): CloudSkillRecord | null {
 }
 
 export function getAllCloudSkills(): CloudSkillRecord[] {
-  return getDb().prepare(selectCloudSkills).all() as CloudSkillRecord[];
+  // Uninstalled managed packages keep their logical row (stable packageId and
+  // preferences) but are not active installations until restored.
+  return getDb().prepare(`${selectCloudSkills} WHERE package_id IS NULL OR active_version_id IS NOT NULL`)
+    .all() as CloudSkillRecord[];
 }
 
 export function wasCloudSkillUninstalled(name: string): boolean {

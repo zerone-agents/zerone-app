@@ -610,7 +610,27 @@ function runMigrations(db: Database.Database): void {
   addColumnIfMissing(db, 'cloud_skill_uninstalls', 'target_id TEXT');
   addColumnIfMissing(db, 'cloud_skills', 'setting_key TEXT');
   addColumnIfMissing(db, 'cloud_skills', 'legacy_package INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing(db, 'cloud_skills', 'package_id TEXT');
+  addColumnIfMissing(db, 'cloud_skills', 'active_version_id TEXT');
+  addColumnIfMissing(db, 'cloud_skills', 'version_choice TEXT');
+  addColumnIfMissing(db, 'cloud_skills', 'revision INTEGER NOT NULL DEFAULT 0');
   addColumnIfMissing(db, 'agent_skills', 'preference_locked INTEGER NOT NULL DEFAULT 0');
+  // Stage 2 managed storage: immutable published versions under the app data
+  // directory. Only the version referenced by cloud_skills.active_version_id
+  // is ever discovered; unreferenced candidates stay invisible.
+  db.exec(`CREATE TABLE IF NOT EXISTS cloud_skill_versions (
+    version_id TEXT PRIMARY KEY,
+    skill_name TEXT NOT NULL,
+    package_id TEXT NOT NULL,
+    version TEXT,
+    file_hash TEXT,
+    root_path TEXT NOT NULL,
+    declarations TEXT NOT NULL,
+    commands TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_cloud_skill_versions_package
+    ON cloud_skill_versions(skill_name, created_at)`);
   // Before confirmation a marker-only install has no package key. Keep
   // legacy opt-outs separate from local rows until that exact install is claimed.
   db.exec(`CREATE TABLE IF NOT EXISTS pending_skill_disables (

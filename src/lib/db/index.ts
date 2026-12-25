@@ -19,6 +19,7 @@ export * from './cron';
 export * from './agents';
 export * from './last-conversation-config';
 export * from './cloud-skills';
+export * from './skill-packages';
 export * from './legacy-observations';
 export * from './provider-presets';
 export * from './search';

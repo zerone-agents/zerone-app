@@ -3,11 +3,12 @@ import { readFile } from 'fs/promises';
 import path from 'path';
 import { defaultRegistry, loadSkillsFromFilesystem, type SkillDefinition } from '@zerone-agent/agent-sdk';
 import {
-  cloudSkillSettingKey, getAgentConfig, getAllCloudSkills, getAllUninstalledCloudSkills,
+  cloudSkillSettingKey, getAgentConfig, getAllActiveManagedSkills, getAllCloudSkills, getAllUninstalledCloudSkills,
   observeLegacyInstallationDeclarations, readLegacyInstallationDeclarations, readLegacySkillResets,
   readPendingSkillDisables, readSkillPreferences,
 } from '@/lib/db';
 import { discoverZeronePackages } from './skill-discovery';
+import { resolveManagedRootPath } from './managed-skill-storage';
 import { cloudDirectoryState, isCloudDirectory, readSkillVersion, locateSkillInstallation, skillTargetId } from './skill-installation';
 import {
   cloudPackageName,
@@ -69,6 +70,7 @@ export interface CloudSkillInstallStatus {
   uninstalled: boolean;
   hash: string | null;
   version?: string;
+  pinnedVersion?: string | null;
 }
 
 export interface InstalledCloudSkillsResolution {
@@ -128,19 +130,25 @@ export async function discoverSkills({ cwd, extraUserSkillDirs = [getZeroneSkill
   firstVisit(getGlobalSkillsDir());
   const dirs = extraUserSkillDirs.filter(firstVisit);
   const project = cwd && firstVisit(path.join(cwd, '.agents', 'skills'));
+  const managedActive = getAllActiveManagedSkills();
+  const managedRoots = managedActive.flatMap(({ record, version }) => {
+    const root = resolveManagedRootPath(version.rootPath);
+    return root ? [{ root, pkg: record.skillName }] : [];
+  });
   const { errors: scanErrors } = await loadSkillsFromFilesystem(cwd || process.cwd(), project ? ['user', 'project'] : ['user'],
-    { extraUserSkillDirs: dirs }, registry);
+    { extraUserSkillDirs: [...dirs, ...managedRoots.map(entry => entry.root)] }, registry);
   // An optional root that has never been created is an empty source.
   const errors = scanErrors.filter((error: NodeJS.ErrnoException) =>
     error.code !== 'ENOENT' || !error.path || !roots.has(path.resolve(error.path)));
   const records = getAllCloudSkills();
   const cloud = new Map(records.map(row => [row.skillName, row]));
-  const { declarations, localNames, aliases } = registry.inspectInstallations(records);
+  const managedByName = new Map(managedActive.map(entry => [entry.record.skillName, entry]));
+  const { declarations, localNames, aliases } = registry.inspectInstallations(records, managedRoots);
   // Reading ambiguous legacy opt-outs is conservative. Only the smaller
   // aliases set from inspectInstallations can be moved or deleted.
   const legacyNames = new Map<string, Set<string>>();
   for (const record of records) {
-    if (record.legacyPackage || record.settingKey === record.skillName) {
+    if (!record.packageId && (record.legacyPackage || record.settingKey === record.skillName)) {
       legacyNames.set(record.skillName, new Set());
     }
   }
@@ -175,7 +183,10 @@ export async function discoverSkills({ cwd, extraUserSkillDirs = [getZeroneSkill
   }
   const versions = new Map<string, string>();
   for (const row of records) {
-    const version = (isCloudDirectory(row) ? readSkillVersion(row.skillName) : undefined) ?? row.fileHash ?? undefined;
+    const managed = managedByName.get(row.skillName);
+    const version = managed
+      ? (managed.version.version ?? row.fileHash ?? undefined)
+      : ((!row.packageId && isCloudDirectory(row) ? readSkillVersion(row.skillName) : undefined) ?? row.fileHash ?? undefined);
     if (version) versions.set(row.skillName, version);
   }
   const pending = new Set<string>();
@@ -192,9 +203,10 @@ export async function discoverSkills({ cwd, extraUserSkillDirs = [getZeroneSkill
       if (readSkillVersion(folder)) pending.add(folder);
     }
     const extra = skill.location && extraUserSkillDirs.some(dir => skill.location!.startsWith(path.resolve(dir) + path.sep));
+    const managed = !!pkg && !!cloud.get(pkg)?.packageId;
     const key = pkg ? packages.get(pkg)! : folder && pending.has(folder) ? 'pending:' + folder : skill.name;
     candidates.push({ skill, pkg, key,
-      source: extra ? 'zerone' : 'global', rank: pkg ? 3 : extra ? 2 : 1 });
+      source: managed ? 'cloud' : extra ? 'zerone' : 'global', rank: pkg ? 3 : extra ? 2 : 1 });
   }
   for (const skill of registry.projects) {
     candidates.push({ skill, key: skill.name, source: 'project', rank: 4 });
@@ -203,7 +215,7 @@ export async function discoverSkills({ cwd, extraUserSkillDirs = [getZeroneSkill
   // Only uninstalling it or publishing a different manifest releases them.
   const reserved = new Set<string>();
   for (const record of records) {
-    if (!record.commandNames || cloudDirectoryState(record) === 'replaced') continue;
+    if (!record.commandNames || (!record.packageId && cloudDirectoryState(record) === 'replaced')) continue;
     for (const name of JSON.parse(record.commandNames) as string[]) reserved.add(name);
   }
   const { definitions, conflicts } = selectCommands(candidates, reserved);
@@ -302,18 +314,21 @@ function sourceId(row: ResolvedSkill) {
 // Single-scan batched check for installed cloud packages and update status.
 export async function resolveInstalledCloudSkills(): Promise<InstalledCloudSkillsResolution> {
   const packages = await discoverZeronePackages();
+  const managedActive = getAllActiveManagedSkills();
+  const managedByName = new Map(managedActive.map(entry => [entry.record.skillName, entry]));
   const records = getAllCloudSkills();
   const byName = new Map(records.map(record => [record.skillName, record]));
   const uninstalled = getAllUninstalledCloudSkills();
   const states = new Map(records.map(record => [record.skillName, cloudDirectoryState(record)]));
   const installedPackages: InstalledCloudSkillSummary[] = records
     .filter(record => {
+      if (managedByName.has(record.skillName)) return true;
       const state = states.get(record.skillName);
-      return packages.has(record.skillName) && (state === 'owned' || state === 'legacy');
+      return !record.packageId && packages.has(record.skillName) && (state === 'owned' || state === 'legacy');
     })
     .map(record => ({
       name: record.skillName,
-      fileHash: record.fileHash,
+      fileHash: managedByName.get(record.skillName)?.version.fileHash ?? record.fileHash,
       installedAt: record.installedAt,
       updatedAt: record.updatedAt,
     }));
@@ -321,15 +336,20 @@ export async function resolveInstalledCloudSkills(): Promise<InstalledCloudSkill
     installedPackages,
     statusOf(names: readonly string[]) {
       return names.map(name => {
+        const managed = managedByName.get(name);
         const record = byName.get(name);
         const state = record ? states.get(name) : undefined;
-        const installed = packages.has(name) && (!record || state === 'owned' || state === 'legacy');
+        const installed = !!managed
+          || (!!record && !record.packageId && packages.has(name) && (state === 'owned' || state === 'legacy'));
         return {
           name,
           installed,
           uninstalled: uninstalled.has(name),
-          hash: installed ? record?.fileHash ?? null : null,
-          version: state === 'owned' && !record?.fileHash ? readSkillVersion(name) : undefined,
+          hash: installed ? (managed ? managed.version.fileHash ?? record?.fileHash ?? null : record?.fileHash ?? null) : null,
+          version: managed
+            ? managed.version.version ?? record?.fileHash ?? undefined
+            : (state === 'owned' && !record?.fileHash ? readSkillVersion(name) : undefined),
+          ...(managed ? { pinnedVersion: record?.versionChoice ?? null } : {}),
         };
       });
     },

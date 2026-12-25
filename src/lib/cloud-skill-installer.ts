@@ -9,19 +9,10 @@ import {
   wasCloudSkillUninstalled,
 } from "@/lib/db";
 import { cloudDirectoryState, readSkillVersion, skillTargetId } from "@/lib/skill-installation";
+import { getZeroneSkillsDir } from "@/lib/skill-scanner";
+import { publishManagedCloudPackage, type InstallCloudBody } from "@/lib/managed-skill-publisher";
 
 import { discoverZeronePackages, stagedManifest } from "@/lib/skill-discovery";
-
-interface InstallCloudBody {
-  name: string;
-  url: string;
-  fileHash?: string;
-  type?: string;
-  automatic?: boolean;
-  restoreAgentId?: string;
-  legacyTargetId?: string;
-  updateOnly?: boolean;
-}
 
 // Do not follow links while checking whether a download raced a local edit.
 function directorySnapshot(root: string) {
@@ -121,6 +112,22 @@ function directorySwitch(dir: string, prepared: string, backup: string, nextId: 
 }
 
 export async function installCloudPackage(body: InstallCloudBody, version?: string) {
+  const name = body?.name;
+  if (typeof name !== 'string' || !name || name === '.' || name === '..' || /[/\\]/.test(name) || !body.url) {
+    return NextResponse.json({ error: 'Invalid skill name or URL' }, { status: 400 });
+  }
+  const existing = getCloudSkill(name);
+  const legacyDir = fs.lstatSync(path.join(getZeroneSkillsDir(), name), { throwIfNoEntry: false });
+  const legacyUninstall = !!getDb().prepare(`
+    SELECT 1 FROM cloud_skill_uninstalls
+    WHERE skill_name = ? AND (legacy_package = 1 OR target_id IS NOT NULL)
+  `).get(name);
+  const useManaged = !(existing && !existing.packageId) && !legacyDir && !readSkillVersion(name) && !legacyUninstall;
+  if (useManaged) return publishManagedCloudPackage(body, version);
+  return installLegacyCloudPackage(body, version);
+}
+
+async function installLegacyCloudPackage(body: InstallCloudBody, version?: string) {
   try {
     const { name, url, fileHash, type, restoreAgentId } = body;
 
