@@ -41,20 +41,58 @@ export function preserveLegacyDisables(
 ) {
   if (!names.length && !pending) return;
   const db = getDb();
+  const targetId = pending?.targetId ?? null;
   db.prepare(`
     INSERT INTO agent_skills (agent_id, skill_name, enabled)
     SELECT agent_id, ?, 0 FROM (
       SELECT agent_id FROM agent_skills
-      WHERE skill_name IN (SELECT value FROM json_each(?)) AND enabled = 0 AND preference_locked = 0
+      WHERE (
+        skill_name IN (SELECT value FROM json_each(?))
+        OR (? IS NOT NULL AND EXISTS (SELECT 1 FROM legacy_installation_declarations d
+          WHERE d.target_id = ? AND d.skill_name = agent_skills.skill_name))
+      ) AND enabled = 0 AND preference_locked = 0
       UNION
-      SELECT agent_id FROM pending_skill_disables
-      WHERE target_id = ? AND skill_name IN (SELECT value FROM json_each(?))
+      SELECT agent_id FROM pending_skill_disables p
+      WHERE p.target_id = ? AND (
+        p.skill_name IN (SELECT value FROM json_each(?))
+        OR EXISTS (SELECT 1 FROM legacy_installation_declarations d
+          WHERE d.target_id = p.target_id AND d.skill_name = p.skill_name)
+      )
     ) AS disables
     WHERE NOT EXISTS (SELECT 1 FROM legacy_skill_resets r
       WHERE r.agent_id = disables.agent_id AND r.setting_key = ?)
     ON CONFLICT(agent_id, skill_name) DO UPDATE SET enabled = 0 WHERE preference_locked = 0
-  `).run(key, JSON.stringify(names), pending?.targetId ?? null, JSON.stringify(pending?.names ?? []), key);
-  if (pending) db.prepare('DELETE FROM pending_skill_disables WHERE target_id = ?').run(pending.targetId);
+  `).run(key, JSON.stringify(names), targetId, targetId, targetId, JSON.stringify(pending?.names ?? []), key);
+  if (pending) {
+    db.prepare('DELETE FROM pending_skill_disables WHERE target_id = ?').run(pending.targetId);
+    db.prepare('DELETE FROM legacy_installation_declarations WHERE target_id = ?').run(pending.targetId);
+  }
+}
+
+export function readLegacyInstallationDeclarations(targetIds: readonly string[]) {
+  const result = new Map<string, Set<string>>();
+  if (!targetIds.length) return result;
+  const rows = getDb().prepare(`
+    SELECT target_id AS targetId, skill_name AS name FROM legacy_installation_declarations
+    WHERE target_id IN (SELECT value FROM json_each(?))
+  `).all(JSON.stringify(targetIds)) as { targetId: string; name: string }[];
+  for (const row of rows) {
+    const names = result.get(row.targetId) ?? new Set<string>();
+    names.add(row.name);
+    result.set(row.targetId, names);
+  }
+  return result;
+}
+
+export function recordLegacyInstallationDeclarations(entries: readonly (readonly [string, string])[]): void {
+  if (!entries.length) return;
+  const db = getDb();
+  const insert = db.prepare(`
+    INSERT OR IGNORE INTO legacy_installation_declarations (target_id, skill_name) VALUES (?, ?)
+  `);
+  db.transaction(() => {
+    for (const [targetId, skillName] of entries) insert.run(targetId, skillName);
+  })();
 }
 
 // The old versions endpoint wrote no DB row. Bind its opt-outs to this
@@ -152,32 +190,46 @@ export function removeCloudSkill(
   db.prepare('DELETE FROM uninstalled_pending_skill_disables WHERE package_name = ?').run(skillName);
   let archivedTargetId: string | null = null;
   if (pending) {
-    if (pending.names.length) {
-      db.prepare(`
-        INSERT OR IGNORE INTO uninstalled_skill_disables (skill_name, agent_id)
-        SELECT ?, p.agent_id FROM pending_skill_disables p
-        WHERE p.target_id = ? AND p.skill_name IN (SELECT value FROM json_each(?))
-          AND NOT EXISTS (SELECT 1 FROM legacy_skill_resets r
-            WHERE r.agent_id = p.agent_id AND r.setting_key = ?)
-          AND NOT EXISTS (SELECT 1 FROM agent_skills a
-            WHERE a.agent_id = p.agent_id AND a.skill_name IN (SELECT value FROM json_each(?))
-              AND a.preference_locked = 1 AND a.enabled = 1)
-      `).run(skillName, pending.targetId, JSON.stringify(pending.names), pending.settingKey, JSON.stringify(pending.explicitKeys));
-    }
+    const namesJson = JSON.stringify(pending.names);
+    const explicitKeysJson = JSON.stringify(pending.explicitKeys);
+    db.prepare(`
+      INSERT OR IGNORE INTO uninstalled_skill_disables (skill_name, agent_id)
+      SELECT ?, disables.agent_id FROM (
+        SELECT p.agent_id FROM pending_skill_disables p
+        WHERE p.target_id = ? AND (
+          p.skill_name IN (SELECT value FROM json_each(?))
+          OR EXISTS (SELECT 1 FROM legacy_installation_declarations d
+            WHERE d.target_id = p.target_id AND d.skill_name = p.skill_name)
+        )
+        UNION
+        SELECT a.agent_id FROM agent_skills a
+        JOIN legacy_installation_declarations d ON d.target_id = ? AND d.skill_name = a.skill_name
+        WHERE a.enabled = 0 AND a.preference_locked = 0
+      ) AS disables
+      WHERE NOT EXISTS (SELECT 1 FROM legacy_skill_resets r
+          WHERE r.agent_id = disables.agent_id AND r.setting_key = ?)
+        AND NOT EXISTS (SELECT 1 FROM agent_skills a
+          WHERE a.agent_id = disables.agent_id AND a.skill_name IN (SELECT value FROM json_each(?))
+            AND a.preference_locked = 1 AND a.enabled = 1)
+    `).run(skillName, pending.targetId, namesJson, pending.targetId, pending.settingKey, explicitKeysJson);
     if (!pending.complete) {
       const archived = db.prepare(`
         INSERT OR IGNORE INTO uninstalled_pending_skill_disables (package_name, target_id, skill_name, agent_id)
         SELECT ?, p.target_id, p.skill_name, p.agent_id FROM pending_skill_disables p
-        WHERE p.target_id = ? AND p.skill_name NOT IN (SELECT value FROM json_each(?))
+        WHERE p.target_id = ?
+          AND p.skill_name NOT IN (SELECT value FROM json_each(?))
+          AND NOT EXISTS (SELECT 1 FROM legacy_installation_declarations d
+            WHERE d.target_id = p.target_id AND d.skill_name = p.skill_name)
           AND NOT EXISTS (SELECT 1 FROM legacy_skill_resets r
             WHERE r.agent_id = p.agent_id AND r.setting_key = ?)
           AND NOT EXISTS (SELECT 1 FROM agent_skills a
             WHERE a.agent_id = p.agent_id AND a.skill_name IN (SELECT value FROM json_each(?))
               AND a.preference_locked = 1 AND a.enabled = 1)
-      `).run(skillName, pending.targetId, JSON.stringify(pending.names), pending.settingKey, JSON.stringify(pending.explicitKeys));
+      `).run(skillName, pending.targetId, namesJson, pending.settingKey, explicitKeysJson);
       if (archived.changes > 0) archivedTargetId = pending.targetId;
     }
     db.prepare('DELETE FROM pending_skill_disables WHERE target_id = ?').run(pending.targetId);
+    db.prepare('DELETE FROM legacy_installation_declarations WHERE target_id = ?').run(pending.targetId);
   }
   db.prepare(`
     INSERT OR REPLACE INTO cloud_skill_uninstalls (skill_name, legacy_package, target_id)

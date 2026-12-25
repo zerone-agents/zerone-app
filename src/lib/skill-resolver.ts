@@ -3,8 +3,9 @@ import { readFile } from 'fs/promises';
 import path from 'path';
 import { defaultRegistry, loadSkillsFromFilesystem, type SkillDefinition, SkillRegistry } from '@zerone-agent/agent-sdk';
 import {
-  cloudSkillSettingKey, getAgentConfig, getAllCloudSkills, readLegacySkillResets, readPendingSkillDisables,
-  readSkillPreferences, type CloudSkillRecord,
+  cloudSkillSettingKey, getAgentConfig, getAllCloudSkills, readLegacyInstallationDeclarations,
+  readLegacySkillResets, readPendingSkillDisables, readSkillPreferences, recordLegacyInstallationDeclarations,
+  type CloudSkillRecord,
 } from '@/lib/db';
 import { cloudDirectoryState, isCloudDirectory, readSkillVersion, locateSkillInstallation, skillTargetId } from './skill-installation';
 import { resolveWorkingDirectory } from './working-directory';
@@ -176,10 +177,33 @@ export async function discoverSkills({ cwd, extraUserSkillDirs = [getZeroneSkill
     if (pkg && pkg !== skill.name) legacyNames.get(pkg)?.add(skill.name);
   }
   const legacyTargets = new Map<string, string>();
-  for (const [pkg, names] of legacyNames) {
-    if (!names.size) continue;
+  for (const pkg of legacyNames.keys()) {
+    const record = cloud.get(pkg);
+    if (!record || !isCloudDirectory(record)) continue;
     const targetId = skillTargetId({ dir: path.join(getZeroneSkillsDir(), pkg), source: 'cloud' });
     if (targetId) legacyTargets.set(pkg, targetId);
+  }
+  const knownLegacyDeclarations = readLegacyInstallationDeclarations([...legacyTargets.values()]);
+  const newDeclarations: Array<[string, string]> = [];
+  for (const [pkg, targetId] of legacyTargets) {
+    let recorded = knownLegacyDeclarations.get(targetId);
+    for (const alias of legacyNames.get(pkg) ?? []) {
+      if (!recorded?.has(alias)) {
+        newDeclarations.push([targetId, alias]);
+        if (!recorded) {
+          recorded = new Set();
+          knownLegacyDeclarations.set(targetId, recorded);
+        }
+        recorded.add(alias);
+      }
+    }
+  }
+  if (newDeclarations.length) {
+    try {
+      recordLegacyInstallationDeclarations(newDeclarations);
+    } catch {
+      // Discovery must stay resilient under transient locks or read-only DBs.
+    }
   }
   const pending = new Set<string>();
   const checked = new Set<string>();
@@ -234,7 +258,8 @@ export async function discoverSkills({ cwd, extraUserSkillDirs = [getZeroneSkill
         if (row.settingKey === pkg && old?.enabled === 0 && !old.explicit) return false;
         const targetId = legacyTargets.get(row.skillName);
         const staged = targetId ? pendingDisables?.get(targetId) : undefined;
-        if ([...legacyNames.get(row.skillName) ?? []].some(alias => {
+        const known = targetId ? knownLegacyDeclarations.get(targetId) : legacyNames.get(row.skillName);
+        if ([...known ?? []].some(alias => {
           const prior = preferences.get(alias);
           return (prior?.enabled === 0 && !prior.explicit) || !!staged?.has(alias);
         })) return false;

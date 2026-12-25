@@ -1561,6 +1561,127 @@ test('uninstalling a complete repaired legacy package does not carry unrelated p
   assert.equal((await prompt(bystander)).includes('<name>' + unrelated + '</name>'), true);
 });
 
+for (const outcome of ['restore-full', 'restore-without-first', 'upgrade'] as const) {
+  test('removing one confirmed declaration file before uninstall/upgrade preserves opt-outs: ' + outcome, async t => {
+    const name = 'legacy-removed-confirmed-' + outcome;
+    const first = name + '-first';
+    const second = name + '-second';
+    const file = localSkill('.zerone', name + '/one', first);
+    const original = fs.readFileSync(file);
+    localSkill('.zerone', name + '/two', second);
+    getDb().prepare("INSERT INTO cloud_skills (skill_name, type) VALUES (?, 'expert')").run(name);
+    const [kept, reset, grant, control] = ['kept', 'reset', 'grant', 'control'].map(role => role + '-' + name);
+    saveAgentConfigs([kept, reset, grant, control].map(id => ({ id, config: { defaultSkills: [name] } })));
+    for (const id of [kept, reset, grant]) addAgentSkill(id, first, false);
+    fs.writeFileSync(file, '---\nname: ' + first + '\n---\nBody');
+    const copy = localSkill('.agents', first, first);
+    const initialRows = await resolveSkills({ includeContent: true });
+    const localTarget = initialRows.find(row => row.filePath === copy)?.targetId;
+    const key = initialRows.find(row => row.isCloud && row.name === name)?.settingKey;
+    assert.ok(localTarget && key);
+    assert.equal((await routes(first).remove(localTarget)).status, 200);
+
+    // Repair in-place, apply cloud choices, and verify kept is disabled before removing `first`.
+    fs.writeFileSync(file, original);
+    closeDb();
+    for (const [id, enabled] of [[reset, null], [grant, true]] as const) {
+      const result = await toggle(new NextRequest('http://localhost', {
+        method: 'POST', body: JSON.stringify({ skillName: key, enabled, expected: false }),
+      }), { params: Promise.resolve({ id }) });
+      assert.equal(result.status, 200);
+    }
+    assert.equal((await resolveSkills({ agentId: kept })).find(item => item.isCloud && item.name === name)?.enabled, false);
+    assert.equal((await prompt(kept)).includes('<name>' + second + '</name>'), false);
+
+    // Move `first` away while keeping `second` and the same installation targetId.
+    fs.renameSync(file, file + '.away');
+    closeDb();
+    assert.equal((await resolveSkills({ agentId: kept })).find(item => item.isCloud && item.name === name)?.enabled, false);
+    assert.equal((await prompt(kept)).includes('<name>' + second + '</name>'), false);
+
+    const cloudTarget = (await resolveSkills({ includeContent: true })).find(row => row.isCloud && row.name === name)?.targetId;
+    assert.ok(cloudTarget);
+    const published = outcome === 'restore-without-first' ? [second] : [first, second];
+    if (outcome === 'upgrade') {
+      await confirmLegacyUpgrade(t, name, published);
+      assert.equal(getDb().prepare('SELECT COUNT(*) FROM legacy_installation_declarations WHERE target_id = ?').pluck().get(cloudTarget), 0);
+    } else {
+      assert.equal((await routes(name).remove(cloudTarget)).status, 200);
+      assert.equal(getDb().prepare('SELECT COUNT(*) FROM pending_skill_disables WHERE target_id = ?').pluck().get(cloudTarget), 0);
+      assert.equal(getDb().prepare('SELECT COUNT(*) FROM legacy_installation_declarations WHERE target_id = ?').pluck().get(cloudTarget), 0);
+      const zip = await archive(published);
+      t.mock.method(globalThis, 'fetch', async () => new Response(zip));
+      const restored = await installCloud(new NextRequest('http://localhost/api/skills/install-cloud', {
+        method: 'POST', body: JSON.stringify({ name, url: 'https://example.test/pkg.zip', type: 'expert', fileHash: 'v2', restoreAgentId: control }),
+      }));
+      assert.equal(restored.status, 200);
+      closeDb();
+    }
+    for (const [id, enabled] of [[kept, false], [reset, true], [grant, true], [control, true]] as const) {
+      const row = (await resolveSkills({ agentId: id })).find(item => item.isCloud && item.name === name);
+      assert.equal(row?.enabled, enabled, id);
+      const init = await prompt(id);
+      for (const cmd of published) {
+        assert.equal(init.includes('<name>' + cmd + '</name>'), enabled, `${id}:${cmd}`);
+      }
+    }
+  });
+}
+
+test('confirmed declaration history survives moving file away before local uninstall and stays scoped to targetId', async t => {
+  const name = 'legacy-confirmed-before-move';
+  const first = name + '-first';
+  const second = name + '-second';
+  const file = localSkill('.zerone', name + '/one', first);
+  localSkill('.zerone', name + '/two', second);
+  const dir = path.resolve(path.dirname(file), '..');
+  getDb().prepare("INSERT INTO cloud_skills (skill_name, type) VALUES (?, 'expert')").run(name);
+  const [kept, control] = ['kept-' + name, 'control-' + name];
+  saveAgentConfigs([kept, control].map(id => ({ id, config: { defaultSkills: [name] } })));
+  addAgentSkill(kept, first, false);
+
+  // Initial discovery confirms `first` and `second` on this installation targetId.
+  assert.equal((await resolveSkills({ agentId: kept })).find(item => item.isCloud && item.name === name)?.enabled, false);
+
+  // Move `first` away BEFORE uninstalling the local copy of `first`.
+  fs.renameSync(file, file + '.away');
+  const copy = localSkill('.agents', first, first);
+  const localTarget = (await resolveSkills({ includeContent: true })).find(row => row.filePath === copy)?.targetId;
+  assert.ok(localTarget);
+  assert.equal((await routes(first).remove(localTarget)).status, 200);
+  closeDb();
+
+  // Still disabled while `first` is away, and after uninstall + restore.
+  assert.equal((await resolveSkills({ agentId: kept })).find(item => item.isCloud && item.name === name)?.enabled, false);
+  assert.equal((await prompt(kept)).includes('<name>' + second + '</name>'), false);
+
+  // Replacing the directory changes targetId, so confirmed history from the old directory does not apply.
+  const moved = path.join(process.env.ZERONE_DATA_DIR!, name + '-orig');
+  fs.renameSync(dir, moved);
+  localSkill('.zerone', name + '/two', second);
+  closeDb();
+  assert.equal((await resolveSkills({ agentId: kept })).find(item => item.isCloud && item.name === name)?.enabled, true);
+
+  // Put the original installation back (restoring original targetId), then uninstall + restore v2.
+  fs.rmSync(dir, { recursive: true });
+  fs.renameSync(moved, dir);
+  closeDb();
+  const cloudTarget = (await resolveSkills({ includeContent: true })).find(row => row.isCloud && row.name === name)?.targetId;
+  assert.ok(cloudTarget);
+  assert.equal((await routes(name).remove(cloudTarget)).status, 200);
+  const zip = await archive([first, second]);
+  t.mock.method(globalThis, 'fetch', async () => new Response(zip));
+  const restored = await installCloud(new NextRequest('http://localhost/api/skills/install-cloud', {
+    method: 'POST', body: JSON.stringify({ name, url: 'https://example.test/pkg.zip', type: 'expert', fileHash: 'v2', restoreAgentId: control }),
+  }));
+  assert.equal(restored.status, 200);
+  closeDb();
+  assert.equal((await resolveSkills({ agentId: kept })).find(item => item.isCloud && item.name === name)?.enabled, false);
+  assert.equal((await prompt(kept)).includes('<name>' + second + '</name>'), false);
+  assert.equal((await resolveSkills({ agentId: control })).find(item => item.isCloud && item.name === name)?.enabled, true);
+  assert.equal((await prompt(control)).includes('<name>' + second + '</name>'), true);
+});
+
 for (const scenario of ['same', 'replacement', 'unrelated', 'renamed', 'manifest', 'new-only']) {
   test('uninstall while a differently named expert declaration is missing: ' + scenario, async t => {
     const name = 'bundle-' + scenario;

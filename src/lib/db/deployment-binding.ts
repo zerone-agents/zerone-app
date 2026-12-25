@@ -63,6 +63,7 @@ export function ensureDeploymentBinding(
       DELETE FROM uninstalled_pending_skill_disables;
       DELETE FROM uninstalled_skill_disables;
       DELETE FROM legacy_skill_resets;
+      DELETE FROM legacy_installation_declarations;
       DELETE FROM pending_skill_disables;
       DELETE FROM agent_skills;
       DELETE FROM agent_states;

@@ -628,6 +628,13 @@ function runMigrations(db: Database.Database): void {
     agent_id TEXT NOT NULL,
     PRIMARY KEY (package_name, target_id, skill_name, agent_id)
   )`);
+  // Track declarations confirmed on each legacy installation target so moving
+  // one SKILL.md away later cannot lose opt-outs or confuse unrelated names.
+  db.exec(`CREATE TABLE IF NOT EXISTS legacy_installation_declarations (
+    target_id TEXT NOT NULL,
+    skill_name TEXT NOT NULL,
+    PRIMARY KEY (target_id, skill_name)
+  )`);
   // A reset retires legacy inference for this package only. The original
   // row can still be the local copy's only record of a manual disable.
   db.exec(`CREATE TABLE IF NOT EXISTS legacy_skill_resets (
