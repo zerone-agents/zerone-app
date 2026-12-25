@@ -199,7 +199,11 @@ export function commitManagedSkillVersion(
   return run.immediate();
 }
 
-export function clearManagedVersionPin(skillName: string, expectedRevision?: number): number | null {
+export function setManagedVersionChoice(
+  skillName: string,
+  versionChoice: string | null,
+  expectedRevision?: number,
+): number | null {
   const db = getDb();
   const run = db.transaction(() => {
     const current = getCloudSkill(skillName);
@@ -208,9 +212,9 @@ export function clearManagedVersionPin(skillName: string, expectedRevision?: num
     flushObservedLegacyDeclarations(db);
     const updated = db.prepare(`
       UPDATE cloud_skills
-      SET version_choice = NULL, revision = revision + 1, updated_at = datetime('now')
+      SET version_choice = ?, revision = revision + 1, updated_at = datetime('now')
       WHERE skill_name = ? AND package_id = ? AND revision = ?
-    `).run(skillName, current.packageId, current.revision);
+    `).run(versionChoice, skillName, current.packageId, current.revision);
     return updated.changes === 1 ? current.revision + 1 : null;
   });
   return run.immediate();

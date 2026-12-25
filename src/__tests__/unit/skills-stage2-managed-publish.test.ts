@@ -696,3 +696,79 @@ test('stage 2 regression P2-5 & P3-1: deployment binding clears managed tables a
     }
   }
 });
+
+test('stage 2 regression R2-1: explicitly pinning the active unpinned version writes version_choice', async t => {
+  resetWorkspace();
+  const setFetch = mockFetch(t);
+  const v2Zip = await simpleZip('pin-active-cmd', 'PIN_ACTIVE_V2');
+  const v3Zip = await simpleZip('pin-active-cmd', 'PIN_ACTIVE_V3');
+  let downloads = 0;
+  setFetch(async (url) => {
+    if (url.endsWith('/version.json')) {
+      return Response.json([
+        { version: '2.0.0', file_name: 'v2.zip', file_hash: 'h2' },
+        { version: '3.0.0', file_name: 'v3.zip', file_hash: 'h3' },
+      ]);
+    }
+    downloads++;
+    return new Response(url.endsWith('/v3.zip') ? v3Zip : v2Zip);
+  });
+  const params = { params: Promise.resolve({ name: 'pkg-pin-active' }) };
+  // Install 2.0.0 unpinned (followLatest / automatic)
+  assert.equal((await versionsPost(new NextRequest('http://localhost/api/skills/pkg-pin-active/versions', {
+    method: 'POST', body: JSON.stringify({ version: '2.0.0', automatic: true }),
+  }), params)).status, 200);
+  assert.equal(getCloudSkill('pkg-pin-active')!.versionChoice, null);
+  const beforePin = downloads;
+
+  // Manually pin the already-active 2.0.0 without re-downloading
+  const pinRes = await versionsPost(new NextRequest('http://localhost/api/skills/pkg-pin-active/versions', {
+    method: 'POST', body: JSON.stringify({ version: '2.0.0' }),
+  }), params);
+  assert.equal(pinRes.status, 200);
+  const pinJson = await pinRes.json() as { skipped?: boolean };
+  assert.equal(pinJson.skipped, false);
+  assert.equal(downloads, beforePin);
+  assert.equal(getCloudSkill('pkg-pin-active')!.versionChoice, '2.0.0');
+
+  // Automatic update to 3.0.0 must now be skipped because 2.0.0 is pinned
+  const autoRes = await versionsPost(new NextRequest('http://localhost/api/skills/pkg-pin-active/versions', {
+    method: 'POST', body: JSON.stringify({ version: '3.0.0', automatic: true }),
+  }), params);
+  assert.equal(autoRes.status, 200);
+  assert.equal((await autoRes.json() as { skipped?: boolean }).skipped, true);
+  assert.equal(getActiveManagedSkill('pkg-pin-active')!.version.version, '2.0.0');
+});
+
+test('stage 2 regression R2-2: missing managed package coexisting with same-named local skill stays visible and uninstallable', async t => {
+  resetWorkspace();
+  const setFetch = mockFetch(t);
+  saveAgentConfigs([{ id: 's2-agent', config: { defaultSkills: ['same-name'], allowedTools: ['*'] } }]);
+  writeLocalSkill(path.join(os.homedir(), '.agents', 'skills'), 'same-name', 'same-name', 'LOCAL_SAME_NAME');
+  setFetch(async () => new Response(await simpleZip('same-name', 'MANAGED_SAME_NAME')));
+  assert.equal((await installCloud({ name: 'same-name', fileHash: 'h1' })).status, 200);
+
+  fs.rmSync(activeRoot('same-name'), { recursive: true, force: true });
+
+  const listJson = await (await skillsRouteGet(new NextRequest('http://localhost/api/skills?scope=global'))).json() as {
+    skills: Array<{ name: string; isCloud: boolean; source?: string; reason?: string; targetId?: string }>;
+  };
+  const missingRow = listJson.skills.find(item => item.isCloud && item.name === 'same-name');
+  assert.ok(missingRow?.targetId);
+  assert.equal(missingRow?.reason, 'missing');
+
+  // Still fails closed (does not silently fall back to local while managed row exists)
+  const before = await resolveSkillSnapshot({ agentIds: ['s2-agent'], purpose: 'query' });
+  assert.equal(before.resolveAgent('s2-agent').skills.some(skill => skill.name === 'same-name'), false);
+
+  // Uninstall by exact managed targetId releases local fallback
+  const params = { params: Promise.resolve({ name: 'same-name' }) };
+  const delRes = await skillDelete(
+    new NextRequest(`http://localhost/api/skills/same-name?targetId=${encodeURIComponent(missingRow!.targetId!)}`, { method: 'DELETE' }),
+    params,
+  );
+  assert.equal(delRes.status, 200);
+  const after = await resolveSkillSnapshot({ agentIds: ['s2-agent'], purpose: 'query' });
+  const localRow = after.resolveAgent('s2-agent').rows.find(row => row.name === 'same-name' && row.effective);
+  assert.equal(localRow?.isCloud, false);
+});

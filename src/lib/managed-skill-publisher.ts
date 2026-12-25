@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { NextResponse } from 'next/server';
 import {
-  clearManagedVersionPin,
   commitManagedSkillVersion,
   getActiveManagedSkill,
   getAgentConfig,
@@ -11,6 +10,7 @@ import {
   isManagedCloudSkill,
   ManagedSkillConflictError,
   ManagedSkillInvalidRestoreError,
+  setManagedVersionChoice,
   wasCloudSkillUninstalled,
 } from '@/lib/db';
 import {
@@ -98,12 +98,12 @@ export async function publishManagedCloudPackage(body: InstallCloudBody, version
       const sameVersion = !!version && active!.version.version === version;
       const sameHash = !version && !!fileHash && existing?.fileHash === fileHash;
       if (sameVersion || sameHash) {
-        if (pinChanged && nextVersionChoice === null) {
-          const clearedRevision = clearManagedVersionPin(name, body.expectedRevision ?? startRevision);
-          if (clearedRevision === null) return conflict();
+        if (pinChanged) {
+          const updatedRevision = setManagedVersionChoice(name, nextVersionChoice, body.expectedRevision ?? startRevision);
+          if (updatedRevision === null) return conflict();
           return NextResponse.json({
             success: true, skillName: name, version, skipped: false,
-            packageId: existing!.packageId, versionId: existing!.activeVersionId, revision: clearedRevision,
+            packageId: existing!.packageId, versionId: existing!.activeVersionId, revision: updatedRevision,
           });
         }
         return skipped();

@@ -279,7 +279,7 @@ export async function discoverSkills({ cwd, extraUserSkillDirs = [getZeroneSkill
     }
     for (const item of candidates) append(item.key, item.pkg, item);
     for (const [pkg, key] of packages) {
-      if (!present.has(pkg) && !localNames.has(pkg)) append(key, pkg);
+      if (!present.has(pkg) && (isManagedCloudSkill(cloud.get(pkg)) || !localNames.has(pkg))) append(key, pkg);
     }
     // Keep the SDK's previous built-in policy for tasks without an Agent.
     if (!agentId && !restricted) {
