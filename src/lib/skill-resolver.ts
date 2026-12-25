@@ -4,11 +4,11 @@ import path from 'path';
 import { defaultRegistry, loadSkillsFromFilesystem, type SkillDefinition } from '@zerone-agent/agent-sdk';
 import {
   cloudSkillSettingKey, getAgentConfig, getAllActiveManagedSkills, getAllCloudSkills, getAllUninstalledCloudSkills,
-  observeLegacyInstallationDeclarations, readLegacyInstallationDeclarations, readLegacySkillResets,
-  readPendingSkillDisables, readSkillPreferences,
+  isManagedCloudSkill, observeLegacyDeclarations, readLegacyInstallationDeclarations, readLegacySkillResets,
+  readPendingSkillDisables, readSkillPreferences, getDb, managedTargetId,
 } from '@/lib/db';
 import { discoverZeronePackages } from './skill-discovery';
-import { resolveManagedRootPath } from './managed-skill-storage';
+import { isManagedRootUsable, resolveManagedRootPath } from './managed-skill-storage';
 import { cloudDirectoryState, isCloudDirectory, readSkillVersion, locateSkillInstallation, skillTargetId } from './skill-installation';
 import {
   cloudPackageName,
@@ -67,6 +67,7 @@ export interface InstalledCloudSkillSummary {
 export interface CloudSkillInstallStatus {
   name: string;
   installed: boolean;
+  missing?: boolean;
   uninstalled: boolean;
   hash: string | null;
   version?: string;
@@ -148,7 +149,7 @@ export async function discoverSkills({ cwd, extraUserSkillDirs = [getZeroneSkill
   // aliases set from inspectInstallations can be moved or deleted.
   const legacyNames = new Map<string, Set<string>>();
   for (const record of records) {
-    if (!record.packageId && (record.legacyPackage || record.settingKey === record.skillName)) {
+    if (!isManagedCloudSkill(record) && (record.legacyPackage || record.settingKey === record.skillName)) {
       legacyNames.set(record.skillName, new Set());
     }
   }
@@ -179,14 +180,14 @@ export async function discoverSkills({ cwd, extraUserSkillDirs = [getZeroneSkill
   }
   if (newDeclarations.length) {
     // Observe in memory only during read paths; write transactions flush to SQLite.
-    observeLegacyInstallationDeclarations(newDeclarations);
+    observeLegacyDeclarations(getDb(), newDeclarations);
   }
   const versions = new Map<string, string>();
   for (const row of records) {
     const managed = managedByName.get(row.skillName);
     const version = managed
       ? (managed.version.version ?? row.fileHash ?? undefined)
-      : ((!row.packageId && isCloudDirectory(row) ? readSkillVersion(row.skillName) : undefined) ?? row.fileHash ?? undefined);
+      : ((!isManagedCloudSkill(row) && isCloudDirectory(row) ? readSkillVersion(row.skillName) : undefined) ?? row.fileHash ?? undefined);
     if (version) versions.set(row.skillName, version);
   }
   const pending = new Set<string>();
@@ -203,7 +204,7 @@ export async function discoverSkills({ cwd, extraUserSkillDirs = [getZeroneSkill
       if (readSkillVersion(folder)) pending.add(folder);
     }
     const extra = skill.location && extraUserSkillDirs.some(dir => skill.location!.startsWith(path.resolve(dir) + path.sep));
-    const managed = !!pkg && !!cloud.get(pkg)?.packageId;
+    const managed = !!pkg && isManagedCloudSkill(cloud.get(pkg));
     const key = pkg ? packages.get(pkg)! : folder && pending.has(folder) ? 'pending:' + folder : skill.name;
     candidates.push({ skill, pkg, key,
       source: managed ? 'cloud' : extra ? 'zerone' : 'global', rank: pkg ? 3 : extra ? 2 : 1 });
@@ -215,7 +216,7 @@ export async function discoverSkills({ cwd, extraUserSkillDirs = [getZeroneSkill
   // Only uninstalling it or publishing a different manifest releases them.
   const reserved = new Set<string>();
   for (const record of records) {
-    if (!record.commandNames || (!record.packageId && cloudDirectoryState(record) === 'replaced')) continue;
+    if (!record.commandNames || (!isManagedCloudSkill(record) && cloudDirectoryState(record) === 'replaced')) continue;
     for (const name of JSON.parse(record.commandNames) as string[]) reserved.add(name);
   }
   const { definitions, conflicts } = selectCommands(candidates, reserved);
@@ -316,15 +317,19 @@ export async function resolveInstalledCloudSkills(): Promise<InstalledCloudSkill
   const packages = await discoverZeronePackages();
   const managedActive = getAllActiveManagedSkills();
   const managedByName = new Map(managedActive.map(entry => [entry.record.skillName, entry]));
+  const managedUsable = new Map(managedActive.map(entry => [
+    entry.record.skillName,
+    isManagedRootUsable(entry.version.rootPath).usable,
+  ]));
   const records = getAllCloudSkills();
   const byName = new Map(records.map(record => [record.skillName, record]));
   const uninstalled = getAllUninstalledCloudSkills();
   const states = new Map(records.map(record => [record.skillName, cloudDirectoryState(record)]));
   const installedPackages: InstalledCloudSkillSummary[] = records
     .filter(record => {
-      if (managedByName.has(record.skillName)) return true;
+      if (isManagedCloudSkill(record)) return !!managedUsable.get(record.skillName);
       const state = states.get(record.skillName);
-      return !record.packageId && packages.has(record.skillName) && (state === 'owned' || state === 'legacy');
+      return packages.has(record.skillName) && (state === 'owned' || state === 'legacy');
     })
     .map(record => ({
       name: record.skillName,
@@ -339,16 +344,20 @@ export async function resolveInstalledCloudSkills(): Promise<InstalledCloudSkill
         const managed = managedByName.get(name);
         const record = byName.get(name);
         const state = record ? states.get(name) : undefined;
-        const installed = !!managed
-          || (!!record && !record.packageId && packages.has(name) && (state === 'owned' || state === 'legacy'));
+        const activeUsable = managed ? !!managedUsable.get(name) : false;
+        const installed = activeUsable
+          || (!!record && !isManagedCloudSkill(record) && packages.has(name) && (state === 'owned' || state === 'legacy'))
+          || (!record && packages.has(name));
+        const missing = !!managed && !activeUsable;
         return {
           name,
           installed,
+          ...(missing ? { missing: true } : {}),
           uninstalled: uninstalled.has(name),
           hash: installed ? (managed ? managed.version.fileHash ?? record?.fileHash ?? null : record?.fileHash ?? null) : null,
           version: managed
-            ? managed.version.version ?? record?.fileHash ?? undefined
-            : (state === 'owned' && !record?.fileHash ? readSkillVersion(name) : undefined),
+            ? (activeUsable ? managed.version.version ?? record?.fileHash ?? undefined : undefined)
+            : ((!record || (state === 'owned' && !record.fileHash)) && packages.has(name) ? readSkillVersion(name) : undefined),
           ...(managed ? { pinnedVersion: record?.versionChoice ?? null } : {}),
         };
       });
@@ -379,6 +388,7 @@ export async function resolveSkillSnapshot(request: ResolveSnapshotRequest): Pro
     }
   }
   const names = new Map([...inventory.packages].map(([name, key]) => [key, name]));
+  const recordsByName = new Map(inventory.records.map(record => [record.skillName, record]));
   let uninstalledCache: Set<string> | undefined;
   async function viewFor(
     agentId?: string,
@@ -398,13 +408,31 @@ export async function resolveSkillSnapshot(request: ResolveSnapshotRequest): Pro
       }
       if (options.includeContent && row.filePath) {
         const installation = locateSkillInstallation(row.filePath, row.isCloud);
-        if (!policy.invocation && installation) row.targetId = skillTargetId(installation);
+        if (!policy.invocation && installation) {
+          const record = row.isCloud ? recordsByName.get(names.get(row.settingKey)!) : undefined;
+          row.targetId = isManagedCloudSkill(record) && record.activeVersionId
+            ? managedTargetId({
+              packageId: record.packageId,
+              activeVersionId: record.activeVersionId,
+              revision: record.revision,
+            })
+            : skillTargetId(installation);
+        }
         try {
           row.content = await readFile(row.filePath, 'utf-8');
         } catch {
           row.reason = 'missing';
           row.effective = false;
           if (policy.invocation) continue;
+        }
+      } else if (options.includeContent && !policy.invocation && row.isCloud) {
+        const record = recordsByName.get(names.get(row.settingKey)!);
+        if (isManagedCloudSkill(record) && record.activeVersionId) {
+          row.targetId = managedTargetId({
+            packageId: record.packageId,
+            activeVersionId: record.activeVersionId,
+            revision: record.revision,
+          });
         }
       } else {
         delete row.filePath;

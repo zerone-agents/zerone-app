@@ -17,9 +17,10 @@ export interface SkillItem {
   isCloud: boolean;
   name: string;
   description: string;
-  content: string;
-  source: "global" | "zerone";
-  filePath: string;
+  content?: string;
+  source: "global" | "zerone" | "cloud";
+  reason?: string;
+  filePath?: string;
 }
 
 interface SkillListItemProps {

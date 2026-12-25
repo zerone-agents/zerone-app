@@ -82,6 +82,8 @@ export async function POST(request: NextRequest) {
       logger: createSdkDiagnostics(),
       persistSession: false,
       enableFileRevert: false,
+      settingSources: [],
+      autoDiscoverSkills: false,
       cwd: options?.cwd || process.cwd(),
       model: options?.model,
       outputFormat,

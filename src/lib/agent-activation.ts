@@ -7,6 +7,7 @@ export const CONCURRENCY = 3;
 export interface SkillStatus {
   name: string;
   installed: boolean;
+  missing?: boolean;
   uninstalled?: boolean;
   hash?: string | null;
   version?: string;

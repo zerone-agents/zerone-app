@@ -48,3 +48,15 @@ export function clearObservedLegacyDeclarations(db: Database.Database, targetId?
   if (targetId === undefined) observedLegacyDeclarations.delete(db);
   else observedLegacyDeclarations.get(db)?.delete(targetId);
 }
+
+export function flushObservedLegacyDeclarations(
+  db: Database.Database,
+  targetIds?: readonly string[],
+): void {
+  const entries = readObservedLegacyDeclarations(db, targetIds);
+  if (!entries.length) return;
+  const insert = db.prepare(`
+    INSERT OR IGNORE INTO legacy_installation_declarations (target_id, skill_name) VALUES (?, ?)
+  `);
+  for (const [targetId, skillName] of entries) insert.run(targetId, skillName);
+}

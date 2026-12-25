@@ -3,12 +3,25 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { NextResponse } from 'next/server';
 import {
-  flushObservedLegacyDeclarations, getActiveManagedSkill, getAgentConfig, getDb, getCloudSkill,
-  restoreCloudSkillPreferences, wasCloudSkillUninstalled,
+  clearManagedVersionPin,
+  commitManagedSkillVersion,
+  getActiveManagedSkill,
+  getAgentConfig,
+  getCloudSkill,
+  isManagedCloudSkill,
+  ManagedSkillConflictError,
+  ManagedSkillInvalidRestoreError,
+  wasCloudSkillUninstalled,
 } from '@/lib/db';
 import {
-  getManagedSkillPackagesDir, managedStagingDir, managedVersionRootPath, portableSkillLinks,
-  resolveManagedRootPath, validateManagedSkillRoot,
+  extractSkillArchive,
+  getManagedSkillPackagesDir,
+  isManagedRootUsable,
+  isValidSkillName,
+  managedStagingDir,
+  managedVersionRootPath,
+  portableSkillLinks,
+  validateManagedSkillRoot,
 } from './managed-skill-storage';
 
 export interface InstallCloudBody {
@@ -21,73 +34,81 @@ export interface InstallCloudBody {
   legacyTargetId?: string;
   updateOnly?: boolean;
   expectedRevision?: number;
+  repair?: boolean;
+  pinVersion?: boolean;
 }
-
-class PublishConflict extends Error {}
 
 function conflict() {
   return NextResponse.json({ error: 'Skill publication conflict' }, { status: 409 });
 }
 
-function validName(name: unknown): name is string {
-  return typeof name === 'string' && !!name && name !== '.' && name !== '..' && !/[/\\]/.test(name);
-}
-
-async function extractArchive(zipBuffer: Buffer, target: string, name: string): Promise<boolean> {
-  const extracted = path.join(target, 'extracted');
-  fs.mkdirSync(extracted, { recursive: true });
-  const archive = path.join(target, 'package.zip');
-  fs.writeFileSync(archive, zipBuffer);
+function cleanupEmptyPackageDir(packageDir: string) {
   try {
-    const extractZip = (await import('extract-zip')).default;
-    await extractZip(archive, { dir: extracted });
+    if (fs.existsSync(packageDir) && !fs.readdirSync(packageDir).length) {
+      fs.rmdirSync(packageDir);
+    }
   } catch {
-    return false;
+    // Non-fatal cleanup helper.
   }
-  const entries = fs.readdirSync(extracted, { withFileTypes: true }).filter(entry => !entry.name.startsWith('.'));
-  const wrapper = entries.length === 1 && entries[0].isDirectory() ? path.join(extracted, entries[0].name) : undefined;
-  const source = wrapper && fs.existsSync(path.join(wrapper, 'SKILL.md')) ? wrapper : extracted;
-  const stagedRoot = path.join(target, 'version', 'root');
-  fs.mkdirSync(stagedRoot, { recursive: true });
-  fs.cpSync(source, path.join(stagedRoot, name), { recursive: true, errorOnExist: true, verbatimSymlinks: true });
-  return true;
 }
 
 export async function publishManagedCloudPackage(body: InstallCloudBody, version?: string) {
   const { name, url, fileHash, type, restoreAgentId } = body;
-  if (!validName(name) || !url) {
+  if (!isValidSkillName(name) || !url) {
     return NextResponse.json({ error: 'Invalid skill name or URL' }, { status: 400 });
   }
   try {
-    const skipAutomatic = () => (body.automatic || body.updateOnly) && wasCloudSkillUninstalled(name);
+    const isAutomatic = !!(body.automatic || body.updateOnly);
+    const skipAutomatic = () => isAutomatic && wasCloudSkillUninstalled(name);
     const skipped = () => NextResponse.json({ success: true, skillName: name, skipped: true });
     if (skipAutomatic()) return skipped();
 
     const existing = getCloudSkill(name);
     const restoring = wasCloudSkillUninstalled(name);
-    if (restoreAgentId !== undefined) {
+    const validRestore = () => {
+      if (restoreAgentId === undefined) return true;
       if (!restoring || body.automatic || typeof restoreAgentId !== 'string' || !restoreAgentId) {
-        return NextResponse.json({ error: 'Invalid restore agent' }, { status: 400 });
+        return false;
       }
-      const defaults = getAgentDefaults(restoreAgentId);
-      if (!Array.isArray(defaults) || !defaults.includes(name)) {
-        return NextResponse.json({ error: 'Invalid restore agent' }, { status: 400 });
-      }
-    }
+      const defaults = getAgentConfig(restoreAgentId)?.config.defaultSkills;
+      return Array.isArray(defaults) && defaults.includes(name);
+    };
+    const invalidAgent = () => NextResponse.json({ error: 'Invalid restore agent' }, { status: 400 });
+    if (!validRestore()) return invalidAgent();
 
     const startRevision = existing?.revision ?? 0;
     if (body.expectedRevision !== undefined && body.expectedRevision !== startRevision) return conflict();
     // Scheduled/automatic updates respect an explicit version pin.
-    if ((body.automatic || body.updateOnly) && existing?.versionChoice && version !== existing.versionChoice) {
+    if (isAutomatic && existing?.versionChoice && version !== existing.versionChoice) {
       return skipped();
     }
-    // Re-publishing the exact same hash is a no-op while a usable active version
-    // exists. A missing active root is repairable through the same publish flow.
-    const activeRoot = existing?.packageId && existing.activeVersionId
-      ? resolveManagedRootPath(getActiveManagedSkill(name)?.version.rootPath ?? '')
-      : undefined;
-    const activeUsable = !!activeRoot && !!fs.lstatSync(activeRoot, { throwIfNoEntry: false })?.isDirectory();
-    if (!version && fileHash && existing?.fileHash === fileHash && activeUsable) return skipped();
+
+    const active = isManagedCloudSkill(existing) && existing.activeVersionId
+      ? getActiveManagedSkill(name)
+      : null;
+    const activeUsable = !!active && isManagedRootUsable(active.version.rootPath).usable;
+    const shouldPin = body.pinVersion ?? (!isAutomatic && version !== undefined);
+    const nextVersionChoice = isAutomatic
+      ? (existing?.versionChoice ?? null)
+      : (shouldPin && version !== undefined ? version : null);
+    const pinChanged = !!existing && existing.versionChoice !== nextVersionChoice;
+
+    // Idempotent no-op when the requested version/hash is already active and usable.
+    if (activeUsable && !body.repair) {
+      const sameVersion = !!version && active!.version.version === version;
+      const sameHash = !version && !!fileHash && existing?.fileHash === fileHash;
+      if (sameVersion || sameHash) {
+        if (pinChanged && nextVersionChoice === null) {
+          const clearedRevision = clearManagedVersionPin(name, body.expectedRevision ?? startRevision);
+          if (clearedRevision === null) return conflict();
+          return NextResponse.json({
+            success: true, skillName: name, version, skipped: false,
+            packageId: existing!.packageId, versionId: existing!.activeVersionId, revision: clearedRevision,
+          });
+        }
+        return skipped();
+      }
+    }
 
     const zipRes = await fetch(url);
     if (!zipRes.ok) {
@@ -98,97 +119,77 @@ export async function publishManagedCloudPackage(body: InstallCloudBody, version
     const packageId = existing?.packageId ?? `pkg-${randomUUID()}`;
     const versionId = randomUUID();
     const versionDir = path.join(getManagedSkillPackagesDir(), packageId, versionId);
+    const packageDir = path.dirname(versionDir);
     const finalRoot = managedVersionRootPath(packageId, versionId);
     const staging = managedStagingDir();
     let publishedRoot = false;
+    let committed = false;
     try {
       fs.mkdirSync(staging, { recursive: true });
-      if (!(await extractArchive(zipBuffer, staging, name))) {
+      const stagedPackageDir = path.join(staging, 'version', 'root', name);
+      if (!(await extractSkillArchive(zipBuffer, staging, stagedPackageDir))) {
         return NextResponse.json({ error: 'Failed to extract skill package' }, { status: 422 });
       }
-      if (!portableSkillLinks(path.join(staging, 'version', 'root'))) {
+      if (!portableSkillLinks(stagedPackageDir)) {
         return NextResponse.json({ error: 'Skill package links must stay inside the package' }, { status: 422 });
       }
-      fs.mkdirSync(path.dirname(versionDir), { recursive: true });
+      fs.mkdirSync(packageDir, { recursive: true });
       fs.renameSync(path.join(staging, 'version'), versionDir);
       publishedRoot = true;
+      // Remove staging before validating from the final published location so
+      // links that depended on temporary extraction paths cannot pass.
+      fs.rmSync(staging, { recursive: true, force: true });
+
+      const finalPackageDir = path.join(finalRoot, name);
+      if (!fs.lstatSync(finalPackageDir, { throwIfNoEntry: false })?.isDirectory()
+        || !portableSkillLinks(finalPackageDir)) {
+        return NextResponse.json({ error: 'Skill package links must stay inside the package' }, { status: 422 });
+      }
       const manifest = await validateManagedSkillRoot(finalRoot);
       if (!manifest) {
-        fs.rmSync(versionDir, { recursive: true, force: true });
-        publishedRoot = false;
         return NextResponse.json({ error: 'No valid skill declaration' }, { status: 422 });
       }
 
       const declarations = [...new Set(manifest.declarations)].sort();
       const commands = [...new Set(manifest.commands)].sort();
-      const declarationsJson = JSON.stringify(declarations);
-      const commandsJson = JSON.stringify(commands);
-      const nextVersionChoice = version !== undefined
-        ? version
-        : (restoring && existing?.versionChoice ? existing.versionChoice : null);
       const rootPath = path.relative(getManagedSkillPackagesDir(), finalRoot);
-      let committed = false;
-      try {
-        const commit = getDb().transaction(() => {
-          const current = getCloudSkill(name);
-          if (wasCloudSkillUninstalled(name) !== restoring) throw new PublishConflict();
-          if (existing) {
-            if (!current || !current.packageId || current.packageId !== packageId
-              || current.revision !== startRevision) throw new PublishConflict();
-          } else if (current) {
-            throw new PublishConflict();
-          }
-          if (body.expectedRevision !== undefined && (current?.revision ?? 0) !== body.expectedRevision) {
-            throw new PublishConflict();
-          }
-          // Every committed skill write transaction persists all read-only
-          // legacy observations before mutating skill rows.
-          flushObservedLegacyDeclarations();
-          let revision: number;
-          if (current) {
-            const updated = getDb().prepare(`
-              UPDATE cloud_skills
-              SET file_hash = ?, type = COALESCE(?, type), command_names = ?,
-                  installation_id = ?, active_version_id = ?, version_choice = ?, revision = revision + 1,
-                  updated_at = datetime('now')
-              WHERE skill_name = ? AND package_id = ? AND revision = ?
-            `).run(fileHash ?? null, type ?? null, commandsJson, `managed:${versionId}`, versionId,
-              nextVersionChoice, name, packageId, startRevision);
-            if (updated.changes !== 1) throw new PublishConflict();
-            revision = startRevision + 1;
-          } else {
-            getDb().prepare(`
-              INSERT INTO cloud_skills (
-                skill_name, file_hash, type, setting_key, installation_id, command_names,
-                installed_at, updated_at, package_id, active_version_id, version_choice, revision
-              ) VALUES (?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'), ?, ?, ?, 1)
-            `).run(name, fileHash ?? null, type ?? null, `cloud:${randomUUID()}`, `managed:${versionId}`,
-              commandsJson, packageId, versionId, nextVersionChoice);
-            revision = 1;
-          }
-          getDb().prepare(`
-            INSERT INTO cloud_skill_versions (
-              version_id, skill_name, package_id, version, file_hash, root_path, declarations, commands
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-          `).run(versionId, name, packageId, version ?? null, fileHash ?? null, rootPath,
-            declarationsJson, commandsJson);
-          if (restoring) restoreCloudSkillPreferences(name, restoreAgentId, declarations);
-          committed = true;
-          return revision;
-        });
-        const revision = commit.immediate();
-        return NextResponse.json({
-          success: true, skillName: name, version, skipped: false,
-          packageId, versionId, revision,
-        });
-      } catch (error) {
-        if (!committed) fs.rmSync(versionDir, { recursive: true, force: true });
-        if (error instanceof PublishConflict) return conflict();
-        throw error;
-      }
+
+      const outcome = commitManagedSkillVersion({
+        name,
+        packageId,
+        versionId,
+        existing,
+        restoring,
+        startRevision,
+        expectedRevision: body.expectedRevision,
+        automatic: body.automatic,
+        updateOnly: body.updateOnly,
+        restoreAgentId,
+        validateRestore: validRestore,
+        fileHash,
+        type,
+        version,
+        nextVersionChoice,
+        rootPath,
+        declarations,
+        commands,
+      });
+      if (outcome.skipped) return skipped();
+      committed = true;
+      return NextResponse.json({
+        success: true, skillName: name, version, skipped: false,
+        packageId, versionId, revision: outcome.revision,
+      });
+    } catch (error) {
+      if (error instanceof ManagedSkillInvalidRestoreError) return invalidAgent();
+      if (error instanceof ManagedSkillConflictError) return conflict();
+      throw error;
     } finally {
       fs.rmSync(staging, { recursive: true, force: true });
-      if (!publishedRoot) fs.rmSync(versionDir, { recursive: true, force: true });
+      if (publishedRoot && !committed) {
+        fs.rmSync(versionDir, { recursive: true, force: true });
+        cleanupEmptyPackageDir(packageDir);
+      }
     }
   } catch (error) {
     return NextResponse.json(
@@ -196,8 +197,4 @@ export async function publishManagedCloudPackage(body: InstallCloudBody, version
       { status: 500 },
     );
   }
-}
-
-function getAgentDefaults(agentId: string): unknown {
-  return getAgentConfig(agentId)?.config.defaultSkills;
 }

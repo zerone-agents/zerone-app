@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { SkillRegistry, loadSkillsFromFilesystem } from '@zerone-agent/agent-sdk';
 import { resolveDataDirectory } from './data-directory';
@@ -19,12 +20,23 @@ export function resolveManagedRootPath(rootPath: string): string | undefined {
   return resolved;
 }
 
+export function isManagedRootUsable(rootPath: string): { usable: boolean; root?: string } {
+  const root = resolveManagedRootPath(rootPath);
+  if (!root) return { usable: false };
+  const usable = !!fs.lstatSync(root, { throwIfNoEntry: false })?.isDirectory();
+  return { usable, root };
+}
+
 export function managedVersionRootPath(packageId: string, versionId: string): string {
   return path.join(getManagedSkillPackagesDir(), packageId, versionId, 'root');
 }
 
 export function managedStagingDir(): string {
   return path.join(getManagedSkillPackagesDir(), `.staging-${randomUUID()}`);
+}
+
+export function isValidSkillName(name: unknown): name is string {
+  return typeof name === 'string' && !!name && name !== '.' && name !== '..' && !/[/\\]/.test(name);
 }
 
 export function portableSkillLinks(root: string, dir = root, realRoot = fs.realpathSync(root)): boolean {
@@ -37,12 +49,15 @@ export function portableSkillLinks(root: string, dir = root, realRoot = fs.realp
     try {
       // Compare lexical targets with lexical root, and canonical targets with
       // canonical root (macOS /var -> /private/var must not look like an escape).
+      // Reject relative === '' as well so `<name>/link -> ..` cannot target the root itself.
       for (const [base, resolved] of [
         [path.resolve(root), path.resolve(dir, target)],
         [realRoot, fs.realpathSync(file)],
       ]) {
         const relative = path.relative(base, resolved);
-        if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) return false;
+        if (!relative || relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) {
+          return false;
+        }
       }
     } catch {
       return false;
@@ -51,32 +66,62 @@ export function portableSkillLinks(root: string, dir = root, realRoot = fs.realp
   return true;
 }
 
-/** Validate declarations from the final published root using the same SDK scan path as discovery. */
+export async function extractSkillArchive(
+  zipBuffer: Buffer,
+  stagingDir: string,
+  destination: string,
+  version?: string,
+): Promise<boolean> {
+  const extracted = path.join(stagingDir, 'extracted');
+  fs.mkdirSync(extracted, { recursive: true });
+  const archive = path.join(stagingDir, 'package.zip');
+  fs.writeFileSync(archive, zipBuffer);
+  try {
+    const extractZip = (await import('extract-zip')).default;
+    await extractZip(archive, { dir: extracted });
+  } catch {
+    return false;
+  }
+  const entries = fs.readdirSync(extracted, { withFileTypes: true }).filter(entry => !entry.name.startsWith('.'));
+  const wrapper = entries.length === 1 && entries[0].isDirectory() ? path.join(extracted, entries[0].name) : undefined;
+  const source = wrapper && fs.existsSync(path.join(wrapper, 'SKILL.md')) ? wrapper : extracted;
+  fs.mkdirSync(path.dirname(destination), { recursive: true });
+  // errorOnExist requires a fresh destination even for the root directory.
+  fs.cpSync(source, destination, { recursive: true, force: false, errorOnExist: true, verbatimSymlinks: true });
+  if (version) {
+    const marker = path.join(destination, '.version');
+    fs.rmSync(marker, { force: true });
+    fs.writeFileSync(marker, version, { flag: 'wx' });
+  }
+  return true;
+}
+
+/**
+ * Validate declarations from the final published root in complete isolation
+ * from user skill directories (`~/.agents/skills`), so an unrelated broken
+ * local skill can never block managed package publishing.
+ */
 export async function validateManagedSkillRoot(root: string): Promise<{
   declarations: string[];
   commands: string[];
 } | undefined> {
   if (!fs.lstatSync(root, { throwIfNoEntry: false })?.isDirectory()) return;
-  if (!portableSkillLinks(root)) return;
-  const registry = new SkillRegistry();
-  let errors: unknown[];
+  const tmpProject = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-validate-root-'));
   try {
-    ({ errors } = await loadSkillsFromFilesystem(process.cwd(), ['user'], {
-      extraUserSkillDirs: [root],
-    }, registry));
+    const linkDir = path.join(tmpProject, '.agents', 'skills');
+    fs.mkdirSync(path.dirname(linkDir), { recursive: true });
+    fs.symlinkSync(root, linkDir, process.platform === 'win32' ? 'junction' : 'dir');
+    const registry = new SkillRegistry();
+    const { errors } = await loadSkillsFromFilesystem(tmpProject, ['project'], undefined, registry);
+    const skills = registry.getAll();
+    if (errors.length || !skills.length) return;
+    return {
+      declarations: [...new Set(skills.map(skill => skill.name))],
+      commands: [...new Set(skills.flatMap(skill => [skill.name, ...(skill.aliases ?? [])]))],
+    };
   } catch {
     return;
+  } finally {
+    fs.rmSync(tmpProject, { recursive: true, force: true });
   }
-  const inRoot = (file: string | undefined) => !!file
-    && (path.resolve(file) === path.resolve(root) || path.resolve(file).startsWith(path.resolve(root) + path.sep));
-  const skills = registry.getAll().filter(skill => inRoot(skill.location));
-  const scopedErrors = errors.filter((error) => {
-    const errorPath = (error as NodeJS.ErrnoException | undefined)?.path;
-    return !errorPath || inRoot(errorPath);
-  });
-  if (scopedErrors.length || !skills.length) return;
-  return {
-    declarations: [...new Set(skills.map(skill => skill.name))],
-    commands: [...new Set(skills.flatMap(skill => [skill.name, ...(skill.aliases ?? [])]))],
-  };
 }

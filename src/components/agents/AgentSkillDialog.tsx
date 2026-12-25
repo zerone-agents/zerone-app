@@ -43,8 +43,12 @@ type SkillCategory = 'expert' | 'community' | 'custom';
 function getSkillCategory(type: string | undefined, source?: string): SkillCategory {
   if (type === 'expert') return 'expert';
   if (type === 'community') return 'community';
-  if (source === 'zerone') return 'community';
+  if (source === 'zerone' || source === 'cloud') return 'community';
   return 'custom';
+}
+
+function formatSkillVersion(version: string): string {
+  return version.length > 16 ? version.slice(0, 8) : version;
 }
 
 function SkillGroup({
@@ -77,7 +81,9 @@ function SkillGroup({
               <p className="text-xs text-muted-foreground line-clamp-2">{skill.description}</p>
               <p className="text-xs text-muted-foreground">
                 {t(skill.isCloud ? 'agents.skills.cloudSource' : skill.source === 'global' ? 'agents.skills.globalSource' : 'agents.skills.zeroneSource')}
-                {skill.version && <> · {skill.version}</>}
+                {skill.version && (
+                  <> · <span className="inline-block max-w-[10ch] truncate align-bottom" title={skill.version}>{formatSkillVersion(skill.version)}</span></>
+                )}
                 {skill.preferenceSource === 'legacy' && <> · {t('agents.skills.legacyPreference')}</>}
                 {skill.reason && <> · {t(`agents.skills.${skill.reason}`)}</>}
               </p>
@@ -142,7 +148,9 @@ export function AgentSkillDialog({
       const { skills: cloudMap, error: cloudError } = cloudResult;
 
       const mergedSkills = data.skills.map((skill) => {
-        const fallback = skill.source === 'cloud' ? t('skills.cloudPlaceholder', { name: skill.name }) : skill.description;
+        const fallback = skill.source === 'cloud' && (skill.reason === 'missing' || !skill.description)
+          ? t('skills.cloudPlaceholder', { name: skill.name })
+          : skill.description;
         const cloudMeta = skill.isCloud ? cloudMap.get(skill.name) : undefined;
         return {
           ...skill,

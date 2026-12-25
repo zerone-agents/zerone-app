@@ -8,7 +8,8 @@ import { getZeroneSkillsDir } from '@/lib/skill-scanner';
 import { resolveManagedRootPath } from '@/lib/managed-skill-storage';
 import {
   clearObservedLegacyDeclarations, getActiveManagedSkill, getAgentsUsingSkill, getAllAgentConfigs, getDb,
-  removeCloudSkill, removeSkillFromAllAgents, uninstallManagedSkill,
+  isManagedCloudSkill, managedTargetId, parseManagedTargetId, removeCloudSkill, removeSkillFromAllAgents,
+  uninstallManagedSkill,
 } from '@/lib/db';
 
 type Context = { params: Promise<{ name: string }> };
@@ -24,6 +25,16 @@ function collectDeclarationFiles(dir: string, files = new Set<string>()): Set<st
   return files;
 }
 
+function parseStringArray(value: string | null): string[] {
+  if (!value) return [];
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 async function resolveTarget(name: string, request: NextRequest) {
   if (!name || name === '.' || name === '..' || /[/\\]/.test(name)) return;
   const query = request.nextUrl.searchParams;
@@ -37,32 +48,49 @@ async function resolveTarget(name: string, request: NextRequest) {
     name: pkg ?? skill.name,
     installation: locateSkillInstallation(skill.location, !!pkg),
   }));
-  const candidates = new Map<string, SkillInstallation>();
+  const candidates = new Map<string, {
+    installation: SkillInstallation;
+    managedMeta?: { activeVersionId: string; revision: number; declarations: string[] };
+  }>();
   for (const entry of entries) {
-    if (entry.name !== name || !entry.installation) continue;
+    if (entry.name !== name || !entry.installation || entry.installation.source === 'managed') continue;
     const id = skillTargetId(entry.installation);
-    if (id && (targetId === null || id === targetId)) candidates.set(id, entry.installation);
+    if (id && (targetId === null || id === targetId)) {
+      candidates.set(id, { installation: entry.installation });
+    }
   }
-  if (cloud && !cloud.packageId && isCloudDirectory(cloud)) {
+  if (cloud && !isManagedCloudSkill(cloud) && isCloudDirectory(cloud)) {
     const installation: SkillInstallation = { dir: path.join(getZeroneSkillsDir(), name), source: 'cloud' };
     const id = skillTargetId(installation);
-    if (id && (targetId === null || id === targetId)) candidates.set(id, installation);
+    if (id && (targetId === null || id === targetId)) {
+      candidates.set(id, { installation });
+    }
   }
-  if (cloud?.packageId && cloud.activeVersionId) {
+  if (isManagedCloudSkill(cloud) && cloud.activeVersionId) {
     const managed = getActiveManagedSkill(name);
     const root = managed ? resolveManagedRootPath(managed.version.rootPath) : undefined;
-    if (root) {
-      const installation: SkillInstallation = { dir: root, source: 'managed' };
-      const id = skillTargetId(installation);
-      if (id && (targetId === null || id === targetId)) candidates.set(id, installation);
+    if (managed && root) {
+      const id = managedTargetId(managed.record);
+      if (targetId === null || id === targetId) {
+        candidates.set(id, {
+          installation: { dir: root, source: 'managed' },
+          managedMeta: {
+            activeVersionId: managed.record.activeVersionId,
+            revision: managed.record.revision,
+            declarations: managed.version.declarations,
+          },
+        });
+      }
     }
   }
   if (candidates.size > 1) return 'ambiguous';
   const [match] = candidates;
   if (!match) return;
-  const [id, target] = match;
+  const [id, selected] = match;
+  const target = selected.installation;
   const managed = target.source === 'managed';
   const isCloud = target.source === 'cloud' || managed;
+  const kind: 'managed' | 'legacy' | 'local' = managed ? 'managed' : isCloud ? 'legacy' : 'local';
   const key = isCloud ? packages.get(name)! : name;
   if (oldKey !== null && oldKey !== key) return;
   const keys = new Set<string>();
@@ -103,16 +131,31 @@ async function resolveTarget(name: string, request: NextRequest) {
     for (const shared of outside) keys.delete(shared);
   }
   const affected = new Set(entries.filter(entry => entry.installation?.dir === target.dir).map(entry => entry.name));
-  const targetDeclarations = [...new Set(
-    declarations
-      .filter(({ skill, pkg }) => (isCloud ? pkg === name : !pkg && locateSkillInstallation(skill.location, false)?.dir === target.dir))
-      .map(({ skill }) => skill.name),
-  )].sort();
+  const discoveredDeclarations = declarations
+    .filter(({ skill, pkg }) => (isCloud ? pkg === name : !pkg && locateSkillInstallation(skill.location, false)?.dir === target.dir))
+    .map(({ skill }) => skill.name);
+  const manifestDeclarations = managed
+    ? (selected.managedMeta?.declarations ?? [])
+    : (isCloud ? parseStringArray(cloud?.commandNames ?? null) : []);
+  const targetDeclarations = [...new Set([...discoveredDeclarations, ...manifestDeclarations])].sort();
   const agentIds = new Set([...getAllAgentConfigs().map(agent => agent.id), ...[...keys].flatMap(getAgentsUsingSkill)]);
   const agents = [...agentIds].filter(agentId => snapshot.resolveAgent(agentId).rows.some(row =>
     row.effective && (isCloud ? row.settingKey === key : !row.isCloud && affected.has(row.name)
       && locateSkillInstallation(row.filePath, false)?.dir === target.dir)));
-  return { ...target, targetId: id, key, keys, pending, declarations: targetDeclarations, agents, isCloud, inventory };
+  return {
+    ...target,
+    targetId: id,
+    kind,
+    managed,
+    managedMeta: selected.managedMeta,
+    key,
+    keys,
+    pending,
+    declarations: targetDeclarations,
+    agents,
+    isCloud,
+    inventory,
+  };
 }
 
 export async function DELETE(request: NextRequest, { params }: Context) {
@@ -124,25 +167,48 @@ export async function DELETE(request: NextRequest, { params }: Context) {
     if (!query.has('targetId') && query.get('settingKey') === name) {
       return NextResponse.json({ error: 'Refresh uninstall preview' }, { status: 409 });
     }
+    const targetIdParam = query.get('targetId');
+    const rawExpectedRevision = query.get('expectedRevision');
+    const queryExpectedRevision = rawExpectedRevision !== null ? Number(rawExpectedRevision) : undefined;
+    if (queryExpectedRevision !== undefined && (!Number.isInteger(queryExpectedRevision) || queryExpectedRevision < 0)) {
+      return NextResponse.json({ error: 'Invalid expectedRevision' }, { status: 400 });
+    }
     const target = await resolveTarget(name, request);
     if (target === 'ambiguous') return NextResponse.json({ error: 'Select a specific installation' }, { status: 409 });
-    if (!target) return NextResponse.json({ error: 'Skill not installed' }, { status: 404 });
+    if (!target) {
+      // A stale managed targetId (upgraded to v2 or already uninstalled) must
+      // report 409 conflict instead of 404 when the logical package still exists.
+      if (targetIdParam && parseManagedTargetId(targetIdParam)) {
+        return NextResponse.json({ error: 'Installation changed' }, { status: 409 });
+      }
+      return NextResponse.json({ error: 'Skill not installed' }, { status: 404 });
+    }
+    if (target.managed) {
+      const parsed = parseManagedTargetId(target.targetId);
+      const expectedRevision = queryExpectedRevision ?? parsed?.revision;
+      if (expectedRevision !== undefined && target.managedMeta?.revision !== expectedRevision) {
+        return NextResponse.json({ error: 'Installation changed' }, { status: 409 });
+      }
+      const removed = uninstallManagedSkill(name, {
+        activeVersionId: target.managedMeta?.activeVersionId,
+        revision: expectedRevision,
+      });
+      if (!removed) {
+        return NextResponse.json({ error: 'Installation changed' }, { status: 409 });
+      }
+      return NextResponse.json({ success: true, skillName: name, removedFromAgents: target.agents });
+    }
     if (skillTargetId(target) !== target.targetId) {
       return NextResponse.json({ error: 'Installation changed' }, { status: 409 });
     }
 
-    const managed = target.source === 'managed';
     getDb().transaction(() => {
-      if (managed) {
-        if (!uninstallManagedSkill(name)) throw new Error('Installation changed');
-        return;
-      }
       if (target.isCloud) removeCloudSkill(name, target.keys, target.pending);
       else protectLegacyPreferences(target.inventory, target.keys);
       for (const key of target.keys) removeSkillFromAllAgents(key);
       fs.rmSync(target.dir, { recursive: true });
     }).immediate();
-    if (!managed && target.isCloud && target.pending) {
+    if (target.isCloud && target.pending) {
       clearObservedLegacyDeclarations(getDb(), target.pending.targetId);
     }
     return NextResponse.json({ success: true, skillName: name, removedFromAgents: target.agents });
@@ -162,6 +228,7 @@ export async function GET(request: NextRequest, { params }: Context) {
     if (!target) return NextResponse.json({ error: 'Skill not installed' }, { status: 404 });
     return NextResponse.json({
       skillName: name, targetId: target.targetId, directory: target.dir, settingKey: target.key,
+      kind: target.kind, managed: target.managed,
       declarations: target.declarations, agents: target.agents,
     });
   } catch (error) {

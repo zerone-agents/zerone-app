@@ -1,20 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { getDb } from './connection';
-import { observeLegacyDeclarations, readObservedLegacyDeclarations } from './legacy-observations';
-
-export function observeLegacyInstallationDeclarations(entries: readonly (readonly [string, string])[]): void {
-  observeLegacyDeclarations(getDb(), entries);
-}
-
-export function flushObservedLegacyDeclarations(targetIds?: readonly string[]): void {
-  const db = getDb();
-  const entries = readObservedLegacyDeclarations(db, targetIds);
-  if (!entries.length) return;
-  const insert = db.prepare(`
-    INSERT OR IGNORE INTO legacy_installation_declarations (target_id, skill_name) VALUES (?, ?)
-  `);
-  for (const [targetId, skillName] of entries) insert.run(targetId, skillName);
-}
+import { flushObservedLegacyDeclarations, readObservedLegacyDeclarations } from './legacy-observations';
 
 export interface CloudSkillRecord {
   skillName: string;
@@ -30,6 +16,12 @@ export interface CloudSkillRecord {
   activeVersionId: string | null;
   versionChoice: string | null;
   revision: number;
+}
+
+export function isManagedCloudSkill(
+  record: CloudSkillRecord | null | undefined,
+): record is CloudSkillRecord & { packageId: string } {
+  return !!record && typeof record.packageId === 'string' && record.packageId.length > 0;
 }
 
 export function upsertCloudSkill(skillName: string, fileHash: string | null, type?: string | null, installationId?: string, commands?: string[]): void {
@@ -61,7 +53,7 @@ export function preserveLegacyDisables(
   if (!names.length && !pending) return;
   const db = getDb();
   const targetId = pending?.targetId ?? null;
-  if (pending) flushObservedLegacyDeclarations([pending.targetId]);
+  if (pending) flushObservedLegacyDeclarations(db, [pending.targetId]);
   db.prepare(`
     INSERT INTO agent_skills (agent_id, skill_name, enabled)
     SELECT agent_id, ?, 0 FROM (
@@ -148,6 +140,13 @@ export function wasCloudSkillUninstalled(name: string): boolean {
   return !!getDb().prepare('SELECT 1 FROM cloud_skill_uninstalls WHERE skill_name = ?').get(name);
 }
 
+export function hasLegacyCloudUninstall(name: string): boolean {
+  return !!getDb().prepare(`
+    SELECT 1 FROM cloud_skill_uninstalls
+    WHERE skill_name = ? AND (legacy_package = 1 OR target_id IS NOT NULL)
+  `).get(name);
+}
+
 export function getAllUninstalledCloudSkills(): Set<string> {
   return new Set(
     getDb().prepare('SELECT skill_name FROM cloud_skill_uninstalls').pluck().all() as string[],
@@ -224,7 +223,7 @@ export function removeCloudSkill(
   const db = getDb();
   // Every committed skill uninstall preserves all legacy observations, not
   // only a pending target, before the transaction mutates skill rows.
-  flushObservedLegacyDeclarations();
+  flushObservedLegacyDeclarations(db);
   const current = getCloudSkill(skillName);
   const explicitKeys = pending?.explicitKeys ?? [...keys];
   const explicitKeySet = new Set(explicitKeys);

@@ -1,9 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { readSkillVersion } from "@/lib/skill-installation";
-
+import { isCloudDirectory, readSkillVersion } from "@/lib/skill-installation";
 import { installCloudPackage } from '@/lib/cloud-skill-installer';
-import { getCloudSkill } from '@/lib/db/cloud-skills';
-import { getActiveManagedSkill } from '@/lib/db/skill-packages';
+import { getActiveManagedSkill, getCloudSkill, isManagedCloudSkill } from '@/lib/db';
 import { CDN } from '@/lib/cdn';
 
 const VERSIONS_BASE_URL = CDN.EXPERT_SKILLS;
@@ -22,10 +20,10 @@ export async function GET(
     const { name: skillName } = await params;
 
     const record = getCloudSkill(skillName);
-    const managed = record?.packageId ? getActiveManagedSkill(skillName) : null;
-    const currentVersion = record?.packageId
+    const managed = isManagedCloudSkill(record) ? getActiveManagedSkill(skillName) : null;
+    const currentVersion = isManagedCloudSkill(record)
       ? (managed?.version.version ?? null)
-      : (readSkillVersion(skillName) ?? null);
+      : (record && !isCloudDirectory(record) ? null : (readSkillVersion(skillName) ?? null));
 
     const res = await fetch(`${VERSIONS_BASE_URL}/${skillName}/version.json`);
     if (!res.ok) {
@@ -42,6 +40,7 @@ export async function GET(
     return NextResponse.json({
       skillName,
       currentVersion,
+      pinnedVersion: record?.versionChoice ?? null,
       latestVersion,
       hasUpdate: !!hasUpdate,
       versions,
@@ -60,9 +59,18 @@ export async function POST(
 ) {
   try {
     const { name: skillName } = await params;
-    const body = await request.json();
-    const { version } = body as { version: string };
-    if (typeof version !== "string" || !version) {
+    const body = await request.json() as {
+      version?: string | null;
+      followLatest?: boolean;
+      legacyTargetId?: string;
+      automatic?: boolean;
+      updateOnly?: boolean;
+      expectedRevision?: number;
+      repair?: boolean;
+    };
+    const followLatest = body.followLatest === true || body.version === null;
+    const requestedVersion = followLatest ? undefined : body.version;
+    if (!followLatest && (typeof requestedVersion !== "string" || !requestedVersion)) {
       return NextResponse.json({ error: "version is required" }, { status: 400 });
     }
 
@@ -72,11 +80,17 @@ export async function POST(
       return NextResponse.json({ error: "Failed to fetch version list" }, { status: 502 });
     }
     const versions = (await versionRes.json()) as VersionEntry[];
-    const target = versions.find(v => v.version === version);
+    const target = followLatest
+      ? versions[0]
+      : versions.find(v => v.version === requestedVersion);
     if (!target) {
-      return NextResponse.json({ error: `Version ${version} not found` }, { status: 404 });
+      return NextResponse.json(
+        { error: followLatest ? `No versions found for ${skillName}` : `Version ${requestedVersion} not found` },
+        { status: 404 },
+      );
     }
 
+    const isAutomatic = body.automatic === true || body.updateOnly === true;
     return await installCloudPackage({
       name: skillName,
       url: `${VERSIONS_BASE_URL}/${skillName}/${target.file_name}`,
@@ -85,8 +99,10 @@ export async function POST(
       legacyTargetId: body.legacyTargetId,
       automatic: body.automatic === true,
       updateOnly: body.updateOnly === true,
+      repair: body.repair === true,
+      pinVersion: followLatest ? false : !isAutomatic,
       ...(typeof body.expectedRevision === "number" ? { expectedRevision: body.expectedRevision } : {}),
-    }, version);
+    }, target.version);
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Failed to install version" },

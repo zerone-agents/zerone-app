@@ -11,8 +11,13 @@ import { GET as skillPreview, DELETE as skillDelete } from '../../app/api/skills
 import { resolveInstalledCloudSkills, resolveSkillSnapshot, resolveSkills } from '../../lib/skill-resolver';
 import { resolveManagedRootPath } from '../../lib/managed-skill-storage';
 import {
-  getActiveManagedSkill, getCloudSkill, getDb, getManagedSkillVersions, saveAgentConfigs,
+  getActiveManagedSkill, getCloudSkill, getDb, getManagedSkillVersions, saveAgentConfigs, upsertCloudSkill,
 } from '../../lib/db';
+import { ensureDeploymentBinding } from '../../lib/db/deployment-binding';
+import { GET as skillsRouteGet } from '../../app/api/skills/route';
+import { isSkillUninstallPreview } from '../../lib/skill-uninstall';
+import { portableSkillLinks } from '../../lib/managed-skill-storage';
+import { closeDb } from '../../lib/db';
 
 function resetWorkspace() {
   assert.equal(process.env.ZERONE_TEST_DATA_DIR_OWNER_PID, String(process.pid));
@@ -440,4 +445,254 @@ test('stage 2: unreferenced versions are never discovered and a missing active v
   const restored = await resolveSkillSnapshot({ agentIds: ['s2-agent'], purpose: 'query' });
   assert.deepEqual(restored.resolveAgent('s2-agent').skills.map(skill => skill.name), ['managed-cmd']);
   assert.equal(getCloudSkill('pkg-x')!.activeVersionId, versionId);
+});
+
+test('stage 2 regression P1-1: broken local skill in ~/.agents/skills never blocks managed publish', async t => {
+  resetWorkspace();
+  const setFetch = mockFetch(t);
+  writeLocalSkill(path.join(os.homedir(), '.agents', 'skills'), 'unrelated-broken', 'broken');
+  fs.writeFileSync(path.join(os.homedir(), '.agents', 'skills', 'unrelated-broken', 'SKILL.md'), '---\nname: [\n---\n');
+  setFetch(async () => new Response(await simpleZip('valid-managed', 'VALID_BODY')));
+
+  const res = await installCloud({ name: 'pkg-valid', fileHash: 'h1' });
+  assert.equal(res.status, 200);
+  assert.ok(getActiveManagedSkill('pkg-valid'));
+});
+
+test('stage 2 regression P1-2 & P2-2: missing active managed root remains previewable, uninstallable, and visible in lists', async t => {
+  resetWorkspace();
+  const setFetch = mockFetch(t);
+  saveAgentConfigs([{ id: 's2-agent', config: { defaultSkills: ['pkg-deadlock'], allowedTools: ['*'] } }]);
+  writeLocalSkill(path.join(os.homedir(), '.agents', 'skills'), 'local-fallback', 'managed-cmd', 'LOCAL_OK');
+  setFetch(async () => new Response(await simpleZip('managed-cmd', 'DEADLOCK_V1')));
+  assert.equal((await installCloud({ name: 'pkg-deadlock', fileHash: 'h1' })).status, 200);
+
+  const root = activeRoot('pkg-deadlock');
+  fs.rmSync(root, { recursive: true, force: true });
+
+  const statusRes = await resolveInstalledCloudSkills();
+  assert.equal(statusRes.installedPackages.some(item => item.name === 'pkg-deadlock'), false);
+  const status = statusRes.statusOf(['pkg-deadlock'])[0] as { installed: boolean; missing?: boolean; hash: string | null };
+  assert.equal(status.installed, false);
+  assert.equal(status.missing, true);
+  assert.equal(status.hash, null);
+
+  const listJson = await (await skillsRouteGet(new NextRequest('http://localhost/api/skills?scope=global'))).json() as {
+    skills: Array<{ name: string; isCloud: boolean; reason?: string; targetId?: string }>;
+  };
+  const missingRow = listJson.skills.find(item => item.isCloud && item.name === 'pkg-deadlock');
+  assert.ok(missingRow?.targetId);
+  assert.equal(missingRow?.reason, 'missing');
+
+  const params = { params: Promise.resolve({ name: 'pkg-deadlock' }) };
+  const previewRes = await skillPreview(new NextRequest('http://localhost/api/skills/pkg-deadlock'), params);
+  assert.equal(previewRes.status, 200);
+  const preview = await previewRes.json() as { targetId: string; managed?: boolean; kind?: string; declarations?: string[] };
+  assert.ok(isSkillUninstallPreview(preview));
+  assert.equal(preview.managed, true);
+  assert.equal(preview.kind, 'managed');
+  assert.deepEqual(preview.declarations, ['managed-cmd']);
+
+  const delRes = await skillDelete(
+    new NextRequest(`http://localhost/api/skills/pkg-deadlock?targetId=${encodeURIComponent(preview.targetId)}`, { method: 'DELETE' }),
+    params,
+  );
+  assert.equal(delRes.status, 200);
+  assert.equal(getCloudSkill('pkg-deadlock')!.activeVersionId, null);
+
+  const after = await resolveSkillSnapshot({ agentIds: ['s2-agent'], purpose: 'query' });
+  const localRow = after.resolveAgent('s2-agent').rows.find(row => row.name === 'managed-cmd' && row.effective);
+  assert.equal(localRow?.isCloud, false);
+});
+
+test('stage 2 regression P1-3: managed DELETE flushes legacy observations, blocks stale TOCTOU targetId, and maps race to 409', async t => {
+  resetWorkspace();
+  const setFetch = mockFetch(t);
+
+  // 1) Legacy observation flush across unrelated managed DELETE
+  const legacyDir = path.join(os.homedir(), '.zerone', 'skills', 'legacy-obs-b');
+  const firstFile = writeLocalSkill(legacyDir, 'one', 'legacy-obs-first', 'FIRST');
+  writeLocalSkill(legacyDir, 'two', 'legacy-obs-second', 'SECOND');
+  getDb().prepare("INSERT INTO cloud_skills (skill_name, type) VALUES ('legacy-obs-b', 'expert')").run();
+  saveAgentConfigs([{ id: 'obs-agent', config: { defaultSkills: ['legacy-obs-b'], allowedTools: ['*'] } }]);
+  getDb().prepare('INSERT INTO agent_skills (agent_id, skill_name, enabled, preference_locked) VALUES (?, ?, 0, 0)')
+    .run('obs-agent', 'legacy-obs-first');
+  const observed = await resolveSkillSnapshot({ agentIds: ['obs-agent'], purpose: 'query' });
+  assert.equal(observed.resolveAgent('obs-agent').rows.find(r => r.isCloud && r.settingKey === 'cloud:legacy:legacy-obs-b')?.enabled, false);
+
+  setFetch(async () => new Response(await simpleZip('other-cmd', 'OTHER_V1')));
+  assert.equal((await installCloud({ name: 'managed-other', fileHash: 'h1' })).status, 200);
+  const { del: delOther } = await uninstallManaged('managed-other');
+  assert.equal(delOther.status, 200);
+  fs.renameSync(firstFile, firstFile + '.away');
+  closeDb();
+  const afterRestart = await resolveSkillSnapshot({ agentIds: ['obs-agent'], purpose: 'query' });
+  assert.equal(afterRestart.resolveAgent('obs-agent').rows.find(r => r.isCloud && r.settingKey === 'cloud:legacy:legacy-obs-b')?.enabled, false);
+
+  // 2) TOCTOU: stale v1 targetId must return 409 and leave v2 active
+  setFetch(async () => new Response(await simpleZip('toctou-cmd', 'TOCTOU_V1')));
+  assert.equal((await installCloud({ name: 'pkg-toctou', fileHash: 'h1' })).status, 200);
+  const params = { params: Promise.resolve({ name: 'pkg-toctou' }) };
+  const v1Preview = await (await skillPreview(new NextRequest('http://localhost/api/skills/pkg-toctou'), params)).json() as { targetId: string };
+  setFetch(async () => new Response(await simpleZip('toctou-cmd', 'TOCTOU_V2')));
+  assert.equal((await installCloud({ name: 'pkg-toctou', fileHash: 'h2' })).status, 200);
+  const v2VersionId = getCloudSkill('pkg-toctou')!.activeVersionId!;
+  const staleDel = await skillDelete(
+    new NextRequest(`http://localhost/api/skills/pkg-toctou?targetId=${encodeURIComponent(v1Preview.targetId)}`, { method: 'DELETE' }),
+    params,
+  );
+  assert.equal(staleDel.status, 409);
+  assert.equal(getCloudSkill('pkg-toctou')!.activeVersionId, v2VersionId);
+
+  // 3) Concurrent double DELETE returns [200, 409], never 500
+  const v2Preview = await (await skillPreview(new NextRequest('http://localhost/api/skills/pkg-toctou'), params)).json() as { targetId: string };
+  const delUrl = `http://localhost/api/skills/pkg-toctou?targetId=${encodeURIComponent(v2Preview.targetId)}`;
+  const [r1, r2] = await Promise.all([
+    skillDelete(new NextRequest(delUrl, { method: 'DELETE' }), params),
+    skillDelete(new NextRequest(delUrl, { method: 'DELETE' }), params),
+  ]);
+  assert.deepEqual([r1.status, r2.status].sort(), [200, 409]);
+});
+
+test('stage 2 regression P1-4 & P2-4: automatic update never pins, restore unpins, same-version is idempotent, repair fixes broken active root, followLatest unpins', async t => {
+  resetWorkspace();
+  const setFetch = mockFetch(t);
+  saveAgentConfigs([{ id: 's2-agent', config: { defaultSkills: ['pkg-ver'], allowedTools: ['*'] } }]);
+  const v1Zip = await simpleZip('ver-cmd', 'VER_1');
+  const v2Zip = await simpleZip('ver-cmd', 'VER_2');
+  const v3Zip = await simpleZip('ver-cmd', 'VER_3');
+  let downloads = 0;
+  setFetch(async (url) => {
+    if (url.endsWith('/version.json')) {
+      return Response.json([
+        { version: '3.0.0', file_name: 'v3.zip', file_hash: 'h3' },
+        { version: '2.0.0', file_name: 'v2.zip', file_hash: 'h2' },
+        { version: '1.0.0', file_name: 'v1.zip', file_hash: 'h1' },
+      ]);
+    }
+    downloads++;
+    if (url.endsWith('/v1.zip')) return new Response(v1Zip);
+    if (url.endsWith('/v2.zip')) return new Response(v2Zip);
+    return new Response(v3Zip);
+  });
+
+  const params = { params: Promise.resolve({ name: 'pkg-ver' }) };
+  // Automatic install via /versions must NOT pin version_choice
+  assert.equal((await versionsPost(new NextRequest('http://localhost/api/skills/pkg-ver/versions', {
+    method: 'POST', body: JSON.stringify({ version: '2.0.0', automatic: true }),
+  }), params)).status, 200);
+  assert.equal(getCloudSkill('pkg-ver')!.versionChoice, null);
+  assert.equal((await resolveInstalledCloudSkills()).statusOf(['pkg-ver'])[0].pinnedVersion, null);
+
+  // Same-version repeat request is idempotent (skipped: true, no extra download)
+  const beforeRepeat = downloads;
+  const repeat = await versionsPost(new NextRequest('http://localhost/api/skills/pkg-ver/versions', {
+    method: 'POST', body: JSON.stringify({ version: '2.0.0', automatic: true }),
+  }), params);
+  assert.equal(repeat.status, 200);
+  assert.equal((await repeat.json() as { skipped?: boolean }).skipped, true);
+  assert.equal(downloads, beforeRepeat);
+
+  // Manual pin 1.0.0 sets versionChoice
+  assert.equal((await versionsPost(new NextRequest('http://localhost/api/skills/pkg-ver/versions', {
+    method: 'POST', body: JSON.stringify({ version: '1.0.0' }),
+  }), params)).status, 200);
+  assert.equal(getCloudSkill('pkg-ver')!.versionChoice, '1.0.0');
+
+  // followLatest unpins and installs latest (3.0.0)
+  const unpin = await versionsPost(new NextRequest('http://localhost/api/skills/pkg-ver/versions', {
+    method: 'POST', body: JSON.stringify({ followLatest: true }),
+  }), params);
+  assert.equal(unpin.status, 200);
+  assert.equal(getCloudSkill('pkg-ver')!.versionChoice, null);
+  assert.equal(getActiveManagedSkill('pkg-ver')!.version.version, '3.0.0');
+
+  // Repair: corrupt SKILL.md inside active root, same-hash with repair:true republishes
+  const root = activeRoot('pkg-ver');
+  fs.writeFileSync(path.join(root, 'pkg-ver', 'SKILL.md'), '---\nname: [\n---\n');
+  const repairRes = await installCloud({ name: 'pkg-ver', url: 'https://example.test/v3.zip', fileHash: 'h3', repair: true });
+  assert.equal(repairRes.status, 200);
+  assert.equal((await repairRes.json() as { skipped?: boolean }).skipped, false);
+  const repairedContent = (await resolveSkills({ agentId: 's2-agent', includeContent: true }))
+    .find(row => row.isCloud && row.name === 'pkg-ver')?.content ?? '';
+  assert.match(repairedContent, /VER_3/);
+
+  // Pin 1.0.0 -> uninstall -> restore latest without version param clears versionChoice
+  assert.equal((await versionsPost(new NextRequest('http://localhost/api/skills/pkg-ver/versions', {
+    method: 'POST', body: JSON.stringify({ version: '1.0.0' }),
+  }), params)).status, 200);
+  assert.equal((await uninstallManaged('pkg-ver')).del.status, 200);
+  assert.equal((await installCloud({ name: 'pkg-ver', url: 'https://example.test/v3.zip', fileHash: 'h3', restoreAgentId: 's2-agent' })).status, 200);
+  assert.equal(getCloudSkill('pkg-ver')!.versionChoice, null);
+  assert.equal(getActiveManagedSkill('pkg-ver')!.version.version, null);
+});
+
+test('stage 2 regression P1-5: personal same-named directory in ~/.zerone/skills never blocks managed install or update', async t => {
+  resetWorkspace();
+  const setFetch = mockFetch(t);
+  const zeroneDir = path.join(os.homedir(), '.zerone', 'skills');
+
+  // Fresh managed install coexisting with unregistered personal dir
+  const freshPersonal = writeLocalSkill(zeroneDir, 'pkg-fresh', 'personal-fresh', 'PERSONAL_FRESH');
+  setFetch(async () => new Response(await simpleZip('managed-fresh', 'MANAGED_FRESH')));
+  assert.equal((await installCloud({ name: 'pkg-fresh', fileHash: 'h1' })).status, 200);
+  assert.ok(getActiveManagedSkill('pkg-fresh'));
+  assert.match(fs.readFileSync(freshPersonal, 'utf8'), /PERSONAL_FRESH/);
+
+  // Update managed package after user creates same-named dir in ~/.zerone/skills
+  setFetch(async () => new Response(await simpleZip('managed-coexist', 'COEXIST_V1')));
+  assert.equal((await installCloud({ name: 'pkg-coexist', fileHash: 'h1' })).status, 200);
+  const coexistPersonal = writeLocalSkill(zeroneDir, 'pkg-coexist', 'personal-coexist', 'PERSONAL_COEXIST');
+  setFetch(async () => new Response(await simpleZip('managed-coexist', 'COEXIST_V2')));
+  assert.equal((await installCloud({ name: 'pkg-coexist', fileHash: 'h2' })).status, 200);
+  assert.match(fs.readFileSync(coexistPersonal, 'utf8'), /PERSONAL_COEXIST/);
+});
+
+test('stage 2 regression P2-1 & #289 carry-over P2: marker-only status stays installed and replaced legacy dir hides third-party version', async t => {
+  resetWorkspace();
+  const setFetch = mockFetch(t);
+
+  // P2-1: marker-only historical install without DB row
+  const markerFile = writeLocalSkill(path.join(os.homedir(), '.zerone', 'skills'), 'marker-only', 'marker-cmd');
+  fs.writeFileSync(path.join(path.dirname(markerFile), '.version'), '1.2.3');
+  const markerStatus = (await resolveInstalledCloudSkills()).statusOf(['marker-only'])[0];
+  assert.equal(markerStatus.installed, true);
+  assert.equal(markerStatus.version, '1.2.3');
+
+  // #289 carry-over P2: replaced legacy dir must not leak .version from GET /versions
+  upsertCloudSkill('replaced-ver-route', null, 'expert', JSON.stringify(['cloud', 'replaced-ver-route', '0', '999999999', '0']));
+  const replacedFile = writeLocalSkill(path.join(os.homedir(), '.zerone', 'skills'), 'replaced-ver-route', 'third-party');
+  fs.writeFileSync(path.join(path.dirname(replacedFile), '.version'), '9.9.9');
+  setFetch(async () => Response.json([{ version: '10.0.0', file_name: 'v10.zip' }]));
+  const verRes = await versionsGet(
+    new NextRequest('http://localhost/api/skills/replaced-ver-route/versions'),
+    { params: Promise.resolve({ name: 'replaced-ver-route' }) },
+  );
+  assert.equal(verRes.status, 200);
+  const verJson = await verRes.json() as { currentVersion: string | null };
+  assert.equal(verJson.currentVersion, null);
+});
+
+test('stage 2 regression P2-5 & P3-1: deployment binding clears managed tables and portableSkillLinks rejects link to parent root', async t => {
+  resetWorkspace();
+  const setFetch = mockFetch(t);
+  setFetch(async () => new Response(await simpleZip('bind-cmd', 'BIND_V1')));
+  assert.equal((await installCloud({ name: 'pkg-bind', fileHash: 'h1' })).status, 200);
+  getDb().prepare("INSERT OR REPLACE INTO cloud_skill_uninstalls (skill_name, legacy_package, target_id) VALUES ('pkg-old', 0, NULL)").run();
+  assert.equal(ensureDeploymentBinding(getDb(), { deploymentId: 'other-deploy', configFingerprint: 'c'.repeat(64) }), true);
+  assert.equal(getDb().prepare('SELECT COUNT(*) FROM cloud_skills').pluck().get(), 0);
+  assert.equal(getDb().prepare('SELECT COUNT(*) FROM cloud_skill_versions').pluck().get(), 0);
+  assert.equal(getDb().prepare('SELECT COUNT(*) FROM cloud_skill_uninstalls').pluck().get(), 0);
+
+  if (process.platform !== 'win32') {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 's2-link-parent-'));
+    try {
+      const pkgDir = path.join(tmp, 'my-pkg');
+      fs.mkdirSync(pkgDir, { recursive: true });
+      fs.symlinkSync('..', path.join(pkgDir, 'escape-parent'));
+      assert.equal(portableSkillLinks(pkgDir), false);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  }
 });
