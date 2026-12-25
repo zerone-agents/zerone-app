@@ -1,23 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
-import {
-  getAgentConfig,
-  wasCloudSkillUninstalled,
-} from "@/lib/db";
 import { applySkillPreference } from '@/lib/skill-preferences';
-import { resolveSkillView } from "@/lib/skill-resolver";
+import { resolve } from "@/lib/skill-resolver";
 
 export async function GET(
-  request: NextRequest,
+  _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const { id: agentId } = await params;
-    const view = await resolveSkillView({ agentId, enabledOnly: false });
-    const defaults = getAgentConfig(agentId)?.config.defaultSkills;
-    const restorable = Array.isArray(defaults)
-      ? [...new Set(defaults)].filter(name => typeof name === "string" && wasCloudSkillUninstalled(name))
-      : [];
-    return NextResponse.json({ ...view, restorable });
+    const snapshot = await resolve({ agentIds: [agentId], purpose: 'settings' });
+    const view = await snapshot.viewFor(agentId, { enabledOnly: false });
+    return NextResponse.json(view);
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Failed to load agent skills" },

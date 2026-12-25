@@ -1,5 +1,52 @@
 import { randomUUID } from 'node:crypto';
+import type Database from 'better-sqlite3';
 import { getDb } from './connection';
+
+const observedLegacyDeclarations = new WeakMap<Database.Database, Map<string, Set<string>>>();
+
+function observedForDb(db: Database.Database): Map<string, Set<string>> {
+  let map = observedLegacyDeclarations.get(db);
+  if (!map) {
+    map = new Map();
+    observedLegacyDeclarations.set(db, map);
+  }
+  return map;
+}
+
+export function observeLegacyInstallationDeclarations(entries: readonly (readonly [string, string])[]): void {
+  if (!entries.length) return;
+  const map = observedForDb(getDb());
+  for (const [targetId, skillName] of entries) {
+    let names = map.get(targetId);
+    if (!names) {
+      names = new Set();
+      map.set(targetId, names);
+    }
+    names.add(skillName);
+  }
+}
+
+export function flushObservedLegacyDeclarations(targetIds?: readonly string[]): void {
+  const db = getDb();
+  const map = observedLegacyDeclarations.get(db);
+  if (!map || !map.size) return;
+  const filter = targetIds ? new Set(targetIds) : undefined;
+  const entries: Array<[string, string]> = [];
+  for (const [targetId, names] of map) {
+    if (filter && !filter.has(targetId)) continue;
+    for (const name of names) entries.push([targetId, name]);
+  }
+  if (!entries.length) return;
+  const insert = db.prepare(`
+    INSERT OR IGNORE INTO legacy_installation_declarations (target_id, skill_name) VALUES (?, ?)
+  `);
+  for (const [targetId, skillName] of entries) insert.run(targetId, skillName);
+}
+
+export function clearObservedLegacyDeclarations(db: Database.Database = getDb(), targetId?: string): void {
+  if (targetId === undefined) observedLegacyDeclarations.delete(db);
+  else observedLegacyDeclarations.get(db)?.delete(targetId);
+}
 
 export interface CloudSkillRecord {
   skillName: string;
@@ -42,6 +89,7 @@ export function preserveLegacyDisables(
   if (!names.length && !pending) return;
   const db = getDb();
   const targetId = pending?.targetId ?? null;
+  if (pending) flushObservedLegacyDeclarations([pending.targetId]);
   db.prepare(`
     INSERT INTO agent_skills (agent_id, skill_name, enabled)
     SELECT agent_id, ?, 0 FROM (
@@ -66,13 +114,15 @@ export function preserveLegacyDisables(
   if (pending) {
     db.prepare('DELETE FROM pending_skill_disables WHERE target_id = ?').run(pending.targetId);
     db.prepare('DELETE FROM legacy_installation_declarations WHERE target_id = ?').run(pending.targetId);
+    clearObservedLegacyDeclarations(db, pending.targetId);
   }
 }
 
 export function readLegacyInstallationDeclarations(targetIds: readonly string[]) {
   const result = new Map<string, Set<string>>();
   if (!targetIds.length) return result;
-  const rows = getDb().prepare(`
+  const db = getDb();
+  const rows = db.prepare(`
     SELECT target_id AS targetId, skill_name AS name FROM legacy_installation_declarations
     WHERE target_id IN (SELECT value FROM json_each(?))
   `).all(JSON.stringify(targetIds)) as { targetId: string; name: string }[];
@@ -80,6 +130,19 @@ export function readLegacyInstallationDeclarations(targetIds: readonly string[])
     const names = result.get(row.targetId) ?? new Set<string>();
     names.add(row.name);
     result.set(row.targetId, names);
+  }
+  const observed = observedLegacyDeclarations.get(db);
+  if (observed) {
+    for (const targetId of targetIds) {
+      const names = observed.get(targetId);
+      if (!names?.size) continue;
+      let merged = result.get(targetId);
+      if (!merged) {
+        merged = new Set();
+        result.set(targetId, merged);
+      }
+      for (const name of names) merged.add(name);
+    }
   }
   return result;
 }
@@ -124,6 +187,12 @@ export function getAllCloudSkills(): CloudSkillRecord[] {
 
 export function wasCloudSkillUninstalled(name: string): boolean {
   return !!getDb().prepare('SELECT 1 FROM cloud_skill_uninstalls WHERE skill_name = ?').get(name);
+}
+
+export function getAllUninstalledCloudSkills(): Set<string> {
+  return new Set(
+    getDb().prepare('SELECT skill_name FROM cloud_skill_uninstalls').pluck().all() as string[],
+  );
 }
 
 // Called in the installation transaction before default seeding can see
@@ -250,6 +319,7 @@ export function removeCloudSkill(
 
   let archivedTargetId: string | null = null;
   if (pending) {
+    flushObservedLegacyDeclarations([pending.targetId]);
     const namesJson = JSON.stringify(pending.names);
     db.prepare(`
       INSERT OR IGNORE INTO uninstalled_skill_disables (skill_name, agent_id)
@@ -289,6 +359,7 @@ export function removeCloudSkill(
     }
     db.prepare('DELETE FROM pending_skill_disables WHERE target_id = ?').run(pending.targetId);
     db.prepare('DELETE FROM legacy_installation_declarations WHERE target_id = ?').run(pending.targetId);
+    clearObservedLegacyDeclarations(db, pending.targetId);
   }
   db.prepare(`
     INSERT OR REPLACE INTO cloud_skill_uninstalls (skill_name, legacy_package, target_id)

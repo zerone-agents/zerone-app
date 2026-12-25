@@ -1,11 +1,12 @@
 import type { AgentDefinition, AgentOptions } from '@zerone-agent/agent-sdk';
-import { filterSkillsByAllowlist, getContextWindowSize, type SkillDefinition } from '@zerone-agent/agent-sdk';
+import { getContextWindowSize } from '@zerone-agent/agent-sdk';
 import type { AgentRuntimeEvent, AgentStreamOptions } from '@/types';
 import { getAgentConfig, getSetting } from '../db';
 import { resolveForAgentRuntime } from '../provider-resolver';
 import type { ResolvedProvider } from '../provider-resolver';
 import { resolveWorkingDirectory } from '../working-directory';
-import { toAvailableSkills, discoverSkills, matchesSkillTool, type PreparedSkillQuery } from '../skill-resolver';
+import type { PreparedSkillQuery } from '../skill-resolver';
+import { bindSkills, resolveSessionSkills, SDK_SKILL_DISCOVERY_OPTIONS } from './skill-adapter';
 import { buildMcpConfigurationPromptBlock, loadMcpConfig, toSdkMcpConfig } from '../mcp-config';
 import path from 'path';
 import os from 'os';
@@ -241,9 +242,7 @@ export async function resolveAgentStreamConfig(
     cwd: resolvedWorkingDirectory.path,
     abortController,
     permissionMode: permissionRuntime.permissionMode,
-    // Keep AGENTS.md sources while using only the resolved skill definitions.
-    settingSources: ['user', 'project'],
-    autoDiscoverSkills: false,
+    ...SDK_SKILL_DISCOVERY_OPTIONS,
     apiKey: resolved.provider?.api_key ?? undefined,
     baseURL: resolved.provider?.base_url ?? undefined,
     apiType: resolved.apiType,
@@ -262,7 +261,6 @@ export async function resolveAgentStreamConfig(
     path.join(os.homedir(), '.zerone', 'skills'),
   ];
 
-  const inventory = prepared?.inventory ?? await discoverSkills({ cwd: resolvedWorkingDirectory.path });
   const resolvedRemoteConfig = resolveAgentConfig(agentId);
   if (resolvedRemoteConfig && !skipPermissions && !permissionMode) {
     agentOptions.permissionMode = (resolvedRemoteConfig.permissionMode || 'auto') as AgentOptions['permissionMode'];
@@ -300,10 +298,8 @@ export async function resolveAgentStreamConfig(
       : {}),
     maxTurns: resolvedRemoteConfig?.maxTurns ?? 100,
   };
-  const main = prepared?.main ?? inventory.resolve(agentId);
-  bindSkills(mainDefinition, main.skills);
-  agentOptions.agent = mainDefinition;
 
+  let subagentDefinitions: Record<string, AgentDefinition> | undefined;
   if (canDelegateToSubagents(
     resolvedRemoteConfig?.allowedTools,
     resolvedRemoteConfig !== undefined,
@@ -312,17 +308,27 @@ export async function resolveAgentStreamConfig(
       ...(resolvedRemoteConfig?.subagentDefs ?? {}),
       ...normalizeSubagentDefinitions(subAgents),
     };
-    const subagentDefinitions = buildSubagentDefinitions(
+    subagentDefinitions = buildSubagentDefinitions(
       configuredSubagents,
       mainDefinition,
       agentId,
     );
-    if (subagentDefinitions) {
-      for (const [id, definition] of Object.entries(subagentDefinitions)) {
-        bindSkills(definition, id === agentId ? main.skills : inventory.resolve(id).skills);
-      }
-      agentOptions.subAgents = subagentDefinitions;
+  }
+
+  const sessionSkills = await resolveSessionSkills({
+    cwd: resolvedWorkingDirectory.path,
+    mainAgentId: agentId,
+    subagentIds: subagentDefinitions ? Object.keys(subagentDefinitions) : [],
+    prepared,
+  });
+  bindSkills(mainDefinition, sessionSkills.mainSkills);
+  agentOptions.agent = mainDefinition;
+
+  if (subagentDefinitions) {
+    for (const [id, definition] of Object.entries(subagentDefinitions)) {
+      bindSkills(definition, sessionSkills.skillsForSubagent(id));
     }
+    agentOptions.subAgents = subagentDefinitions;
   }
   Object.assign(agentOptions, resolveReasoningOptions(thinking, effort, resolved.apiType));
   if (outputFormat) {
@@ -362,14 +368,7 @@ export function wrapMemorySnapshot(snapshot: string): string {
   return snapshot.includes('<memories>') ? snapshot : `<memories>\n${snapshot}\n</memories>`;
 }
 
-export function bindSkills(definition: AgentDefinition, skills: SkillDefinition[]) {
-  const caps = definition.capabilities;
-  const denied = caps?.disallowedTools?.some(matchesSkillTool)
-    || (caps?.allowedTools?.length && !caps.allowedTools.some(matchesSkillTool));
-  const selected = denied ? [] : filterSkillsByAllowlist(skills, definition.availableSkills);
-  definition.capabilities = { ...caps, skills: selected };
-  definition.availableSkills = toAvailableSkills(selected.map(skill => skill.name));
-}
+export { bindSkills } from './skill-adapter';
 
 export function canDelegateToSubagents(
   allowedTools: string[] | undefined,

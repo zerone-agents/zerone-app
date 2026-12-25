@@ -3,7 +3,7 @@ import fs from 'fs';
 import path from 'node:path';
 import { isCloudDirectory, locateSkillInstallation, skillTargetId, type SkillInstallation } from '@/lib/skill-installation';
 import { protectLegacyPreferences } from '@/lib/skill-preferences';
-import { discoverSkills } from '@/lib/skill-resolver';
+import { resolve } from '@/lib/skill-resolver';
 import { getZeroneSkillsDir } from '@/lib/skill-scanner';
 import {
   getAgentsUsingSkill, getAllAgentConfigs, getDb, removeCloudSkill, removeSkillFromAllAgents,
@@ -27,7 +27,8 @@ async function resolveTarget(name: string, request: NextRequest) {
   const query = request.nextUrl.searchParams;
   const targetId = query.get('targetId');
   const oldKey = query.get('settingKey');
-  const inventory = await discoverSkills();
+  const snapshot = await resolve({ purpose: 'uninstall-preview' });
+  const { inventory } = snapshot;
   const { records, localNames, aliases, declarations, packages } = inventory;
   const cloud = records.find(record => record.skillName === name);
   const entries = declarations.map(({ skill, pkg }) => ({
@@ -89,7 +90,7 @@ async function resolveTarget(name: string, request: NextRequest) {
   }
   const affected = new Set(entries.filter(entry => entry.installation?.dir === target.dir).map(entry => entry.name));
   const agentIds = new Set([...getAllAgentConfigs().map(agent => agent.id), ...[...keys].flatMap(getAgentsUsingSkill)]);
-  const agents = [...agentIds].filter(agentId => inventory.resolve(agentId).rows.some(row =>
+  const agents = [...agentIds].filter(agentId => snapshot.resolveAgent(agentId).rows.some(row =>
     row.effective && (isCloud ? row.settingKey === key : !row.isCloud && affected.has(row.name)
       && locateSkillInstallation(row.filePath, false)?.dir === target.dir)));
   return { ...target, targetId: id, key, keys, pending, agents, isCloud, inventory };

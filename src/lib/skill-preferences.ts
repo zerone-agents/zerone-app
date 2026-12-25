@@ -1,7 +1,8 @@
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import {
-  getDb, getCloudSkill, preserveLegacyDisables, removeAgentSkill, separateCloudSkillSetting, setAgentSkillEnabled,
+  flushObservedLegacyDeclarations, getDb, getCloudSkill, preserveLegacyDisables, removeAgentSkill,
+  separateCloudSkillSetting, setAgentSkillEnabled,
 } from './db';
 import { getZeroneSkillsDir } from './skill-scanner';
 import { isCloudDirectory, readSkillVersion, skillTargetId } from './skill-installation';
@@ -11,6 +12,7 @@ import { discoverSkills } from './skill-resolver';
 // Copy ambiguous disables before touching the local row. Never copy a grant.
 export function protectLegacyPreferences(inventory: Awaited<ReturnType<typeof discoverSkills>>, keys: Set<string>) {
   const db = getDb();
+  flushObservedLegacyDeclarations();
   // A bare name may be the declaration of a differently named package.
   // Snapshot only existing legacy opt-outs, never grants or explicit local choices.
   const hasLegacyDisable = db.prepare(`
@@ -59,6 +61,7 @@ export function protectLegacyPreferences(inventory: Awaited<ReturnType<typeof di
 export async function applySkillPreference(agentId: string, key: string, enabled: boolean | null, expected?: boolean | null) {
   const inventory = await discoverSkills();
   return getDb().transaction(() => {
+    flushObservedLegacyDeclarations();
     const item = inventory.resolve(agentId).rows.find(row => row.settingKey === key);
     if (!item || item.reason === 'unconfirmed' || (expected !== undefined && expected !== (item.preference ?? null))) return false;
     if (!item.isCloud) protectLegacyPreferences(inventory, new Set([key]));
