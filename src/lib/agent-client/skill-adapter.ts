@@ -2,7 +2,7 @@ import type { AgentDefinition, AgentOptions, SkillDefinition } from '@zerone-age
 import { filterSkillsByAllowlist } from '@zerone-agent/agent-sdk';
 import {
   matchesSkillTool,
-  resolve,
+  resolveSkillSnapshot,
   toAvailableSkills,
   type PreparedSkillQuery,
 } from '../skill-resolver';
@@ -44,24 +44,18 @@ export async function resolveSessionSkills(options: {
   skillsForSubagent(id: string): SkillDefinition[];
 }> {
   const { cwd, mainAgentId, subagentIds, prepared } = options;
-  if (prepared) {
-    return {
-      mainSkills: prepared.main.skills,
-      skillsForSubagent(id: string) {
-        return id === mainAgentId ? prepared.main.skills : prepared.resolveAgent(id).skills;
-      },
-    };
-  }
-  const snapshot = await resolve({
-    cwd,
-    agentIds: [mainAgentId, ...subagentIds],
-    purpose: 'query',
-  });
-  const mainSkills = snapshot.resolveAgent(mainAgentId).skills;
+  const resolveAgent = prepared
+    ? prepared.resolveAgent
+    : (await resolveSkillSnapshot({
+      cwd,
+      agentIds: [mainAgentId, ...subagentIds],
+      purpose: 'query',
+    })).resolveAgent;
+  const mainSkills = prepared ? prepared.main.skills : resolveAgent(mainAgentId).skills;
   return {
     mainSkills,
     skillsForSubagent(id: string) {
-      return id === mainAgentId ? mainSkills : snapshot.resolveAgent(id).skills;
+      return id === mainAgentId ? mainSkills : resolveAgent(id).skills;
     },
   };
 }

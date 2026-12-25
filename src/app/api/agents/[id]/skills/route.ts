@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { applySkillPreference } from '@/lib/skill-preferences';
-import { resolve } from "@/lib/skill-resolver";
+import { resolveSkillSnapshot } from "@/lib/skill-resolver";
 
 export async function GET(
   _request: NextRequest,
@@ -8,7 +8,7 @@ export async function GET(
 ) {
   try {
     const { id: agentId } = await params;
-    const snapshot = await resolve({ agentIds: [agentId], purpose: 'settings' });
+    const snapshot = await resolveSkillSnapshot({ agentIds: [agentId], purpose: 'settings' });
     const view = await snapshot.viewFor(agentId, { enabledOnly: false });
     return NextResponse.json(view);
   } catch (error) {

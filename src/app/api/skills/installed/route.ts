@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
-import { resolve } from "@/lib/skill-resolver";
+import { resolveInstalledCloudSkills } from "@/lib/skill-resolver";
 
 export async function GET() {
   try {
-    const { installedPackages } = await resolve({ purpose: 'installed-check' });
+    const { installedPackages } = await resolveInstalledCloudSkills();
     return NextResponse.json({ skills: installedPackages });
   } catch (error) {
     return NextResponse.json(

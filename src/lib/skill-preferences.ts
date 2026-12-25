@@ -61,13 +61,12 @@ export function protectLegacyPreferences(inventory: Awaited<ReturnType<typeof di
 export async function applySkillPreference(agentId: string, key: string, enabled: boolean | null, expected?: boolean | null) {
   const inventory = await discoverSkills();
   return getDb().transaction(() => {
-    flushObservedLegacyDeclarations();
     const item = inventory.resolve(agentId).rows.find(row => row.settingKey === key);
     if (!item || item.reason === 'unconfirmed' || (expected !== undefined && expected !== (item.preference ?? null))) return false;
-    if (!item.isCloud) protectLegacyPreferences(inventory, new Set([key]));
     if (item.isCloud) {
       const record = inventory.records.find(row => inventory.packages.get(row.skillName) === key);
       if (!record || getCloudSkill(record.skillName)?.settingKey !== record.settingKey) return false;
+      flushObservedLegacyDeclarations();
       if (enabled === null && inventory.legacyNames.has(record.skillName)) {
         getDb().prepare('INSERT OR IGNORE INTO legacy_skill_resets (agent_id, setting_key) VALUES (?, ?)')
           .run(agentId, key);
@@ -76,6 +75,8 @@ export async function applySkillPreference(agentId: string, key: string, enabled
         separateCloudSkillSetting(record.skillName, inventory.aliases.get(record.skillName) ?? [],
           inventory.localNames.has(record.skillName), key);
       }
+    } else {
+      protectLegacyPreferences(inventory, new Set([key]));
     }
     if (enabled === null) removeAgentSkill(agentId, key);
     else setAgentSkillEnabled(agentId, key, enabled);

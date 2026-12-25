@@ -87,7 +87,14 @@ export function UninstallSkillDialog({
         </DialogHeader>
 
         {target && !failure && (
-          <p className="text-sm break-all">{t('skills.uninstallDirectory', { directory: target.directory })}</p>
+          <div className="space-y-1">
+            <p className="text-sm break-all">{t('skills.uninstallDirectory', { directory: target.directory })}</p>
+            {target.declarations && target.declarations.length > 0 && (
+              <p className="text-xs text-muted-foreground break-all">
+                {t('skills.uninstallDeclarations', { declarations: target.declarations.join(', ') })}
+              </p>
+            )}
+          </div>
         )}
         {failure ? (
           <p role="alert">{t(failure)}</p>

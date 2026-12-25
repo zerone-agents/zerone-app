@@ -47,14 +47,12 @@ export type SkillResolvePurpose =
   | 'settings'
   | 'counts'
   | 'menu'
-  | 'uninstall-preview'
-  | 'installed-check';
+  | 'uninstall-preview';
 
-export interface ResolveRequest {
+export interface ResolveSnapshotRequest {
   cwd?: string;
   agentIds?: readonly (string | undefined)[];
   purpose: SkillResolvePurpose;
-  includeContent?: boolean;
   extraUserSkillDirs?: string[];
 }
 
@@ -73,18 +71,15 @@ export interface CloudSkillInstallStatus {
   version?: string;
 }
 
-export interface InstalledCheckResolution {
-  purpose: 'installed-check';
+export interface InstalledCloudSkillsResolution {
   installedPackages: InstalledCloudSkillSummary[];
   statusOf(names: readonly string[]): CloudSkillInstallStatus[];
 }
 
-export interface SkillInventoryResolution {
-  purpose: Exclude<SkillResolvePurpose, 'installed-check'>;
+export interface SkillSnapshotResolution {
+  purpose: SkillResolvePurpose;
   inventory: Awaited<ReturnType<typeof discoverSkills>>;
   incomplete: boolean;
-  errors: NodeJS.ErrnoException[];
-  byAgent: Map<string | undefined, { skills: SkillDefinition[]; rows: ResolvedSkill[] }>;
   counts: Record<string, string[]>;
   resolveAgent(agentId?: string): { skills: SkillDefinition[]; rows: ResolvedSkill[] };
   viewFor(agentId?: string, options?: { enabledOnly?: boolean; includeContent?: boolean }): Promise<{
@@ -93,6 +88,18 @@ export interface SkillInventoryResolution {
     restorable: string[];
   }>;
 }
+
+const PURPOSE_POLICY: Record<SkillResolvePurpose, {
+  includeProject: boolean;
+  invocation: boolean;
+  includeRestorable: boolean;
+}> = {
+  query: { includeProject: true, invocation: false, includeRestorable: false },
+  menu: { includeProject: true, invocation: true, includeRestorable: false },
+  settings: { includeProject: false, invocation: false, includeRestorable: true },
+  counts: { includeProject: false, invocation: false, includeRestorable: false },
+  'uninstall-preview': { includeProject: false, invocation: false, includeRestorable: false },
+};
 
 export interface ResolveSkillsOptions {
   agentId?: string;
@@ -168,7 +175,7 @@ export async function discoverSkills({ cwd, extraUserSkillDirs = [getZeroneSkill
   }
   const versions = new Map<string, string>();
   for (const row of records) {
-    const version = row.fileHash ?? readSkillVersion(row.skillName);
+    const version = (isCloudDirectory(row) ? readSkillVersion(row.skillName) : undefined) ?? row.fileHash ?? undefined;
     if (version) versions.set(row.skillName, version);
   }
   const pending = new Set<string>();
@@ -292,61 +299,56 @@ function sourceId(row: ResolvedSkill) {
   }
 }
 
-// Unified read-only resolver shared by Query, settings, counts, menus,
-// uninstall previews, and batched installation checks.
-export function resolve(request: ResolveRequest & { purpose: 'installed-check' }): Promise<InstalledCheckResolution>;
-export function resolve(request: ResolveRequest & { purpose: Exclude<SkillResolvePurpose, 'installed-check'> }): Promise<SkillInventoryResolution>;
-export function resolve(request: ResolveRequest): Promise<InstalledCheckResolution | SkillInventoryResolution>;
-export async function resolve(request: ResolveRequest): Promise<InstalledCheckResolution | SkillInventoryResolution> {
-  if (request.purpose === 'installed-check') {
-    const packages = await discoverZeronePackages();
-    const records = getAllCloudSkills();
-    const byName = new Map(records.map(record => [record.skillName, record]));
-    const uninstalled = getAllUninstalledCloudSkills();
-    const states = new Map(records.map(record => [record.skillName, cloudDirectoryState(record)]));
-    const installedPackages: InstalledCloudSkillSummary[] = records
-      .filter(record => {
-        const state = states.get(record.skillName);
-        return packages.has(record.skillName) && (state === 'owned' || state === 'legacy');
-      })
-      .map(record => ({
-        name: record.skillName,
-        fileHash: record.fileHash,
-        installedAt: record.installedAt,
-        updatedAt: record.updatedAt,
-      }));
-    return {
-      purpose: 'installed-check',
-      installedPackages,
-      statusOf(names: readonly string[]) {
-        return names.map(name => {
-          const record = byName.get(name);
-          const state = record ? states.get(name) : undefined;
-          const installed = packages.has(name) && (!record || state === 'owned' || state === 'legacy');
-          return {
-            name,
-            installed,
-            uninstalled: uninstalled.has(name),
-            hash: installed ? record?.fileHash ?? null : null,
-            version: state === 'owned' && !record?.fileHash ? readSkillVersion(name) : undefined,
-          };
-        });
-      },
-    };
-  }
+// Single-scan batched check for installed cloud packages and update status.
+export async function resolveInstalledCloudSkills(): Promise<InstalledCloudSkillsResolution> {
+  const packages = await discoverZeronePackages();
+  const records = getAllCloudSkills();
+  const byName = new Map(records.map(record => [record.skillName, record]));
+  const uninstalled = getAllUninstalledCloudSkills();
+  const states = new Map(records.map(record => [record.skillName, cloudDirectoryState(record)]));
+  const installedPackages: InstalledCloudSkillSummary[] = records
+    .filter(record => {
+      const state = states.get(record.skillName);
+      return packages.has(record.skillName) && (state === 'owned' || state === 'legacy');
+    })
+    .map(record => ({
+      name: record.skillName,
+      fileHash: record.fileHash,
+      installedAt: record.installedAt,
+      updatedAt: record.updatedAt,
+    }));
+  return {
+    installedPackages,
+    statusOf(names: readonly string[]) {
+      return names.map(name => {
+        const record = byName.get(name);
+        const state = record ? states.get(name) : undefined;
+        const installed = packages.has(name) && (!record || state === 'owned' || state === 'legacy');
+        return {
+          name,
+          installed,
+          uninstalled: uninstalled.has(name),
+          hash: installed ? record?.fileHash ?? null : null,
+          version: state === 'owned' && !record?.fileHash ? readSkillVersion(name) : undefined,
+        };
+      });
+    },
+  };
+}
 
-  // Settings, counts, and uninstall previews are strictly user-level views.
-  const effectiveCwd = request.purpose === 'query' || request.purpose === 'menu' ? request.cwd : undefined;
+// Unified read-only snapshot shared by Query, settings, counts, menus, and uninstall previews.
+export async function resolveSkillSnapshot(request: ResolveSnapshotRequest): Promise<SkillSnapshotResolution> {
+  const policy = PURPOSE_POLICY[request.purpose];
   const inventory = await discoverSkills({
-    cwd: effectiveCwd,
+    cwd: policy.includeProject ? request.cwd : undefined,
     extraUserSkillDirs: request.extraUserSkillDirs,
   });
-  const byAgent = new Map<string | undefined, { skills: SkillDefinition[]; rows: ResolvedSkill[] }>();
+  const cache = new Map<string | undefined, { skills: SkillDefinition[]; rows: ResolvedSkill[] }>();
   function resolveAgent(agentId?: string) {
-    const existing = byAgent.get(agentId);
+    const existing = cache.get(agentId);
     if (existing) return existing;
     const resolved = inventory.resolve(agentId);
-    byAgent.set(agentId, resolved);
+    cache.set(agentId, resolved);
     return resolved;
   }
   const counts: Record<string, string[]> = {};
@@ -362,39 +364,37 @@ export async function resolve(request: ResolveRequest): Promise<InstalledCheckRe
     agentId?: string,
     options: { enabledOnly?: boolean; includeContent?: boolean } = {},
   ) {
-    const invocation = request.purpose === 'menu';
-    const includeContent = options.includeContent ?? request.includeContent;
     const { rows } = resolveAgent(agentId);
     const result = new Map<string, ResolvedSkill>();
     for (const raw of rows) {
       const row: ResolvedSkill = { ...raw };
-      if ((invocation || options.enabledOnly) && !row.effective) continue;
-      if (!invocation && row.isCloud) {
+      if ((policy.invocation || options.enabledOnly) && !row.effective) continue;
+      if (!policy.invocation && row.isCloud) {
         row.name = names.get(row.settingKey)!;
       }
-      if (invocation) {
+      if (policy.invocation) {
         row.skillSourceId = sourceId(row);
         if (!row.skillSourceId) continue;
       }
-      if (includeContent && row.filePath) {
+      if (options.includeContent && row.filePath) {
         const installation = locateSkillInstallation(row.filePath, row.isCloud);
-        if (!invocation && installation) row.targetId = skillTargetId(installation);
+        if (!policy.invocation && installation) row.targetId = skillTargetId(installation);
         try {
           row.content = await readFile(row.filePath, 'utf-8');
         } catch {
           row.reason = 'missing';
           row.effective = false;
-          if (invocation) continue;
+          if (policy.invocation) continue;
         }
       } else {
         delete row.filePath;
       }
-      const key = invocation ? row.name : JSON.stringify([row.targetId, row.settingKey]);
+      const key = policy.invocation ? row.name : JSON.stringify([row.targetId, row.settingKey]);
       const previous = result.get(key);
       if (!previous || (!previous.effective && (row.effective || !row.reason))) result.set(key, row);
     }
     let restorable: string[] = [];
-    if (request.purpose === 'settings' && agentId) {
+    if (policy.includeRestorable && agentId) {
       const defaults = getAgentConfig(agentId)?.config.defaultSkills;
       if (Array.isArray(defaults) && defaults.length) {
         uninstalledCache ??= getAllUninstalledCloudSkills();
@@ -413,8 +413,6 @@ export async function resolve(request: ResolveRequest): Promise<InstalledCheckRe
     purpose: request.purpose,
     inventory,
     incomplete: inventory.errors.length > 0,
-    errors: inventory.errors,
-    byAgent,
     counts,
     resolveAgent,
     viewFor,
@@ -426,7 +424,7 @@ export async function resolve(request: ResolveRequest): Promise<InstalledCheckRe
 export async function prepareSkillQuery(workingDirectory: string | undefined, agentId: string | undefined,
   name: string, expectedSource: string) {
   const directory = resolveWorkingDirectory([{ path: workingDirectory, source: 'requested' }]);
-  const snapshot = await resolve({ cwd: directory.path, agentIds: [agentId], purpose: 'query' });
+  const snapshot = await resolveSkillSnapshot({ cwd: directory.path, agentIds: [agentId], purpose: 'query' });
   const main = snapshot.resolveAgent(agentId);
   const selected = main.rows.find(row => row.name === name && row.effective);
   if (!selected || sourceId(selected) !== expectedSource) return;
@@ -436,11 +434,10 @@ export async function prepareSkillQuery(workingDirectory: string | undefined, ag
 export type PreparedSkillQuery = NonNullable<Awaited<ReturnType<typeof prepareSkillQuery>>>;
 
 export async function resolveSkillView(options: ResolveSkillsOptions = {}) {
-  const snapshot = await resolve({
+  const snapshot = await resolveSkillSnapshot({
     cwd: options.cwd,
     agentIds: [options.agentId],
     purpose: options.view === 'invocation' ? 'menu' : 'settings',
-    includeContent: options.includeContent,
     extraUserSkillDirs: options.extraUserSkillDirs,
   });
   const { skills, incomplete } = await snapshot.viewFor(options.agentId, {

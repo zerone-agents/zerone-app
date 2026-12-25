@@ -71,7 +71,6 @@ export function ensureDeploymentBinding(
       DELETE FROM agent_states;
       DELETE FROM agent_configs;
     `);
-    clearObservedLegacyDeclarations(db);
 
     if (builtinProvider?.is_builtin === 1) {
       db.prepare(`
@@ -92,6 +91,7 @@ export function ensureDeploymentBinding(
   });
 
   migrate();
+  clearObservedLegacyDeclarations(db);
   return true;
 }
 

@@ -16,7 +16,9 @@ import { GET as skillsCountGet } from '../../app/api/agents/skills-count/route';
 import { resolveAgentStreamConfig } from '../../lib/agent-client/resolve-config';
 import { bindSkills } from '../../lib/agent-client/skill-adapter';
 import { FileMemoryProvider } from '../../lib/memory/file-provider';
-import { resolve, selectCommands } from '../../lib/skill-resolver';
+import { resolveInstalledCloudSkills, resolveSkillSnapshot, selectCommands } from '../../lib/skill-resolver';
+import { ensureDeploymentBinding } from '../../lib/db/deployment-binding';
+import { isSkillUninstallPreview } from '../../lib/skill-uninstall';
 import {
   addAgentSkill,
   closeDb,
@@ -152,12 +154,12 @@ test('stage 1: same-session turn-2 discovery, main/subagent parity, and project 
     const menuB = await (await skillMenu(new NextRequest(`http://localhost/api/skills?agent_id=${mainId}&cwd=${encodeURIComponent(cwdB)}`))).json();
     assert.ok(!menuB.skills.some((s: { name: string }) => s.name === 'proj-only'));
 
-    const settingsSnap = await resolve({ cwd: cwdA, agentIds: [mainId], purpose: 'settings' });
+    const settingsSnap = await resolveSkillSnapshot({ cwd: cwdA, agentIds: [mainId], purpose: 'settings' });
     const settingsView = await settingsSnap.viewFor(mainId);
     assert.ok(settingsView.skills.some(s => s.name === 'fresh-user'));
     assert.ok(!settingsView.skills.some(s => s.name === 'proj-only'));
 
-    const countsSnap = await resolve({ cwd: cwdA, agentIds: [mainId, subId], purpose: 'counts' });
+    const countsSnap = await resolveSkillSnapshot({ cwd: cwdA, agentIds: [mainId, subId], purpose: 'counts' });
     assert.deepEqual(countsSnap.counts[mainId], ['fresh-user']);
     assert.deepEqual(countsSnap.counts[subId], ['fresh-user']);
   } finally {
@@ -202,7 +204,7 @@ test('stage 1: PR #288 same-name command lifecycle table (finance expert + local
   writeSkill(path.join(projCwd, '.agents', 'skills'), 'summary', 'summary', '', 'Project summary');
   try {
     const querySources = async (cwd: string) => {
-      const snap = await resolve({ cwd, agentIds: [mainId, subId], purpose: 'query' });
+      const snap = await resolveSkillSnapshot({ cwd, agentIds: [mainId, subId], purpose: 'query' });
       const mainSkill = snap.resolveAgent(mainId).rows.find(r => r.name === 'summary' && r.effective);
       const subSkill = snap.resolveAgent(subId).rows.find(r => r.name === 'summary' && r.effective);
       return {
@@ -272,7 +274,7 @@ test('stage 1: unbound expert manual enable respects allowedTools and SDK resolv
   writeSkill(path.join(os.homedir(), '.zerone', 'skills'), 'expert-pkg', 'expert-cmd', 'aliases:\n  - exp-alias');
   upsertCloudSkill('expert-pkg', 'h1', 'expert');
 
-  const key = (await resolve({ agentIds: [allowedAgent], purpose: 'settings' }))
+  const key = (await resolveSkillSnapshot({ agentIds: [allowedAgent], purpose: 'settings' }))
     .resolveAgent(allowedAgent).rows.find(r => r.isCloud)!.settingKey;
 
   // Manually enable unbound expert for both agents.
@@ -283,7 +285,7 @@ test('stage 1: unbound expert manual enable respects allowedTools and SDK resolv
     }), { params: Promise.resolve({ id }) })).status, 200);
   }
 
-  const snap = await resolve({ agentIds: [allowedAgent, restrictedAgent], purpose: 'settings' });
+  const snap = await resolveSkillSnapshot({ agentIds: [allowedAgent, restrictedAgent], purpose: 'settings' });
   const allowedRow = (await snap.viewFor(allowedAgent)).skills.find(s => s.settingKey === key)!;
   const restrictedRow = (await snap.viewFor(restrictedAgent)).skills.find(s => s.settingKey === key)!;
   assert.equal(allowedRow.enabled, true);
@@ -382,15 +384,15 @@ test('stage 1: all read paths perform strictly 0 SQLite writes (including first 
   const before = totalChanges();
   try {
     // Every single read purpose & route on a brand-new never-scanned legacy package:
-    const q = await resolve({ cwd: process.env.ZERONE_DATA_DIR, agentIds: [agentId], purpose: 'query' });
+    const q = await resolveSkillSnapshot({ cwd: process.env.ZERONE_DATA_DIR, agentIds: [agentId], purpose: 'query' });
     assert.equal(q.resolveAgent(agentId).rows.find(r => r.isCloud)?.enabled, false);
     assert.equal(q.resolveAgent(agentId).rows.find(r => r.isCloud)?.preferenceSource, 'legacy');
 
-    await resolve({ agentIds: [agentId], purpose: 'settings' });
-    await resolve({ agentIds: [agentId], purpose: 'counts' });
-    await resolve({ cwd: process.env.ZERONE_DATA_DIR, agentIds: [agentId], purpose: 'menu' });
-    await resolve({ purpose: 'uninstall-preview' });
-    await resolve({ purpose: 'installed-check' });
+    await resolveSkillSnapshot({ agentIds: [agentId], purpose: 'settings' });
+    await resolveSkillSnapshot({ agentIds: [agentId], purpose: 'counts' });
+    await resolveSkillSnapshot({ cwd: process.env.ZERONE_DATA_DIR, agentIds: [agentId], purpose: 'menu' });
+    await resolveSkillSnapshot({ purpose: 'uninstall-preview' });
+    await resolveInstalledCloudSkills();
 
     assert.equal((await skillMenu(new NextRequest(`http://localhost/api/skills?agent_id=${agentId}`))).status, 200);
     assert.equal((await skillMenu(new NextRequest('http://localhost/api/skills?scope=global'))).status, 200);
@@ -435,7 +437,7 @@ test('stage 1: read-only observation keeps opt-outs across file move before any 
   // Break `first` and uninstall local copy -> pending_skill_disables stores (first, T1, kept).
   fs.writeFileSync(file, '---\nname: ' + first + '\n---\nBody');
   const copy = writeSkill(path.join(os.homedir(), '.agents', 'skills'), first, first);
-  const localTarget = (await (await resolve({ purpose: 'settings', includeContent: true })).viewFor(undefined, { includeContent: true }))
+  const localTarget = (await (await resolveSkillSnapshot({ purpose: 'settings' })).viewFor(undefined, { includeContent: true }))
     .skills.find(s => s.filePath === copy)!.targetId!;
   assert.equal((await uninstallSkill(
     new NextRequest(`http://localhost/api/skills/${first}?targetId=${encodeURIComponent(localTarget)}`, { method: 'DELETE' }),
@@ -445,10 +447,10 @@ test('stage 1: read-only observation keeps opt-outs across file move before any 
   // Repair `first` in-place, run ONLY read paths (0 SQLite writes), then move `first` away.
   fs.writeFileSync(file, original);
   const changesBefore = Number(getDb().prepare('SELECT total_changes()').pluck().get());
-  const read1 = await resolve({ agentIds: [kept], purpose: 'query' });
+  const read1 = await resolveSkillSnapshot({ agentIds: [kept], purpose: 'query' });
   assert.equal(read1.resolveAgent(kept).rows.find(r => r.isCloud)?.enabled, false);
   fs.renameSync(file, file + '.away');
-  const read2 = await resolve({ agentIds: [kept], purpose: 'query' });
+  const read2 = await resolveSkillSnapshot({ agentIds: [kept], purpose: 'query' });
   assert.equal(read2.resolveAgent(kept).rows.find(r => r.isCloud)?.enabled, false);
   assert.equal(Number(getDb().prepare('SELECT total_changes()').pluck().get()), changesBefore);
 
@@ -468,7 +470,7 @@ test('stage 1: read-only observation keeps opt-outs across file move before any 
     body: JSON.stringify({ name, url: 'https://example.test/v2.zip', type: 'expert', fileHash: 'v2', restoreAgentId: control }),
   }))).status, 200);
   closeDb();
-  const after = await resolve({ agentIds: [kept, control], purpose: 'query' });
+  const after = await resolveSkillSnapshot({ agentIds: [kept, control], purpose: 'query' });
   assert.equal(after.resolveAgent(kept).rows.find(r => r.isCloud)?.enabled, false);
   assert.equal(after.resolveAgent(control).rows.find(r => r.isCloud)?.enabled, true);
 });
@@ -604,4 +606,160 @@ test('stage 1: 5 agents x 20 shared defaults + 80 ordinary skills scan once per 
     fs.rmSync(userAgentsMd, { force: true });
     fs.rmSync(projectCwd, { recursive: true, force: true });
   }
+});
+
+test('stage 1 regression: failed uninstall rollback retains observed legacy declarations and keeps expert disabled', async () => {
+  resetSkillWorkspace();
+  const name = 's1-repro-del-rollback';
+  const first = name + '-first';
+  const second = name + '-second';
+  const file1 = writeSkill(path.join(os.homedir(), '.zerone', 'skills'), name + '/one', first);
+  writeSkill(path.join(os.homedir(), '.zerone', 'skills'), name + '/two', second);
+  getDb().prepare("INSERT INTO cloud_skills (skill_name, type) VALUES (?, 'expert')").run(name);
+  saveAgentConfigs([{ id: 'a-del', config: { defaultSkills: [name] } }]);
+  addAgentSkill('a-del', first, false);
+
+  // Pure read observes (T1, first) in WeakMap without writing to SQLite.
+  assert.equal((await resolveSkillSnapshot({ agentIds: ['a-del'], purpose: 'query' })).resolveAgent('a-del').rows.find(r => r.isCloud)?.enabled, false);
+  fs.renameSync(file1, file1 + '.away');
+  assert.equal((await resolveSkillSnapshot({ agentIds: ['a-del'], purpose: 'query' })).resolveAgent('a-del').rows.find(r => r.isCloud)?.enabled, false);
+
+  const preview = await (await uninstallPreview(
+    new NextRequest(`http://localhost/api/skills/${name}`),
+    { params: Promise.resolve({ name }) },
+  )).json();
+  assert.equal(isSkillUninstallPreview(preview), true);
+  assert.deepEqual(preview.declarations, [second]);
+  const origRmSync = fs.rmSync;
+  fs.rmSync = (() => {
+    throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+  }) as typeof fs.rmSync;
+  try {
+    const res = await uninstallSkill(
+      new NextRequest(`http://localhost/api/skills/${name}?targetId=${encodeURIComponent(preview.targetId)}`, { method: 'DELETE' }),
+      { params: Promise.resolve({ name }) },
+    );
+    assert.equal(res.status, 500);
+  } finally {
+    fs.rmSync = origRmSync;
+  }
+
+  // Transaction rolled back -> WeakMap observation MUST survive so expert stays disabled!
+  const after = (await resolveSkillSnapshot({ agentIds: ['a-del'], purpose: 'query' })).resolveAgent('a-del').rows.find(r => r.isCloud);
+  assert.equal(after?.enabled, false);
+  assert.equal(after?.effective, false);
+});
+
+test('stage 1 regression: failed upgrade rollback retains observed legacy declarations and keeps expert disabled', async t => {
+  resetSkillWorkspace();
+  const name = 's1-repro-upg-rollback';
+  const first = name + '-first';
+  const second = name + '-second';
+  const file1 = writeSkill(path.join(os.homedir(), '.zerone', 'skills'), name + '/one', first);
+  writeSkill(path.join(os.homedir(), '.zerone', 'skills'), name + '/two', second);
+  getDb().prepare("INSERT INTO cloud_skills (skill_name, type) VALUES (?, 'expert')").run(name);
+  saveAgentConfigs([{ id: 'a-upg', config: { defaultSkills: [name] } }]);
+  addAgentSkill('a-upg', first, false);
+
+  assert.equal((await resolveSkillSnapshot({ agentIds: ['a-upg'], purpose: 'query' })).resolveAgent('a-upg').rows.find(r => r.isCloud)?.enabled, false);
+  fs.renameSync(file1, file1 + '.away');
+
+  const zip = await archiveSkill([{ folder: 'one', name: first }, { folder: 'two', name: second }]);
+  t.mock.method(globalThis, 'fetch', async () => new Response(zip));
+  const challenge = await (await installCloud(new NextRequest('http://localhost/api/skills/install-cloud', {
+    method: 'POST',
+    body: JSON.stringify({ name, url: 'https://example.test/pkg.zip', type: 'expert', fileHash: 'v2' }),
+  }))).json();
+  assert.ok(challenge.legacyTargetId);
+
+  const origRenameSync = fs.renameSync;
+  fs.renameSync = (() => {
+    throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
+  }) as typeof fs.renameSync;
+  try {
+    const res = await installCloud(new NextRequest('http://localhost/api/skills/install-cloud', {
+      method: 'POST',
+      body: JSON.stringify({ name, url: 'https://example.test/pkg.zip', type: 'expert', fileHash: 'v2', legacyTargetId: challenge.legacyTargetId }),
+    }));
+    assert.equal(res.status, 500);
+  } finally {
+    fs.renameSync = origRenameSync;
+  }
+
+  const after = (await resolveSkillSnapshot({ agentIds: ['a-upg'], purpose: 'query' })).resolveAgent('a-upg').rows.find(r => r.isCloud);
+  assert.equal(after?.enabled, false);
+  assert.equal(after?.effective, false);
+});
+
+test('stage 1 regression: failed deployment-binding rollback retains observed legacy declarations', async () => {
+  resetSkillWorkspace();
+  const name = 's1-repro-binding-rollback';
+  const first = name + '-first';
+  const second = name + '-second';
+  const file1 = writeSkill(path.join(os.homedir(), '.zerone', 'skills'), name + '/one', first);
+  writeSkill(path.join(os.homedir(), '.zerone', 'skills'), name + '/two', second);
+  getDb().prepare("INSERT INTO cloud_skills (skill_name, type) VALUES (?, 'expert')").run(name);
+  saveAgentConfigs([{ id: 'a-bind', config: { defaultSkills: [name] } }]);
+  addAgentSkill('a-bind', first, false);
+
+  assert.equal((await resolveSkillSnapshot({ agentIds: ['a-bind'], purpose: 'query' })).resolveAgent('a-bind').rows.find(r => r.isCloud)?.enabled, false);
+  fs.renameSync(file1, file1 + '.away');
+
+  const db = getDb();
+  db.exec(`CREATE TEMP TRIGGER fail_binding_write BEFORE INSERT ON settings
+    BEGIN SELECT RAISE(ABORT, 'simulated binding write failure'); END`);
+  try {
+    assert.throws(() => ensureDeploymentBinding(db, {
+      deploymentId: 'next-deployment',
+      configFingerprint: 'a'.repeat(64),
+    }), /simulated binding write failure/);
+  } finally {
+    db.exec('DROP TRIGGER fail_binding_write');
+  }
+
+  // Binding reset rolled back -> observed WeakMap entry must still keep expert disabled!
+  const after = (await resolveSkillSnapshot({ agentIds: ['a-bind'], purpose: 'query' })).resolveAgent('a-bind').rows.find(r => r.isCloud);
+  assert.equal(after?.enabled, false);
+  assert.equal(after?.effective, false);
+});
+
+test('stage 1 regression: replaced directory .version does not leak, preview lists package declarations, and 409 toggle writes 0 rows', async () => {
+  resetSkillWorkspace();
+  const replacedName = 's1-repro-replaced-ver';
+  upsertCloudSkill(replacedName, null, 'expert', JSON.stringify(['cloud', replacedName, '0', '999999999', '0']));
+  const replacedDir = path.join(os.homedir(), '.zerone', 'skills', replacedName);
+  writeSkill(path.join(os.homedir(), '.zerone', 'skills'), replacedName, 'unrelated-local-skill');
+  fs.writeFileSync(path.join(replacedDir, '.version'), '9.9.9');
+
+  const legacyName = 's1-repro-409-flush';
+  writeSkill(path.join(os.homedir(), '.zerone', 'skills'), legacyName + '/one', legacyName + '-first');
+  writeSkill(path.join(os.homedir(), '.zerone', 'skills'), legacyName + '/two', legacyName + '-second');
+  getDb().prepare("INSERT INTO cloud_skills (skill_name, type) VALUES (?, 'expert')").run(legacyName);
+  saveAgentConfigs([{ id: 'a-409', config: { defaultSkills: [replacedName, legacyName] } }]);
+
+  // P2: missing cloud row for replaced directory must NOT leak third-party .version.
+  const snap = await resolveSkillSnapshot({ agentIds: ['a-409'], purpose: 'settings' });
+  const replacedRow = (await snap.viewFor('a-409')).skills.find(s => s.isCloud && s.name === replacedName);
+  assert.equal(replacedRow?.reason, 'missing');
+  assert.equal(replacedRow?.version, undefined);
+
+  // P3-2b: uninstall preview returns all sorted declarations in the package.
+  const preview = await (await uninstallPreview(
+    new NextRequest(`http://localhost/api/skills/${legacyName}`),
+    { params: Promise.resolve({ name: legacyName }) },
+  )).json();
+  assert.equal(isSkillUninstallPreview(preview), true);
+  assert.deepEqual(preview.declarations, [legacyName + '-first', legacyName + '-second']);
+  assert.equal(isSkillUninstallPreview({ targetId: 'id', directory: '/tmp', agents: [], declarations: [123] }), false);
+
+  // P3-1: rejected 409 preference toggle must perform 0 SQLite writes (no premature flush).
+  const countBefore = Number(getDb().prepare('SELECT COUNT(*) FROM legacy_installation_declarations').pluck().get());
+  const changesBefore = Number(getDb().prepare('SELECT total_changes()').pluck().get());
+  const rejected = await agentSkillsToggle(new NextRequest('http://localhost/api/agents/a-409/skills', {
+    method: 'POST',
+    body: JSON.stringify({ skillName: 'nonexistent-setting-key', enabled: false }),
+  }), { params: Promise.resolve({ id: 'a-409' }) });
+  assert.equal(rejected.status, 409);
+  assert.equal(Number(getDb().prepare('SELECT COUNT(*) FROM legacy_installation_declarations').pluck().get()), countBefore);
+  assert.equal(Number(getDb().prepare('SELECT total_changes()').pluck().get()), changesBefore);
 });

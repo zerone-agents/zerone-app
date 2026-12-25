@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { resolve } from "@/lib/skill-resolver";
+import { resolveSkillSnapshot } from "@/lib/skill-resolver";
 
 export async function GET(request: NextRequest) {
   try {
     const agentIdsParam = request.nextUrl.searchParams.get("agentIds") || "";
     const agentIds = agentIdsParam.split(",").map((s) => s.trim()).filter(Boolean);
 
-    const snapshot = await resolve({ agentIds, purpose: 'counts' });
+    const snapshot = await resolveSkillSnapshot({ agentIds, purpose: 'counts' });
 
     return NextResponse.json({ skills: snapshot.counts });
   } catch (error) {

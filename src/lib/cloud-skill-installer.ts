@@ -4,8 +4,8 @@ import { createHash } from "node:crypto";
 import path from "path";
 import os from "os";
 import {
-  cloudSkillSettingKey, preserveLegacyDisables, getAgentConfig, getCloudSkill, getDb, registerLegacyVersion, restoreCloudSkillPreferences,
-  upsertCloudSkill, wasCloudSkillUninstalled,
+  clearObservedLegacyDeclarations, cloudSkillSettingKey, preserveLegacyDisables, getAgentConfig, getCloudSkill,
+  getDb, registerLegacyVersion, restoreCloudSkillPreferences, upsertCloudSkill, wasCloudSkillUninstalled,
 } from "@/lib/db";
 import { cloudDirectoryState, readSkillVersion, skillTargetId } from "@/lib/skill-installation";
 
@@ -213,6 +213,7 @@ export async function installCloudPackage(body: InstallCloudBody, version?: stri
       fs.mkdirSync(path.dirname(backup), { recursive: true });
       const swap = directorySwitch(skillDir, prepared, backup, nextId, updateId);
       try {
+        let clearedLegacyTarget = false;
         const response = getDb().transaction(() => {
           if (skipAutomatic()) return skipped();
           if (!validRestore()) return invalidAgent();
@@ -237,6 +238,7 @@ export async function installCloudPackage(body: InstallCloudBody, version?: stri
                 targetId: updateId,
                 names: complete ? names : [...names, ...staged.declarations],
               });
+              clearedLegacyTarget = true;
             }
           }
           upsertCloudSkill(name, fileHash ?? null, type ?? null, nextId, staged.commands);
@@ -245,6 +247,7 @@ export async function installCloudPackage(body: InstallCloudBody, version?: stri
           return NextResponse.json({ success: true, skillName: name, version, skipped: false, backup: needsBackup ? backup : undefined });
         }).immediate();
         committed = true;
+        if (clearedLegacyTarget && updateId) clearObservedLegacyDeclarations(getDb(), updateId);
         return response;
       } catch (error) {
         swap.rollback();

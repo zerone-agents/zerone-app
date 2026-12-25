@@ -114,7 +114,6 @@ export function preserveLegacyDisables(
   if (pending) {
     db.prepare('DELETE FROM pending_skill_disables WHERE target_id = ?').run(pending.targetId);
     db.prepare('DELETE FROM legacy_installation_declarations WHERE target_id = ?').run(pending.targetId);
-    clearObservedLegacyDeclarations(db, pending.targetId);
   }
 }
 
@@ -145,17 +144,6 @@ export function readLegacyInstallationDeclarations(targetIds: readonly string[])
     }
   }
   return result;
-}
-
-export function recordLegacyInstallationDeclarations(entries: readonly (readonly [string, string])[]): void {
-  if (!entries.length) return;
-  const db = getDb();
-  const insert = db.prepare(`
-    INSERT OR IGNORE INTO legacy_installation_declarations (target_id, skill_name) VALUES (?, ?)
-  `);
-  db.transaction(() => {
-    for (const [targetId, skillName] of entries) insert.run(targetId, skillName);
-  })();
 }
 
 // The old versions endpoint wrote no DB row. Bind its opt-outs to this
@@ -359,7 +347,6 @@ export function removeCloudSkill(
     }
     db.prepare('DELETE FROM pending_skill_disables WHERE target_id = ?').run(pending.targetId);
     db.prepare('DELETE FROM legacy_installation_declarations WHERE target_id = ?').run(pending.targetId);
-    clearObservedLegacyDeclarations(db, pending.targetId);
   }
   db.prepare(`
     INSERT OR REPLACE INTO cloud_skill_uninstalls (skill_name, legacy_package, target_id)
