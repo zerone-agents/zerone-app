@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -33,6 +33,38 @@ export function managedVersionRootPath(packageId: string, versionId: string): st
 
 export function managedStagingDir(): string {
   return path.join(getManagedSkillPackagesDir(), `.staging-${randomUUID()}`);
+}
+
+/**
+ * Stable content hash of a skill directory tree. Includes relative paths,
+ * entry types, file bytes and symlink targets, but not mtimes or the root
+ * directory name, so identical content moved between staging/final roots
+ * keeps the same hash.
+ */
+export function hashSkillTree(root: string): string {
+  const hash = createHash('sha256');
+  const visit = (dir: string, relativeDir: string): void => {
+    const entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      const absolute = path.join(dir, entry.name);
+      const relative = relativeDir ? `${relativeDir}/${entry.name}` : entry.name;
+      const stat = fs.lstatSync(absolute);
+      if (stat.isSymbolicLink()) {
+        hash.update(`L\0${relative}\0${fs.readlinkSync(absolute)}\0`);
+      } else if (stat.isDirectory()) {
+        hash.update(`D\0${relative}\0`);
+        visit(absolute, relative);
+      } else if (stat.isFile()) {
+        hash.update(`F\0${relative}\0`);
+        hash.update(fs.readFileSync(absolute));
+        hash.update('\0');
+      } else {
+        hash.update(`O\0${relative}\0`);
+      }
+    }
+  };
+  visit(root, '');
+  return hash.digest('hex');
 }
 
 export function isValidSkillName(name: unknown): name is string {

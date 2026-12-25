@@ -17,9 +17,10 @@ export interface SkillPreviewItem {
 interface SkillPreviewProps {
   skill: SkillPreviewItem;
   onUninstall?: () => void;
+  onFallback?: () => void;
 }
 
-export function SkillPreview({ skill, onUninstall }: SkillPreviewProps) {
+export function SkillPreview({ skill, onUninstall, onFallback }: SkillPreviewProps) {
   const { t } = useTranslation();
   const content = skill.content ?? "";
   const renderedContent = content.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
@@ -45,8 +46,13 @@ export function SkillPreview({ skill, onUninstall }: SkillPreviewProps) {
         <span className="px-2 py-0.5 text-[10px] font-medium rounded-full bg-muted text-muted-foreground">
           {t(sourceLabelKey)}
         </span>
+        {onFallback && skill.reason === "missing" && (
+          <Button size="sm" variant="outline" className="ml-auto" onClick={onFallback}>
+            {t("skills.fallbackSkill")}
+          </Button>
+        )}
         {onUninstall && (
-          <Button size="sm" variant="ghost" className="ml-auto" onClick={onUninstall}>
+          <Button size="sm" variant="ghost" className={onFallback && skill.reason === "missing" ? "" : "ml-auto"} onClick={onUninstall}>
             {t("skills.uninstallSkill")}
           </Button>
         )}

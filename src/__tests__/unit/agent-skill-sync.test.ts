@@ -7,7 +7,6 @@ import { NextRequest } from 'next/server';
 import { GET as counts } from '../../app/api/agents/skills-count/route';
 import { GET as menu } from '../../app/api/skills/route';
 import { DELETE as uninstall, GET as usage } from '../../app/api/skills/[name]/route';
-import { POST as addDefault } from '../../app/api/agents/add-skill-default/route';
 import { POST as initialize } from '../../app/api/agents/[id]/initialize-skills/route';
 import { POST as toggle } from '../../app/api/agents/[id]/skills/route';
 import { createAgent, type AgentOptions } from '@zerone-agent/agent-sdk';
@@ -184,10 +183,8 @@ test('a local declaration cannot grant a cloud package with the same installatio
   assert.ok((await query(bound)).agent?.availableSkills?.includes(sdkName));
 
   setAgentActivationState(parent, true);
-  const seeded = await addDefault(new NextRequest('http://localhost/api/agents/add-skill-default', {
-    method: 'POST', body: JSON.stringify({ skillName: pkg }),
-  }));
-  assert.equal(seeded.status, 200);
+  // Stage 3 removed batch default writes: the local declaration is visible,
+  // while the unbound expert cloud package stays disabled until explicitly enabled.
   const after = await query(parent);
   const prompt = await systemPrompt(after);
   assert.match(prompt, /<name>bundle<\/name>/);
@@ -276,10 +273,6 @@ test('cloud-first installation preserves manual and default choices when a local
   };
   install('.zerone', sdkName);
   upsertCloudSkill(pkg, 'v1', 'expert');
-  const seeded = await addDefault(new NextRequest('http://localhost/api/agents/add-skill-default', {
-    method: 'POST', body: JSON.stringify({ skillName: pkg }),
-  }));
-  assert.equal(seeded.status, 200);
   const key = getCloudSkill(pkg)!.settingKey;
   for (const id of ['manual-on', 'manual-off']) {
     const response = await toggle(new NextRequest('http://localhost/api/agents/' + id + '/skills', {

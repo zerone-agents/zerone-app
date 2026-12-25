@@ -32,7 +32,8 @@ export function UninstallSkillDialog({
   const { t } = useTranslation();
   const [target, setTarget] = useState<SkillUninstallPreview | null>(null);
   const [loading, setLoading] = useState(false);
-  const [failure, setFailure] = useState<"skills.uninstallFailed" | "skills.selectInstallation" | null>(null);
+  const [failure, setFailure] = useState<"skills.uninstallFailed" | "skills.selectInstallation" | "skills.trashFailed" | null>(null);
+  const [failureDirectory, setFailureDirectory] = useState<string | null>(null);
   const url = skillUninstallUrl(skillName, targetId);
 
   useEffect(() => {
@@ -40,6 +41,7 @@ export function UninstallSkillDialog({
     const controller = new AbortController();
     setTarget(null);
     setFailure(null);
+    setFailureDirectory(null);
     fetch(url, { signal: controller.signal })
       .then(async res => {
         if (res.status === 409) {
@@ -66,7 +68,16 @@ export function UninstallSkillDialog({
       const res = await fetch(skillUninstallUrl(skillName, target.targetId), {
         method: "DELETE",
       });
-      if (!res.ok) throw new Error('Skill uninstall failed');
+      if (!res.ok) {
+        let payload: { code?: string; directory?: string } = {};
+        try { payload = await res.json() as typeof payload; } catch { /* ignore */ }
+        if (res.status === 503 && (payload.code === 'TRASH_UNAVAILABLE' || payload.code === 'TRASH_FAILED')) {
+          setFailureDirectory(payload.directory || target.directory);
+          setFailure("skills.trashFailed");
+          return;
+        }
+        throw new Error('Skill uninstall failed');
+      }
       onConfirm();
       onOpenChange(false);
     } catch {
@@ -80,9 +91,15 @@ export function UninstallSkillDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{t("skills.uninstallSkill")}</DialogTitle>
+          <DialogTitle>
+            {t(target && !target.managed && target.kind !== 'managed'
+              ? "skills.uninstallTrashTitle"
+              : "skills.uninstallSkill")}
+          </DialogTitle>
           <DialogDescription>
-            {t("skills.uninstallSkillDesc", { name: skillName })}
+            {t(target && !target.managed && target.kind !== 'managed'
+              ? "skills.uninstallTrashDesc"
+              : "skills.uninstallSkillDesc", { name: skillName })}
           </DialogDescription>
         </DialogHeader>
 
@@ -104,7 +121,9 @@ export function UninstallSkillDialog({
           </div>
         )}
         {failure ? (
-          <p role="alert">{t(failure)}</p>
+          <p role="alert">
+            {t(failure, { directory: failureDirectory || target?.directory || "" })}
+          </p>
         ) : !target ? (
           <div className="flex items-center justify-center py-4">
             <SpinnerGap size={16} className="animate-spin text-muted-foreground" />
@@ -139,7 +158,9 @@ export function UninstallSkillDialog({
                 {t("common.loading")}
               </>
             ) : (
-              t("skills.uninstallSkillConfirm")
+              t(target && !target.managed && target.kind !== 'managed'
+                ? "skills.uninstallTrashConfirm"
+                : "skills.uninstallSkillConfirm")
             )}
           </Button>
         </DialogFooter>

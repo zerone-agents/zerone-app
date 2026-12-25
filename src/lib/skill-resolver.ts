@@ -4,11 +4,11 @@ import path from 'path';
 import { defaultRegistry, loadSkillsFromFilesystem, type SkillDefinition } from '@zerone-agent/agent-sdk';
 import {
   cloudSkillSettingKey, getAgentConfig, getAllActiveManagedSkills, getAllCloudSkills, getAllUninstalledCloudSkills,
-  isManagedCloudSkill, observeLegacyDeclarations, readLegacyInstallationDeclarations, readLegacySkillResets,
-  readPendingSkillDisables, readSkillPreferences, getDb, managedTargetId,
+  isManagedCloudSkill, observeLegacyDeclarations, readLegacyInstallationDeclarations, readLegacySkillImports,
+  readLegacySkillResets, readPendingSkillDisables, readSkillPreferences, getDb, managedTargetId,
 } from '@/lib/db';
 import { discoverZeronePackages } from './skill-discovery';
-import { isManagedRootUsable, resolveManagedRootPath } from './managed-skill-storage';
+import { hashSkillTree, isManagedRootUsable, resolveManagedRootPath } from './managed-skill-storage';
 import { cloudDirectoryState, isCloudDirectory, readSkillVersion, locateSkillInstallation, skillTargetId } from './skill-installation';
 import {
   cloudPackageName,
@@ -144,7 +144,32 @@ export async function discoverSkills({ cwd, extraUserSkillDirs = [getZeroneSkill
   const records = getAllCloudSkills();
   const cloud = new Map(records.map(row => [row.skillName, row]));
   const managedByName = new Map(managedActive.map(entry => [entry.record.skillName, entry]));
-  const { declarations, localNames, aliases } = registry.inspectInstallations(records, managedRoots);
+  const imports = readLegacySkillImports();
+  const ignoredImportCache = new Map<string, boolean>();
+  function unchangedImportedCopy(originalPath: string, expectedTargetId: string, expectedFingerprint: string) {
+    const cached = ignoredImportCache.get(originalPath);
+    if (cached !== undefined) return cached;
+    let ignored = false;
+    try {
+      const targetId = skillTargetId({ dir: originalPath, source: 'cloud' });
+      if (targetId === expectedTargetId && hashSkillTree(originalPath) === expectedFingerprint) ignored = true;
+    } catch {
+      ignored = false;
+    }
+    ignoredImportCache.set(originalPath, ignored);
+    return ignored;
+  }
+  function isIgnoredImportedDeclaration(skill: SkillDefinition) {
+    const location = skill.location;
+    if (!location || !imports.length) return false;
+    return imports.some(entry => (
+      (location === entry.originalPath || location.startsWith(entry.originalPath + path.sep))
+      && unchangedImportedCopy(entry.originalPath, entry.targetId, entry.contentFingerprint)
+    ));
+  }
+  const { declarations, localNames, aliases } = registry.inspectInstallations(
+    records, managedRoots, isIgnoredImportedDeclaration,
+  );
   // Reading ambiguous legacy opt-outs is conservative. Only the smaller
   // aliases set from inspectInstallations can be moved or deleted.
   const legacyNames = new Map<string, Set<string>>();
@@ -199,7 +224,10 @@ export async function discoverSkills({ cwd, extraUserSkillDirs = [getZeroneSkill
   }
   for (const { skill, pkg } of declarations) {
     const folder = cloudPackageName(skill);
-    if (folder && !cloud.has(folder) && !checked.has(folder)) {
+    // A legacy .version marker next to an active managed package (or with
+    // no cloud record) is not auto-claimed. If it was imported and unchanged
+    // it was filtered above; any newly changed copy is re-verified here.
+    if (folder && (!cloud.has(folder) || isManagedCloudSkill(cloud.get(folder))) && !checked.has(folder)) {
       checked.add(folder);
       if (readSkillVersion(folder)) pending.add(folder);
     }
@@ -325,6 +353,22 @@ export async function resolveInstalledCloudSkills(): Promise<InstalledCloudSkill
   const byName = new Map(records.map(record => [record.skillName, record]));
   const uninstalled = getAllUninstalledCloudSkills();
   const states = new Map(records.map(record => [record.skillName, cloudDirectoryState(record)]));
+  // Unchanged imported legacy copies are excluded from discovery even after
+  // their managed package is uninstalled; they must not look installed again.
+  const importsByPath = new Map(readLegacySkillImports().map(entry => [entry.originalPath, entry]));
+  for (const name of [...packages.keys()]) {
+    const dir = path.join(getZeroneSkillsDir(), name);
+    const entry = importsByPath.get(dir);
+    if (!entry) continue;
+    try {
+      if (skillTargetId({ dir, source: 'cloud' }) === entry.targetId
+        && hashSkillTree(dir) === entry.contentFingerprint) {
+        packages.delete(name);
+      }
+    } catch {
+      // A missing/changed copy is not an unchanged imported package.
+    }
+  }
   const installedPackages: InstalledCloudSkillSummary[] = records
     .filter(record => {
       if (isManagedCloudSkill(record)) return !!managedUsable.get(record.skillName);

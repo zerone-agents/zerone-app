@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
 import path from 'node:path';
+import net from 'node:net';
 import electron from 'electron';
 
 if (process.env.ZERONE_DEV_PROFILE && process.env.ZERONE_DATA_DIR) {
@@ -11,7 +12,21 @@ if (process.env.ZERONE_DEV_PROFILE && process.env.ZERONE_DATA_DIR) {
 }
 
 // The dev server and Electron must share a fresh token. Neither command prints it.
-const env = { ...process.env, ZERONE_PREVIEW_REQUEST_CREDENTIAL: randomBytes(32).toString('hex') };
+const mainControlPort = await new Promise((resolve, reject) => {
+  const server = net.createServer();
+  server.once('error', reject);
+  server.listen(0, '127.0.0.1', () => {
+    const address = server.address();
+    const port = typeof address === 'object' && address ? address.port : 0;
+    server.close(() => resolve(port));
+  });
+});
+const env = {
+  ...process.env,
+  ZERONE_PREVIEW_REQUEST_CREDENTIAL: randomBytes(32).toString('hex'),
+  ZERONE_MAIN_CONTROL_TOKEN: randomBytes(32).toString('hex'),
+  ZERONE_MAIN_CONTROL_PORT: String(mainControlPort),
+};
 const child = spawn(process.execPath, [
   path.resolve('node_modules/concurrently/dist/bin/concurrently.js'),
   '-k', 'npm run dev', 'wait-on http://localhost:3000 && electron .',

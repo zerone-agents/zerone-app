@@ -32,6 +32,7 @@ export interface ManagedSkillVersionRecord {
   rootPath: string;
   declarations: string[];
   commands: string[];
+  treeHash: string | null;
   createdAt: string;
 }
 
@@ -66,7 +67,8 @@ function parseArray(value: string): string[] {
 
 function mapVersion(row: {
   versionId: string; skillName: string; packageId: string; version: string | null;
-  fileHash: string | null; rootPath: string; declarations: string; commands: string; createdAt: string;
+  fileHash: string | null; rootPath: string; declarations: string; commands: string;
+  treeHash: string | null; createdAt: string;
 }): ManagedSkillVersionRecord {
   return {
     ...row,
@@ -78,7 +80,7 @@ function mapVersion(row: {
 const selectVersions = `
   SELECT version_id AS versionId, skill_name AS skillName, package_id AS packageId,
          version, file_hash AS fileHash, root_path AS rootPath,
-         declarations, commands, created_at AS createdAt
+         declarations, commands, tree_hash AS treeHash, created_at AS createdAt
   FROM cloud_skill_versions
 `;
 
@@ -90,6 +92,12 @@ export function getManagedSkillVersion(versionId: string): ManagedSkillVersionRe
 export function getManagedSkillVersions(skillName: string): ManagedSkillVersionRecord[] {
   const rows = getDb().prepare(`${selectVersions} WHERE skill_name = ? ORDER BY created_at DESC, rowid DESC`)
     .all(skillName) as Parameters<typeof mapVersion>[0][];
+  return rows.map(mapVersion);
+}
+
+export function getAllManagedSkillVersions(): ManagedSkillVersionRecord[] {
+  const rows = getDb().prepare(`${selectVersions} ORDER BY skill_name ASC, created_at DESC, rowid DESC`)
+    .all() as Parameters<typeof mapVersion>[0][];
   return rows.map(mapVersion);
 }
 
@@ -136,6 +144,7 @@ export interface CommitManagedSkillVersionInput {
   rootPath: string;
   declarations: string[];
   commands: string[];
+  treeHash?: string | null;
 }
 
 export function commitManagedSkillVersion(
@@ -189,10 +198,10 @@ export function commitManagedSkillVersion(
     }
     db.prepare(`
       INSERT INTO cloud_skill_versions (
-        version_id, skill_name, package_id, version, file_hash, root_path, declarations, commands
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        version_id, skill_name, package_id, version, file_hash, root_path, declarations, commands, tree_hash
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(input.versionId, input.name, input.packageId, input.version ?? null, input.fileHash ?? null,
-      input.rootPath, declarationsJson, commandsJson);
+      input.rootPath, declarationsJson, commandsJson, input.treeHash ?? null);
     if (input.restoring) restoreCloudSkillPreferences(input.name, input.restoreAgentId, input.declarations);
     return { revision };
   });
@@ -248,6 +257,52 @@ export function uninstallManagedSkill(
       VALUES (?, 0, NULL)
     `).run(skillName);
     return true;
+  });
+  return run.immediate();
+}
+
+export class ManagedSkillFallbackError extends Error {
+  code: 'NOT_FOUND' | 'NOT_MANAGED' | 'NOT_ACTIVE' | 'CONFLICT' | 'INVALID_VERSION';
+  constructor(code: ManagedSkillFallbackError['code'], message: string) {
+    super(message);
+    this.name = 'ManagedSkillFallbackError';
+    this.code = code;
+  }
+}
+
+/** Explicitly switch a managed package to an older installed version. */
+export function activateManagedSkillVersion(
+  skillName: string,
+  versionId: string,
+  options: { expectedRevision?: number; pin?: boolean } = {},
+): { revision: number; version: ManagedSkillVersionRecord } {
+  const db = getDb();
+  const run = db.transaction(() => {
+    const current = getCloudSkill(skillName);
+    if (!current) throw new ManagedSkillFallbackError('NOT_FOUND', 'Skill not found');
+    if (!isManagedCloudSkill(current)) throw new ManagedSkillFallbackError('NOT_MANAGED', 'Skill is not managed');
+    if (!current.activeVersionId) throw new ManagedSkillFallbackError('NOT_ACTIVE', 'Skill is uninstalled');
+    if (options.expectedRevision !== undefined && current.revision !== options.expectedRevision) {
+      throw new ManagedSkillFallbackError('CONFLICT', 'Skill revision changed');
+    }
+    const version = getManagedSkillVersion(versionId);
+    if (!version || version.skillName !== skillName || version.packageId !== current.packageId) {
+      throw new ManagedSkillFallbackError('INVALID_VERSION', 'Version does not belong to this package');
+    }
+    if (versionId === current.activeVersionId) {
+      throw new ManagedSkillFallbackError('CONFLICT', 'Version is already active');
+    }
+    flushObservedLegacyDeclarations(db);
+    const nextVersionChoice = options.pin && version.version ? version.version : current.versionChoice;
+    const updated = db.prepare(`
+      UPDATE cloud_skills
+      SET active_version_id = ?, installation_id = ?, command_names = ?, file_hash = COALESCE(?, file_hash),
+          version_choice = ?, revision = revision + 1, updated_at = datetime('now')
+      WHERE skill_name = ? AND package_id = ? AND active_version_id = ? AND revision = ?
+    `).run(versionId, `managed:${versionId}`, JSON.stringify(version.commands), version.fileHash,
+      nextVersionChoice, skillName, current.packageId, current.activeVersionId, current.revision);
+    if (updated.changes !== 1) throw new ManagedSkillFallbackError('CONFLICT', 'Skill revision changed');
+    return { revision: current.revision + 1, version };
   });
   return run.immediate();
 }

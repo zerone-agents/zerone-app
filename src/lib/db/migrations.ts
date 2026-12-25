@@ -631,6 +631,20 @@ function runMigrations(db: Database.Database): void {
   )`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_cloud_skill_versions_package
     ON cloud_skill_versions(skill_name, created_at)`);
+  addColumnIfMissing(db, 'cloud_skill_versions', 'tree_hash TEXT');
+  // Stage 3 migration bookkeeping: maps each legacy install target imported
+  // into managed storage to the original directory and content fingerprint.
+  // Unchanged legacy copies are excluded from discovery; changed copies are
+  // re-verified instead of being permanently hidden by path.
+  db.exec(`CREATE TABLE IF NOT EXISTS legacy_skill_imports (
+    target_id TEXT PRIMARY KEY,
+    skill_name TEXT NOT NULL,
+    original_path TEXT NOT NULL,
+    content_fingerprint TEXT NOT NULL,
+    package_id TEXT NOT NULL,
+    version_id TEXT NOT NULL,
+    imported_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`);
   // Before confirmation a marker-only install has no package key. Keep
   // legacy opt-outs separate from local rows until that exact install is claimed.
   db.exec(`CREATE TABLE IF NOT EXISTS pending_skill_disables (

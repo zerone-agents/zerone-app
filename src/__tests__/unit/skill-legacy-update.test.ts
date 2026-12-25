@@ -79,7 +79,6 @@ for (const source of ['agent', 'marketplace']) {
         inventory = installed();
         return inventory;
       }
-      if (url === '/api/agents/add-skill-default') return Response.json({});
       if (url === '/api/skills/install-cloud') {
         const response = await install(request);
         if (response.ok && !backup) backup = (await response.clone().json()).backup;
