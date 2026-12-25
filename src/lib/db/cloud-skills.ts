@@ -1,51 +1,19 @@
 import { randomUUID } from 'node:crypto';
-import type Database from 'better-sqlite3';
 import { getDb } from './connection';
-
-const observedLegacyDeclarations = new WeakMap<Database.Database, Map<string, Set<string>>>();
-
-function observedForDb(db: Database.Database): Map<string, Set<string>> {
-  let map = observedLegacyDeclarations.get(db);
-  if (!map) {
-    map = new Map();
-    observedLegacyDeclarations.set(db, map);
-  }
-  return map;
-}
+import { observeLegacyDeclarations, readObservedLegacyDeclarations } from './legacy-observations';
 
 export function observeLegacyInstallationDeclarations(entries: readonly (readonly [string, string])[]): void {
-  if (!entries.length) return;
-  const map = observedForDb(getDb());
-  for (const [targetId, skillName] of entries) {
-    let names = map.get(targetId);
-    if (!names) {
-      names = new Set();
-      map.set(targetId, names);
-    }
-    names.add(skillName);
-  }
+  observeLegacyDeclarations(getDb(), entries);
 }
 
 export function flushObservedLegacyDeclarations(targetIds?: readonly string[]): void {
   const db = getDb();
-  const map = observedLegacyDeclarations.get(db);
-  if (!map || !map.size) return;
-  const filter = targetIds ? new Set(targetIds) : undefined;
-  const entries: Array<[string, string]> = [];
-  for (const [targetId, names] of map) {
-    if (filter && !filter.has(targetId)) continue;
-    for (const name of names) entries.push([targetId, name]);
-  }
+  const entries = readObservedLegacyDeclarations(db, targetIds);
   if (!entries.length) return;
   const insert = db.prepare(`
     INSERT OR IGNORE INTO legacy_installation_declarations (target_id, skill_name) VALUES (?, ?)
   `);
   for (const [targetId, skillName] of entries) insert.run(targetId, skillName);
-}
-
-export function clearObservedLegacyDeclarations(db: Database.Database = getDb(), targetId?: string): void {
-  if (targetId === undefined) observedLegacyDeclarations.delete(db);
-  else observedLegacyDeclarations.get(db)?.delete(targetId);
 }
 
 export interface CloudSkillRecord {
@@ -130,18 +98,13 @@ export function readLegacyInstallationDeclarations(targetIds: readonly string[])
     names.add(row.name);
     result.set(row.targetId, names);
   }
-  const observed = observedLegacyDeclarations.get(db);
-  if (observed) {
-    for (const targetId of targetIds) {
-      const names = observed.get(targetId);
-      if (!names?.size) continue;
-      let merged = result.get(targetId);
-      if (!merged) {
-        merged = new Set();
-        result.set(targetId, merged);
-      }
-      for (const name of names) merged.add(name);
+  for (const [targetId, name] of readObservedLegacyDeclarations(db, targetIds)) {
+    let merged = result.get(targetId);
+    if (!merged) {
+      merged = new Set();
+      result.set(targetId, merged);
     }
+    merged.add(name);
   }
   return result;
 }
@@ -251,6 +214,9 @@ export function removeCloudSkill(
   },
 ): void {
   const db = getDb();
+  // Every committed skill uninstall preserves all legacy observations, not
+  // only a pending target, before the transaction mutates skill rows.
+  flushObservedLegacyDeclarations();
   const current = getCloudSkill(skillName);
   const explicitKeys = pending?.explicitKeys ?? [...keys];
   const explicitKeySet = new Set(explicitKeys);
@@ -307,7 +273,6 @@ export function removeCloudSkill(
 
   let archivedTargetId: string | null = null;
   if (pending) {
-    flushObservedLegacyDeclarations([pending.targetId]);
     const namesJson = JSON.stringify(pending.names);
     db.prepare(`
       INSERT OR IGNORE INTO uninstalled_skill_disables (skill_name, agent_id)

@@ -475,6 +475,80 @@ test('stage 1: read-only observation keeps opt-outs across file move before any 
   assert.equal(after.resolveAgent(control).rows.find(r => r.isCloud)?.enabled, true);
 });
 
+test('stage 1 regression: installing an unrelated cloud package flushes observed legacy declarations before restart', async t => {
+  resetSkillWorkspace();
+  const name = 's1-obs-install-unrelated-a';
+  const first = name + '-first';
+  const second = name + '-second';
+  const file = writeSkill(path.join(os.homedir(), '.zerone', 'skills'), name + '/one', first);
+  writeSkill(path.join(os.homedir(), '.zerone', 'skills'), name + '/two', second);
+  getDb().prepare("INSERT INTO cloud_skills (skill_name, type) VALUES (?, 'expert')").run(name);
+  const kept = 'kept-' + name;
+  saveAgentConfigs([{ id: kept, config: { defaultSkills: [name] } }]);
+  addAgentSkill(kept, first, false);
+
+  const observed = await resolveSkillSnapshot({ agentIds: [kept], purpose: 'query' });
+  assert.equal(observed.resolveAgent(kept).rows.find(row => row.isCloud)?.enabled, false);
+
+  const unrelated = 's1-obs-install-unrelated-b';
+  const unrelatedZip = await archiveSkill([{ folder: 'one', name: unrelated + '-cmd' }]);
+  t.mock.method(globalThis, 'fetch', async () => new Response(unrelatedZip));
+  assert.equal((await installCloud(new NextRequest('http://localhost/api/skills/install-cloud', {
+    method: 'POST',
+    body: JSON.stringify({ name: unrelated, url: 'https://example.test/b.zip', type: 'expert', fileHash: 'b-v1' }),
+  }))).status, 200);
+  assert.equal(
+    Number(getDb().prepare('SELECT COUNT(*) FROM legacy_installation_declarations WHERE skill_name = ?').pluck().get(first)),
+    1,
+  );
+
+  fs.renameSync(file, file + '.away');
+  closeDb();
+  const after = await resolveSkillSnapshot({ agentIds: [kept], purpose: 'query' });
+  const row = after.resolveAgent(kept).rows.find(item => item.isCloud);
+  assert.equal(row?.enabled, false);
+  assert.equal(row?.effective, false);
+});
+
+test('stage 1 regression: uninstalling another cloud package flushes observed legacy declarations before restart', async () => {
+  resetSkillWorkspace();
+  const name = 's1-obs-uninstall-other-a';
+  const first = name + '-first';
+  const second = name + '-second';
+  const file = writeSkill(path.join(os.homedir(), '.zerone', 'skills'), name + '/one', first);
+  writeSkill(path.join(os.homedir(), '.zerone', 'skills'), name + '/two', second);
+  getDb().prepare("INSERT INTO cloud_skills (skill_name, type) VALUES (?, 'expert')").run(name);
+  const kept = 'kept-' + name;
+  saveAgentConfigs([{ id: kept, config: { defaultSkills: [name] } }]);
+  addAgentSkill(kept, first, false);
+
+  const observed = await resolveSkillSnapshot({ agentIds: [kept], purpose: 'query' });
+  assert.equal(observed.resolveAgent(kept).rows.find(row => row.isCloud)?.enabled, false);
+
+  const other = 's1-obs-uninstall-other-c';
+  writeSkill(path.join(os.homedir(), '.zerone', 'skills'), other, other + '-cmd');
+  getDb().prepare("INSERT INTO cloud_skills (skill_name, type) VALUES (?, 'expert')").run(other);
+  const preview = await (await uninstallPreview(
+    new NextRequest(`http://localhost/api/skills/${other}`),
+    { params: Promise.resolve({ name: other }) },
+  )).json();
+  assert.equal((await uninstallSkill(
+    new NextRequest(`http://localhost/api/skills/${other}?targetId=${encodeURIComponent(preview.targetId)}`, { method: 'DELETE' }),
+    { params: Promise.resolve({ name: other }) },
+  )).status, 200);
+  assert.equal(
+    Number(getDb().prepare('SELECT COUNT(*) FROM legacy_installation_declarations WHERE skill_name = ?').pluck().get(first)),
+    1,
+  );
+
+  fs.renameSync(file, file + '.away');
+  closeDb();
+  const after = await resolveSkillSnapshot({ agentIds: [kept], purpose: 'query' });
+  const row = after.resolveAgent(kept).rows.find(item => item.isCloud);
+  assert.equal(row?.enabled, false);
+  assert.equal(row?.effective, false);
+});
+
 test('stage 1: 5 agents x 20 shared defaults + 80 ordinary skills scan once per operation and 0 extra SDK skill reads', async () => {
   resetSkillWorkspace();
   const zeroneDir = path.join(os.homedir(), '.zerone', 'skills');

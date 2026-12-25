@@ -4,8 +4,9 @@ import { createHash } from "node:crypto";
 import path from "path";
 import os from "os";
 import {
-  clearObservedLegacyDeclarations, cloudSkillSettingKey, preserveLegacyDisables, getAgentConfig, getCloudSkill,
-  getDb, registerLegacyVersion, restoreCloudSkillPreferences, upsertCloudSkill, wasCloudSkillUninstalled,
+  clearObservedLegacyDeclarations, cloudSkillSettingKey, flushObservedLegacyDeclarations, preserveLegacyDisables,
+  getAgentConfig, getCloudSkill, getDb, registerLegacyVersion, restoreCloudSkillPreferences, upsertCloudSkill,
+  wasCloudSkillUninstalled,
 } from "@/lib/db";
 import { cloudDirectoryState, readSkillVersion, skillTargetId } from "@/lib/skill-installation";
 
@@ -226,6 +227,11 @@ export async function installCloudPackage(body: InstallCloudBody, version?: stri
           }
 
           if (snapshot && directorySnapshot(skillDir).fingerprint !== snapshot.fingerprint) return conflict();
+
+          // Every committed install/update preserves all observed legacy
+          // declarations before replacing skill rows. Rollback keeps the
+          // in-memory observations because flush does not clear them.
+          flushObservedLegacyDeclarations();
 
           // Complete all fallible SQL writes before publishing any files.
           if (needsMigration && updateId) {
