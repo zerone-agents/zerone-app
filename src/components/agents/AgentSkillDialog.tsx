@@ -25,6 +25,8 @@ interface SkillItem {
   enabled: boolean;
   source: 'cloud' | 'zerone' | 'global';
   preference?: boolean;
+  preferenceSource?: ResolvedSkill['preferenceSource'];
+  version?: string;
   reason?: ResolvedSkill['reason'];
 }
 
@@ -75,6 +77,8 @@ function SkillGroup({
               <p className="text-xs text-muted-foreground line-clamp-2">{skill.description}</p>
               <p className="text-xs text-muted-foreground">
                 {t(skill.isCloud ? 'agents.skills.cloudSource' : skill.source === 'global' ? 'agents.skills.globalSource' : 'agents.skills.zeroneSource')}
+                {skill.version && <> · {skill.version}</>}
+                {skill.preferenceSource === 'legacy' && <> · {t('agents.skills.legacyPreference')}</>}
                 {skill.reason && <> · {t(`agents.skills.${skill.reason}`)}</>}
               </p>
               {skill.preference !== undefined && (

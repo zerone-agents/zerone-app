@@ -1,6 +1,7 @@
 import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { loadDeploymentConfig } from '../deployment-config';
+import { clearObservedLegacyDeclarations } from './legacy-observations';
 
 export const DEPLOYMENT_BINDING_KEY = 'deployment.binding.v1';
 
@@ -90,6 +91,7 @@ export function ensureDeploymentBinding(
   });
 
   migrate();
+  clearObservedLegacyDeclarations(db);
   return true;
 }
 

@@ -4,8 +4,9 @@ import { createHash } from "node:crypto";
 import path from "path";
 import os from "os";
 import {
-  cloudSkillSettingKey, preserveLegacyDisables, getAgentConfig, getCloudSkill, getDb, registerLegacyVersion, restoreCloudSkillPreferences,
-  upsertCloudSkill, wasCloudSkillUninstalled,
+  clearObservedLegacyDeclarations, cloudSkillSettingKey, flushObservedLegacyDeclarations, preserveLegacyDisables,
+  getAgentConfig, getCloudSkill, getDb, registerLegacyVersion, restoreCloudSkillPreferences, upsertCloudSkill,
+  wasCloudSkillUninstalled,
 } from "@/lib/db";
 import { cloudDirectoryState, readSkillVersion, skillTargetId } from "@/lib/skill-installation";
 
@@ -213,6 +214,7 @@ export async function installCloudPackage(body: InstallCloudBody, version?: stri
       fs.mkdirSync(path.dirname(backup), { recursive: true });
       const swap = directorySwitch(skillDir, prepared, backup, nextId, updateId);
       try {
+        let clearedLegacyTarget = false;
         const response = getDb().transaction(() => {
           if (skipAutomatic()) return skipped();
           if (!validRestore()) return invalidAgent();
@@ -226,6 +228,11 @@ export async function installCloudPackage(body: InstallCloudBody, version?: stri
 
           if (snapshot && directorySnapshot(skillDir).fingerprint !== snapshot.fingerprint) return conflict();
 
+          // Every committed install/update preserves all observed legacy
+          // declarations before replacing skill rows. Rollback keeps the
+          // in-memory observations because flush does not clear them.
+          flushObservedLegacyDeclarations();
+
           // Complete all fallible SQL writes before publishing any files.
           if (needsMigration && updateId) {
             const key = current ? cloudSkillSettingKey(current) : registerLegacyVersion(name, updateId, complete);
@@ -237,6 +244,7 @@ export async function installCloudPackage(body: InstallCloudBody, version?: stri
                 targetId: updateId,
                 names: complete ? names : [...names, ...staged.declarations],
               });
+              clearedLegacyTarget = true;
             }
           }
           upsertCloudSkill(name, fileHash ?? null, type ?? null, nextId, staged.commands);
@@ -245,6 +253,7 @@ export async function installCloudPackage(body: InstallCloudBody, version?: stri
           return NextResponse.json({ success: true, skillName: name, version, skipped: false, backup: needsBackup ? backup : undefined });
         }).immediate();
         committed = true;
+        if (clearedLegacyTarget && updateId) clearObservedLegacyDeclarations(getDb(), updateId);
         return response;
       } catch (error) {
         swap.rollback();

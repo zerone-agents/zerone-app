@@ -6,6 +6,7 @@ export function skillUninstallUrl(name: string, targetId?: string): string {
 export interface SkillUninstallPreview {
   targetId: string;
   directory: string;
+  declarations?: string[];
   agents: string[];
 }
 
@@ -14,5 +15,7 @@ export function isSkillUninstallPreview(value: unknown): value is SkillUninstall
   const preview = value as Partial<SkillUninstallPreview>;
   return typeof preview.targetId === 'string' && !!preview.targetId.trim()
     && typeof preview.directory === 'string' && !!preview.directory.trim()
+    && (preview.declarations === undefined || (Array.isArray(preview.declarations)
+      && preview.declarations.every(declaration => typeof declaration === 'string')))
     && Array.isArray(preview.agents) && preview.agents.every(agent => typeof agent === 'string');
 }

@@ -77,13 +77,15 @@ export function initMemorySummaryScheduler(): void {
         apiType: resolved.apiType,
         model: resolved.model,
         cwd: context.workspace,
+        settingSources: [],
+        autoDiscoverSkills: false,
         permissionMode: 'bypassPermissions',
         customTools: context.tools,
         memoryService,
         agent: {
           description: 'Workspace memory summarizer',
           prompt: systemPrompt,
-          capabilities: { allowedTools: context.allowedTools },
+          capabilities: { allowedTools: context.allowedTools, skills: [] },
           maxTurns: 10,
         },
       }, userPrompt, { abortSignal: combineAbortSignals(options?.abortSignal, BACKGROUND_AGENT_TIMEOUT_MS) });
@@ -135,12 +137,14 @@ export function initDreamScheduler(): void {
         apiType: resolved.apiType,
         model: resolved.model,
         permissionMode: 'bypassPermissions',
+        settingSources: [],
+        autoDiscoverSkills: false,
         cwd: options?.workspace ?? process.cwd(),
         memoryService,
         agent: {
           description: 'Global memory dreaming agent',
           prompt: systemPrompt,
-          capabilities: { allowedTools: ['Memory', 'MemorySearch'] },
+          capabilities: { allowedTools: ['Memory', 'MemorySearch'], skills: [] },
           maxTurns: 20,
         },
       }, userPrompt, { abortSignal: combineAbortSignals(options?.abortSignal, BACKGROUND_AGENT_TIMEOUT_MS) });

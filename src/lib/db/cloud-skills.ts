@@ -1,5 +1,20 @@
 import { randomUUID } from 'node:crypto';
 import { getDb } from './connection';
+import { observeLegacyDeclarations, readObservedLegacyDeclarations } from './legacy-observations';
+
+export function observeLegacyInstallationDeclarations(entries: readonly (readonly [string, string])[]): void {
+  observeLegacyDeclarations(getDb(), entries);
+}
+
+export function flushObservedLegacyDeclarations(targetIds?: readonly string[]): void {
+  const db = getDb();
+  const entries = readObservedLegacyDeclarations(db, targetIds);
+  if (!entries.length) return;
+  const insert = db.prepare(`
+    INSERT OR IGNORE INTO legacy_installation_declarations (target_id, skill_name) VALUES (?, ?)
+  `);
+  for (const [targetId, skillName] of entries) insert.run(targetId, skillName);
+}
 
 export interface CloudSkillRecord {
   skillName: string;
@@ -42,6 +57,7 @@ export function preserveLegacyDisables(
   if (!names.length && !pending) return;
   const db = getDb();
   const targetId = pending?.targetId ?? null;
+  if (pending) flushObservedLegacyDeclarations([pending.targetId]);
   db.prepare(`
     INSERT INTO agent_skills (agent_id, skill_name, enabled)
     SELECT agent_id, ?, 0 FROM (
@@ -72,7 +88,8 @@ export function preserveLegacyDisables(
 export function readLegacyInstallationDeclarations(targetIds: readonly string[]) {
   const result = new Map<string, Set<string>>();
   if (!targetIds.length) return result;
-  const rows = getDb().prepare(`
+  const db = getDb();
+  const rows = db.prepare(`
     SELECT target_id AS targetId, skill_name AS name FROM legacy_installation_declarations
     WHERE target_id IN (SELECT value FROM json_each(?))
   `).all(JSON.stringify(targetIds)) as { targetId: string; name: string }[];
@@ -81,18 +98,15 @@ export function readLegacyInstallationDeclarations(targetIds: readonly string[])
     names.add(row.name);
     result.set(row.targetId, names);
   }
+  for (const [targetId, name] of readObservedLegacyDeclarations(db, targetIds)) {
+    let merged = result.get(targetId);
+    if (!merged) {
+      merged = new Set();
+      result.set(targetId, merged);
+    }
+    merged.add(name);
+  }
   return result;
-}
-
-export function recordLegacyInstallationDeclarations(entries: readonly (readonly [string, string])[]): void {
-  if (!entries.length) return;
-  const db = getDb();
-  const insert = db.prepare(`
-    INSERT OR IGNORE INTO legacy_installation_declarations (target_id, skill_name) VALUES (?, ?)
-  `);
-  db.transaction(() => {
-    for (const [targetId, skillName] of entries) insert.run(targetId, skillName);
-  })();
 }
 
 // The old versions endpoint wrote no DB row. Bind its opt-outs to this
@@ -124,6 +138,12 @@ export function getAllCloudSkills(): CloudSkillRecord[] {
 
 export function wasCloudSkillUninstalled(name: string): boolean {
   return !!getDb().prepare('SELECT 1 FROM cloud_skill_uninstalls WHERE skill_name = ?').get(name);
+}
+
+export function getAllUninstalledCloudSkills(): Set<string> {
+  return new Set(
+    getDb().prepare('SELECT skill_name FROM cloud_skill_uninstalls').pluck().all() as string[],
+  );
 }
 
 // Called in the installation transaction before default seeding can see
@@ -194,6 +214,9 @@ export function removeCloudSkill(
   },
 ): void {
   const db = getDb();
+  // Every committed skill uninstall preserves all legacy observations, not
+  // only a pending target, before the transaction mutates skill rows.
+  flushObservedLegacyDeclarations();
   const current = getCloudSkill(skillName);
   const explicitKeys = pending?.explicitKeys ?? [...keys];
   const explicitKeySet = new Set(explicitKeys);

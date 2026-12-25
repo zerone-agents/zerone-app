@@ -3,10 +3,11 @@ import fs from 'fs';
 import path from 'node:path';
 import { isCloudDirectory, locateSkillInstallation, skillTargetId, type SkillInstallation } from '@/lib/skill-installation';
 import { protectLegacyPreferences } from '@/lib/skill-preferences';
-import { discoverSkills } from '@/lib/skill-resolver';
+import { resolveSkillSnapshot } from '@/lib/skill-resolver';
 import { getZeroneSkillsDir } from '@/lib/skill-scanner';
 import {
-  getAgentsUsingSkill, getAllAgentConfigs, getDb, removeCloudSkill, removeSkillFromAllAgents,
+  clearObservedLegacyDeclarations, getAgentsUsingSkill, getAllAgentConfigs, getDb, removeCloudSkill,
+  removeSkillFromAllAgents,
 } from '@/lib/db';
 
 type Context = { params: Promise<{ name: string }> };
@@ -27,7 +28,8 @@ async function resolveTarget(name: string, request: NextRequest) {
   const query = request.nextUrl.searchParams;
   const targetId = query.get('targetId');
   const oldKey = query.get('settingKey');
-  const inventory = await discoverSkills();
+  const snapshot = await resolveSkillSnapshot({ purpose: 'uninstall-preview' });
+  const { inventory } = snapshot;
   const { records, localNames, aliases, declarations, packages } = inventory;
   const cloud = records.find(record => record.skillName === name);
   const entries = declarations.map(({ skill, pkg }) => ({
@@ -88,11 +90,16 @@ async function resolveTarget(name: string, request: NextRequest) {
     for (const shared of outside) keys.delete(shared);
   }
   const affected = new Set(entries.filter(entry => entry.installation?.dir === target.dir).map(entry => entry.name));
+  const targetDeclarations = [...new Set(
+    declarations
+      .filter(({ skill, pkg }) => (isCloud ? pkg === name : !pkg && locateSkillInstallation(skill.location, false)?.dir === target.dir))
+      .map(({ skill }) => skill.name),
+  )].sort();
   const agentIds = new Set([...getAllAgentConfigs().map(agent => agent.id), ...[...keys].flatMap(getAgentsUsingSkill)]);
-  const agents = [...agentIds].filter(agentId => inventory.resolve(agentId).rows.some(row =>
+  const agents = [...agentIds].filter(agentId => snapshot.resolveAgent(agentId).rows.some(row =>
     row.effective && (isCloud ? row.settingKey === key : !row.isCloud && affected.has(row.name)
       && locateSkillInstallation(row.filePath, false)?.dir === target.dir)));
-  return { ...target, targetId: id, key, keys, pending, agents, isCloud, inventory };
+  return { ...target, targetId: id, key, keys, pending, declarations: targetDeclarations, agents, isCloud, inventory };
 }
 
 export async function DELETE(request: NextRequest, { params }: Context) {
@@ -117,6 +124,9 @@ export async function DELETE(request: NextRequest, { params }: Context) {
       for (const key of target.keys) removeSkillFromAllAgents(key);
       fs.rmSync(target.dir, { recursive: true });
     }).immediate();
+    if (target.isCloud && target.pending) {
+      clearObservedLegacyDeclarations(getDb(), target.pending.targetId);
+    }
     return NextResponse.json({ success: true, skillName: name, removedFromAgents: target.agents });
   } catch (error) {
     return NextResponse.json(
@@ -133,7 +143,8 @@ export async function GET(request: NextRequest, { params }: Context) {
     if (target === 'ambiguous') return NextResponse.json({ error: 'Select a specific installation' }, { status: 409 });
     if (!target) return NextResponse.json({ error: 'Skill not installed' }, { status: 404 });
     return NextResponse.json({
-      skillName: name, targetId: target.targetId, directory: target.dir, settingKey: target.key, agents: target.agents,
+      skillName: name, targetId: target.targetId, directory: target.dir, settingKey: target.key,
+      declarations: target.declarations, agents: target.agents,
     });
   } catch (error) {
     return NextResponse.json(
