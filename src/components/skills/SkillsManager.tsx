@@ -8,6 +8,7 @@ import { SkillListItem, type SkillItem, type SkillCategory } from "./SkillListIt
 import { SkillPreview } from "./SkillPreview";
 import { MarketplacePlaceholder } from "./MarketplacePlaceholder";
 import { UninstallSkillDialog } from "./UninstallSkillDialog";
+import { FallbackSkillDialog } from "./FallbackSkillDialog";
 import { useTranslation } from "@/hooks/useTranslation";
 import { openExternal } from "@/lib/shell";
 import { cn } from "@/lib/utils";
@@ -33,6 +34,7 @@ export function SkillsManager() {
   const [search, setSearch] = useState("");
   const [viewTab, setViewTab] = useState<ViewTab>("local");
   const [uninstallSkill, setUninstallSkill] = useState<Pick<SkillItem, "name" | "targetId"> | null>(null);
+  const [fallbackSkill, setFallbackSkill] = useState<Pick<SkillItem, "name"> | null>(null);
   const [cloudDescError, setCloudDescError] = useState<string | null>(null);
 
   const fetchSkills = useCallback(async () => {
@@ -257,6 +259,9 @@ export function SkillsManager() {
               <SkillPreview
                 skill={selected}
                 onUninstall={selected.targetId ? () => setUninstallSkill(selected) : undefined}
+                onFallback={selected.isCloud && selected.reason === 'missing'
+                  ? () => setFallbackSkill(selected)
+                  : undefined}
               />
             ) : (
               <div className="flex flex-col items-center justify-center h-full text-muted-foreground gap-3">
@@ -269,6 +274,13 @@ export function SkillsManager() {
           </div>
         </div>
       )}
+      <FallbackSkillDialog
+        open={fallbackSkill !== null}
+        onOpenChange={(open) => { if (!open) setFallbackSkill(null); }}
+        key={fallbackSkill?.name}
+        skillName={fallbackSkill?.name || ""}
+        onConfirm={() => { fetchSkills(); setSelected(null); }}
+      />
       <UninstallSkillDialog
         open={uninstallSkill !== null}
         onOpenChange={(open) => { if (!open) setUninstallSkill(null); }}

@@ -6,6 +6,7 @@ import { protectLegacyPreferences } from '@/lib/skill-preferences';
 import { resolveSkillSnapshot } from '@/lib/skill-resolver';
 import { getZeroneSkillsDir } from '@/lib/skill-scanner';
 import { resolveManagedRootPath } from '@/lib/managed-skill-storage';
+import { SkillTrashError, trashSkillItem } from '@/lib/skill-trash';
 import {
   clearObservedLegacyDeclarations, getActiveManagedSkill, getAgentsUsingSkill, getAllAgentConfigs, getDb,
   isManagedCloudSkill, managedTargetId, parseManagedTargetId, removeCloudSkill, removeSkillFromAllAgents,
@@ -202,11 +203,22 @@ export async function DELETE(request: NextRequest, { params }: Context) {
       return NextResponse.json({ error: 'Installation changed' }, { status: 409 });
     }
 
+    // Local/legacy deletion is a separate confirmed move-to-Trash action.
+    // If the OS Trash is unavailable, the original directory and DB rows stay intact.
+    try {
+      await trashSkillItem(target.dir);
+    } catch (error) {
+      const code = error instanceof SkillTrashError ? error.code : 'TRASH_FAILED';
+      return NextResponse.json({
+        error: error instanceof Error ? error.message : 'Failed to move skill to Trash',
+        code,
+        directory: target.dir,
+      }, { status: 503 });
+    }
     getDb().transaction(() => {
       if (target.isCloud) removeCloudSkill(name, target.keys, target.pending);
       else protectLegacyPreferences(target.inventory, target.keys);
       for (const key of target.keys) removeSkillFromAllAgents(key);
-      fs.rmSync(target.dir, { recursive: true });
     }).immediate();
     if (target.isCloud && target.pending) {
       clearObservedLegacyDeclarations(getDb(), target.pending.targetId);

@@ -29,6 +29,8 @@ describe('SDK tool subprocess environment', () => {
       ZERONE_WS_PORT: '3001',
       ZERONE_DATA_DIR: '/internal/data',
       ZERONE_CRON_SHUTDOWN_TOKEN: 'secret',
+      ZERONE_MAIN_CONTROL_PORT: '4567',
+      ZERONE_MAIN_CONTROL_TOKEN: 'control-secret',
       SAFE_VALUE: 'visible',
     }, '/usr/bin');
 

@@ -44,6 +44,7 @@ import { resolveDataDirectory } from '../src/lib/data-directory';
 import { getDb } from '../src/lib/db/connection';
 import { consumeDesktopPreviewCredential } from '../src/lib/preview-window-auth';
 import { installPreviewRequestInterceptor } from './preview-request-interceptor';
+import { startMainControlServer, type MainControlServer } from './main-control-server';
 
 if (process.platform === 'win32') {
   app.setAppUserModelId('com.zerone.app');
@@ -141,6 +142,26 @@ let forceQuit = false;
 let trayCloseHintShown = false;
 const cronShutdownToken = randomBytes(32).toString('hex');
 const previewRequestCredential = consumeDesktopPreviewCredential(process.env, app.isPackaged, () => randomBytes(32).toString('hex'));
+const mainControlToken = process.env.ZERONE_MAIN_CONTROL_TOKEN || randomBytes(32).toString('hex');
+const configuredMainControlPort = (() => {
+  const value = Number(process.env.ZERONE_MAIN_CONTROL_PORT);
+  return Number.isInteger(value) && value > 0 ? value : 0;
+})();
+let mainControlServer: MainControlServer | null = null;
+
+async function ensureMainControlServer(): Promise<MainControlServer> {
+  if (mainControlServer) return mainControlServer;
+  mainControlServer = await startMainControlServer({
+    token: mainControlToken,
+    port: configuredMainControlPort,
+    allowedRoots: [
+      path.join(os.homedir(), '.agents', 'skills'),
+      path.join(os.homedir(), '.zerone', 'skills'),
+    ],
+    trashItem: target => shell.trashItem(target),
+  });
+  return mainControlServer;
+}
 let mainWindowSizeSaveTimer: NodeJS.Timeout | null = null;
 let authInitializationPromise: Promise<AuthState> | null = null;
 let authStateSubscribed = false;
@@ -772,6 +793,10 @@ function startServer(port: number, wsPort: number): Electron.UtilityProcess {
     ZERONE_DATA_DIR: resolveDataDirectory(),
     ZERONE_CRON_SHUTDOWN_TOKEN: cronShutdownToken,
     ZERONE_PREVIEW_REQUEST_CREDENTIAL: previewRequestCredential,
+    ...(mainControlServer ? {
+      ZERONE_MAIN_CONTROL_PORT: String(mainControlServer.port),
+      ZERONE_MAIN_CONTROL_TOKEN: mainControlToken,
+    } : {}),
     HOME: home,
     USERPROFILE: home,
     PATH: constructedPath,
@@ -1226,6 +1251,11 @@ app.whenReady().then(async () => {
     trustedWindowIds: () => [mainWindow, previewWindow].filter((window): window is BrowserWindow => !!window && !window.isDestroyed()).map(window => window.webContents.id),
     credential: previewRequestCredential,
   });
+  try {
+    await ensureMainControlServer();
+  } catch (error) {
+    console.warn('Failed to start desktop control service:', error);
+  }
   mainDiagnosticLog.info('app-ready', { appVersion: app.getVersion(), platform: process.platform });
   try {
     initializeDeploymentConfig();
@@ -1921,6 +1951,9 @@ app.on('before-quit', async (e) => {
   terminalManager.killAll();
 
   destroyTray();
+  if (mainControlServer) {
+    try { await mainControlServer.close(); } catch { /* ensure quit proceeds */ }
+  }
 
   if (serverProcess) {
     try {

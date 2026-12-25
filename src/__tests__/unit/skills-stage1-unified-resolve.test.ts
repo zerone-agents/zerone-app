@@ -19,6 +19,7 @@ import { FileMemoryProvider } from '../../lib/memory/file-provider';
 import { resolveInstalledCloudSkills, resolveSkillSnapshot, selectCommands } from '../../lib/skill-resolver';
 import { ensureDeploymentBinding } from '../../lib/db/deployment-binding';
 import { isSkillUninstallPreview } from '../../lib/skill-uninstall';
+import { setSkillTrashHandlerForTests } from '../../lib/skill-trash';
 import {
   addAgentSkill,
   closeDb,
@@ -707,21 +708,23 @@ test('stage 1 regression: failed uninstall rollback retains observed legacy decl
   )).json();
   assert.equal(isSkillUninstallPreview(preview), true);
   assert.deepEqual(preview.declarations, [second]);
-  const origRmSync = fs.rmSync;
-  fs.rmSync = (() => {
+  const previousTrash = setSkillTrashHandlerForTests(async () => {
     throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
-  }) as typeof fs.rmSync;
+  });
   try {
     const res = await uninstallSkill(
       new NextRequest(`http://localhost/api/skills/${name}?targetId=${encodeURIComponent(preview.targetId)}`, { method: 'DELETE' }),
       { params: Promise.resolve({ name }) },
     );
-    assert.equal(res.status, 500);
+    assert.equal(res.status, 503);
+    assert.equal((await res.json()).code, 'TRASH_FAILED');
+    // Trash failed before the DB transaction: original target still exists.
+    assert.equal(fs.existsSync(preview.directory), true);
   } finally {
-    fs.rmSync = origRmSync;
+    setSkillTrashHandlerForTests(previousTrash);
   }
 
-  // Transaction rolled back -> WeakMap observation MUST survive so expert stays disabled!
+  // Failed trash leaves DB untouched and WeakMap observation MUST survive!
   const after = (await resolveSkillSnapshot({ agentIds: ['a-del'], purpose: 'query' })).resolveAgent('a-del').rows.find(r => r.isCloud);
   assert.equal(after?.enabled, false);
   assert.equal(after?.effective, false);

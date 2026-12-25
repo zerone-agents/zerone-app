@@ -74,16 +74,6 @@ export function MarketplacePlaceholder({ onInstalled }: MarketplaceViewProps) {
         clearCloudSkillsCache();
         setInstalledMap((prev) => new Map(prev).set(skill.name, skill.fileHash ?? null));
 
-        try {
-          await fetch('/api/agents/add-skill-default', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ skillName: skill.name }),
-          });
-        } catch {
-          // Non-critical: skill files installed but auto-enable failed
-        }
-
         onInstalled?.();
       } else {
         setInstallError(t(res.status === 409 ? "agents.skills.restoreConflict" : "skills.installFailed"));

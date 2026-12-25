@@ -16,6 +16,7 @@ import {
 import {
   extractSkillArchive,
   getManagedSkillPackagesDir,
+  hashSkillTree,
   isManagedRootUsable,
   isValidSkillName,
   managedStagingDir,
@@ -153,6 +154,7 @@ export async function publishManagedCloudPackage(body: InstallCloudBody, version
       const declarations = [...new Set(manifest.declarations)].sort();
       const commands = [...new Set(manifest.commands)].sort();
       const rootPath = path.relative(getManagedSkillPackagesDir(), finalRoot);
+      const treeHash = hashSkillTree(finalRoot);
 
       const outcome = commitManagedSkillVersion({
         name,
@@ -173,6 +175,7 @@ export async function publishManagedCloudPackage(body: InstallCloudBody, version
         rootPath,
         declarations,
         commands,
+        treeHash,
       });
       if (outcome.skipped) return skipped();
       committed = true;
