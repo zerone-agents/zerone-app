@@ -32,25 +32,31 @@ export function upsertCloudSkill(skillName: string, fileHash: string | null, typ
 
 // The old versions endpoint wrote no DB row. Bind its opt-outs to this
 // directory only, without granting permission to overwrite it automatically.
-export function registerLegacyVersion(name: string, targetId: string, declarations: readonly string[]) {
+export function registerLegacyVersion(
+  name: string, targetId: string, oldDeclarations: ReadonlySet<string> | undefined, stagedDeclarations: readonly string[],
+) {
   if (wasCloudSkillUninstalled(name)) return;
   const db = getDb();
   const key = `cloud:${randomUUID()}`;
   const result = db.prepare(`
     INSERT OR IGNORE INTO cloud_skills (skill_name, setting_key, installation_id, type, legacy_package)
-    VALUES (?, ?, ?, 'expert', 1)
-  `).run(name, key, 'unverified:' + targetId);
+    VALUES (?, ?, ?, 'expert', ?)
+  `).run(name, key, 'unverified:' + targetId, oldDeclarations?.size ? 0 : 1);
   if (!result.changes) return;
-  // The versions endpoint predates package keys. Preserve old opt-outs
-  // without consuming a possible local switch or importing inferred grants.
+  // Only the old names identify bare switches. Once copied, a readable
+  // installation no longer needs alias inference from future versions.
+  const oldNames = JSON.stringify([name, ...(oldDeclarations ?? [])]);
+  // When the original declaration is missing, the staged manifest can
+  // corroborate opt-outs already tied to this exact directory.
+  const pendingNames = oldDeclarations?.size ? oldNames : JSON.stringify([name, ...stagedDeclarations]);
   db.prepare(`
     INSERT OR IGNORE INTO agent_skills (agent_id, skill_name, enabled)
     SELECT agent_id, ?, 0 FROM agent_skills
-    WHERE skill_name = ? AND enabled = 0 AND preference_locked = 0
+    WHERE skill_name IN (SELECT value FROM json_each(?)) AND enabled = 0 AND preference_locked = 0
     UNION
     SELECT agent_id, ?, 0 FROM pending_skill_disables
     WHERE target_id = ? AND skill_name IN (SELECT value FROM json_each(?))
-  `).run(key, name, key, targetId, JSON.stringify([name, ...declarations]));
+  `).run(key, oldNames, key, targetId, pendingNames);
   db.prepare('DELETE FROM pending_skill_disables WHERE target_id = ?').run(targetId);
 }
 

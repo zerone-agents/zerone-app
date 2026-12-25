@@ -218,7 +218,7 @@ export async function installCloudPackage(body: InstallCloudBody, version?: stri
 
           // Complete all fallible SQL writes before publishing any files.
           if (!existing && legacy && updateId) {
-            registerLegacyVersion(name, updateId, [...(oldDeclarations ?? []), ...staged.declarations]);
+            registerLegacyVersion(name, updateId, oldDeclarations, staged.declarations);
           }
           upsertCloudSkill(name, fileHash ?? null, type ?? null, nextId, staged.commands);
           if (!body.automatic) restoreCloudSkillPreferences(name, restoreAgentId);

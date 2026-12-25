@@ -19,13 +19,13 @@ import { FileMemoryProvider } from '../../lib/memory/file-provider';
 // Stop at init, before the first model request.
 async function systemPrompt(options: AgentOptions) {
   const agent = createAgent({
-    agent: options.agent, cwd: options.cwd, settingSources: [],
+    agent: options.agent, cwd: options.cwd, settingSources: options.settingSources, autoDiscoverSkills: false,
     extraUserSkillDirs: options.extraUserSkillDirs,
     sessionId: 'same-sdk', persistSession: false, enableFileRevert: false,
     apiKey: 'test', baseURL: 'http://127.0.0.1:1',
   });
   try {
-    for await (const event of agent.query('continue', { settingSources: options.settingSources })) {
+    for await (const event of agent.query('continue')) {
       if (event.type === 'system' && event.subtype === 'init') return event.system_prompt ?? '';
     }
     assert.fail('Expected SDK init');
@@ -68,8 +68,10 @@ test('the next query discovers user skills without overriding per-agent choices'
   assert.ok(!settings.some(s => s.name === 'expert-local'));
   install(path.join(os.homedir(), '.zerone'), 'bound-package', 'bound-local');
   upsertCloudSkill('bound-package', null, 'expert');
+  fs.writeFileSync(path.join(cwd, 'AGENTS.md'), 'Project instruction for skill sync test', { flag: 'wx' });
   const next = await query();
   const nextPrompt = await systemPrompt(next);
+  assert.match(nextPrompt, /Project instruction for skill sync test/);
   assert.doesNotMatch(nextPrompt, /<name>expert-local<\/name>/);
   for (const id of ['parent', 'child']) {
     assert.ok(!getAgentSkills(id).some(s => s.skillName === 'expert-local'));

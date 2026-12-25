@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import { createElement } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { RestoreDefaultSkill } from '../../components/agents/RestoreDefaultSkill';
@@ -54,7 +54,7 @@ async function prompt(agentId: string) {
     agentId, sessionId: agentId, prompt: 'continue', workingDirectory: process.env.ZERONE_DATA_DIR,
   }, new FileMemoryProvider(), () => {});
   const agent = createAgent({
-    agent: agentOptions.agent, cwd: agentOptions.cwd, settingSources: agentOptions.settingSources,
+    agent: agentOptions.agent, cwd: agentOptions.cwd, settingSources: agentOptions.settingSources, autoDiscoverSkills: false,
     extraUserSkillDirs: agentOptions.extraUserSkillDirs, persistSession: false, enableFileRevert: false,
     apiKey: 'test', baseURL: 'http://127.0.0.1:1',
   });
@@ -1108,11 +1108,25 @@ for (const [action, declaration] of [
   });
 }
 
-for (const scenario of ['same', 'replacement', 'unrelated', 'renamed', 'manifest']) {
+async function confirmMarkerUpgrade(t: TestContext, name: string, published: string) {
+  const zip = await archive(published);
+  t.mock.method(globalThis, 'fetch', async () => new Response(zip));
+  const install = (legacyTargetId?: string) => installCloud(new NextRequest('http://localhost/api/skills/install-cloud', {
+    method: 'POST', body: JSON.stringify({ name, url: 'https://example.test/pkg.zip', type: 'expert', fileHash: 'v2', legacyTargetId }),
+  }));
+  const challenge = await install();
+  assert.equal(challenge.status, 409);
+  const { legacyTargetId } = await challenge.json();
+  assert.ok(legacyTargetId);
+  assert.equal((await install(legacyTargetId)).status, 200);
+  closeDb();
+}
+
+for (const scenario of ['same', 'replacement', 'unrelated', 'renamed', 'manifest', 'new-only']) {
   test('uninstall while a differently named expert declaration is missing: ' + scenario, async t => {
     const name = 'bundle-' + scenario;
     const declaration = 'expert-local-' + scenario;
-    const file = localSkill('.zerone', name, declaration);
+    const file = localSkill('.zerone', name, scenario === 'new-only' ? name + '-old' : declaration);
     const dir = path.dirname(file);
     fs.writeFileSync(path.join(dir, '.version'), 'v1');
     const agents = ['A', 'B', 'C'].map(id => id + '-' + name);
@@ -1135,22 +1149,44 @@ for (const scenario of ['same', 'replacement', 'unrelated', 'renamed', 'manifest
       fs.writeFileSync(path.join(dir, '.version'), 'v1');
     } else if (scenario !== 'unrelated' && scenario !== 'manifest') fs.renameSync(file + '.away', file);
     const published = scenario === 'unrelated' || scenario === 'renamed' ? name + '-new' : declaration;
-    const zip = await archive(published);
-    t.mock.method(globalThis, 'fetch', async () => new Response(zip));
-    const install = (legacyTargetId?: string) => installCloud(new NextRequest('http://localhost/api/skills/install-cloud', {
-      method: 'POST', body: JSON.stringify({ name, url: 'https://example.test/pkg.zip', type: 'expert', fileHash: 'v2', legacyTargetId }),
-    }));
-    const challenge = await install();
-    assert.equal(challenge.status, 409);
-    const { legacyTargetId } = await challenge.json();
-    assert.ok(legacyTargetId);
-    assert.equal((await install(legacyTargetId)).status, 200);
-    closeDb();
+    await confirmMarkerUpgrade(t, name, published);
     for (const id of agents) {
-      const enabled = id === agents[2] || scenario === 'replacement' || scenario === 'unrelated';
+      const enabled = id === agents[2] || scenario === 'replacement' || scenario === 'unrelated' || scenario === 'new-only';
       const row = (await resolveSkills({ agentId: id })).find(item => item.isCloud && item.name === name);
       assert.equal(row?.enabled, enabled);
       assert.equal((await prompt(id)).includes('<name>' + published + '</name>'), enabled);
+    }
+  });
+}
+
+for (const renamed of [true, false]) {
+  test('direct marker upgrade preserves old declaration opt-outs, renamed=' + renamed, async t => {
+    const name = 'direct-bundle-' + renamed;
+    const original = name + '-old';
+    const published = renamed ? name + '-new' : original;
+    const file = localSkill('.zerone', name, original);
+    fs.writeFileSync(path.join(path.dirname(file), '.version'), 'v1');
+    const agents = ['A', 'B', 'C'].map(id => id + '-' + name);
+    saveAgentConfigs(agents.map(id => ({ id, config: { defaultSkills: [name] } })));
+    for (const id of agents.slice(0, 2)) addAgentSkill(id, original, false);
+    if (renamed) {
+      // This bare switch predates the package's use of the new name.
+      const localOwner = 'D-' + name;
+      saveAgentConfigs([{ id: localOwner, config: { defaultSkills: [name] } }]);
+      addAgentSkill(localOwner, published, false);
+      agents.push(localOwner);
+    }
+    await confirmMarkerUpgrade(t, name, published);
+    const key = getCloudSkill(name)!.settingKey;
+    for (const id of agents) {
+      const enabled = !agents.slice(0, 2).includes(id);
+      const row = (await resolveSkills({ agentId: id })).find(item => item.isCloud && item.name === name);
+      assert.equal(row?.enabled, enabled, id);
+      assert.equal((await prompt(id)).includes('<name>' + published + '</name>'), enabled);
+      const switches = getAgentSkills(id);
+      for (const skillName of [key, original]) {
+        assert.equal(switches.find(item => item.skillName === skillName)?.enabled, enabled ? undefined : false);
+      }
     }
   });
 }

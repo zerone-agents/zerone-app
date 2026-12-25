@@ -304,9 +304,8 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
           useHistory: false,
           workingDirectory: resolvedWorkingDirectory.path,
         });
-        // Definitions are already resolved. Read AGENTS.md at query time
-        // without loading a second, unfiltered filesystem registry.
-        sdkAgent = createAgent({ ...agentOptions, settingSources: [] });
+        // Keep AGENTS.md sources while using only the resolved skill definitions.
+        sdkAgent = createAgent({ ...agentOptions, autoDiscoverSkills: false });
         sessionRuntime.attach(sdkAgent);
         const activeAgent = sdkAgent;
         const pendingMcpStatus = Object.keys(agentOptions.mcpServers || {}).map((name) => ({
@@ -324,9 +323,7 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
           sessionId,
           sdkVersion: process.env.AGENT_SDK_VERSION || 'unknown',
         });
-        const conversation = traceLlmRequestSession(sessionId, activeAgent.query(
-          finalPrompt, { settingSources: agentOptions.settingSources },
-        ));
+        const conversation = traceLlmRequestSession(sessionId, activeAgent.query(finalPrompt));
 
         let pendingToolUseIds = new Set<string>();
 
