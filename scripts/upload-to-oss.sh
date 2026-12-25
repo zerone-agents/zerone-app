@@ -206,6 +206,10 @@ upload_files() {
   fi
 
   log_info "Found $total_files files to upload"
+  if [ -f "$RELEASE_DIR/latest-mac.yml" ]; then
+    log_info 'Verifying latest-mac.yml and referenced ZIP artifacts'
+    node --import tsx scripts/mac-update-manifest.ts --release-dir "$RELEASE_DIR"
+  fi
   for pattern in "${artifact_files[@]}"; do
     upload_matching_files "$pattern"
   done

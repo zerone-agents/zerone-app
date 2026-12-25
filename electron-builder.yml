@@ -50,6 +50,8 @@ extraResources:
       - "!assist"
       - "!dist-electron"
       - "!build"
+      - "!**/.git"
+      - "!**/.git/**"
       - "!资料"  # Exclude 资料 directory (contains source code)
       - "!*.md"
       - "!*.ts"

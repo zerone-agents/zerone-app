@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { parseDocument, stringify } from 'yaml';
 import { selectDeploymentConfig } from '../src/lib/deployment-pack-config';
 import type { DeploymentUpdates } from '../src/lib/deployment-config';
+import { ensureMacUpdateManifest } from './mac-update-manifest';
 
 const require = createRequire(import.meta.url);
 
@@ -186,6 +187,7 @@ export function main(args = process.argv.slice(2), projectDir = process.cwd()): 
     console.log(`Packaging deployment ${selected.config.id} (${selected.config.name})`);
     run(commands.build, [], projectDir);
     run(commands.builder, [...builderArgs, '--config', builderConfigPath], projectDir);
+    ensureMacUpdateManifest(path.join(projectDir, 'release', deploymentId));
   } finally {
     rmSync(temporaryDir, { recursive: true, force: true });
   }

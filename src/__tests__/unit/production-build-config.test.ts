@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
+import { repositoryOnlyTraceExcludes } from '../../../scripts/repository-trace-policy.mjs';
 
 const packageJson = JSON.parse(
   readFileSync(join(process.cwd(), 'package.json'), 'utf8'),
@@ -46,6 +47,10 @@ test('uses the Next.js default Turbopack production builder', () => {
 
 test('checks standalone file traces after the production build', () => {
   assert.match(packageJson.scripts.build, /npm run check:nft-trace/);
+});
+
+test('excludes repository git metadata from standalone traces', () => {
+  assert.ok(repositoryOnlyTraceExcludes.includes('./.git/**/*'));
 });
 
 test('prepares and validates every supported better-sqlite3 native binding', () => {
