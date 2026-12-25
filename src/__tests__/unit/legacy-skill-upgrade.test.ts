@@ -1426,6 +1426,141 @@ test('uninstalling an in-place repaired legacy package preserves pending opt-out
   }
 });
 
+for (const mode of ['partial-never-repaired', 'partial-rebroken', 'all-broken'] as const) {
+  test('uninstalling a broken legacy package preserves pending opt-outs on restore: ' + mode, async t => {
+    const name = 'legacy-broken-uninstall-' + mode;
+    const first = name + '-first';
+    const second = name + '-second';
+    const unrelated = name + '-unrelated';
+    const file1 = localSkill('.zerone', name + '/one', first);
+    const file2 = localSkill('.zerone', name + '/two', second);
+    const original1 = fs.readFileSync(file1);
+    getDb().prepare("INSERT INTO cloud_skills (skill_name, type) VALUES (?, 'expert')").run(name);
+    const [kept, reset, grant, bystander, control] = ['kept', 'reset', 'grant', 'bystander', 'control'].map(role => role + '-' + name);
+    saveAgentConfigs([kept, reset, grant, bystander, control].map(id => ({ id, config: { defaultSkills: [name] } })));
+    for (const id of [kept, reset, grant]) addAgentSkill(id, first, false);
+    addAgentSkill(bystander, unrelated, false);
+    fs.writeFileSync(file1, '---\nname: ' + first + '\n---\nBody');
+    const key = (await resolveSkills({ includeContent: true })).find(row => row.isCloud && row.name === name)?.settingKey;
+    assert.ok(key);
+    for (const decl of [first, unrelated]) {
+      const copy = localSkill('.agents', decl, decl);
+      const localTarget = (await resolveSkills({ includeContent: true })).find(row => row.filePath === copy)?.targetId;
+      assert.ok(localTarget);
+      assert.equal((await routes(decl).remove(localTarget)).status, 200);
+    }
+    if (mode === 'partial-rebroken') {
+      fs.writeFileSync(file1, original1);
+      closeDb();
+    }
+    for (const [id, enabled] of [[reset, null], [grant, true]] as const) {
+      const result = await toggle(new NextRequest('http://localhost', {
+        method: 'POST', body: JSON.stringify({
+          skillName: key, enabled, ...(mode === 'partial-rebroken' ? { expected: false } : {}),
+        }),
+      }), { params: Promise.resolve({ id }) });
+      assert.equal(result.status, 200);
+    }
+    if (mode === 'partial-rebroken') {
+      fs.writeFileSync(file1, '---\nname: ' + first + '\n---\nBody');
+      closeDb();
+    } else if (mode === 'all-broken') {
+      fs.writeFileSync(file2, '---\nname: ' + second + '\n---\nBody');
+      closeDb();
+    }
+    const previewRes = await routes(name).preview();
+    assert.equal(previewRes.status, 200);
+    const { targetId: cloudTarget } = await previewRes.json();
+    assert.ok(cloudTarget);
+    assert.equal((await routes(name).remove(cloudTarget)).status, 200);
+    assert.equal(getDb().prepare('SELECT COUNT(*) FROM pending_skill_disables WHERE target_id = ?').pluck().get(cloudTarget), 0);
+
+    // An unrelated cloud package declaring `first` must never inherit `name`'s archived opt-outs.
+    const sibling = 'sibling-' + mode;
+    saveAgentConfigs([{ id: kept, config: { defaultSkills: [name, sibling] } }]);
+    const siblingZip = await archive([first]);
+    const v2Zip = await archive([first, second]);
+    t.mock.method(globalThis, 'fetch', async (url: string | URL | Request) =>
+      new Response(String(url).includes('sibling') ? siblingZip : v2Zip));
+    const siblingRes = await installCloud(new NextRequest('http://localhost/api/skills/install-cloud', {
+      method: 'POST', body: JSON.stringify({ name: sibling, url: 'https://example.test/sibling.zip', type: 'expert', fileHash: 's1' }),
+    }));
+    assert.equal(siblingRes.status, 200);
+    assert.equal((await resolveSkills({ agentId: kept })).find(item => item.isCloud && item.name === sibling)?.enabled, true);
+    const siblingPreview = await (await routes(sibling).preview()).json();
+    assert.equal((await routes(sibling).remove(siblingPreview.targetId)).status, 200);
+
+    const restored = await installCloud(new NextRequest('http://localhost/api/skills/install-cloud', {
+      method: 'POST', body: JSON.stringify({ name, url: 'https://example.test/pkg.zip', type: 'expert', fileHash: 'v2', restoreAgentId: control }),
+    }));
+    assert.equal(restored.status, 200);
+    assert.equal(getDb().prepare('SELECT COUNT(*) FROM uninstalled_pending_skill_disables WHERE package_name = ?').pluck().get(name), 0);
+    assert.equal(getDb().prepare('SELECT COUNT(*) FROM uninstalled_skill_disables WHERE skill_name = ?').pluck().get(name), 0);
+    assert.equal(getDb().prepare('SELECT COUNT(*) FROM cloud_skill_uninstalls WHERE skill_name = ?').pluck().get(name), 0);
+    closeDb();
+    for (const [id, enabled] of [
+      [kept, false], [reset, true], [grant, true], [bystander, true], [control, true],
+    ] as const) {
+      const row = (await resolveSkills({ agentId: id })).find(item => item.isCloud && item.name === name);
+      assert.equal(row?.enabled, enabled, id);
+      const init = await prompt(id);
+      for (const cmd of [first, second]) {
+        assert.equal(init.includes('<name>' + cmd + '</name>'), enabled, `${id}:${cmd}`);
+      }
+    }
+
+    // A second uninstall + restore cycle keeps the restored disables and leaves no stale uninstall state.
+    const secondTarget = (await resolveSkills({ includeContent: true })).find(row => row.isCloud && row.name === name)?.targetId;
+    assert.ok(secondTarget);
+    assert.equal((await routes(name).remove(secondTarget)).status, 200);
+    const restoredAgain = await installCloud(new NextRequest('http://localhost/api/skills/install-cloud', {
+      method: 'POST', body: JSON.stringify({ name, url: 'https://example.test/pkg.zip', type: 'expert', fileHash: 'v3', restoreAgentId: control }),
+    }));
+    assert.equal(restoredAgain.status, 200);
+    closeDb();
+    assert.equal((await resolveSkills({ agentId: kept })).find(item => item.isCloud && item.name === name)?.enabled, false);
+    assert.equal((await resolveSkills({ agentId: reset })).find(item => item.isCloud && item.name === name)?.enabled, true);
+    assert.equal((await resolveSkills({ agentId: grant })).find(item => item.isCloud && item.name === name)?.enabled, true);
+  });
+}
+
+test('uninstalling a complete repaired legacy package does not carry unrelated pending opt-outs into new v2 declarations', async t => {
+  const name = 'legacy-complete-uninstall-new-decl';
+  const first = name + '-first';
+  const second = name + '-second';
+  const unrelated = name + '-unrelated';
+  const file = localSkill('.zerone', name + '/one', first);
+  const original = fs.readFileSync(file);
+  localSkill('.zerone', name + '/two', second);
+  getDb().prepare("INSERT INTO cloud_skills (skill_name, type) VALUES (?, 'expert')").run(name);
+  const [owner, bystander, control] = ['owner', 'bystander', 'control'].map(role => role + '-' + name);
+  saveAgentConfigs([owner, bystander, control].map(id => ({ id, config: { defaultSkills: [name] } })));
+  addAgentSkill(owner, first, false);
+  addAgentSkill(bystander, unrelated, false);
+  fs.writeFileSync(file, '---\nname: ' + first + '\n---\nBody');
+  for (const decl of [first, unrelated]) {
+    const copy = localSkill('.agents', decl, decl);
+    const localTarget = (await resolveSkills({ includeContent: true })).find(row => row.filePath === copy)?.targetId;
+    assert.ok(localTarget);
+    assert.equal((await routes(decl).remove(localTarget)).status, 200);
+  }
+  fs.writeFileSync(file, original);
+  closeDb();
+  const cloudTarget = (await resolveSkills({ includeContent: true })).find(row => row.isCloud && row.name === name)?.targetId;
+  assert.ok(cloudTarget);
+  assert.equal((await routes(name).remove(cloudTarget)).status, 200);
+  const zip = await archive([first, second, unrelated]);
+  t.mock.method(globalThis, 'fetch', async () => new Response(zip));
+  const restored = await installCloud(new NextRequest('http://localhost/api/skills/install-cloud', {
+    method: 'POST', body: JSON.stringify({ name, url: 'https://example.test/pkg.zip', type: 'expert', fileHash: 'v2', restoreAgentId: control }),
+  }));
+  assert.equal(restored.status, 200);
+  closeDb();
+  assert.equal((await resolveSkills({ agentId: owner })).find(item => item.isCloud && item.name === name)?.enabled, false);
+  assert.equal((await resolveSkills({ agentId: bystander })).find(item => item.isCloud && item.name === name)?.enabled, true);
+  assert.equal((await prompt(bystander)).includes('<name>' + unrelated + '</name>'), true);
+});
+
 for (const scenario of ['same', 'replacement', 'unrelated', 'renamed', 'manifest', 'new-only']) {
   test('uninstall while a differently named expert declaration is missing: ' + scenario, async t => {
     const name = 'bundle-' + scenario;

@@ -60,6 +60,7 @@ export function ensureDeploymentBinding(
       DELETE FROM api_providers WHERE is_builtin = 1;
       DELETE FROM provider_presets;
       DELETE FROM scenes;
+      DELETE FROM uninstalled_pending_skill_disables;
       DELETE FROM uninstalled_skill_disables;
       DELETE FROM legacy_skill_resets;
       DELETE FROM pending_skill_disables;

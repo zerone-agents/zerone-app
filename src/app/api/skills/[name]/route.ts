@@ -1,13 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
-import { locateSkillInstallation, skillTargetId, type SkillInstallation } from '@/lib/skill-installation';
+import path from 'node:path';
+import { isCloudDirectory, locateSkillInstallation, skillTargetId, type SkillInstallation } from '@/lib/skill-installation';
 import { protectLegacyPreferences } from '@/lib/skill-preferences';
 import { discoverSkills } from '@/lib/skill-resolver';
+import { getZeroneSkillsDir } from '@/lib/skill-scanner';
 import {
   getAgentsUsingSkill, getAllAgentConfigs, getDb, removeCloudSkill, removeSkillFromAllAgents,
 } from '@/lib/db';
 
 type Context = { params: Promise<{ name: string }> };
+
+function collectDeclarationFiles(dir: string, files = new Set<string>()): Set<string> {
+  if (!fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) return files;
+  for (const entry of fs.readdirSync(dir)) {
+    const file = path.join(dir, entry);
+    const stat = fs.lstatSync(file);
+    if (stat.isDirectory()) collectDeclarationFiles(file, files);
+    else if (entry.toLowerCase() === 'skill.md') files.add(path.resolve(file));
+  }
+  return files;
+}
 
 async function resolveTarget(name: string, request: NextRequest) {
   if (!name || name === '.' || name === '..' || /[/\\]/.test(name)) return;
@@ -27,6 +40,11 @@ async function resolveTarget(name: string, request: NextRequest) {
     const id = skillTargetId(entry.installation);
     if (id && (targetId === null || id === targetId)) candidates.set(id, entry.installation);
   }
+  if (cloud && isCloudDirectory(cloud)) {
+    const installation: SkillInstallation = { dir: path.join(getZeroneSkillsDir(), name), source: 'cloud' };
+    const id = skillTargetId(installation);
+    if (id && (targetId === null || id === targetId)) candidates.set(id, installation);
+  }
   if (candidates.size > 1) return 'ambiguous';
   const [match] = candidates;
   if (!match) return;
@@ -35,18 +53,28 @@ async function resolveTarget(name: string, request: NextRequest) {
   const key = isCloud ? packages.get(name)! : name;
   if (oldKey !== null && oldKey !== key) return;
   const keys = new Set<string>();
-  let pending: { targetId: string; settingKey: string; names: string[]; explicitKeys: string[] } | undefined;
+  let pending: { targetId: string; settingKey: string; names: string[]; explicitKeys: string[]; complete: boolean } | undefined;
   if (isCloud) {
     keys.add(key);
     const unsharedBare = cloud!.settingKey === name && !localNames.has(name);
     if (unsharedBare) keys.add(name);
     if (cloud!.settingKey === name || cloud!.legacyPackage) {
       for (const alias of aliases.get(name) ?? []) keys.add(alias);
+      const discoveredFiles = new Set(
+        declarations
+          .filter(entry => entry.pkg === name && entry.skill.location)
+          .map(entry => path.resolve(entry.skill.location!)),
+      );
+      const declarationFiles = collectDeclarationFiles(target.dir);
+      const complete = discoveredFiles.size > 0
+        && declarationFiles.size === discoveredFiles.size
+        && [...declarationFiles].every(file => discoveredFiles.has(file));
       pending = {
         targetId: id,
         settingKey: key,
         names: [...inventory.legacyNames.get(name) ?? []],
         explicitKeys: unsharedBare ? [key, name] : [key],
+        complete,
       };
     }
   } else {

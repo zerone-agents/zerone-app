@@ -90,7 +90,11 @@ export function wasCloudSkillUninstalled(name: string): boolean {
 
 // Called in the installation transaction before default seeding can see
 // the new key. Only the agent whose user confirmed restore opts back in.
-export function restoreCloudSkillPreferences(name: string, restoreAgentId?: string): void {
+export function restoreCloudSkillPreferences(
+  name: string,
+  restoreAgentId?: string,
+  declarations: readonly string[] = [],
+): void {
   if (!wasCloudSkillUninstalled(name)) return;
   const db = getDb();
   // A later version may bring back declarations missing at uninstall.
@@ -105,6 +109,16 @@ export function restoreCloudSkillPreferences(name: string, restoreAgentId?: stri
     SELECT agent_id, ?, 0, 1 FROM uninstalled_skill_disables
     WHERE skill_name = ? AND agent_id IS NOT ?
   `).run(key, name, restoreAgentId ?? null);
+  if (declarations.length) {
+    db.prepare(`
+      INSERT OR IGNORE INTO agent_skills (agent_id, skill_name, enabled, preference_locked)
+      SELECT p.agent_id, ?, 0, 1 FROM uninstalled_pending_skill_disables p
+      JOIN cloud_skill_uninstalls u ON u.skill_name = p.package_name AND u.target_id = p.target_id
+      WHERE p.package_name = ?
+        AND p.skill_name IN (SELECT value FROM json_each(?))
+        AND p.agent_id IS NOT ?
+    `).run(key, name, JSON.stringify(declarations), restoreAgentId ?? null);
+  }
   if (restoreAgentId) {
     db.prepare(`
       INSERT INTO agent_skills (agent_id, skill_name, enabled, preference_locked)
@@ -112,6 +126,7 @@ export function restoreCloudSkillPreferences(name: string, restoreAgentId?: stri
       ON CONFLICT(agent_id, skill_name) DO UPDATE SET enabled = 1, preference_locked = 1
     `).run(restoreAgentId, key);
   }
+  db.prepare('DELETE FROM uninstalled_pending_skill_disables WHERE package_name = ?').run(name);
   db.prepare('DELETE FROM uninstalled_skill_disables WHERE skill_name = ?').run(name);
   db.prepare('DELETE FROM cloud_skill_uninstalls WHERE skill_name = ?').run(name);
 }
@@ -120,7 +135,13 @@ export function restoreCloudSkillPreferences(name: string, restoreAgentId?: stri
 export function removeCloudSkill(
   skillName: string,
   keys: ReadonlySet<string>,
-  pending?: { targetId: string; settingKey: string; names: readonly string[]; explicitKeys: readonly string[] },
+  pending?: {
+    targetId: string;
+    settingKey: string;
+    names: readonly string[];
+    explicitKeys: readonly string[];
+    complete?: boolean;
+  },
 ): void {
   const db = getDb();
   const remember = db.prepare(`
@@ -128,6 +149,8 @@ export function removeCloudSkill(
     SELECT ?, agent_id FROM agent_skills WHERE skill_name = ? AND enabled = 0
   `);
   for (const key of keys) remember.run(skillName, key);
+  db.prepare('DELETE FROM uninstalled_pending_skill_disables WHERE package_name = ?').run(skillName);
+  let archivedTargetId: string | null = null;
   if (pending) {
     if (pending.names.length) {
       db.prepare(`
@@ -141,14 +164,27 @@ export function removeCloudSkill(
               AND a.preference_locked = 1 AND a.enabled = 1)
       `).run(skillName, pending.targetId, JSON.stringify(pending.names), pending.settingKey, JSON.stringify(pending.explicitKeys));
     }
+    if (!pending.complete) {
+      const archived = db.prepare(`
+        INSERT OR IGNORE INTO uninstalled_pending_skill_disables (package_name, target_id, skill_name, agent_id)
+        SELECT ?, p.target_id, p.skill_name, p.agent_id FROM pending_skill_disables p
+        WHERE p.target_id = ? AND p.skill_name NOT IN (SELECT value FROM json_each(?))
+          AND NOT EXISTS (SELECT 1 FROM legacy_skill_resets r
+            WHERE r.agent_id = p.agent_id AND r.setting_key = ?)
+          AND NOT EXISTS (SELECT 1 FROM agent_skills a
+            WHERE a.agent_id = p.agent_id AND a.skill_name IN (SELECT value FROM json_each(?))
+              AND a.preference_locked = 1 AND a.enabled = 1)
+      `).run(skillName, pending.targetId, JSON.stringify(pending.names), pending.settingKey, JSON.stringify(pending.explicitKeys));
+      if (archived.changes > 0) archivedTargetId = pending.targetId;
+    }
     db.prepare('DELETE FROM pending_skill_disables WHERE target_id = ?').run(pending.targetId);
   }
   db.prepare(`
-    INSERT OR REPLACE INTO cloud_skill_uninstalls (skill_name, legacy_package)
-    SELECT skill_name, legacy_package OR setting_key IS NULL FROM cloud_skills WHERE skill_name = ?
-  `).run(skillName);
+    INSERT OR REPLACE INTO cloud_skill_uninstalls (skill_name, legacy_package, target_id)
+    SELECT skill_name, legacy_package OR setting_key IS NULL, ? FROM cloud_skills WHERE skill_name = ?
+  `).run(archivedTargetId, skillName);
   db.prepare(`DELETE FROM legacy_skill_resets WHERE setting_key =
-    (SELECT setting_key FROM cloud_skills WHERE skill_name = ?)`).run(skillName);
+    (SELECT COALESCE(setting_key, 'cloud:legacy:' || skill_name) FROM cloud_skills WHERE skill_name = ?)`).run(skillName);
   db.prepare('DELETE FROM cloud_skills WHERE skill_name = ?').run(skillName);
 }
 

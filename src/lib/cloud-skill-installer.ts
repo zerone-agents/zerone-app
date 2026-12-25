@@ -240,7 +240,7 @@ export async function installCloudPackage(body: InstallCloudBody, version?: stri
             }
           }
           upsertCloudSkill(name, fileHash ?? null, type ?? null, nextId, staged.commands);
-          if (!body.automatic) restoreCloudSkillPreferences(name, restoreAgentId);
+          if (!body.automatic) restoreCloudSkillPreferences(name, restoreAgentId, staged.declarations);
           swap.publish();
           return NextResponse.json({ success: true, skillName: name, version, skipped: false, backup: needsBackup ? backup : undefined });
         }).immediate();

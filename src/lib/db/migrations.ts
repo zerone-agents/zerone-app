@@ -607,6 +607,7 @@ function runMigrations(db: Database.Database): void {
   addColumnIfMissing(db, 'cloud_skills', 'installation_id TEXT');
   addColumnIfMissing(db, 'cloud_skills', 'command_names TEXT');
   addColumnIfMissing(db, 'cloud_skill_uninstalls', 'legacy_package INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing(db, 'cloud_skill_uninstalls', 'target_id TEXT');
   addColumnIfMissing(db, 'cloud_skills', 'setting_key TEXT');
   addColumnIfMissing(db, 'cloud_skills', 'legacy_package INTEGER NOT NULL DEFAULT 0');
   addColumnIfMissing(db, 'agent_skills', 'preference_locked INTEGER NOT NULL DEFAULT 0');
@@ -617,6 +618,15 @@ function runMigrations(db: Database.Database): void {
     target_id TEXT NOT NULL,
     agent_id TEXT NOT NULL,
     PRIMARY KEY (skill_name, target_id, agent_id)
+  )`);
+  // Archive unresolved pending disables when an incomplete legacy package is
+  // uninstalled so restoring a complete version matches only that installation.
+  db.exec(`CREATE TABLE IF NOT EXISTS uninstalled_pending_skill_disables (
+    package_name TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    skill_name TEXT NOT NULL,
+    agent_id TEXT NOT NULL,
+    PRIMARY KEY (package_name, target_id, skill_name, agent_id)
   )`);
   // A reset retires legacy inference for this package only. The original
   // row can still be the local copy's only record of a manual disable.
