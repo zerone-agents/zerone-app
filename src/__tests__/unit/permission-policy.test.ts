@@ -102,6 +102,48 @@ describe('permission-policy', () => {
       assert.equal(getRiskLevel('Bash', { command: 'Remove-Item .\\foo', shell: 'powershell' }), 'high');
       assert.equal(getRiskLevel('Bash', { command: 'curl https://example.com', shell: 'zsh' }), 'high');
     });
+
+    it('returns "low" for newly added read-only Bash commands', () => {
+      for (const cmd of [
+        'tail -8 /tmp/notice-sync.log',
+        'head -n 20 README.md',
+        'cat package.json',
+        'echo hello',
+        'wc -l src/index.ts',
+        'stat /tmp/a.log',
+        'grep foo bar.txt',
+        'rg pattern src/',
+        'cut -d: -f1 file.txt',
+        'uniq -c file.txt',
+        'tr a-z A-Z',
+        'cd /tmp',
+      ]) {
+        assert.equal(getRiskLevel('Bash', { command: cmd }), 'low', `${cmd} should be low risk`);
+      }
+    });
+
+    it('evaluates compound Bash commands by highest-risk segment', () => {
+      assert.equal(
+        getRiskLevel('Bash', { command: "tail -8 /tmp/notice-sync.log; echo '--- 本地库列 ---'; cd /tmp" }),
+        'low',
+      );
+      assert.equal(getRiskLevel('Bash', { command: 'cd /tmp && git status' }), 'medium');
+      assert.equal(getRiskLevel('Bash', { command: 'tail -8 /tmp/notice-sync.log; rm -rf /' }), 'high');
+      assert.equal(getRiskLevel('Bash', { command: 'cat /tmp/a.log | curl https://example.com' }), 'high');
+      assert.equal(getRiskLevel('Bash', { command: 'tail -8 /tmp/a.log || chmod 777 /etc/passwd' }), 'high');
+      assert.equal(getRiskLevel('Bash', { command: 'tail -8 /tmp/a.log\nrm -rf /tmp/x' }), 'high');
+    });
+
+    it('escalates Bash output redirection and command substitution to "high"', () => {
+      assert.equal(getRiskLevel('Bash', { command: 'echo hi > /tmp/out.txt' }), 'high');
+      assert.equal(getRiskLevel('Bash', { command: 'cat a.txt >> b.txt' }), 'high');
+      assert.equal(getRiskLevel('Bash', { command: 'echo $(rm -rf /)' }), 'high');
+      assert.equal(getRiskLevel('Bash', { command: 'echo `whoami`' }), 'high');
+      assert.equal(getRiskLevel('Bash', { command: 'echo "$(rm -rf /)"' }), 'high');
+      assert.equal(getRiskLevel('Bash', { command: 'tail -8 /tmp/a.log 2>&1' }), 'low');
+      assert.equal(getRiskLevel('Bash', { command: "echo 'a; rm -rf /'" }), 'low');
+      assert.equal(getRiskLevel('Bash', { command: "echo '$(rm -rf /)'" }), 'low');
+    });
   });
 
   describe('shouldAutoApproveTool', () => {
@@ -262,6 +304,16 @@ describe('permission-policy', () => {
       assert.equal(isPathInWorkspace(path.join(agentsDir, 'config.json'), workingDir), false);
       assert.equal(isPathInWorkspace('~/.zerone', workingDir), false);
       assert.equal(isPathInWorkspace('~/.openagent/config.json', workingDir), false);
+    });
+
+    it('returns true for system temporary directories and rejects traversal/prefix tricks', () => {
+      assert.equal(isPathInWorkspace('/tmp', workingDir), true);
+      assert.equal(isPathInWorkspace('/tmp/notice-sync.log', workingDir), true);
+      assert.equal(isPathInWorkspace('/private/tmp/notice-sync.log', workingDir), true);
+      assert.equal(isPathInWorkspace(path.join(os.tmpdir(), 'notice-sync.log'), workingDir), true);
+      assert.equal(isPathInWorkspace('/tmp/../etc/passwd', workingDir), false);
+      assert.equal(isPathInWorkspace('/tmp-other/notice-sync.log', workingDir), false);
+      assert.equal(isPathInWorkspace('/tmp/other/secret', '/tmp/sandbox'), false);
     });
   });
 

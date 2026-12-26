@@ -25,18 +25,127 @@ export type RiskLevel = 'high' | 'medium' | 'low';
 const BASH_COMMAND_RISK_MAP: Record<RiskLevel, string[]> = {
   high: [],
   medium: ['git', 'gh', 'officecli', 'zhub', 'go', 'gofmt', 'python', 'python3', 'node', 'bun', 'npm', 'npx'],
-  low: ['ls', 'll', 'pwd', 'cwd', 'which', 'where', 'whoami', 'date', 'df', 'du', 'env', 'printenv', 'file', 'find'],
+  low: [
+    'ls', 'll', 'pwd', 'cwd', 'which', 'where', 'whoami', 'date', 'df', 'du', 'env', 'printenv', 'file', 'find',
+    'tail', 'head', 'cat', 'echo', 'wc', 'stat', 'grep', 'rg', 'cut', 'uniq', 'tr', 'cd',
+  ],
 };
+
+const RISK_RANK: Record<RiskLevel, number> = {
+  low: 0,
+  medium: 1,
+  high: 2,
+};
+
+/**
+ * Split a Bash command string on top-level control operators (`;`, `&&`, `||`, `|`, `\n`)
+ * while respecting quotes. Returns `{ unsafe: true }` if it detects unquoted output
+ * redirection (excluding `2>&1` / `>&2` / `1>&2`) or command substitution outside single quotes.
+ */
+function parseBashSegments(command: string): { segments: string[]; unsafe: boolean } {
+  const segments: string[] = [];
+  let current = '';
+  let quote: '"' | "'" | null = null;
+  let escaped = false;
+
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i];
+    const next = command[i + 1];
+
+    if (escaped) {
+      current += ch;
+      escaped = false;
+      continue;
+    }
+
+    if (ch === '\\' && quote !== "'") {
+      current += ch;
+      escaped = true;
+      continue;
+    }
+
+    if (quote) {
+      if (ch === quote) {
+        quote = null;
+      } else if (quote === '"' && (ch === '`' || (ch === '$' && next === '('))) {
+        return { segments: [], unsafe: true };
+      }
+      current += ch;
+      continue;
+    }
+
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      current += ch;
+      continue;
+    }
+
+    if (ch === '`' || (ch === '$' && next === '(')) {
+      return { segments: [], unsafe: true };
+    }
+
+    if (ch === '>') {
+      const isFdDup = next === '&' && (command[i + 2] === '1' || command[i + 2] === '2');
+      if (isFdDup) {
+        current += '>&' + command[i + 2];
+        i += 2;
+        continue;
+      }
+      return { segments: [], unsafe: true };
+    }
+
+    if (ch === ';' || ch === '\n') {
+      if (current.trim()) segments.push(current.trim());
+      current = '';
+      continue;
+    }
+
+    if ((ch === '&' && next === '&') || (ch === '|' && next === '|')) {
+      if (current.trim()) segments.push(current.trim());
+      current = '';
+      i++;
+      continue;
+    }
+
+    if (ch === '|') {
+      if (current.trim()) segments.push(current.trim());
+      current = '';
+      continue;
+    }
+
+    current += ch;
+  }
+
+  if (current.trim()) segments.push(current.trim());
+  return { segments, unsafe: false };
+}
+
+function getBashSegmentRisk(segment: string): RiskLevel {
+  const firstToken = segment.trim().split(/\s+/)[0];
+  if (!firstToken) return 'high';
+  const baseName = path.basename(firstToken);
+  if (BASH_COMMAND_RISK_MAP.high.includes(baseName)) return 'high';
+  if (BASH_COMMAND_RISK_MAP.medium.includes(baseName)) return 'medium';
+  if (BASH_COMMAND_RISK_MAP.low.includes(baseName)) return 'low';
+  return 'high';
+}
 
 export function getRiskLevel(toolName: string, input?: unknown): RiskLevel {
   if (toolName === 'Bash' && input) {
     const inp = input as Record<string, unknown>;
     if (inp.command && typeof inp.command === 'string') {
-      const firstToken = inp.command.trim().split(/\s+/)[0];
-      const baseName = path.basename(firstToken);
-      if (BASH_COMMAND_RISK_MAP.high.includes(baseName)) return 'high';
-      if (BASH_COMMAND_RISK_MAP.medium.includes(baseName)) return 'medium';
-      if (BASH_COMMAND_RISK_MAP.low.includes(baseName)) return 'low';
+      const { segments, unsafe } = parseBashSegments(inp.command);
+      if (unsafe || segments.length === 0) return 'high';
+
+      let maxRisk: RiskLevel = 'low';
+      for (const segment of segments) {
+        const risk = getBashSegmentRisk(segment);
+        if (RISK_RANK[risk] > RISK_RANK[maxRisk]) {
+          maxRisk = risk;
+        }
+        if (maxRisk === 'high') return 'high';
+      }
+      return maxRisk;
     }
   }
 
@@ -66,6 +175,11 @@ export function extractPathFromInput(toolName: string, input: unknown): string |
   return null;
 }
 
+function isInDir(target: string, dir: string): boolean {
+  const resolvedDir = path.resolve(dir);
+  return target === resolvedDir || target.startsWith(resolvedDir + path.sep);
+}
+
 export function isPathInWorkspace(pathStr: string, workingDir: string): boolean {
   if (!pathStr || !workingDir) return false;
 
@@ -77,10 +191,23 @@ export function isPathInWorkspace(pathStr: string, workingDir: string): boolean 
   // Always resolve so Unix-style absolute paths (e.g. /home/...) are normalized
   // to the current platform format before comparison.
   const absolutePath = path.resolve(workingDir, normalizedPath);
-
   const absoluteWorkingDir = path.resolve(workingDir);
 
-  return absolutePath.startsWith(absoluteWorkingDir + path.sep) || absolutePath === absoluteWorkingDir;
+  if (isInDir(absolutePath, absoluteWorkingDir)) {
+    return true;
+  }
+
+  // Allow system temporary directories (e.g. /tmp/notice-sync.log) unless the
+  // workspace itself already lives inside that temp dir (prevents `../sibling`
+  // from silently escaping a sandboxed temp workspace).
+  const tempDirs = [os.tmpdir(), '/tmp', '/private/tmp'];
+  for (const dir of tempDirs) {
+    if (!isInDir(absoluteWorkingDir, dir) && isInDir(absolutePath, dir)) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 function evaluateTool(
