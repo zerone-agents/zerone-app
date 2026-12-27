@@ -4,6 +4,8 @@ import {
   AUTH_SESSION_KEY,
   AUTH_STORAGE_VERSION_KEY,
   createAuthSessionStore,
+  createSafeStorageProtector,
+  type AsyncSafeStorage,
   type AuthSessionKeyValueStore,
 } from '../../../electron/auth-session-store';
 
@@ -36,10 +38,23 @@ function createHarness(now = 1_000_000) {
     store,
     binding,
     now: () => now,
-    protect: (value) => `protected:${value}`,
-    unprotect: (value) => value.startsWith('protected:') ? value.slice('protected:'.length) : null,
+    protect: async (value) => `protected:${value}`,
+    unprotect: async (value) => value.startsWith('protected:') ? value.slice('protected:'.length) : null,
   });
   return { store, sessions };
+}
+
+function createFakeSafeStorage(overrides: Partial<AsyncSafeStorage> = {}): AsyncSafeStorage {
+  return {
+    isAsyncEncryptionAvailable: async () => true,
+    encryptStringAsync: async (plainText) => Buffer.from(`enc:${plainText}`, 'utf8'),
+    decryptStringAsync: async (encrypted) => {
+      const text = encrypted.toString('utf8');
+      if (!text.startsWith('enc:')) throw new Error('decrypt failed');
+      return { result: text.slice('enc:'.length), shouldReEncrypt: false };
+    },
+    ...overrides,
+  };
 }
 
 describe('auth session store', () => {
@@ -62,16 +77,16 @@ describe('auth session store', () => {
     ]);
   });
 
-  it('round-trips one deployment-bound V2 envelope', () => {
+  it('round-trips one deployment-bound V2 envelope', async () => {
     const { store, sessions } = createHarness();
-    sessions.save({
+    assert.equal(await sessions.save({
       accessToken: 'access-one',
       refreshToken: 'refresh-one',
       expiresIn: 3600,
       userId: 'user-1',
-    });
+    }), true);
 
-    assert.deepEqual(sessions.load(), {
+    assert.deepEqual(await sessions.load(), {
       accessToken: 'access-one',
       refreshToken: 'refresh-one',
       expiresAt: 4_600_000,
@@ -88,7 +103,7 @@ describe('auth session store', () => {
     });
   });
 
-  it('invalidates a V2 envelope from another deployment before decryption', () => {
+  it('invalidates a V2 envelope from another deployment before decryption', async () => {
     const { store, sessions } = createHarness();
     let unprotectCalls = 0;
     store.set(AUTH_STORAGE_VERSION_KEY, 2);
@@ -105,27 +120,27 @@ describe('auth session store', () => {
       store,
       binding,
       now: () => 1_000_000,
-      protect: (value) => value,
-      unprotect: () => {
+      protect: async (value) => value,
+      unprotect: async () => {
         unprotectCalls += 1;
         return 'must-not-run';
       },
     });
 
-    assert.equal(isolated.load(), null);
+    assert.equal(await isolated.load(), null);
     assert.equal(unprotectCalls, 0);
     assert.equal(store.get(AUTH_SESSION_KEY), undefined);
     sessions.clear();
   });
 
-  it('reports expiration and atomically replaces a rotated pair', () => {
+  it('reports expiration and atomically replaces a rotated pair', async () => {
     const { sessions } = createHarness();
-    sessions.save({ accessToken: 'old-access', refreshToken: 'old-refresh', expiresIn: -1 });
-    assert.equal(sessions.isAccessTokenExpired(), true);
+    await sessions.save({ accessToken: 'old-access', refreshToken: 'old-refresh', expiresIn: -1 });
+    assert.equal(await sessions.isAccessTokenExpired(), true);
 
-    sessions.save({ accessToken: 'new-access', refreshToken: 'new-refresh', expiresIn: 60 });
-    assert.equal(sessions.isAccessTokenExpired(), false);
-    assert.deepEqual(sessions.load(), {
+    await sessions.save({ accessToken: 'new-access', refreshToken: 'new-refresh', expiresIn: 60 });
+    assert.equal(await sessions.isAccessTokenExpired(), false);
+    assert.deepEqual(await sessions.load(), {
       accessToken: 'new-access',
       refreshToken: 'new-refresh',
       expiresAt: 1_060_000,
@@ -133,14 +148,121 @@ describe('auth session store', () => {
     });
   });
 
-  it('clears local credentials idempotently', () => {
+  it('clears local credentials idempotently', async () => {
     const { store, sessions } = createHarness();
-    sessions.save({ accessToken: 'access', refreshToken: 'refresh', expiresIn: 60 });
+    await sessions.save({ accessToken: 'access', refreshToken: 'refresh', expiresIn: 60 });
 
     sessions.clear();
     sessions.clear();
 
-    assert.equal(sessions.load(), null);
+    assert.equal(await sessions.load(), null);
     assert.equal(store.get(AUTH_STORAGE_VERSION_KEY), 2);
+  });
+
+  it('round-trips credentials through async safeStorage APIs', async () => {
+    const store = new MemoryStore();
+    const sessions = createAuthSessionStore({
+      store,
+      binding,
+      now: () => 1_000_000,
+      ...createSafeStorageProtector(createFakeSafeStorage()),
+    });
+
+    assert.equal(await sessions.save({
+      accessToken: 'access-secret',
+      refreshToken: 'refresh-secret',
+      expiresIn: 60,
+      userId: 'user-1',
+    }), true);
+    assert.deepEqual(store.get(AUTH_SESSION_KEY), {
+      version: 2,
+      deploymentId: binding.deploymentId,
+      configFingerprint: binding.configFingerprint,
+      protectedAccessToken: Buffer.from('enc:access-secret', 'utf8').toString('base64'),
+      protectedRefreshToken: Buffer.from('enc:refresh-secret', 'utf8').toString('base64'),
+      expiresAt: 1_060_000,
+      userId: 'user-1',
+    });
+    assert.deepEqual(await sessions.load(), {
+      accessToken: 'access-secret',
+      refreshToken: 'refresh-secret',
+      expiresAt: 1_060_000,
+      userId: 'user-1',
+    });
+  });
+
+  it('passes through values when async encryption is unavailable', async () => {
+    const store = new MemoryStore();
+    let encryptCalls = 0;
+    let decryptCalls = 0;
+    const sessions = createAuthSessionStore({
+      store,
+      binding,
+      now: () => 1_000_000,
+      ...createSafeStorageProtector(createFakeSafeStorage({
+        isAsyncEncryptionAvailable: async () => false,
+        encryptStringAsync: async () => {
+          encryptCalls += 1;
+          throw new Error('should not be called');
+        },
+        decryptStringAsync: async () => {
+          decryptCalls += 1;
+          throw new Error('should not be called');
+        },
+      })),
+    });
+
+    assert.equal(await sessions.save({
+      accessToken: 'plain-access',
+      refreshToken: 'plain-refresh',
+      expiresIn: 60,
+    }), true);
+    assert.deepEqual(await sessions.load(), {
+      accessToken: 'plain-access',
+      refreshToken: 'plain-refresh',
+      expiresAt: 1_060_000,
+      userId: '',
+    });
+    assert.equal(encryptCalls, 0);
+    assert.equal(decryptCalls, 0);
+  });
+
+  it('fails closed without writing when async encryption fails', async () => {
+    const store = new MemoryStore();
+    const sessions = createAuthSessionStore({
+      store,
+      binding,
+      now: () => 1_000_000,
+      ...createSafeStorageProtector(createFakeSafeStorage({
+        encryptStringAsync: async () => { throw new Error('keychain locked'); },
+      })),
+    });
+
+    assert.equal(await sessions.save({
+      accessToken: 'access-secret',
+      refreshToken: 'refresh-secret',
+      expiresIn: 60,
+    }), false);
+    assert.equal(store.get(AUTH_SESSION_KEY), undefined);
+  });
+
+  it('clears the stored envelope when async decryption fails', async () => {
+    const store = new MemoryStore();
+    const sessions = createAuthSessionStore({
+      store,
+      binding,
+      now: () => 1_000_000,
+      ...createSafeStorageProtector(createFakeSafeStorage({
+        decryptStringAsync: async () => { throw new Error('corrupt ciphertext'); },
+      })),
+    });
+
+    assert.equal(await sessions.save({
+      accessToken: 'access-secret',
+      refreshToken: 'refresh-secret',
+      expiresIn: 60,
+    }), true);
+    assert.equal(await sessions.load(), null);
+    assert.equal(store.get(AUTH_SESSION_KEY), undefined);
   });
 });

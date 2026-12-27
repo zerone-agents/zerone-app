@@ -47,7 +47,7 @@ function createSessionHarness(initial: AuthSessionTokens | null = null) {
   let clearCount = 0;
   const sessionStore: AuthSessionStore = {
     initialize() {},
-    save(input) {
+    async save(input) {
       value = {
         accessToken: input.accessToken,
         refreshToken: input.refreshToken,
@@ -56,7 +56,7 @@ function createSessionHarness(initial: AuthSessionTokens | null = null) {
       };
       return true;
     },
-    load() {
+    async load() {
       loadCount += 1;
       return value;
     },
@@ -64,7 +64,7 @@ function createSessionHarness(initial: AuthSessionTokens | null = null) {
       clearCount += 1;
       value = null;
     },
-    isAccessTokenExpired(thresholdMs = 0) {
+    async isAccessTokenExpired(thresholdMs = 0) {
       return !value || Date.now() >= value.expiresAt - thresholdMs;
     },
   };

@@ -183,12 +183,12 @@ export function createAuthCoordinator(
   }
 
   async function persistAndHydrate(tokens: TokenPair, userId = ''): Promise<AuthState> {
-    if (!dependencies.sessionStore.save({ ...tokens, userId })) {
+    if (!(await dependencies.sessionStore.save({ ...tokens, userId }))) {
       return publish({ status: 'signed_out', reason: 'auth_protocol_error' });
     }
     const result = await fetchUserInfo(tokens.accessToken);
     if (!result.ok) return publish(result.state);
-    dependencies.sessionStore.save({ ...tokens, userId: result.user.id });
+    await dependencies.sessionStore.save({ ...tokens, userId: result.user.id });
     return publish({ status: 'authenticated', user: result.user });
   }
 
@@ -223,9 +223,9 @@ export function createAuthCoordinator(
     const validation = await validateMode();
     if (!validation.ok) return publish(validation.state);
 
-    const session = dependencies.sessionStore.load();
+    const session = await dependencies.sessionStore.load();
     if (!session) return publish({ status: 'signed_out', reason: 'no_session' });
-    if (dependencies.sessionStore.isAccessTokenExpired()) {
+    if (await dependencies.sessionStore.isAccessTokenExpired()) {
       return refresh(session);
     }
     const result = await fetchUserInfo(session.accessToken);
@@ -268,7 +268,7 @@ export function createAuthCoordinator(
 
   async function logout(): Promise<void> {
     try {
-      const session = modeValidated ? dependencies.sessionStore.load() : null;
+      const session = modeValidated ? await dependencies.sessionStore.load() : null;
       if (session) {
         await dependencies.adapter.logout({
           accessToken: session.accessToken,
@@ -288,12 +288,12 @@ export function createAuthCoordinator(
       const restored = await restoreSession();
       if (restored.status !== 'authenticated') return null;
     }
-    const session = dependencies.sessionStore.load();
+    const session = await dependencies.sessionStore.load();
     if (!session) return null;
-    if (dependencies.sessionStore.isAccessTokenExpired(5 * 60 * 1000)) {
+    if (await dependencies.sessionStore.isAccessTokenExpired(5 * 60 * 1000)) {
       const refreshed = await refresh(session);
       if (refreshed.status !== 'authenticated') return null;
-      return dependencies.sessionStore.load()?.accessToken ?? null;
+      return (await dependencies.sessionStore.load())?.accessToken ?? null;
     }
     return session.accessToken;
   }
@@ -301,7 +301,7 @@ export function createAuthCoordinator(
   async function refreshSession(): Promise<AuthState> {
     const validation = await validateMode();
     if (!validation.ok) return publish(validation.state);
-    const session = dependencies.sessionStore.load();
+    const session = await dependencies.sessionStore.load();
     if (!session) return publish({ status: 'signed_out', reason: 'no_session' });
     return refresh(session);
   }

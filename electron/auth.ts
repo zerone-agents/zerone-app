@@ -4,6 +4,7 @@ import type { AuthCoordinator } from './auth-coordinator';
 import { createAuthCoordinator } from './auth-coordinator';
 import {
   createAuthSessionStore,
+  createSafeStorageProtector,
   type AuthSessionKeyValueStore,
   type AuthSessionStore,
   type AuthSessionTokens,
@@ -19,31 +20,11 @@ let coordinator: AuthCoordinator | null = null;
 let sessionStore: AuthSessionStore | null = null;
 let initializationPromise: Promise<AuthCoordinator> | null = null;
 
-// TODO(#256): Migrate to async safeStorage APIs before Electron 46 removes the sync APIs.
-function protect(value: string): string | null {
-  try {
-    if (!safeStorage.isEncryptionAvailable()) return value;
-    return safeStorage.encryptString(value).toString('base64');
-  } catch {
-    console.error('[auth] Failed to protect session credentials');
-    return null;
-  }
-}
-
-function unprotect(value: string): string | null {
-  try {
-    if (!safeStorage.isEncryptionAvailable()) return value;
-    return safeStorage.decryptString(Buffer.from(value, 'base64'));
-  } catch {
-    console.error('[auth] Failed to unprotect session credentials');
-    return null;
-  }
-}
-
 async function createRuntimeCoordinator(): Promise<AuthCoordinator> {
   const deployment = getDeploymentConfig();
   const { default: Store } = await import('electron-store');
   const store = new Store({ name: 'auth' }) as unknown as AuthSessionKeyValueStore;
+  const { protect, unprotect } = createSafeStorageProtector(safeStorage);
   sessionStore = createAuthSessionStore({
     store,
     binding: {
@@ -112,7 +93,7 @@ export async function loadTokens(): Promise<AuthSessionTokens | null> {
   const activeCoordinator = await initializeAuthCoordinator();
   const accessToken = await activeCoordinator.getAccessToken();
   if (!accessToken) return null;
-  return sessionStore?.load() ?? null;
+  return (await sessionStore?.load()) ?? null;
 }
 
 export async function refreshAccessToken(): Promise<{ success: boolean; user?: UserInfo }> {
