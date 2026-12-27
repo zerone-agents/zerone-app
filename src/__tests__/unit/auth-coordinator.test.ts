@@ -361,4 +361,114 @@ describe('auth coordinator', () => {
     assert.equal(coordinator.getState().status, 'signed_out');
     assert.ok(!publishedStatuses.includes('authenticated'));
   });
+
+  it('prevents an in-flight refresh from restoring credentials after logout finishes', async () => {
+    const sessions = createSessionHarness({
+      accessToken: 'access-a',
+      refreshToken: 'refresh-a',
+      expiresAt: Date.now() + 60_000,
+      userId: 'user-a',
+    });
+    let releaseLogout!: () => void;
+    let releaseRefresh!: (tokens: TokenPair) => void;
+    let refreshCalled = false;
+    const coordinator = createAuthCoordinator({
+      deployment,
+      adapter: createAdapter({
+        logout: () => new Promise<void>((resolve) => { releaseLogout = resolve; }),
+        refresh: () => {
+          refreshCalled = true;
+          return new Promise<TokenPair>((resolve) => { releaseRefresh = resolve; });
+        },
+      }),
+      sessionStore: sessions.sessionStore,
+      fetch: createFetch().fetchImpl,
+    });
+
+    assert.equal((await coordinator.restoreSession()).status, 'authenticated');
+
+    const refreshPromise = coordinator.refreshSession();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(refreshCalled, true);
+
+    const logoutPromise = coordinator.logout();
+    releaseLogout();
+    await logoutPromise;
+
+    assert.equal(coordinator.getState().status, 'signed_out');
+    assert.equal(await sessions.sessionStore.load(), null);
+
+    releaseRefresh({ accessToken: 'access-stale', refreshToken: 'refresh-stale', expiresIn: 3600 });
+    await refreshPromise;
+
+    assert.equal(coordinator.getState().status, 'signed_out');
+    assert.equal(await sessions.sessionStore.load(), null);
+  });
+
+  it('clears account A even when concurrent login B fails with invalid credentials', async () => {
+    const sessions = createSessionHarness({
+      accessToken: 'access-a',
+      refreshToken: 'refresh-a',
+      expiresAt: Date.now() + 60_000,
+      userId: 'user-a',
+    });
+    let releaseLogout!: () => void;
+    let rejectLogin!: (error: Error) => void;
+    const coordinator = createAuthCoordinator({
+      deployment,
+      adapter: createAdapter({
+        logout: () => new Promise<void>((resolve) => { releaseLogout = resolve; }),
+        login: () => new Promise<TokenPair>((_resolve, reject) => { rejectLogin = reject; }),
+      }),
+      sessionStore: sessions.sessionStore,
+      fetch: createFetch().fetchImpl,
+    });
+
+    assert.equal((await coordinator.restoreSession()).status, 'authenticated');
+
+    const logoutPromise = coordinator.logout();
+    const loginPromise = coordinator.login({ kind: 'password', username: 'bob', password: 'wrong' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    rejectLogin(new AuthAdapterError('invalid_credentials'));
+    releaseLogout();
+    await Promise.all([logoutPromise, loginPromise]);
+
+    assert.equal(await sessions.sessionStore.load(), null);
+    assert.deepEqual(await coordinator.restoreSession(), { status: 'signed_out', reason: 'no_session' });
+  });
+
+  it('keeps account B authenticated when a late logout for account A finishes', async () => {
+    const sessions = createSessionHarness({
+      accessToken: 'access-a',
+      refreshToken: 'refresh-a',
+      expiresAt: Date.now() + 60_000,
+      userId: 'user-a',
+    });
+    let releaseLogout!: () => void;
+    const coordinator = createAuthCoordinator({
+      deployment,
+      adapter: createAdapter({
+        logout: () => new Promise<void>((resolve) => { releaseLogout = resolve; }),
+        login: async () => ({ accessToken: 'access-b', refreshToken: 'refresh-b', expiresIn: 3600 }),
+      }),
+      sessionStore: sessions.sessionStore,
+      fetch: createFetch().fetchImpl,
+    });
+
+    assert.equal((await coordinator.restoreSession()).status, 'authenticated');
+
+    const logoutPromise = coordinator.logout();
+    const loginPromise = coordinator.login({ kind: 'password', username: 'bob', password: 'secret' });
+    const loginState = await loginPromise;
+    assert.equal(loginState.status, 'authenticated');
+
+    releaseLogout();
+    await logoutPromise;
+
+    assert.equal(coordinator.getState().status, 'authenticated');
+    const stored = await sessions.sessionStore.load();
+    assert.equal(stored?.accessToken, 'access-b');
+    assert.equal(stored?.refreshToken, 'refresh-b');
+  });
 });
