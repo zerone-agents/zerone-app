@@ -44,20 +44,52 @@ interface StoredAuthSessionEnvelope {
   userId: string;
 }
 
+export interface AsyncSafeStorage {
+  isAsyncEncryptionAvailable(): Promise<boolean>;
+  encryptStringAsync(plainText: string): Promise<Buffer>;
+  decryptStringAsync(encrypted: Buffer): Promise<{ result: string; shouldReEncrypt: boolean }>;
+}
+
 interface AuthSessionStoreDependencies {
   store: AuthSessionKeyValueStore;
   binding: AuthSessionBinding;
   now?: () => number;
-  protect: (value: string) => string | null;
-  unprotect: (value: string) => string | null;
+  protect: (value: string) => Promise<string | null>;
+  unprotect: (value: string) => Promise<string | null>;
 }
 
 export interface AuthSessionStore {
   initialize(): void;
-  save(input: SaveAuthSessionInput): boolean;
-  load(): AuthSessionTokens | null;
+  save(input: SaveAuthSessionInput): Promise<boolean>;
+  load(): Promise<AuthSessionTokens | null>;
   clear(): void;
-  isAccessTokenExpired(thresholdMs?: number): boolean;
+  isAccessTokenExpired(thresholdMs?: number): Promise<boolean>;
+}
+
+export function createSafeStorageProtector(
+  safeStorage: AsyncSafeStorage,
+): Pick<AuthSessionStoreDependencies, 'protect' | 'unprotect'> {
+  return {
+    async protect(value: string): Promise<string | null> {
+      try {
+        if (!(await safeStorage.isAsyncEncryptionAvailable())) return value;
+        return (await safeStorage.encryptStringAsync(value)).toString('base64');
+      } catch {
+        console.error('[auth] Failed to protect session credentials');
+        return null;
+      }
+    },
+    async unprotect(value: string): Promise<string | null> {
+      try {
+        if (!(await safeStorage.isAsyncEncryptionAvailable())) return value;
+        const { result } = await safeStorage.decryptStringAsync(Buffer.from(value, 'base64'));
+        return result;
+      } catch {
+        console.error('[auth] Failed to unprotect session credentials');
+        return null;
+      }
+    },
+  };
 }
 
 function isStoredEnvelope(value: unknown): value is StoredAuthSessionEnvelope {
@@ -80,6 +112,7 @@ export function createAuthSessionStore(
 ): AuthSessionStore {
   const now = dependencies.now ?? Date.now;
   let initialized = false;
+  let generation = 0;
 
   function initialize(): void {
     if (initialized) return;
@@ -95,16 +128,20 @@ export function createAuthSessionStore(
 
   function clear(): void {
     initialize();
+    generation += 1;
     dependencies.store.delete(AUTH_SESSION_KEY);
   }
 
-  function save(input: SaveAuthSessionInput): boolean {
+  async function save(input: SaveAuthSessionInput): Promise<boolean> {
     initialize();
     if (!input.accessToken || !input.refreshToken || !Number.isFinite(input.expiresIn)) {
       return false;
     }
-    const protectedAccessToken = dependencies.protect(input.accessToken);
-    const protectedRefreshToken = dependencies.protect(input.refreshToken);
+    const saveGeneration = ++generation;
+    const protectedAccessToken = await dependencies.protect(input.accessToken);
+    if (saveGeneration !== generation) return false;
+    const protectedRefreshToken = await dependencies.protect(input.refreshToken);
+    if (saveGeneration !== generation) return false;
     if (!protectedAccessToken || !protectedRefreshToken) return false;
 
     const envelope: StoredAuthSessionEnvelope = {
@@ -120,7 +157,7 @@ export function createAuthSessionStore(
     return true;
   }
 
-  function load(): AuthSessionTokens | null {
+  async function load(): Promise<AuthSessionTokens | null> {
     initialize();
     const value = dependencies.store.get(AUTH_SESSION_KEY);
     if (!isStoredEnvelope(value)) {
@@ -135,9 +172,12 @@ export function createAuthSessionStore(
       return null;
     }
 
+    const loadGeneration = generation;
     try {
-      const accessToken = dependencies.unprotect(value.protectedAccessToken);
-      const refreshToken = dependencies.unprotect(value.protectedRefreshToken);
+      const accessToken = await dependencies.unprotect(value.protectedAccessToken);
+      if (loadGeneration !== generation) return null;
+      const refreshToken = await dependencies.unprotect(value.protectedRefreshToken);
+      if (loadGeneration !== generation) return null;
       if (!accessToken || !refreshToken) {
         clear();
         return null;
@@ -149,13 +189,13 @@ export function createAuthSessionStore(
         userId: value.userId,
       };
     } catch {
-      clear();
+      if (loadGeneration === generation) clear();
       return null;
     }
   }
 
-  function isAccessTokenExpired(thresholdMs = 0): boolean {
-    const session = load();
+  async function isAccessTokenExpired(thresholdMs = 0): Promise<boolean> {
+    const session = await load();
     return !session || now() >= session.expiresAt - thresholdMs;
   }
 
