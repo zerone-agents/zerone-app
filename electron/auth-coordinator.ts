@@ -198,12 +198,12 @@ export function createAuthCoordinator(
     if (!saved) {
       return publish({ status: 'signed_out', reason: 'auth_protocol_error' });
     }
+    activeTokens = { accessToken: tokens.accessToken, refreshToken: tokens.refreshToken };
     const result = await fetchUserInfo(tokens.accessToken, opGeneration);
     if (opGeneration !== sessionGeneration) return state;
     if (!result.ok) return publish(result.state);
     await dependencies.sessionStore.save({ ...tokens, userId: result.user.id });
     if (opGeneration !== sessionGeneration) return state;
-    activeTokens = { accessToken: tokens.accessToken, refreshToken: tokens.refreshToken };
     return publish({ status: 'authenticated', user: result.user });
   }
 
@@ -211,6 +211,7 @@ export function createAuthCoordinator(
     try {
       const tokens = await dependencies.adapter.refresh(session.refreshToken);
       if (opGeneration !== sessionGeneration) return state;
+      activeTokens = { accessToken: tokens.accessToken, refreshToken: tokens.refreshToken };
       return persistAndHydrate(tokens, session.userId, opGeneration);
     } catch (error) {
       if (opGeneration !== sessionGeneration) return state;
@@ -230,9 +231,10 @@ export function createAuthCoordinator(
 
   function refresh(session: AuthSessionTokens, opGeneration = sessionGeneration): Promise<AuthState> {
     if (!refreshPromise) {
-      refreshPromise = performRefresh(session, opGeneration).finally(() => {
-        refreshPromise = null;
+      const promise = performRefresh(session, opGeneration).finally(() => {
+        if (refreshPromise === promise) refreshPromise = null;
       });
+      refreshPromise = promise;
     }
     return refreshPromise;
   }
@@ -247,6 +249,7 @@ export function createAuthCoordinator(
     const session = await dependencies.sessionStore.load();
     if (opGeneration !== sessionGeneration) return state;
     if (!session) return publish({ status: 'signed_out', reason: 'no_session' });
+    activeTokens = { accessToken: session.accessToken, refreshToken: session.refreshToken };
     const expired = await dependencies.sessionStore.isAccessTokenExpired();
     if (opGeneration !== sessionGeneration) return state;
     if (expired) {
@@ -255,7 +258,6 @@ export function createAuthCoordinator(
     const result = await fetchUserInfo(session.accessToken, opGeneration);
     if (opGeneration !== sessionGeneration) return state;
     if (!result.ok) return publish(result.state);
-    activeTokens = { accessToken: session.accessToken, refreshToken: session.refreshToken };
     return publish({ status: 'authenticated', user: result.user });
   }
 

@@ -471,4 +471,110 @@ describe('auth coordinator', () => {
     assert.equal(stored?.accessToken, 'access-b');
     assert.equal(stored?.refreshToken, 'refresh-b');
   });
+
+  it('revokes issued tokens on logout even when userinfo returned 503 during login', async () => {
+    const sessions = createSessionHarness();
+    const revoked: Array<{ accessToken: string; refreshToken: string }> = [];
+    const fetchImpl = (async (input: string | URL | Request) => {
+      if (String(input).endsWith('/auth/mode')) {
+        return jsonResponse({ success: true, data: { mode: 'builtin', initialized: true } });
+      }
+      return jsonResponse({ success: false }, 503);
+    }) as typeof fetch;
+    const coordinator = createAuthCoordinator({
+      deployment,
+      adapter: createAdapter({
+        login: async () => ({ accessToken: 'access-503', refreshToken: 'refresh-503', expiresIn: 3600 }),
+        logout: async (tokens) => { revoked.push(tokens); },
+      }),
+      sessionStore: sessions.sessionStore,
+      fetch: fetchImpl,
+    });
+
+    const loginState = await coordinator.login({ kind: 'password', username: 'alice', password: 'secret' });
+    assert.equal(loginState.status, 'unavailable');
+
+    await coordinator.logout();
+
+    assert.equal(await sessions.sessionStore.load(), null);
+    assert.deepEqual(revoked, [{ accessToken: 'access-503', refreshToken: 'refresh-503' }]);
+  });
+
+  it('revokes rotated tokens on logout after refresh', async () => {
+    const sessions = createSessionHarness({
+      accessToken: 'access-old',
+      refreshToken: 'refresh-old',
+      expiresAt: Date.now() + 60_000,
+      userId: 'user-1',
+    });
+    const revoked: Array<{ accessToken: string; refreshToken: string }> = [];
+    const coordinator = createAuthCoordinator({
+      deployment,
+      adapter: createAdapter({
+        refresh: async () => ({ accessToken: 'access-rotated', refreshToken: 'refresh-rotated', expiresIn: 3600 }),
+        logout: async (tokens) => { revoked.push(tokens); },
+      }),
+      sessionStore: sessions.sessionStore,
+      fetch: createFetch().fetchImpl,
+    });
+
+    assert.equal((await coordinator.restoreSession()).status, 'authenticated');
+    assert.equal((await coordinator.refreshSession()).status, 'authenticated');
+
+    await coordinator.logout();
+
+    assert.deepEqual(revoked, [{ accessToken: 'access-rotated', refreshToken: 'refresh-rotated' }]);
+  });
+
+  it('preserves account B single-flight refresh when stale account A refresh settles', async () => {
+    const sessions = createSessionHarness({
+      accessToken: 'access-a',
+      refreshToken: 'refresh-a',
+      expiresAt: Date.now() + 60_000,
+      userId: 'user-a',
+    });
+    let refreshCalls = 0;
+    let releaseRefreshA!: (tokens: TokenPair) => void;
+    let releaseRefreshB!: (tokens: TokenPair) => void;
+    const coordinator = createAuthCoordinator({
+      deployment,
+      adapter: createAdapter({
+        login: async () => ({ accessToken: 'access-b', refreshToken: 'refresh-b', expiresIn: 3600 }),
+        refresh: (refreshToken) => {
+          refreshCalls += 1;
+          if (refreshToken === 'refresh-a') {
+            return new Promise<TokenPair>((resolve) => { releaseRefreshA = resolve; });
+          }
+          return new Promise<TokenPair>((resolve) => { releaseRefreshB = resolve; });
+        },
+      }),
+      sessionStore: sessions.sessionStore,
+      fetch: createFetch().fetchImpl,
+    });
+
+    assert.equal((await coordinator.restoreSession()).status, 'authenticated');
+    const refreshAPromise = coordinator.refreshSession();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(refreshCalls, 1);
+
+    await coordinator.logout();
+    assert.equal((await coordinator.login({ kind: 'password', username: 'bob', password: 'secret' })).status, 'authenticated');
+
+    const refreshBFirst = coordinator.refreshSession();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(refreshCalls, 2);
+
+    releaseRefreshA({ accessToken: 'access-a-new', refreshToken: 'refresh-a-new', expiresIn: 3600 });
+    await refreshAPromise;
+
+    const refreshBSecond = coordinator.refreshSession();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(refreshCalls, 2);
+
+    releaseRefreshB({ accessToken: 'access-b-new', refreshToken: 'refresh-b-new', expiresIn: 3600 });
+    const [b1, b2] = await Promise.all([refreshBFirst, refreshBSecond]);
+    assert.equal(b1.status, 'authenticated');
+    assert.equal(b2.status, 'authenticated');
+    assert.equal(refreshCalls, 2);
+  });
 });
