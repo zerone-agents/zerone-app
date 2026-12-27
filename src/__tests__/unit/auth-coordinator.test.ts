@@ -315,4 +315,50 @@ describe('auth coordinator', () => {
     assert.equal(sessions.value, null);
     assert.equal(coordinator.getState().status, 'signed_out');
   });
+
+  it('does not re-publish authenticated when logout races with an in-flight save during login', async () => {
+    let releaseSave!: (saved: boolean) => void;
+    let savedValue: AuthSessionTokens | null = null;
+    const sessionStore: AuthSessionStore = {
+      initialize() {},
+      save(input) {
+        return new Promise<boolean>((resolve) => {
+          releaseSave = (saved) => {
+            if (saved) {
+              savedValue = {
+                accessToken: input.accessToken,
+                refreshToken: input.refreshToken,
+                expiresAt: Date.now() + input.expiresIn * 1000,
+                userId: input.userId ?? '',
+              };
+            }
+            resolve(saved);
+          };
+        });
+      },
+      async load() { return savedValue; },
+      clear() { savedValue = null; },
+      async isAccessTokenExpired(thresholdMs = 0) {
+        return !savedValue || Date.now() >= savedValue.expiresAt - thresholdMs;
+      },
+    };
+    const publishedStatuses: string[] = [];
+    const coordinator = createAuthCoordinator({
+      deployment,
+      adapter: createAdapter(),
+      sessionStore,
+      fetch: createFetch().fetchImpl,
+    });
+    coordinator.subscribe((next) => publishedStatuses.push(next.status));
+
+    const loginPromise = coordinator.login({ kind: 'password', username: 'alice', password: 'secret' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await coordinator.logout();
+    releaseSave(true);
+
+    const loginState = await loginPromise;
+    assert.equal(loginState.status, 'signed_out');
+    assert.equal(coordinator.getState().status, 'signed_out');
+    assert.ok(!publishedStatuses.includes('authenticated'));
+  });
 });

@@ -265,4 +265,104 @@ describe('auth session store', () => {
     assert.equal(await sessions.load(), null);
     assert.equal(store.get(AUTH_SESSION_KEY), undefined);
   });
+
+  it('aborts a stale save when clear runs while protect is in flight', async () => {
+    const store = new MemoryStore();
+    let releaseProtect!: (value: string | null) => void;
+    const protectPromise = new Promise<string | null>((resolve) => {
+      releaseProtect = resolve;
+    });
+    const sessions = createAuthSessionStore({
+      store,
+      binding,
+      now: () => 1_000_000,
+      protect: () => protectPromise,
+      unprotect: async (value) => value.startsWith('protected:') ? value.slice('protected:'.length) : null,
+    });
+
+    const savePromise = sessions.save({
+      accessToken: 'stale-access',
+      refreshToken: 'stale-refresh',
+      expiresIn: 60,
+    });
+    sessions.clear();
+    releaseProtect('protected:stale');
+
+    assert.equal(await savePromise, false);
+    assert.equal(store.get(AUTH_SESSION_KEY), undefined);
+    assert.equal(await sessions.load(), null);
+  });
+
+  it('does not let a stale load failure delete a newer saved session', async () => {
+    const store = new MemoryStore();
+    let rejectOldUnprotect!: (error: Error) => void;
+    let firstUnprotect = true;
+    const sessions = createAuthSessionStore({
+      store,
+      binding,
+      now: () => 1_000_000,
+      protect: async (value) => `protected:${value}`,
+      unprotect: (value) => {
+        if (firstUnprotect) {
+          firstUnprotect = false;
+          return new Promise<string | null>((_resolve, reject) => {
+            rejectOldUnprotect = reject;
+          });
+        }
+        return Promise.resolve(value.startsWith('protected:') ? value.slice('protected:'.length) : null);
+      },
+    });
+
+    assert.equal(await sessions.save({
+      accessToken: 'old-access',
+      refreshToken: 'old-refresh',
+      expiresIn: 60,
+      userId: 'old-user',
+    }), true);
+    const oldLoadPromise = sessions.load();
+
+    assert.equal(await sessions.save({
+      accessToken: 'new-access',
+      refreshToken: 'new-refresh',
+      expiresIn: 60,
+      userId: 'new-user',
+    }), true);
+    rejectOldUnprotect(new Error('old decrypt failed'));
+
+    assert.equal(await oldLoadPromise, null);
+    assert.deepEqual(await sessions.load(), {
+      accessToken: 'new-access',
+      refreshToken: 'new-refresh',
+      expiresAt: 1_060_000,
+      userId: 'new-user',
+    });
+  });
+
+  it('returns null when clear runs while load is in flight', async () => {
+    const store = new MemoryStore();
+    let resolveUnprotect!: (value: string | null) => void;
+    const sessions = createAuthSessionStore({
+      store,
+      binding,
+      now: () => 1_000_000,
+      protect: async (value) => `protected:${value}`,
+      unprotect: () => new Promise<string | null>((resolve) => {
+        resolveUnprotect = resolve;
+      }),
+    });
+
+    assert.equal(await sessions.save({
+      accessToken: 'access-one',
+      refreshToken: 'refresh-one',
+      expiresIn: 60,
+      userId: 'user-1',
+    }), true);
+    const loadPromise = sessions.load();
+
+    sessions.clear();
+    resolveUnprotect('access-one');
+
+    assert.equal(await loadPromise, null);
+    assert.equal(store.get(AUTH_SESSION_KEY), undefined);
+  });
 });

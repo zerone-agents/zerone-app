@@ -73,6 +73,7 @@ export function createAuthCoordinator(
   let modeValidated = false;
   let modeValidationPromise: Promise<ModeValidationResult> | null = null;
   let refreshPromise: Promise<AuthState> | null = null;
+  let sessionGeneration = 0;
 
   function publish(nextState: AuthState): AuthState {
     state = nextState;
@@ -145,7 +146,7 @@ export function createAuthCoordinator(
     return modeValidationPromise;
   }
 
-  async function fetchUserInfo(accessToken: string): Promise<UserInfoResult> {
+  async function fetchUserInfo(accessToken: string, opGeneration: number): Promise<UserInfoResult> {
     try {
       const response = await fetchImpl(`${dependencies.deployment.hubUrl}/auth/userinfo`, {
         headers: {
@@ -154,7 +155,7 @@ export function createAuthCoordinator(
         },
       });
       if (response.status === 401) {
-        dependencies.sessionStore.clear();
+        if (opGeneration === sessionGeneration) dependencies.sessionStore.clear();
         return {
           ok: false,
           state: { status: 'signed_out', reason: 'session_expired' },
@@ -182,21 +183,32 @@ export function createAuthCoordinator(
     }
   }
 
-  async function persistAndHydrate(tokens: TokenPair, userId = ''): Promise<AuthState> {
-    if (!(await dependencies.sessionStore.save({ ...tokens, userId }))) {
+  async function persistAndHydrate(
+    tokens: TokenPair,
+    userId = '',
+    opGeneration = sessionGeneration,
+  ): Promise<AuthState> {
+    if (opGeneration !== sessionGeneration) return state;
+    const saved = await dependencies.sessionStore.save({ ...tokens, userId });
+    if (opGeneration !== sessionGeneration) return state;
+    if (!saved) {
       return publish({ status: 'signed_out', reason: 'auth_protocol_error' });
     }
-    const result = await fetchUserInfo(tokens.accessToken);
+    const result = await fetchUserInfo(tokens.accessToken, opGeneration);
+    if (opGeneration !== sessionGeneration) return state;
     if (!result.ok) return publish(result.state);
     await dependencies.sessionStore.save({ ...tokens, userId: result.user.id });
+    if (opGeneration !== sessionGeneration) return state;
     return publish({ status: 'authenticated', user: result.user });
   }
 
-  async function performRefresh(session: AuthSessionTokens): Promise<AuthState> {
+  async function performRefresh(session: AuthSessionTokens, opGeneration: number): Promise<AuthState> {
     try {
       const tokens = await dependencies.adapter.refresh(session.refreshToken);
-      return persistAndHydrate(tokens, session.userId);
+      if (opGeneration !== sessionGeneration) return state;
+      return persistAndHydrate(tokens, session.userId, opGeneration);
     } catch (error) {
+      if (opGeneration !== sessionGeneration) return state;
       if (error instanceof AuthAdapterError && (error.code === 'unauthorized' || error.code === 'invalid_credentials')) {
         dependencies.sessionStore.clear();
         return publish({ status: 'signed_out', reason: 'session_expired' });
@@ -209,9 +221,9 @@ export function createAuthCoordinator(
     }
   }
 
-  function refresh(session: AuthSessionTokens): Promise<AuthState> {
+  function refresh(session: AuthSessionTokens, opGeneration = sessionGeneration): Promise<AuthState> {
     if (!refreshPromise) {
-      refreshPromise = performRefresh(session).finally(() => {
+      refreshPromise = performRefresh(session, opGeneration).finally(() => {
         refreshPromise = null;
       });
     }
@@ -219,16 +231,22 @@ export function createAuthCoordinator(
   }
 
   async function restoreSession(): Promise<AuthState> {
+    const opGeneration = sessionGeneration;
     publish({ status: 'checking' });
     const validation = await validateMode();
+    if (opGeneration !== sessionGeneration) return state;
     if (!validation.ok) return publish(validation.state);
 
     const session = await dependencies.sessionStore.load();
+    if (opGeneration !== sessionGeneration) return state;
     if (!session) return publish({ status: 'signed_out', reason: 'no_session' });
-    if (await dependencies.sessionStore.isAccessTokenExpired()) {
-      return refresh(session);
+    const expired = await dependencies.sessionStore.isAccessTokenExpired();
+    if (opGeneration !== sessionGeneration) return state;
+    if (expired) {
+      return refresh(session, opGeneration);
     }
-    const result = await fetchUserInfo(session.accessToken);
+    const result = await fetchUserInfo(session.accessToken, opGeneration);
+    if (opGeneration !== sessionGeneration) return state;
     return result.ok
       ? publish({ status: 'authenticated', user: result.user })
       : publish(result.state);
@@ -238,7 +256,9 @@ export function createAuthCoordinator(
     if (command.kind !== dependencies.adapter.presentationKind) {
       return publish({ status: 'signed_out', reason: 'auth_protocol_error' });
     }
+    const opGeneration = ++sessionGeneration;
     const validation = await validateMode();
+    if (opGeneration !== sessionGeneration) return state;
     if (!validation.ok) return publish(validation.state);
 
     const normalizedCommand = command.kind === 'password'
@@ -246,8 +266,10 @@ export function createAuthCoordinator(
       : command;
     try {
       const tokens = await dependencies.adapter.login(normalizedCommand);
-      return persistAndHydrate(tokens);
+      if (opGeneration !== sessionGeneration) return state;
+      return persistAndHydrate(tokens, '', opGeneration);
     } catch (error) {
+      if (opGeneration !== sessionGeneration) return state;
       if (error instanceof AuthAdapterError) {
         if (error.code === 'cancelled') {
           return publish({ status: 'signed_out', reason: 'no_session' });
@@ -267,9 +289,10 @@ export function createAuthCoordinator(
   }
 
   async function logout(): Promise<void> {
+    const logoutGeneration = ++sessionGeneration;
     try {
       const session = modeValidated ? await dependencies.sessionStore.load() : null;
-      if (session) {
+      if (session && logoutGeneration === sessionGeneration) {
         await dependencies.adapter.logout({
           accessToken: session.accessToken,
           refreshToken: session.refreshToken,
@@ -278,32 +301,42 @@ export function createAuthCoordinator(
     } catch {
       // Remote logout is best effort. Local credentials are always removed.
     } finally {
-      dependencies.sessionStore.clear();
-      publish({ status: 'signed_out', reason: 'no_session' });
+      if (logoutGeneration === sessionGeneration) {
+        dependencies.sessionStore.clear();
+        publish({ status: 'signed_out', reason: 'no_session' });
+      }
     }
   }
 
   async function getAccessToken(): Promise<string | null> {
+    const opGeneration = sessionGeneration;
     if (!modeValidated || state.status !== 'authenticated') {
       const restored = await restoreSession();
+      if (opGeneration !== sessionGeneration) return null;
       if (restored.status !== 'authenticated') return null;
     }
     const session = await dependencies.sessionStore.load();
-    if (!session) return null;
-    if (await dependencies.sessionStore.isAccessTokenExpired(5 * 60 * 1000)) {
-      const refreshed = await refresh(session);
-      if (refreshed.status !== 'authenticated') return null;
-      return (await dependencies.sessionStore.load())?.accessToken ?? null;
+    if (opGeneration !== sessionGeneration || !session) return null;
+    const expired = await dependencies.sessionStore.isAccessTokenExpired(5 * 60 * 1000);
+    if (opGeneration !== sessionGeneration) return null;
+    if (expired) {
+      const refreshed = await refresh(session, opGeneration);
+      if (opGeneration !== sessionGeneration || refreshed.status !== 'authenticated') return null;
+      const nextSession = await dependencies.sessionStore.load();
+      return opGeneration === sessionGeneration ? nextSession?.accessToken ?? null : null;
     }
     return session.accessToken;
   }
 
   async function refreshSession(): Promise<AuthState> {
+    const opGeneration = sessionGeneration;
     const validation = await validateMode();
+    if (opGeneration !== sessionGeneration) return state;
     if (!validation.ok) return publish(validation.state);
     const session = await dependencies.sessionStore.load();
+    if (opGeneration !== sessionGeneration) return state;
     if (!session) return publish({ status: 'signed_out', reason: 'no_session' });
-    return refresh(session);
+    return refresh(session, opGeneration);
   }
 
   return {

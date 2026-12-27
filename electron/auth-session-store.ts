@@ -112,6 +112,7 @@ export function createAuthSessionStore(
 ): AuthSessionStore {
   const now = dependencies.now ?? Date.now;
   let initialized = false;
+  let generation = 0;
 
   function initialize(): void {
     if (initialized) return;
@@ -127,6 +128,7 @@ export function createAuthSessionStore(
 
   function clear(): void {
     initialize();
+    generation += 1;
     dependencies.store.delete(AUTH_SESSION_KEY);
   }
 
@@ -135,8 +137,11 @@ export function createAuthSessionStore(
     if (!input.accessToken || !input.refreshToken || !Number.isFinite(input.expiresIn)) {
       return false;
     }
+    const saveGeneration = ++generation;
     const protectedAccessToken = await dependencies.protect(input.accessToken);
+    if (saveGeneration !== generation) return false;
     const protectedRefreshToken = await dependencies.protect(input.refreshToken);
+    if (saveGeneration !== generation) return false;
     if (!protectedAccessToken || !protectedRefreshToken) return false;
 
     const envelope: StoredAuthSessionEnvelope = {
@@ -167,9 +172,12 @@ export function createAuthSessionStore(
       return null;
     }
 
+    const loadGeneration = generation;
     try {
       const accessToken = await dependencies.unprotect(value.protectedAccessToken);
+      if (loadGeneration !== generation) return null;
       const refreshToken = await dependencies.unprotect(value.protectedRefreshToken);
+      if (loadGeneration !== generation) return null;
       if (!accessToken || !refreshToken) {
         clear();
         return null;
@@ -181,7 +189,7 @@ export function createAuthSessionStore(
         userId: value.userId,
       };
     } catch {
-      clear();
+      if (loadGeneration === generation) clear();
       return null;
     }
   }
