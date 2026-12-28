@@ -6,6 +6,7 @@ import { useTranslation } from '@/hooks/useTranslation';
 import {
   enqueueNotification,
   removeNotification,
+  removeNotificationsForSession,
   clearQueue,
   getCurrent,
   updateCurrent,
@@ -50,18 +51,18 @@ export function useSessionNotifications(activeSessionId: string, onSessionRead?:
 
   useEffect(() => {
     activeSessionIdRef.current = activeSessionId;
-    const cur = getCurrent();
-    if (cur && cur.sessionId === activeSessionId) {
-      removeNotification(cur.id);
+    if (removeNotificationsForSession(activeSessionId)) {
       requestAnimationFrame(() => syncCurrent());
     }
   }, [activeSessionId, syncCurrent]);
 
-  const handleNavigate = useCallback((sessionId: string) => {
-    removeNotification(getCurrent()?.id ?? '');
-    syncCurrent();
+  const handleNavigate = useCallback((sessionId: string): boolean => {
+    if (!router.push(`/chat/${sessionId}`)) return false;
+    if (removeNotificationsForSession(sessionId)) {
+      syncCurrent();
+    }
     onSessionRead?.(sessionId);
-    router.push(`/chat/${sessionId}`);
+    return true;
   }, [router, syncCurrent, onSessionRead]);
 
   useEffect(() => {
