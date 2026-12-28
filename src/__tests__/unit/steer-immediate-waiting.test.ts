@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { StreamRegistry } from '../../lib/stream-registry';
-import { consumeToolResultCount, recordAssistantToolUseCounts } from '../../lib/agent-client/stream-handlers';
+import { assistantHandler, consumeToolResultCount, recordAssistantToolUseCounts, type StreamContext } from '../../lib/agent-client/stream-handlers';
 import type { AgentRuntimeEvent } from '../../types';
 
 function createControlledStream(registry: StreamRegistry, sessionId: string) {
@@ -375,4 +375,67 @@ test('counts duplicate same-turn tool_use blocks so armed steer waits until both
   assert.equal(consumeToolResultCount(counts, 'abc'), 0);
   // Extra/duplicate result does not underflow
   assert.equal(consumeToolResultCount(counts, 'abc'), 0);
+});
+
+test('clears dropped unpromoted tool_use_pending previews when assistant message completes', async () => {
+  const registry = new StreamRegistry();
+  const sessionId = 'steer-dropped-pending-preview';
+  try {
+    const stream = createControlledStream(registry, sessionId);
+    const queued: AgentRuntimeEvent[] = [];
+    const ctx = { enqueue: (e: AgentRuntimeEvent) => queued.push(e) } as unknown as StreamContext;
+    const flush = async () => {
+      while (queued.length > 0) await stream.emit(queued.shift()!);
+    };
+
+    // Turn 1: Read(abc) completes
+    await stream.emit({
+      type: 'tool_use',
+      data: JSON.stringify({ id: 'abc', name: 'Read', input: { path: 'first.ts' } }),
+    });
+    await stream.emit({
+      type: 'tool_result',
+      data: JSON.stringify({ tool_use_id: 'abc', content: 'first', is_error: false }),
+    });
+
+    // Turn 2: parallel empty-arg preview for reused 'abc' (dropped by SDK), valid preview for 'xyz',
+    // and brand-new dropped preview 'zzz'
+    await stream.emit({
+      type: 'tool_use_pending',
+      data: JSON.stringify({ tool_name: 'Read', tool_use_id: 'abc' }),
+    });
+    await stream.emit({
+      type: 'tool_use_pending',
+      data: JSON.stringify({ tool_name: 'Read', tool_use_id: 'xyz' }),
+    });
+    await stream.emit({
+      type: 'tool_use_pending',
+      data: JSON.stringify({ tool_name: 'Read', tool_use_id: 'zzz' }),
+    });
+
+    // Complete assistant message contains ONLY Read(xyz)
+    assistantHandler({
+      type: 'assistant',
+      message: {
+        content: [{ type: 'tool_use', id: 'xyz', name: 'Read', input: { path: 'second.ts' } }],
+      },
+    } as unknown as Parameters<typeof assistantHandler>[0], ctx);
+    await flush();
+
+    // xyz is still executing -> must NOT abort
+    assert.equal(registry.requestSteer(sessionId), true);
+    assert.equal(stream.getSignal().aborted, false);
+    registry.cancelSteer(sessionId);
+
+    // xyz completes -> dropped previews 'abc' and 'zzz' are gone, so steer aborts immediately
+    await stream.emit({
+      type: 'tool_result',
+      data: JSON.stringify({ tool_use_id: 'xyz', content: 'second', is_error: false }),
+    });
+    assert.equal(registry.requestSteer(sessionId), true);
+    assert.equal(stream.getSignal().aborted, true);
+    assert.equal(registry.getSnapshot(sessionId)?.isSteered, true);
+  } finally {
+    registry.dispose();
+  }
 });

@@ -71,6 +71,10 @@ export function assistantHandler(
       });
     }
   }
+  ctx.enqueue({
+    type: 'status',
+    data: JSON.stringify({ _internal: true, type: 'assistant_complete' }),
+  });
 
   if (msg.usage) {
     ctx.enqueue({

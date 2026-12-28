@@ -293,7 +293,17 @@ export function applyRuntimeEvent(state: ServerStreamState, event: AgentRuntimeE
           error_type?: string;
           delay_ms?: number;
         };
-        if (statusData._internal) break;
+        if (statusData._internal) {
+          if (statusData.type === 'assistant_complete') {
+            state.pendingToolUsePreviews?.clear();
+            if (state.streamingBlocksArray.some((b) => b.type === 'tool_use' && b.isPending && !b.parentToolUseId)) {
+              state.streamingBlocksArray = state.streamingBlocksArray.filter(
+                (b) => !(b.type === 'tool_use' && b.isPending && !b.parentToolUseId),
+              );
+            }
+          }
+          break;
+        }
         if (statusData.session_id) {
           const tag = statusData.requested_model || statusData.model || 'agent';
           state.snapshot = { ...state.snapshot, statusText: `Connected (${tag})` };
