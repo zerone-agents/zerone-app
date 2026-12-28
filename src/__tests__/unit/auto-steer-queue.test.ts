@@ -42,7 +42,10 @@ test('shouldSteerOnSubmit covers streaming, setting, and modifier combinations',
 
 function installWindow(t: test.TestContext): EventTarget {
   const prev = Object.getOwnPropertyDescriptor(globalThis, 'window');
-  const win = new EventTarget();
+  const win = Object.assign(new EventTarget(), {
+    setTimeout: globalThis.setTimeout.bind(globalThis),
+    clearTimeout: globalThis.clearTimeout.bind(globalThis),
+  });
   Object.defineProperty(globalThis, 'window', { value: win, configurable: true });
   t.after(() => {
     if (prev) Object.defineProperty(globalThis, 'window', prev);
@@ -341,10 +344,12 @@ test('Settings API, GeneralSection, and i18n wire auto_steer_queue consistently'
   const zh = fs.readFileSync(path.join(rootDir, 'src/i18n/zh.ts'), 'utf8');
 
   assert.match(route, /'auto_steer_queue'/);
-  assert.match(settings, /auto_steer_queue !== "false"/);
+  assert.match(settings, /useAutoSteerQueuePreferenceState/);
   assert.match(settings, /auto_steer_queue: checked \? "" : "false"/);
   assert.match(settings, /settings\.autoSteerQueue/);
   assert.match(settings, /settings\.autoSteerQueueDesc/);
+  assert.match(settings, /checked=\{autoSteerQueueState\.loaded && autoSteerQueueState\.enabled\}/);
+  assert.match(settings, /disabled=\{!autoSteerQueueState\.loaded\}/);
   assert.match(en, /'settings\.autoSteerQueue':/);
   assert.match(en, /'settings\.autoSteerQueueDesc':/);
   assert.match(zh, /'settings\.autoSteerQueue':/);
@@ -533,6 +538,157 @@ test('stale in-flight GET returning true cannot overwrite a newer saved false', 
   } finally {
     await act(async () => root?.unmount());
     clearQueue(sessionId);
+    resetAutoSteerQueuePreferenceForTest(true);
+  }
+});
+
+test('GeneralSection stays synced with shared snapshot across remount during in-flight PUT', async (t) => {
+  installWindow(t);
+  const { GeneralSection } = await import('../../components/settings/GeneralSection');
+  const sessionId = 'auto-steer-remount-put-race';
+  resetAutoSteerQueuePreferenceForTest({ enabled: true, loaded: true });
+
+  const pendingPut = Promise.withResolvers<Response>();
+  const remountGet = Promise.withResolvers<Response>();
+  const steerRequests: string[] = [];
+
+  t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+    if (url === '/api/settings/app' && init?.method === 'PUT') {
+      return pendingPut.promise;
+    }
+    if (url === '/api/settings/app') {
+      return remountGet.promise;
+    }
+    if (url === '/api/chat/steer') {
+      steerRequests.push(url);
+      return Response.json({});
+    }
+    return Response.json({});
+  });
+
+  let input!: ReturnType<typeof useMessageInput>;
+  function InputHarness() {
+    const q = useMessageQueue(sessionId);
+    const m = useMessageInput({
+      sessionId,
+      isStreaming: true,
+      queuedMessages: q.queue,
+      onCancelQueued: q.cancelMessage,
+      onSteerQueued: q.steerQueuedMessage,
+      onSend: async () => {},
+    });
+    useEffect(() => {
+      input = m;
+    }, [m]);
+    return null;
+  }
+
+  const findAutoSteerSwitch = (renderer: ReactTestRenderer) =>
+    renderer.root.findAllByType('button').find((b) => b.props.role === 'switch' && b.props['aria-label'] === 'settings.autoSteerQueue');
+
+  let settingsRoot!: ReactTestRenderer;
+  let inputRoot!: ReactTestRenderer;
+  try {
+    await act(async () => {
+      settingsRoot = create(createElement(GeneralSection));
+      inputRoot = create(createElement(InputHarness));
+    });
+
+    const initialSwitch = findAutoSteerSwitch(settingsRoot);
+    assert.ok(initialSwitch);
+    assert.equal(initialSwitch.props['aria-checked'], true);
+    assert.equal(initialSwitch.props.disabled, false);
+
+    // Click to toggle OFF; PUT stays in flight
+    let togglePromise!: Promise<void>;
+    await act(async () => {
+      togglePromise = initialSwitch.props.onClick({
+        preventDefault() {},
+        stopPropagation() {},
+        isPropagationStopped: () => false,
+      });
+    });
+
+    // Navigate away and back (unmount + remount GeneralSection) while PUT is still pending
+    await act(async () => { settingsRoot.unmount(); });
+    await act(async () => { settingsRoot = create(createElement(GeneralSection)); });
+
+    // Old PUT finishes and advances generation
+    await act(async () => {
+      pendingPut.resolve(Response.json({ success: true }));
+      await togglePromise;
+    });
+
+    // Remount's GET resolves later (even if it returns false or stale true)
+    await act(async () => {
+      remountGet.resolve(Response.json({ settings: { [AUTO_STEER_QUEUE_SETTING_KEY]: 'true' } }));
+    });
+
+    const remountedSwitch = findAutoSteerSwitch(settingsRoot);
+    assert.ok(remountedSwitch);
+    assert.equal(remountedSwitch.props['aria-checked'], false);
+    assert.deepEqual(getAutoSteerQueuePreferenceState(), { enabled: false, loaded: true });
+
+    // Enter must only queue without steering
+    const fakeEvent = { preventDefault() {} } as FormEvent<HTMLFormElement>;
+    await act(async () => {
+      await input.handleSubmit({ text: 'after-remount-put', files: [] }, fakeEvent);
+    });
+    assert.equal(steerRequests.length, 0);
+    assert.equal(getQueue(sessionId)[0].steerOrder, undefined);
+  } finally {
+    await act(async () => {
+      settingsRoot?.unmount();
+      inputRoot?.unmount();
+    });
+    clearQueue(sessionId);
+    resetAutoSteerQueuePreferenceForTest(true);
+  }
+});
+
+test('GeneralSection handles GET 503 without falsely showing auto-steer as enabled', async (t) => {
+  installWindow(t);
+  const { GeneralSection } = await import('../../components/settings/GeneralSection');
+
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url === '/api/settings/app') {
+      return new Response('Service Unavailable', { status: 503 });
+    }
+    return Response.json({});
+  });
+
+  const findAutoSteerSwitch = (renderer: ReactTestRenderer) =>
+    renderer.root.findAllByType('button').find((b) => b.props.role === 'switch' && b.props['aria-label'] === 'settings.autoSteerQueue');
+
+  let root!: ReactTestRenderer;
+  try {
+    // Case A: Already confirmed false -> remains false after 503
+    resetAutoSteerQueuePreferenceForTest({ enabled: false, loaded: true });
+    await act(async () => {
+      root = create(createElement(GeneralSection));
+    });
+    await act(async () => {
+      await refreshAutoSteerQueuePreference();
+    });
+    let toggle = findAutoSteerSwitch(root);
+    assert.ok(toggle);
+    assert.equal(toggle.props['aria-checked'], false);
+    assert.equal(toggle.props.disabled, false);
+    assert.deepEqual(getAutoSteerQueuePreferenceState(), { enabled: false, loaded: true });
+
+    // Case B: Initially unconfirmed -> remains loaded=false, unchecked and disabled on 503
+    await act(async () => { root.unmount(); });
+    resetAutoSteerQueuePreferenceForTest({ enabled: true, loaded: false });
+    await act(async () => {
+      root = create(createElement(GeneralSection));
+    });
+    toggle = findAutoSteerSwitch(root);
+    assert.ok(toggle);
+    assert.equal(toggle.props['aria-checked'], false);
+    assert.equal(toggle.props.disabled, true);
+    assert.deepEqual(getAutoSteerQueuePreferenceState(), { enabled: true, loaded: false });
+  } finally {
+    await act(async () => root?.unmount());
     resetAutoSteerQueuePreferenceForTest(true);
   }
 });

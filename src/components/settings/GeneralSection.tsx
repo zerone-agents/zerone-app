@@ -27,8 +27,8 @@ import { AppActivityKeepaliveToggle } from "./AppActivityKeepaliveToggle";
 import { TODO_DISPLAY_PREFERENCE_CHANGED_EVENT } from "@/hooks/useTodoCapsulePreference";
 import {
   AUTO_STEER_QUEUE_PREFERENCE_CHANGED_EVENT,
-  getAutoSteerQueuePreferenceGeneration,
   setAutoSteerQueuePreferenceSnapshot,
+  useAutoSteerQueuePreferenceState,
 } from "@/hooks/useAutoSteerQueuePreference";
 
 export function GeneralSection() {
@@ -39,7 +39,7 @@ export function GeneralSection() {
   const [collapseSessionList, setCollapseSessionList] = useState(false);
   const [workProcessBlocks, setWorkProcessBlocks] = useState(true);
   const [showTodoCapsule, setShowTodoCapsule] = useState(true);
-  const [autoSteerQueue, setAutoSteerQueue] = useState(true);
+  const autoSteerQueueState = useAutoSteerQueuePreferenceState();
   const [showMemoryFootprintsBadge, setShowMemoryFootprintsBadge] = useState(false);
   const [hardwareAcceleration, setHardwareAcceleration] = useState(false);
   const [hardwareAccelerationRestartRequired, setHardwareAccelerationRestartRequired] = useState(false);
@@ -66,7 +66,6 @@ export function GeneralSection() {
   }, []);
 
   const fetchAppSettings = useCallback(async () => {
-    const requestGeneration = getAutoSteerQueuePreferenceGeneration();
     try {
       const res = await fetch("/api/settings/app");
       if (res.ok) {
@@ -76,9 +75,6 @@ export function GeneralSection() {
         setCollapseSessionList(appSettings.collapse_session_list === "true");
         setWorkProcessBlocks(appSettings.work_process_blocks !== "false");
         setShowTodoCapsule(appSettings.show_todo_capsule !== "false");
-        if (requestGeneration === getAutoSteerQueuePreferenceGeneration()) {
-          setAutoSteerQueue(appSettings.auto_steer_queue !== "false");
-        }
         setShowMemoryFootprintsBadge(appSettings.show_memory_footprints_badge === "true");
       }
     } catch {
@@ -170,6 +166,7 @@ export function GeneralSection() {
   };
 
   const handleAutoSteerQueueToggle = async (checked: boolean) => {
+    if (!autoSteerQueueState.loaded) return;
     try {
       const res = await fetch("/api/settings/app", {
         method: "PUT",
@@ -177,7 +174,6 @@ export function GeneralSection() {
         body: JSON.stringify({ settings: { auto_steer_queue: checked ? "" : "false" } }),
       });
       if (res.ok) {
-        setAutoSteerQueue(checked);
         setAutoSteerQueuePreferenceSnapshot(checked);
         window.dispatchEvent(new Event(AUTO_STEER_QUEUE_PREFERENCE_CHANGED_EVENT));
       }
@@ -302,7 +298,9 @@ export function GeneralSection() {
           separator
         >
           <Switch
-            checked={autoSteerQueue}
+            aria-label={t('settings.autoSteerQueue')}
+            checked={autoSteerQueueState.loaded && autoSteerQueueState.enabled}
+            disabled={!autoSteerQueueState.loaded}
             onCheckedChange={handleAutoSteerQueueToggle}
           />
         </FieldRow>
