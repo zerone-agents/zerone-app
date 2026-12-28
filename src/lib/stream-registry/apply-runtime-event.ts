@@ -125,6 +125,11 @@ export function applyRuntimeEvent(state: ServerStreamState, event: AgentRuntimeE
           state.toolOutputAccumulated = '';
           state.accumulatedText = '';
           state.accumulatedReasoning = '';
+          state.pendingToolUsePreviews?.delete(tool.id);
+          state.pendingToolUseCounts?.set(
+            tool.id,
+            (state.pendingToolUseCounts.get(tool.id) ?? 0) + 1,
+          );
           if (!state.toolUsesArray.some((t) => t.id === tool.id)) {
             state.toolUsesArray = [...state.toolUsesArray, tool];
           }
@@ -153,6 +158,7 @@ export function applyRuntimeEvent(state: ServerStreamState, event: AgentRuntimeE
             task_description: taskDescription,
           });
         } else {
+          state.pendingToolUsePreviews?.add(pendingData.tool_use_id);
           insertPendingToolUseBlock(state, {
             tool_name: pendingData.tool_name,
             tool_use_id: pendingData.tool_use_id,
@@ -192,6 +198,11 @@ export function applyRuntimeEvent(state: ServerStreamState, event: AgentRuntimeE
           insertChildToolResultBlock(state, ptuid, result, taskIndex);
         } else {
           state.toolOutputAccumulated = '';
+          if (state.pendingToolUseCounts) {
+            const count = state.pendingToolUseCounts.get(result.tool_use_id) ?? 0;
+            if (count <= 1) state.pendingToolUseCounts.delete(result.tool_use_id);
+            else state.pendingToolUseCounts.set(result.tool_use_id, count - 1);
+          }
           const existingIdx = state.toolResultsArray.findIndex(
             (r) => r.tool_use_id === result.tool_use_id,
           );
@@ -282,7 +293,17 @@ export function applyRuntimeEvent(state: ServerStreamState, event: AgentRuntimeE
           error_type?: string;
           delay_ms?: number;
         };
-        if (statusData._internal) break;
+        if (statusData._internal) {
+          if (statusData.type === 'assistant_complete') {
+            state.pendingToolUsePreviews?.clear();
+            if (state.streamingBlocksArray.some((b) => b.type === 'tool_use' && b.isPending && !b.parentToolUseId)) {
+              state.streamingBlocksArray = state.streamingBlocksArray.filter(
+                (b) => !(b.type === 'tool_use' && b.isPending && !b.parentToolUseId),
+              );
+            }
+          }
+          break;
+        }
         if (statusData.session_id) {
           const tag = statusData.requested_model || statusData.model || 'agent';
           state.snapshot = { ...state.snapshot, statusText: `Connected (${tag})` };

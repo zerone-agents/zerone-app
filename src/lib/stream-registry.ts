@@ -106,6 +106,8 @@ export class StreamRegistry {
       streamingBlocksArray: [],
       toolUsesArray: [],
       toolResultsArray: [],
+      pendingToolUseCounts: new Map(),
+      pendingToolUsePreviews: new Set(),
       toolOutputAccumulated: '',
       toolTimeoutInfo: null,
       isIdleTimeout: false,
@@ -290,20 +292,39 @@ export class StreamRegistry {
     this.pendingInterruptions.set(sessionId, reason);
   }
 
-  /** Request interruption at the next SDK-safe output boundary. */
+  /**
+   * True when the runtime is waiting for a model response — either before the
+   * first token or after all tool calls have completed — with no active
+   * streaming block, pending tool call, or interactive prompt blocking it.
+   */
+  private canSteerImmediately(state: RegisteredStreamState): boolean {
+    if (state.accumulatedText.length > 0 || state.accumulatedReasoning.length > 0) {
+      return false;
+    }
+    if (state.streamingBlocksArray.some((block) => block.isStreaming || block.isPending)) {
+      return false;
+    }
+    if (state.pendingToolUsePreviews && state.pendingToolUsePreviews.size > 0) {
+      return false;
+    }
+    if (state.pendingToolUseCounts && state.pendingToolUseCounts.size > 0) {
+      return false;
+    }
+    if (state.toolUsesArray.some((tool) => !state.toolResultsArray.some((result) => result.tool_use_id === tool.id))) {
+      return false;
+    }
+    if (state.snapshot.pendingPermission || state.snapshot.pendingQuestions.length > 0) {
+      return false;
+    }
+    return true;
+  }
+
+  /** Request interruption immediately when waiting for a model response, or at the next SDK-safe boundary. */
   requestSteer(sessionId: string): boolean {
     const state = this.states.get(sessionId);
     if (!state || state.snapshot.phase !== 'active') return false;
 
-    // Before the Agent has emitted any assistant output, it is still waiting
-    // for the first model response. No partial assistant turn needs to be
-    // preserved, so this waiting state is itself a safe steering boundary.
-    if (
-      state.streamingBlocksArray.length === 0
-      && state.toolUsesArray.length === 0
-      && state.accumulatedText.length === 0
-      && state.accumulatedReasoning.length === 0
-    ) {
+    if (this.canSteerImmediately(state)) {
       state.snapshot = { ...state.snapshot, isSteered: true };
       state.abortController.abort(new Error('Steered by queued user message'));
       return true;

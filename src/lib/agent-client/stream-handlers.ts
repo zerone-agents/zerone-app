@@ -31,6 +31,30 @@ export interface StreamContext {
   requestedModel?: string;
 }
 
+/** Count tool_use blocks in an assistant message (preserving duplicate IDs). */
+export function recordAssistantToolUseCounts(
+  content: ReadonlyArray<{ type: string; id?: string }>,
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const block of content) {
+    if (block.type === 'tool_use' && block.id) {
+      counts.set(block.id, (counts.get(block.id) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
+/** Decrement one pending tool_use call count, deleting the entry when it reaches zero. */
+export function consumeToolResultCount(
+  counts: Map<string, number>,
+  toolUseId: string,
+): number {
+  const remaining = counts.get(toolUseId) ?? 0;
+  if (remaining <= 1) counts.delete(toolUseId);
+  else counts.set(toolUseId, remaining - 1);
+  return counts.size;
+}
+
 export function assistantHandler(
   msg: SDKAssistantMessage,
   ctx: StreamContext,
@@ -47,6 +71,10 @@ export function assistantHandler(
       });
     }
   }
+  ctx.enqueue({
+    type: 'status',
+    data: JSON.stringify({ _internal: true, type: 'assistant_complete' }),
+  });
 
   if (msg.usage) {
     ctx.enqueue({
