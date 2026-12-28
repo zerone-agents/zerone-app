@@ -15,10 +15,12 @@ import {
   AUTO_STEER_QUEUE_PREFERENCE_CHANGED_EVENT,
   AUTO_STEER_QUEUE_SETTING_KEY,
   getAutoSteerQueuePreference,
+  getAutoSteerQueuePreferenceState,
   refreshAutoSteerQueuePreference,
   resetAutoSteerQueuePreferenceForTest,
   setAutoSteerQueuePreferenceSnapshot,
   useAutoSteerQueuePreference,
+  useAutoSteerQueuePreferenceState,
 } from '../../hooks/useAutoSteerQueuePreference';
 import { useMessageInput } from '../../hooks/useMessageInput';
 import { useMessageQueue } from '../../hooks/useMessageQueue';
@@ -347,4 +349,190 @@ test('Settings API, GeneralSection, and i18n wire auto_steer_queue consistently'
   assert.match(en, /'settings\.autoSteerQueueDesc':/);
   assert.match(zh, /'settings\.autoSteerQueue':/);
   assert.match(zh, /'settings\.autoSteerQueueDesc':/);
+});
+
+test('delayed initial GET keeps loaded=false and prevents Enter from steering past queued items', async (t) => {
+  installWindow(t);
+  const sessionId = 'auto-steer-delayed-initial-get';
+  resetAutoSteerQueuePreferenceForTest({ enabled: true, loaded: false });
+
+  const initialGet = Promise.withResolvers<Response>();
+  const steerRequests: string[] = [];
+
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url === '/api/settings/app') return initialGet.promise;
+    if (url === '/api/chat/steer') {
+      steerRequests.push(url);
+      return Response.json({});
+    }
+    return Response.json({});
+  });
+
+  let input!: ReturnType<typeof useMessageInput>;
+  let prefState = getAutoSteerQueuePreferenceState();
+
+  function Harness() {
+    const q = useMessageQueue(sessionId);
+    const state = useAutoSteerQueuePreferenceState();
+    const m = useMessageInput({
+      sessionId,
+      isStreaming: true,
+      queuedMessages: q.queue,
+      onCancelQueued: q.cancelMessage,
+      onSteerQueued: q.steerQueuedMessage,
+      onSend: async () => {},
+    });
+    useEffect(() => {
+      input = m;
+      prefState = state;
+    }, [m, state]);
+    return null;
+  }
+
+  const fakeEvent = { preventDefault() {} } as FormEvent<HTMLFormElement>;
+  let root!: ReactTestRenderer;
+  try {
+    await act(async () => {
+      root = create(createElement(Harness));
+    });
+    assert.equal(prefState.loaded, false);
+
+    // Earlier Ctrl/Cmd+Enter message is already queued
+    await act(async () => {
+      await input.handleSubmit({ text: 'queued-first', files: [] }, fakeEvent, { queueOnly: true });
+      await input.handleSubmit({ text: 'enter-while-loading', files: [] }, fakeEvent);
+    });
+
+    // While initial GET is pending, Enter must stay queued without steering or reordering
+    assert.deepEqual(getQueue(sessionId).map((m) => m.content), ['queued-first', 'enter-while-loading']);
+    assert.equal(getQueue(sessionId)[1].steerOrder, undefined);
+    assert.equal(steerRequests.length, 0);
+
+    // Initial GET resolves with saved 'false'
+    await act(async () => {
+      initialGet.resolve(Response.json({ settings: { [AUTO_STEER_QUEUE_SETTING_KEY]: 'false' } }));
+    });
+    assert.deepEqual(getAutoSteerQueuePreferenceState(), { enabled: false, loaded: true });
+
+    await act(async () => {
+      await input.handleSubmit({ text: 'enter-after-loaded-false', files: [] }, fakeEvent);
+    });
+    assert.equal(steerRequests.length, 0);
+    assert.deepEqual(getQueue(sessionId).map((m) => m.content), [
+      'queued-first',
+      'enter-while-loading',
+      'enter-after-loaded-false',
+    ]);
+
+    // When loaded with key unset, default remains true and Enter auto-steers
+    const unsetGet = Promise.withResolvers<Response>();
+    t.mock.method(globalThis, 'fetch', async (url: string) => {
+      if (url === '/api/settings/app') return unsetGet.promise;
+      if (url === '/api/chat/steer') {
+        steerRequests.push(url);
+        return Response.json({});
+      }
+      return Response.json({});
+    });
+    resetAutoSteerQueuePreferenceForTest({ enabled: true, loaded: false });
+    await act(async () => {
+      const pending = refreshAutoSteerQueuePreference();
+      unsetGet.resolve(Response.json({ settings: {} }));
+      await pending;
+    });
+    assert.deepEqual(getAutoSteerQueuePreferenceState(), { enabled: true, loaded: true });
+
+    await act(async () => {
+      await input.handleSubmit({ text: 'enter-when-unset-default-true', files: [] }, fakeEvent);
+    });
+    assert.equal(steerRequests.length, 1);
+    const steeredMsg = getQueue(sessionId).find((m) => m.content === 'enter-when-unset-default-true');
+    assert.notEqual(steeredMsg?.steerOrder, undefined);
+  } finally {
+    await act(async () => root?.unmount());
+    clearQueue(sessionId);
+    resetAutoSteerQueuePreferenceForTest(true);
+  }
+});
+
+test('stale in-flight GET returning true cannot overwrite a newer saved false', async (t) => {
+  installWindow(t);
+  const sessionId = 'auto-steer-stale-get-race';
+  resetAutoSteerQueuePreferenceForTest({ enabled: true, loaded: false });
+
+  const staleGet = Promise.withResolvers<Response>();
+  const freshGet = Promise.withResolvers<Response>();
+  let getCount = 0;
+  const steerRequests: string[] = [];
+
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url === '/api/settings/app') {
+      getCount += 1;
+      return getCount === 1 ? staleGet.promise : freshGet.promise;
+    }
+    if (url === '/api/chat/steer') {
+      steerRequests.push(url);
+      return Response.json({});
+    }
+    return Response.json({});
+  });
+
+  let input!: ReturnType<typeof useMessageInput>;
+
+  function Harness() {
+    const q = useMessageQueue(sessionId);
+    const m = useMessageInput({
+      sessionId,
+      isStreaming: true,
+      queuedMessages: q.queue,
+      onCancelQueued: q.cancelMessage,
+      onSteerQueued: q.steerQueuedMessage,
+      onSend: async () => {},
+    });
+    useEffect(() => {
+      input = m;
+    }, [m]);
+    return null;
+  }
+
+  const fakeEvent = { preventDefault() {} } as FormEvent<HTMLFormElement>;
+  let root!: ReactTestRenderer;
+  try {
+    await act(async () => {
+      root = create(createElement(Harness));
+    });
+    assert.equal(getCount, 1);
+
+    // User toggles OFF and saves while the stale GET is still in flight
+    await act(async () => {
+      setAutoSteerQueuePreferenceSnapshot(false);
+      window.dispatchEvent(new Event(AUTO_STEER_QUEUE_PREFERENCE_CHANGED_EVENT));
+    });
+    assert.deepEqual(getAutoSteerQueuePreferenceState(), { enabled: false, loaded: true });
+    // Event-triggered refresh must start a new GET instead of reusing the stale request
+    assert.equal(getCount, 2);
+
+    // Now the stale GET arrives late with true — it must be ignored
+    await act(async () => {
+      staleGet.resolve(Response.json({ settings: { [AUTO_STEER_QUEUE_SETTING_KEY]: 'true' } }));
+    });
+    assert.deepEqual(getAutoSteerQueuePreferenceState(), { enabled: false, loaded: true });
+
+    // Next Enter must stay queued without steering
+    await act(async () => {
+      await input.handleSubmit({ text: 'after-stale-get', files: [] }, fakeEvent);
+    });
+    assert.equal(steerRequests.length, 0);
+    assert.equal(getQueue(sessionId)[0].steerOrder, undefined);
+
+    // Fresh GET resolves with saved 'false' cleanly
+    await act(async () => {
+      freshGet.resolve(Response.json({ settings: { [AUTO_STEER_QUEUE_SETTING_KEY]: 'false' } }));
+    });
+    assert.deepEqual(getAutoSteerQueuePreferenceState(), { enabled: false, loaded: true });
+  } finally {
+    await act(async () => root?.unmount());
+    clearQueue(sessionId);
+    resetAutoSteerQueuePreferenceForTest(true);
+  }
 });

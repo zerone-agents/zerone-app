@@ -27,6 +27,7 @@ import { AppActivityKeepaliveToggle } from "./AppActivityKeepaliveToggle";
 import { TODO_DISPLAY_PREFERENCE_CHANGED_EVENT } from "@/hooks/useTodoCapsulePreference";
 import {
   AUTO_STEER_QUEUE_PREFERENCE_CHANGED_EVENT,
+  getAutoSteerQueuePreferenceGeneration,
   setAutoSteerQueuePreferenceSnapshot,
 } from "@/hooks/useAutoSteerQueuePreference";
 
@@ -65,6 +66,7 @@ export function GeneralSection() {
   }, []);
 
   const fetchAppSettings = useCallback(async () => {
+    const requestGeneration = getAutoSteerQueuePreferenceGeneration();
     try {
       const res = await fetch("/api/settings/app");
       if (res.ok) {
@@ -74,7 +76,9 @@ export function GeneralSection() {
         setCollapseSessionList(appSettings.collapse_session_list === "true");
         setWorkProcessBlocks(appSettings.work_process_blocks !== "false");
         setShowTodoCapsule(appSettings.show_todo_capsule !== "false");
-        setAutoSteerQueue(appSettings.auto_steer_queue !== "false");
+        if (requestGeneration === getAutoSteerQueuePreferenceGeneration()) {
+          setAutoSteerQueue(appSettings.auto_steer_queue !== "false");
+        }
         setShowMemoryFootprintsBadge(appSettings.show_memory_footprints_badge === "true");
       }
     } catch {

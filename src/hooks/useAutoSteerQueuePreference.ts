@@ -5,8 +5,18 @@ import { useSyncExternalStore } from 'react';
 export const AUTO_STEER_QUEUE_PREFERENCE_CHANGED_EVENT = 'auto-steer-queue-preference-changed';
 export const AUTO_STEER_QUEUE_SETTING_KEY = 'auto_steer_queue';
 
-let currentValue = true;
-let initialized = false;
+export interface AutoSteerQueuePreferenceState {
+  enabled: boolean;
+  loaded: boolean;
+}
+
+const DEFAULT_UNLOADED_STATE: AutoSteerQueuePreferenceState = {
+  enabled: true,
+  loaded: false,
+};
+
+let snapshot: AutoSteerQueuePreferenceState = DEFAULT_UNLOADED_STATE;
+let generation = 0;
 let inflight: Promise<void> | null = null;
 const listeners = new Set<() => void>();
 
@@ -14,15 +24,35 @@ function notify(): void {
   listeners.forEach((listener) => listener());
 }
 
-export function getAutoSteerQueuePreference(): boolean {
-  return currentValue;
+function updateSnapshot(next: AutoSteerQueuePreferenceState): void {
+  if (snapshot.enabled === next.enabled && snapshot.loaded === next.loaded) {
+    return;
+  }
+  snapshot = next;
+  notify();
 }
 
-export function setAutoSteerQueuePreferenceSnapshot(enabled: boolean): void {
-  initialized = true;
-  if (currentValue === enabled) return;
-  currentValue = enabled;
-  notify();
+export function getAutoSteerQueuePreferenceState(): AutoSteerQueuePreferenceState {
+  return snapshot;
+}
+
+export function getAutoSteerQueuePreference(): boolean {
+  return snapshot.enabled;
+}
+
+export function getAutoSteerQueuePreferenceGeneration(): number {
+  return generation;
+}
+
+/**
+ * Commit a confirmed preference value (e.g. after saving in Settings) and
+ * advance generation so any in-flight GET started earlier is discarded.
+ */
+export function setAutoSteerQueuePreferenceSnapshot(enabled: boolean): number {
+  generation += 1;
+  inflight = null;
+  updateSnapshot({ enabled, loaded: true });
+  return generation;
 }
 
 export function refreshAutoSteerQueuePreference(): Promise<void> {
@@ -31,21 +61,30 @@ export function refreshAutoSteerQueuePreference(): Promise<void> {
   }
   if (inflight) return inflight;
 
-  inflight = fetch('/api/settings/app')
+  const requestGeneration = generation;
+  const promise = fetch('/api/settings/app')
     .then((response) => (response.ok ? response.json() : null))
     .then((data) => {
+      if (requestGeneration !== generation) return;
       if (!data) return;
       const next = data.settings?.[AUTO_STEER_QUEUE_SETTING_KEY] !== 'false';
-      setAutoSteerQueuePreferenceSnapshot(next);
+      updateSnapshot({ enabled: next, loaded: true });
     })
     .catch(() => {
-      // Auto-steer stays enabled by default when settings cannot be read.
+      // Keep loaded=false when unconfirmed so Enter queues safely without auto-steering.
     })
     .finally(() => {
-      inflight = null;
+      if (inflight === promise) {
+        inflight = null;
+      }
     });
 
-  return inflight;
+  inflight = promise;
+  return promise;
+}
+
+function handlePreferenceEvent(): void {
+  void refreshAutoSteerQueuePreference();
 }
 
 function subscribe(onChange: () => void): () => void {
@@ -57,7 +96,7 @@ function subscribe(onChange: () => void): () => void {
       window.addEventListener(AUTO_STEER_QUEUE_PREFERENCE_CHANGED_EVENT, handlePreferenceEvent);
       window.addEventListener('app-settings-changed', handlePreferenceEvent);
     }
-    if (!initialized) {
+    if (!snapshot.loaded) {
       void refreshAutoSteerQueuePreference();
     }
   }
@@ -71,24 +110,27 @@ function subscribe(onChange: () => void): () => void {
   };
 }
 
-function handlePreferenceEvent(): void {
-  void refreshAutoSteerQueuePreference();
-}
-
 /**
  * Reset module state for isolated unit tests.
  */
-export function resetAutoSteerQueuePreferenceForTest(value = true): void {
-  currentValue = value;
-  initialized = false;
+export function resetAutoSteerQueuePreferenceForTest(
+  state: boolean | AutoSteerQueuePreferenceState = { enabled: true, loaded: false },
+): void {
+  const next = typeof state === 'boolean' ? { enabled: state, loaded: true } : state;
+  generation += 1;
   inflight = null;
+  snapshot = next;
   notify();
 }
 
-export function useAutoSteerQueuePreference(): boolean {
+export function useAutoSteerQueuePreferenceState(): AutoSteerQueuePreferenceState {
   return useSyncExternalStore(
     subscribe,
-    getAutoSteerQueuePreference,
-    () => true,
+    getAutoSteerQueuePreferenceState,
+    () => DEFAULT_UNLOADED_STATE,
   );
+}
+
+export function useAutoSteerQueuePreference(): boolean {
+  return useAutoSteerQueuePreferenceState().enabled;
 }

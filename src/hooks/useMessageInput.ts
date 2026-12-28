@@ -14,7 +14,7 @@ import { skillMenuUrl, verifySkillSelection, useSkillsPopover, type UseSkillsPop
 import { dataUrlToFileAttachment } from '@/lib/file-utils';
 import { formatAttachmentMarker } from '@/lib/message-attachments';
 import { resolveKeyAction, cycleIndex, buildBadgeAppend, shouldSteerOnSubmit } from '@/lib/message-input-logic';
-import { useAutoSteerQueuePreference } from '@/hooks/useAutoSteerQueuePreference';
+import { useAutoSteerQueuePreferenceState } from '@/hooks/useAutoSteerQueuePreference';
 import type { PromptInputSubmitMeta } from '@/components/ai-elements/prompt-input';
 import { enqueueMessage } from '@/lib/message-queue';
 import { triggerCompact } from '@/lib/compact-trigger';
@@ -118,7 +118,7 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
   } = props;
 
   const { t } = useTranslation();
-  const autoSteerQueue = useAutoSteerQueuePreference();
+  const autoSteerQueue = useAutoSteerQueuePreferenceState();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [inputValue, setInputValue] = useState(prefill || initialDraft || '');
@@ -361,7 +361,7 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
       if (
         shouldSteerOnSubmit({
           isStreaming: true,
-          autoSteerQueue,
+          autoSteerQueue: autoSteerQueue.loaded && autoSteerQueue.enabled,
           queueOnlyModifier: Boolean(submitMeta?.queueOnly),
         })
       ) {
