@@ -27,6 +27,8 @@ import { createAgentToolServices, createAskUserHandler } from './agent-client/to
 import { installDevLlmRequestTrace, traceLlmRequestSession } from './agent-client/llm-request-trace';
 import {
   assistantHandler,
+  consumeToolResultCount,
+  recordAssistantToolUseCounts,
   toolResultHandler,
   partialMessageHandler,
   subagentHandler,
@@ -328,7 +330,7 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
         });
         const conversation = traceLlmRequestSession(sessionId, activeAgent.query(finalPrompt));
 
-        let pendingToolUseIds = new Set<string>();
+        let pendingToolUseCounts = new Map<string, number>();
 
         interruptCheckInterval = sessionId ? setInterval(() => {
           if (!wasSessionInterrupted(sessionId)) return;
@@ -378,12 +380,8 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
                 } catch {}
               }
               assistantHandler(assistantMsg, streamCtx);
-              pendingToolUseIds = new Set(
-                assistantMsg.message.content
-                  .filter((block) => block.type === 'tool_use')
-                  .map((block) => block.id),
-              );
-              if (pendingToolUseIds.size === 0 && onSafeBoundary?.('assistant_complete')) {
+              pendingToolUseCounts = recordAssistantToolUseCounts(assistantMsg.message.content);
+              if (pendingToolUseCounts.size === 0 && onSafeBoundary?.('assistant_complete')) {
                 abortController?.abort(new Error('Steered by queued user message'));
                 break streamLoop;
               }
@@ -395,10 +393,8 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
                 message as import('@zerone-agent/agent-sdk').SDKToolResultMessage,
                 streamCtx,
               );
-              pendingToolUseIds.delete(
-                (message as import('@zerone-agent/agent-sdk').SDKToolResultMessage).result.tool_use_id,
-              );
-              if (pendingToolUseIds.size === 0 && onSafeBoundary?.('tool_results_complete')) {
+              const toolUseId = (message as import('@zerone-agent/agent-sdk').SDKToolResultMessage).result.tool_use_id;
+              if (consumeToolResultCount(pendingToolUseCounts, toolUseId) === 0 && onSafeBoundary?.('tool_results_complete')) {
                 abortController?.abort(new Error('Steered by queued user message'));
                 break streamLoop;
               }

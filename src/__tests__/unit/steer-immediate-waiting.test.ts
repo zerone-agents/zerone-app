@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { StreamRegistry } from '../../lib/stream-registry';
+import { consumeToolResultCount, recordAssistantToolUseCounts } from '../../lib/agent-client/stream-handlers';
 import type { AgentRuntimeEvent } from '../../types';
 
 function createControlledStream(registry: StreamRegistry, sessionId: string) {
@@ -307,4 +308,71 @@ test('tracks parallel calls sharing the same tool_use id until every result arri
   } finally {
     registry.dispose();
   }
+});
+
+test('does not abort during reused tool_use_pending before tool_use arrives, and transfers without double counting', async () => {
+  const registry = new StreamRegistry();
+  const sessionId = 'steer-reused-tool-pending';
+  try {
+    const stream = createControlledStream(registry, sessionId);
+
+    // Turn 1: Read(abc) goes through pending -> tool_use -> tool_result
+    await stream.emit({
+      type: 'tool_use_pending',
+      data: JSON.stringify({ tool_name: 'Read', tool_use_id: 'abc' }),
+    });
+    await stream.emit({
+      type: 'tool_use',
+      data: JSON.stringify({ id: 'abc', name: 'Read', input: { path: 'first.ts' } }),
+    });
+    await stream.emit({
+      type: 'tool_result',
+      data: JSON.stringify({ tool_use_id: 'abc', content: 'first', is_error: false }),
+    });
+
+    // Turn 2: same ID 'abc' emits ONLY tool_use_pending so far
+    await stream.emit({
+      type: 'tool_use_pending',
+      data: JSON.stringify({ tool_name: 'Read', tool_use_id: 'abc' }),
+    });
+    assert.equal(registry.requestSteer(sessionId), true);
+    assert.equal(stream.getSignal().aborted, false);
+    assert.equal(registry.getSnapshot(sessionId)?.isSteered, undefined);
+    registry.cancelSteer(sessionId);
+
+    // Turn 2: promoted to tool_use -> still in flight (must NOT double count)
+    await stream.emit({
+      type: 'tool_use',
+      data: JSON.stringify({ id: 'abc', name: 'Read', input: { path: 'second.ts' } }),
+    });
+    assert.equal(registry.requestSteer(sessionId), true);
+    assert.equal(stream.getSignal().aborted, false);
+    registry.cancelSteer(sessionId);
+
+    // Turn 2: single tool_result finishes it cleanly -> steer aborts immediately
+    await stream.emit({
+      type: 'tool_result',
+      data: JSON.stringify({ tool_use_id: 'abc', content: 'second', is_error: false }),
+    });
+    assert.equal(registry.requestSteer(sessionId), true);
+    assert.equal(stream.getSignal().aborted, true);
+    assert.equal(registry.getSnapshot(sessionId)?.isSteered, true);
+  } finally {
+    registry.dispose();
+  }
+});
+
+test('counts duplicate same-turn tool_use blocks so armed steer waits until both tool_results arrive', () => {
+  const counts = recordAssistantToolUseCounts([
+    { type: 'tool_use', id: 'abc' },
+    { type: 'tool_use', id: 'abc' },
+  ]);
+  assert.equal(counts.get('abc'), 2);
+
+  // First tool_result arrives while steer is armed: 1 call is still in flight
+  assert.equal(consumeToolResultCount(counts, 'abc'), 1);
+  // Second tool_result arrives: now safe boundary is reached
+  assert.equal(consumeToolResultCount(counts, 'abc'), 0);
+  // Extra/duplicate result does not underflow
+  assert.equal(consumeToolResultCount(counts, 'abc'), 0);
 });

@@ -125,6 +125,7 @@ export function applyRuntimeEvent(state: ServerStreamState, event: AgentRuntimeE
           state.toolOutputAccumulated = '';
           state.accumulatedText = '';
           state.accumulatedReasoning = '';
+          state.pendingToolUsePreviews?.delete(tool.id);
           state.pendingToolUseCounts?.set(
             tool.id,
             (state.pendingToolUseCounts.get(tool.id) ?? 0) + 1,
@@ -157,6 +158,7 @@ export function applyRuntimeEvent(state: ServerStreamState, event: AgentRuntimeE
             task_description: taskDescription,
           });
         } else {
+          state.pendingToolUsePreviews?.add(pendingData.tool_use_id);
           insertPendingToolUseBlock(state, {
             tool_name: pendingData.tool_name,
             tool_use_id: pendingData.tool_use_id,
