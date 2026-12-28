@@ -4,6 +4,7 @@ import {
   enqueueNotification,
   dequeueCurrent,
   removeNotification,
+  removeNotificationsForSession,
   clearQueue,
   getCurrent,
   getQueueSize,
@@ -114,6 +115,98 @@ describe('notification-queue', () => {
     enqueueNotification(item);
     enqueueNotification(item);
     assert.equal(getCurrent()?.id, 'perm-1');
+    assert.equal(getQueueSize(), 0);
+  });
+
+  it('should remove current and all queued notifications for a session while preserving others', () => {
+    const s1a: NotificationItem = {
+      id: 'perm-1', type: 'permission', sessionId: 's1',
+      sessionTitle: 'S1', projectName: 'P1', summary: 'Bash', timestamp: 1,
+    };
+    const s1b: NotificationItem = {
+      id: 'q-1', type: 'question', sessionId: 's1',
+      sessionTitle: 'S1', projectName: 'P1', summary: 'Question', timestamp: 2,
+    };
+    const s2a: NotificationItem = {
+      id: 'completed-s2', type: 'completed', sessionId: 's2',
+      sessionTitle: 'S2', projectName: 'P2', summary: 'Done', timestamp: 3,
+    };
+    const s1c: NotificationItem = {
+      id: 'completed-s1', type: 'completed', sessionId: 's1',
+      sessionTitle: 'S1', projectName: 'P1', summary: 'Done', timestamp: 4,
+    };
+    const s3a: NotificationItem = {
+      id: 'perm-3', type: 'permission', sessionId: 's3',
+      sessionTitle: 'S3', projectName: 'P3', summary: 'Write', timestamp: 5,
+    };
+
+    enqueueNotification(s1a);
+    enqueueNotification(s1b);
+    enqueueNotification(s2a);
+    enqueueNotification(s1c);
+    enqueueNotification(s3a);
+
+    assert.equal(removeNotificationsForSession('s1'), true);
+    assert.deepEqual(getCurrent(), s2a);
+    assert.equal(getQueueSize(), 1);
+    assert.deepEqual(dequeueCurrent(), s3a);
+    assert.equal(getQueueSize(), 0);
+  });
+
+  it('should remove only queued notifications for a session without disturbing a different current notification', () => {
+    const s2a: NotificationItem = {
+      id: 'perm-2', type: 'permission', sessionId: 's2',
+      sessionTitle: 'S2', projectName: 'P2', summary: 'Bash', timestamp: 1,
+    };
+    const s1a: NotificationItem = {
+      id: 'q-1', type: 'question', sessionId: 's1',
+      sessionTitle: 'S1', projectName: 'P1', summary: 'Q1', timestamp: 2,
+    };
+    const s3a: NotificationItem = {
+      id: 'perm-3', type: 'permission', sessionId: 's3',
+      sessionTitle: 'S3', projectName: 'P3', summary: 'Write', timestamp: 3,
+    };
+    const s1b: NotificationItem = {
+      id: 'completed-s1', type: 'completed', sessionId: 's1',
+      sessionTitle: 'S1', projectName: 'P1', summary: 'Done', timestamp: 4,
+    };
+
+    enqueueNotification(s2a);
+    enqueueNotification(s1a);
+    enqueueNotification(s3a);
+    enqueueNotification(s1b);
+
+    assert.equal(removeNotificationsForSession('s1'), true);
+    assert.deepEqual(getCurrent(), s2a);
+    assert.equal(getQueueSize(), 1);
+    assert.deepEqual(dequeueCurrent(), s3a);
+  });
+
+  it('should clear current to null when all notifications belong to the removed session', () => {
+    enqueueNotification({
+      id: 'perm-1', type: 'permission', sessionId: 's1',
+      sessionTitle: 'S1', projectName: 'P1', summary: 'Bash', timestamp: 1,
+    });
+    enqueueNotification({
+      id: 'completed-s1', type: 'completed', sessionId: 's1',
+      sessionTitle: 'S1', projectName: 'P1', summary: 'Done', timestamp: 2,
+    });
+
+    assert.equal(removeNotificationsForSession('s1'), true);
+    assert.equal(getCurrent(), null);
+    assert.equal(getQueueSize(), 0);
+  });
+
+  it('should return false when sessionId is empty or has no notifications', () => {
+    const item: NotificationItem = {
+      id: 'perm-1', type: 'permission', sessionId: 's1',
+      sessionTitle: 'S1', projectName: 'P1', summary: 'Bash', timestamp: 1,
+    };
+    enqueueNotification(item);
+
+    assert.equal(removeNotificationsForSession(''), false);
+    assert.equal(removeNotificationsForSession('missing'), false);
+    assert.deepEqual(getCurrent(), item);
     assert.equal(getQueueSize(), 0);
   });
 });

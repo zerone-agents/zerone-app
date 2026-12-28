@@ -39,6 +39,18 @@ export function removeNotification(id: string): void {
   queue = queue.filter(q => q.id !== id);
 }
 
+export function removeNotificationsForSession(sessionId: string): boolean {
+  if (!sessionId) return false;
+  const prevQueueLength = queue.length;
+  queue = queue.filter(q => q.sessionId !== sessionId);
+  const removedFromQueue = queue.length !== prevQueueLength;
+  const removedCurrent = current?.sessionId === sessionId;
+  if (removedCurrent) {
+    dequeueCurrent();
+  }
+  return removedCurrent || removedFromQueue;
+}
+
 export function updateCurrent(updater: (item: NotificationItem) => NotificationItem): void {
   if (current) {
     current = updater(current);
