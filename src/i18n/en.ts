@@ -302,6 +302,8 @@ const en = {
   'settings.showMemoryFootprintsBadge': 'Memory footprint notifications',
   'settings.showMemoryFootprintsBadgeDesc': 'Show an unread dot when memory footprints change. Off by default; footprint history is still recorded.',
   'settings.showTodoCapsuleDesc': 'Show session TodoList progress in a capsule between messages and the message input. Turn off to show it in the file sidebar.',
+  'settings.autoSteerQueue': 'Auto-steer queued messages',
+  'settings.autoSteerQueueDesc': 'While streaming, Enter queues and immediately steers the message, and Ctrl/Cmd+Enter only queues it. Turn off so Enter and Ctrl/Cmd+Enter only queue until you click Steer manually.',
   'settings.personalization': 'Personalization',
   'settings.memorySystem': 'Memory system',
   'settings.memorySystemDesc': 'Configure the model and task instructions used by background memory.',

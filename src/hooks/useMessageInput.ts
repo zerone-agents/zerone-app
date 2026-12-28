@@ -13,7 +13,9 @@ import { showToast } from '@/hooks/useToast';
 import { skillMenuUrl, verifySkillSelection, useSkillsPopover, type UseSkillsPopoverReturn } from '@/hooks/useSkillsPopover';
 import { dataUrlToFileAttachment } from '@/lib/file-utils';
 import { formatAttachmentMarker } from '@/lib/message-attachments';
-import { resolveKeyAction, cycleIndex, buildBadgeAppend } from '@/lib/message-input-logic';
+import { resolveKeyAction, cycleIndex, buildBadgeAppend, shouldSteerOnSubmit } from '@/lib/message-input-logic';
+import { useAutoSteerQueuePreference } from '@/hooks/useAutoSteerQueuePreference';
+import type { PromptInputSubmitMeta } from '@/components/ai-elements/prompt-input';
 import { enqueueMessage } from '@/lib/message-queue';
 import { triggerCompact } from '@/lib/compact-trigger';
 import type { RollbackHandler } from '@/lib/undo-trigger';
@@ -64,7 +66,7 @@ export interface UseMessageInputReturn {
   showCompactConfirm: boolean;
   setShowCompactConfirm: (open: boolean) => void;
   executeCompact: () => void;
-  handleSubmit: (msg: { text: string; files: Array<{ type: string; url: string; filename?: string; mediaType?: string; sourcePath?: string }> }, e: FormEvent<HTMLFormElement>) => Promise<void | false>;
+  handleSubmit: (msg: { text: string; files: Array<{ type: string; url: string; filename?: string; mediaType?: string; sourcePath?: string }> }, e: FormEvent<HTMLFormElement>, meta?: PromptInputSubmitMeta) => Promise<void | false>;
   handleKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => void;
   popover: UsePopoverStateReturn;
   skillsPopover: UseSkillsPopoverReturn;
@@ -93,6 +95,7 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
     focusOnSessionReady = false,
     isStreaming,
     sessionId,
+    onSteerQueued,
     modelName,
     modelSelectionId,
     onModelChange,
@@ -115,6 +118,7 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
   } = props;
 
   const { t } = useTranslation();
+  const autoSteerQueue = useAutoSteerQueuePreference();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [inputValue, setInputValue] = useState(prefill || initialDraft || '');
@@ -284,7 +288,7 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
   const draftRef = useRef({ inputValue, cliBadge, sessionId });
   useLayoutEffect(() => { draftRef.current = { inputValue, cliBadge, sessionId }; }, [inputValue, cliBadge, sessionId]);
 
-  const handleSubmit = useCallback(async (msg: { text: string; files: Array<{ type: string; url: string; filename?: string; mediaType?: string; sourcePath?: string }> }, e: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = useCallback(async (msg: { text: string; files: Array<{ type: string; url: string; filename?: string; mediaType?: string; sourcePath?: string }> }, e: FormEvent<HTMLFormElement>, submitMeta?: PromptInputSubmitMeta) => {
     e.preventDefault();
     const content = msg.text.trim();
 
@@ -347,13 +351,22 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
     const blocksJson = JSON.stringify(blocks);
 
     if (isStreaming) {
-      enqueueMessage(sessionId!, {
+      const id = enqueueMessage(sessionId!, {
         content: sendContent,
         files: sendFiles,
         badgeAppend,
         blocksJson,
         ...skill,
       });
+      if (
+        shouldSteerOnSubmit({
+          isStreaming: true,
+          autoSteerQueue,
+          queueOnlyModifier: Boolean(submitMeta?.queueOnly),
+        })
+      ) {
+        onSteerQueued?.(id);
+      }
     } else {
       if (await onSend(sendContent, sendFiles, badgeAppend, blocksJson, skill) === false) return false;
     }
@@ -365,7 +378,7 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
       setInputValue('');
       onDraftClear?.();
     }
-  }, [onSend, inputValue, isStreaming, sessionId, agentId, workingDirectory, t, popover, cliBadge, setCliBadge, onDraftClear]);
+  }, [onSend, inputValue, isStreaming, sessionId, agentId, workingDirectory, t, popover, cliBadge, setCliBadge, onDraftClear, autoSteerQueue, onSteerQueued]);
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLTextAreaElement>) => {

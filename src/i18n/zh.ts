@@ -299,6 +299,8 @@ const zh: Record<TranslationKey, string> = {
   'settings.showMemoryFootprintsBadge': '记忆足迹提醒',
   'settings.showMemoryFootprintsBadgeDesc': '记忆足迹变化时显示未读小圆点。默认关闭，不影响足迹记录。',
   'settings.showTodoCapsuleDesc': '在消息区与输入框之间以胶囊显示会话 TodoList 进度；关闭后改为显示在文件侧边栏。',
+  'settings.autoSteerQueue': '自动插入队列消息',
+  'settings.autoSteerQueueDesc': '流式输出时，按 Enter 入队并立即插入，按 Ctrl/Cmd+Enter 仅入队。关闭后，Enter 和 Ctrl/Cmd+Enter 都仅入队，需手动点击「插入」按钮触发。',
   'settings.personalization': '个性化',
   'settings.memorySystem': '记忆系统',
   'settings.memorySystemDesc': '配置后台记忆任务使用的模型和指令。',

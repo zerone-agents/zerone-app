@@ -374,6 +374,10 @@ export interface PromptInputMessage {
 
 type AttachmentItem = FileUIPart & { id: string; file?: File; sourcePath?: string };
 
+export type PromptInputSubmitMeta = {
+  queueOnly?: boolean;
+};
+
 export type PromptInputProps = Omit<
   HTMLAttributes<HTMLFormElement>,
   "onSubmit" | "onError"
@@ -396,7 +400,8 @@ export type PromptInputProps = Omit<
   }) => void;
   onSubmit: (
     message: PromptInputMessage,
-    event: FormEvent<HTMLFormElement>
+    event: FormEvent<HTMLFormElement>,
+    meta?: PromptInputSubmitMeta
   ) => void | false | Promise<void | false>;
 };
 
@@ -750,6 +755,11 @@ export const PromptInput = ({
             return (formData.get("message") as string) || "";
           })();
 
+      const queueOnly = form.dataset?.submitIntent === "queue";
+      if (form.dataset) {
+        delete form.dataset.submitIntent;
+      }
+
       if (submitting.current) return;
       submitting.current = true;
       try {
@@ -773,7 +783,7 @@ export const PromptInput = ({
 
         // A cancelled submission still owns its draft. On success only
         // consume the submitted snapshot, including attachments by identity.
-        if (await onSubmit({ files: convertedFiles, text }, event) === false) return;
+        if (await onSubmit({ files: convertedFiles, text }, event, queueOnly ? { queueOnly: true } : undefined) === false) return;
         for (const file of files) remove(file.id);
         setReferencedSources(current => current.filter(source => !referencedSources.includes(source)));
         if (usingProvider) {
@@ -882,7 +892,16 @@ export const PromptInputTextarea = ({
           return;
         }
 
-        form?.requestSubmit();
+        if (form) {
+          if (form.dataset) {
+            if (e.ctrlKey || e.metaKey) {
+              form.dataset.submitIntent = "queue";
+            } else {
+              delete form.dataset.submitIntent;
+            }
+          }
+          form.requestSubmit();
+        }
       }
 
 

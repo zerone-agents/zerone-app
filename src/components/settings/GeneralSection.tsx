@@ -25,6 +25,10 @@ import { AppearanceSection } from "./AppearanceSection";
 import { AutoStartToggle } from "./AutoStartToggle";
 import { AppActivityKeepaliveToggle } from "./AppActivityKeepaliveToggle";
 import { TODO_DISPLAY_PREFERENCE_CHANGED_EVENT } from "@/hooks/useTodoCapsulePreference";
+import {
+  AUTO_STEER_QUEUE_PREFERENCE_CHANGED_EVENT,
+  setAutoSteerQueuePreferenceSnapshot,
+} from "@/hooks/useAutoSteerQueuePreference";
 
 export function GeneralSection() {
   const [skipPermissions, setSkipPermissions] = useState(false);
@@ -34,6 +38,7 @@ export function GeneralSection() {
   const [collapseSessionList, setCollapseSessionList] = useState(false);
   const [workProcessBlocks, setWorkProcessBlocks] = useState(true);
   const [showTodoCapsule, setShowTodoCapsule] = useState(true);
+  const [autoSteerQueue, setAutoSteerQueue] = useState(true);
   const [showMemoryFootprintsBadge, setShowMemoryFootprintsBadge] = useState(false);
   const [hardwareAcceleration, setHardwareAcceleration] = useState(false);
   const [hardwareAccelerationRestartRequired, setHardwareAccelerationRestartRequired] = useState(false);
@@ -69,6 +74,7 @@ export function GeneralSection() {
         setCollapseSessionList(appSettings.collapse_session_list === "true");
         setWorkProcessBlocks(appSettings.work_process_blocks !== "false");
         setShowTodoCapsule(appSettings.show_todo_capsule !== "false");
+        setAutoSteerQueue(appSettings.auto_steer_queue !== "false");
         setShowMemoryFootprintsBadge(appSettings.show_memory_footprints_badge === "true");
       }
     } catch {
@@ -153,6 +159,23 @@ export function GeneralSection() {
       if (res.ok) {
         setShowTodoCapsule(checked);
         window.dispatchEvent(new Event(TODO_DISPLAY_PREFERENCE_CHANGED_EVENT));
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleAutoSteerQueueToggle = async (checked: boolean) => {
+    try {
+      const res = await fetch("/api/settings/app", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ settings: { auto_steer_queue: checked ? "" : "false" } }),
+      });
+      if (res.ok) {
+        setAutoSteerQueue(checked);
+        setAutoSteerQueuePreferenceSnapshot(checked);
+        window.dispatchEvent(new Event(AUTO_STEER_QUEUE_PREFERENCE_CHANGED_EVENT));
       }
     } catch {
       // ignore
@@ -267,6 +290,16 @@ export function GeneralSection() {
           <Switch
             checked={showTodoCapsule}
             onCheckedChange={handleTodoCapsuleToggle}
+          />
+        </FieldRow>
+        <FieldRow
+          label={t('settings.autoSteerQueue')}
+          description={t('settings.autoSteerQueueDesc')}
+          separator
+        >
+          <Switch
+            checked={autoSteerQueue}
+            onCheckedChange={handleAutoSteerQueueToggle}
           />
         </FieldRow>
         <FieldRow

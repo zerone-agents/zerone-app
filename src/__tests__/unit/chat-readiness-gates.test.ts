@@ -99,6 +99,7 @@ test('disabled input rejects compact and undo even through an earlier command ca
       '@/hooks/useTranslation': { useTranslation: () => ({ t: (key: string) => key }) },
       '@/hooks/useRemoteAgents': { useRemoteAgents: () => ({ agents: [], resolveName: () => '' }) },
       '@/hooks/useProviderModels': { useProviderModels: () => ({ providerGroups: [], modelOptions: [], currentProviderIdValue: '' }) },
+      '@/hooks/useAutoSteerQueuePreference': { useAutoSteerQueuePreference: () => true },
       '@/lib/stream-session-manager': { isStreamActive: () => false },
       '@/lib/compact-trigger': { triggerCompact: () => { commands.push('compact'); } },
     });
@@ -213,6 +214,7 @@ test('skill revalidation retains a rejected draft and only consumes submitted at
       '@/hooks/useTranslation': { useTranslation: () => ({ t: (key: string) => key }) },
       '@/hooks/useRemoteAgents': { useRemoteAgents: () => ({ agents: [], resolveName: () => '' }) },
       '@/hooks/useProviderModels': { useProviderModels: () => ({ providerGroups: [], modelOptions: [], currentProviderIdValue: '' }) },
+      '@/hooks/useAutoSteerQueuePreference': { useAutoSteerQueuePreference: () => true },
       '@/lib/stream-session-manager': { isStreamActive: () => false },
       '@/lib/file-utils': { dataUrlToFileAttachment: async () => ({ id: 'file', name: 'draft.txt', type: 'text/plain', size: 1 }) },
       '@/hooks/useCommandBadge': { useCommandBadge() {
