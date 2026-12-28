@@ -234,3 +234,77 @@ test('immediately steers while waiting during a retry backoff', async () => {
     registry.dispose();
   }
 });
+
+test('does not abort when a second turn reuses the same tool_use id until the second tool_result arrives', async () => {
+  const registry = new StreamRegistry();
+  const sessionId = 'steer-reused-tool-id';
+  try {
+    const stream = createControlledStream(registry, sessionId);
+
+    // Turn 1: Read(abc) completes
+    await stream.emit({
+      type: 'tool_use',
+      data: JSON.stringify({ id: 'abc', name: 'Read', input: { path: 'first.ts' } }),
+    });
+    await stream.emit({
+      type: 'tool_result',
+      data: JSON.stringify({ tool_use_id: 'abc', content: 'first-content', is_error: false }),
+    });
+
+    // Turn 2: Read(abc) starts with the SAME tool_use id, result not yet returned
+    await stream.emit({
+      type: 'tool_use',
+      data: JSON.stringify({ id: 'abc', name: 'Read', input: { path: 'second.ts' } }),
+    });
+    assert.equal(registry.requestSteer(sessionId), true);
+    assert.equal(stream.getSignal().aborted, false);
+    assert.equal(registry.getSnapshot(sessionId)?.isSteered, undefined);
+    registry.cancelSteer(sessionId);
+
+    // Turn 2: Read(abc) finishes -> waiting for next model response -> steer immediately aborts
+    await stream.emit({
+      type: 'tool_result',
+      data: JSON.stringify({ tool_use_id: 'abc', content: 'second-content', is_error: false }),
+    });
+    assert.equal(registry.requestSteer(sessionId), true);
+    assert.equal(stream.getSignal().aborted, true);
+    assert.equal(registry.getSnapshot(sessionId)?.isSteered, true);
+  } finally {
+    registry.dispose();
+  }
+});
+
+test('tracks parallel calls sharing the same tool_use id until every result arrives', async () => {
+  const registry = new StreamRegistry();
+  const sessionId = 'steer-parallel-same-id';
+  try {
+    const stream = createControlledStream(registry, sessionId);
+
+    await stream.emit({
+      type: 'tool_use',
+      data: JSON.stringify({ id: 'dup', name: 'Read', input: { path: 'a.ts' } }),
+    });
+    await stream.emit({
+      type: 'tool_use',
+      data: JSON.stringify({ id: 'dup', name: 'Read', input: { path: 'b.ts' } }),
+    });
+
+    await stream.emit({
+      type: 'tool_result',
+      data: JSON.stringify({ tool_use_id: 'dup', content: 'a', is_error: false }),
+    });
+    assert.equal(registry.requestSteer(sessionId), true);
+    assert.equal(stream.getSignal().aborted, false);
+    registry.cancelSteer(sessionId);
+
+    await stream.emit({
+      type: 'tool_result',
+      data: JSON.stringify({ tool_use_id: 'dup', content: 'b', is_error: false }),
+    });
+    assert.equal(registry.requestSteer(sessionId), true);
+    assert.equal(stream.getSignal().aborted, true);
+    assert.equal(registry.getSnapshot(sessionId)?.isSteered, true);
+  } finally {
+    registry.dispose();
+  }
+});

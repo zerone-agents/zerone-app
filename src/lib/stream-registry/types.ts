@@ -34,6 +34,8 @@ export interface ServerStreamState {
   streamingBlocksArray: StreamingBlock[];
   toolUsesArray: ToolUseInfo[];
   toolResultsArray: ToolResultInfo[];
+  /** Per-id count of in-flight top-level tool calls across turns (handles reused tool IDs). */
+  pendingToolUseCounts?: Map<string, number>;
   toolOutputAccumulated: string;
   toolTimeoutInfo: { toolName: string; elapsedSeconds: number } | null;
   isIdleTimeout: boolean;

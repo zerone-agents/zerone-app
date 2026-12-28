@@ -106,6 +106,7 @@ export class StreamRegistry {
       streamingBlocksArray: [],
       toolUsesArray: [],
       toolResultsArray: [],
+      pendingToolUseCounts: new Map(),
       toolOutputAccumulated: '',
       toolTimeoutInfo: null,
       isIdleTimeout: false,
@@ -300,6 +301,9 @@ export class StreamRegistry {
       return false;
     }
     if (state.streamingBlocksArray.some((block) => block.isStreaming || block.isPending)) {
+      return false;
+    }
+    if (state.pendingToolUseCounts && state.pendingToolUseCounts.size > 0) {
       return false;
     }
     if (state.toolUsesArray.some((tool) => !state.toolResultsArray.some((result) => result.tool_use_id === tool.id))) {

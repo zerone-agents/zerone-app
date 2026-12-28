@@ -125,6 +125,10 @@ export function applyRuntimeEvent(state: ServerStreamState, event: AgentRuntimeE
           state.toolOutputAccumulated = '';
           state.accumulatedText = '';
           state.accumulatedReasoning = '';
+          state.pendingToolUseCounts?.set(
+            tool.id,
+            (state.pendingToolUseCounts.get(tool.id) ?? 0) + 1,
+          );
           if (!state.toolUsesArray.some((t) => t.id === tool.id)) {
             state.toolUsesArray = [...state.toolUsesArray, tool];
           }
@@ -192,6 +196,11 @@ export function applyRuntimeEvent(state: ServerStreamState, event: AgentRuntimeE
           insertChildToolResultBlock(state, ptuid, result, taskIndex);
         } else {
           state.toolOutputAccumulated = '';
+          if (state.pendingToolUseCounts) {
+            const count = state.pendingToolUseCounts.get(result.tool_use_id) ?? 0;
+            if (count <= 1) state.pendingToolUseCounts.delete(result.tool_use_id);
+            else state.pendingToolUseCounts.set(result.tool_use_id, count - 1);
+          }
           const existingIdx = state.toolResultsArray.findIndex(
             (r) => r.tool_use_id === result.tool_use_id,
           );
