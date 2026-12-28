@@ -25,6 +25,11 @@ import { AppearanceSection } from "./AppearanceSection";
 import { AutoStartToggle } from "./AutoStartToggle";
 import { AppActivityKeepaliveToggle } from "./AppActivityKeepaliveToggle";
 import { TODO_DISPLAY_PREFERENCE_CHANGED_EVENT } from "@/hooks/useTodoCapsulePreference";
+import {
+  AUTO_STEER_QUEUE_PREFERENCE_CHANGED_EVENT,
+  setAutoSteerQueuePreferenceSnapshot,
+  useAutoSteerQueuePreferenceState,
+} from "@/hooks/useAutoSteerQueuePreference";
 
 export function GeneralSection() {
   const [skipPermissions, setSkipPermissions] = useState(false);
@@ -34,6 +39,7 @@ export function GeneralSection() {
   const [collapseSessionList, setCollapseSessionList] = useState(false);
   const [workProcessBlocks, setWorkProcessBlocks] = useState(true);
   const [showTodoCapsule, setShowTodoCapsule] = useState(true);
+  const autoSteerQueueState = useAutoSteerQueuePreferenceState();
   const [showMemoryFootprintsBadge, setShowMemoryFootprintsBadge] = useState(false);
   const [hardwareAcceleration, setHardwareAcceleration] = useState(false);
   const [hardwareAccelerationRestartRequired, setHardwareAccelerationRestartRequired] = useState(false);
@@ -159,6 +165,23 @@ export function GeneralSection() {
     }
   };
 
+  const handleAutoSteerQueueToggle = async (checked: boolean) => {
+    if (!autoSteerQueueState.loaded) return;
+    try {
+      const res = await fetch("/api/settings/app", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ settings: { auto_steer_queue: checked ? "" : "false" } }),
+      });
+      if (res.ok) {
+        setAutoSteerQueuePreferenceSnapshot(checked);
+        window.dispatchEvent(new Event(AUTO_STEER_QUEUE_PREFERENCE_CHANGED_EVENT));
+      }
+    } catch {
+      // ignore
+    }
+  };
+
   const handleMemoryFootprintsBadgeToggle = async (checked: boolean) => {
     try {
       const res = await fetch("/api/settings/app", {
@@ -267,6 +290,18 @@ export function GeneralSection() {
           <Switch
             checked={showTodoCapsule}
             onCheckedChange={handleTodoCapsuleToggle}
+          />
+        </FieldRow>
+        <FieldRow
+          label={t('settings.autoSteerQueue')}
+          description={t('settings.autoSteerQueueDesc')}
+          separator
+        >
+          <Switch
+            aria-label={t('settings.autoSteerQueue')}
+            checked={autoSteerQueueState.loaded && autoSteerQueueState.enabled}
+            disabled={!autoSteerQueueState.loaded}
+            onCheckedChange={handleAutoSteerQueueToggle}
           />
         </FieldRow>
         <FieldRow

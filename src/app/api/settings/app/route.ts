@@ -20,6 +20,7 @@ const ALLOWED_KEYS = [
   'app_activity_keepalive',
   'work_process_blocks',
   'show_todo_capsule',
+  'auto_steer_queue',
   'show_memory_footprints_badge',
   'sidebar_navigation_state',
   'last_active_session_id',

@@ -161,6 +161,20 @@ export function buildBadgeAppend(badge: CliBadge | null): string | undefined {
 }
 
 /**
+ * Determines whether submitting during streaming should immediately steer
+ * the newly queued message.
+ */
+export function shouldSteerOnSubmit(opts: {
+  isStreaming: boolean;
+  autoSteerQueue: boolean;
+  queueOnlyModifier?: boolean;
+}): boolean {
+  if (!opts.isStreaming) return false;
+  if (opts.queueOnlyModifier) return false;
+  return opts.autoSteerQueue;
+}
+
+/**
  * Detects whether a popover item is an action command (not a skill).
  * Returns the action name if it is, or null for regular skills/files.
  * Used by insertItem in useSkillsPopover to intercept action commands.
