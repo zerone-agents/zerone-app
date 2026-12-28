@@ -3,8 +3,9 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { createElement, useEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { AppRouterContext } from '../../hooks/useAppRouter';
-import type { AppRouter } from '../../lib/workspace-navigation/router-facade';
+import { createWorkspaceRouter, type AppRouter } from '../../lib/workspace-navigation/router-facade';
 import { I18nContext } from '../../components/layout/I18nProvider';
+import { SessionNotification } from '../../components/layout/SessionNotification';
 import { useSessionNotifications } from '../../hooks/useSessionNotifications';
 import {
   clearQueue,
@@ -18,6 +19,7 @@ import { translate, type TranslationKey } from '../../i18n';
 
 const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
 const originalRaf = globalThis.requestAnimationFrame;
+const originalCancelRaf = globalThis.cancelAnimationFrame;
 const noop = () => {};
 const pushedPaths: string[] = [];
 const router: AppRouter = {
@@ -62,11 +64,13 @@ describe('useSessionNotifications', () => {
       cb(0);
       return 0;
     };
+    globalThis.cancelAnimationFrame = noop;
   });
 
   afterEach(() => {
     clearQueue();
     globalThis.requestAnimationFrame = originalRaf;
+    globalThis.cancelAnimationFrame = originalCancelRaf;
     if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
     else Reflect.deleteProperty(globalThis, 'window');
   });
@@ -213,6 +217,93 @@ describe('useSessionNotifications', () => {
       assert.deepEqual(latestCurrent, s2Queued);
       assert.equal(getQueueSize(), 0);
       assert.deepEqual(pushedPaths, ['/chat/s1']);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
+  it('keeps queue, unread state, and banner visibility when router guard rejects navigation, and succeeds on retry', async () => {
+    const s1Current = makeItem('perm-s1', 's1', 'permission');
+    const s1Queued = makeItem('completed-s1', 's1', 'completed');
+    const s2Queued = makeItem('q-s2', 's2', 'question');
+    let allowNavigation = false;
+    const guardCalls: string[] = [];
+    const readSessions: string[] = [];
+    const nextPushes: string[] = [];
+    const guardedRouter = createWorkspaceRouter({
+      nextRouter: {
+        push: (href) => { nextPushes.push(href); },
+        replace: noop,
+        back: noop,
+        forward: noop,
+        refresh: noop,
+        prefetch: noop,
+      },
+      confirmNavigation: () => {
+        guardCalls.push(allowNavigation ? 'allow' : 'reject');
+        return allowNavigation;
+      },
+      currentUrl: () => 'http://localhost:3000/chat/other',
+    });
+    const onSessionRead = (sessionId: string) => {
+      readSessions.push(sessionId);
+    };
+
+    function Harness() {
+      const { currentNotification, handleNavigate } = useSessionNotifications('other', onSessionRead);
+      return createElement(SessionNotification, {
+        notification: currentNotification ?? s1Current,
+        onNavigate: handleNavigate,
+        onDismissed: noop,
+      });
+    }
+
+    let root!: ReactTestRenderer;
+    await act(async () => {
+      root = create(
+        createElement(
+          AppRouterContext.Provider,
+          { value: guardedRouter },
+          createElement(I18nContext.Provider, { value: i18n }, createElement(Harness)),
+        ),
+      );
+    });
+    try {
+      enqueueNotification(s1Current);
+      enqueueNotification(s1Queued);
+      enqueueNotification(s2Queued);
+
+      const getBannerClassName = () => {
+        const div = root.root.findByType('div');
+        return String(div.props.className);
+      };
+      const clickNavigate = async () => {
+        const button = root.root.findByType('button');
+        await act(async () => {
+          button.props.onClick();
+        });
+      };
+
+      assert.match(getBannerClassName(), /translate-y-0 opacity-100/);
+
+      // Rejected by guard: keep all S1 notifications, unread state, and visible banner
+      await clickNavigate();
+      assert.deepEqual(guardCalls, ['reject']);
+      assert.deepEqual(nextPushes, []);
+      assert.deepEqual(readSessions, []);
+      assert.deepEqual(getCurrent(), s1Current);
+      assert.equal(getQueueSize(), 2);
+      assert.match(getBannerClassName(), /translate-y-0 opacity-100/);
+
+      // Retry after guard allows: navigate, clear S1 notifications, advance to S2, mark read
+      allowNavigation = true;
+      await clickNavigate();
+      assert.deepEqual(guardCalls, ['reject', 'allow']);
+      assert.deepEqual(nextPushes, ['/chat/s1']);
+      assert.deepEqual(readSessions, ['s1']);
+      assert.deepEqual(getCurrent(), s2Queued);
+      assert.equal(getQueueSize(), 0);
+      assert.ok(JSON.stringify(root.toJSON()).includes('Summary q-s2'));
     } finally {
       await act(async () => root.unmount());
     }

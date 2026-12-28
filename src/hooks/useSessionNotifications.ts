@@ -56,12 +56,13 @@ export function useSessionNotifications(activeSessionId: string, onSessionRead?:
     }
   }, [activeSessionId, syncCurrent]);
 
-  const handleNavigate = useCallback((sessionId: string) => {
+  const handleNavigate = useCallback((sessionId: string): boolean => {
+    if (!router.push(`/chat/${sessionId}`)) return false;
     if (removeNotificationsForSession(sessionId)) {
       syncCurrent();
     }
     onSessionRead?.(sessionId);
-    router.push(`/chat/${sessionId}`);
+    return true;
   }, [router, syncCurrent, onSessionRead]);
 
   useEffect(() => {

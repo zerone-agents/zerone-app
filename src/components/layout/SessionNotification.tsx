@@ -9,7 +9,7 @@ import type { NotificationItem } from '@/hooks/useSessionNotifications';
 
 interface SessionNotificationProps {
   notification: NotificationItem | null;
-  onNavigate: (sessionId: string) => void;
+  onNavigate: (sessionId: string) => boolean | void;
   onDismissed: () => void;
 }
 
@@ -55,8 +55,9 @@ export function SessionNotification({ notification, onNavigate }: SessionNotific
       : t('notification.userQuestion');
 
   const handleNavigate = () => {
-    setVisible(false);
-    onNavigate(notification.sessionId);
+    if (onNavigate(notification.sessionId) !== false) {
+      setVisible(false);
+    }
   };
 
   return (
