@@ -6,11 +6,13 @@ import { createRuntimeCallbacks } from './_runtime-callbacks';
 import { resolveProvider as resolveProviderUnified } from '@/lib/provider-resolver';
 import { getStreamRegistry } from '@/lib/stream-registry';
 import { notifySessionStart } from '@/lib/telegram-bot';
-import type { AgentStreamOptions } from '@/types';
+import type { AgentStreamOptions, AgentRuntimeEvent } from '@/types';
 import { validateChatRequestAsync, releaseResources } from './_request-validator';
 import { processFileAttachments, resolveStreamFiles } from './_file-attachments';
 import { collectStreamResponse } from './_stream-collector';
 import { getDb, StreamGenerationStore } from '@/lib/db';
+import { resolveAgentConfig } from '@/lib/agent-client/resolve-config';
+import { captureProviderBindingSnapshot, captureAgentBindingSnapshot } from '@/lib/continuation-config';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -54,9 +56,6 @@ export async function POST(request: NextRequest) {
       ? { clientMessageId, content: savedContent, hasAttachments: !!fileMeta?.length } : undefined;
 
     const effectiveModel = model || session.model || getSetting('default_model') || undefined;
-    if (effectiveModel && effectiveModel !== session.model) {
-      updateSessionModel(sessionId, effectiveModel);
-    }
 
     const effectiveProviderId = provider_id || session.provider_id || '';
     const resolved = resolveProviderUnified({
@@ -66,6 +65,12 @@ export async function POST(request: NextRequest) {
       sessionModel: session.model || undefined,
     });
     const resolvedProvider = resolved.provider;
+    // Freeze the actual model (including provider default when omitted) and
+    // the non-sensitive provider/expert resolution snapshot before any await.
+    const actualModel = resolved.model || effectiveModel || undefined;
+    if (actualModel && actualModel !== session.model) {
+      updateSessionModel(sessionId, actualModel);
+    }
 
     const providerName = resolvedProvider?.name || '';
     if (providerName !== (session.provider_name || '')) {
@@ -75,6 +80,12 @@ export async function POST(request: NextRequest) {
     if (actualProviderId && actualProviderId !== (session.provider_id || '')) {
       updateSessionProviderId(sessionId, actualProviderId);
     }
+    const db = getDb();
+    const providerBindingSnapshot = captureProviderBindingSnapshot(db, resolvedProvider);
+    const frozenAgentConfig = session.agent_id ? resolveAgentConfig(session.agent_id) : undefined;
+    const agentBindingSnapshot = session.agent_id
+      ? captureAgentBindingSnapshot(db, session.agent_id)
+      : null;
 
     const fileAttachments = resolveStreamFiles(files, fileMeta);
 
@@ -97,39 +108,64 @@ export async function POST(request: NextRequest) {
     // owns the AbortController — renderer disconnect does NOT abort the agent.
     // The registry tees the agent stream internally and returns a collector
     // branch that route.ts uses for DB persistence.
-    const { collectorStream, generation } = registry.register(
-      sessionId,
-      (abortController, generationId) => streamChat({
-        prompt: promptContent,
+    let collectorStream: ReadableStream<AgentRuntimeEvent>;
+    let generation: { generationId: string; terminalObserved: Promise<number> };
+    try {
+      const registered = registry.register(
         sessionId,
-        generationId,
-        sdkSessionId: session.sdk_session_id || undefined,
-        model: resolved.model || effectiveModel,
-        modelSelectionId: session.model_selection_id || undefined,
-        appendSystemPrompt: finalSystemPrompt,
-        workingDirectory,
-        abortController,
-        permissionMode: 'acceptEdits',
-        files: fileAttachments,
-        toolTimeoutSeconds: toolTimeout || 300,
-        provider: resolvedProvider,
-        providerId: effectiveProviderId || undefined,
-        sessionProviderId: session.provider_id || undefined,
-        getPermissionProfile: () => (getSession(sessionId)?.permission_profile as 'default' | 'relaxed' | 'full_access') || 'default',
-        thinking: effectiveThinking as AgentStreamOptions['thinking'],
-        effort: effort as AgentStreamOptions['effort'],
-        enableFileCheckpointing: enableFileCheckpointing ?? true,
-        autoTrigger: !!autoTrigger,
-        agentId: session.agent_id || undefined,
-        ...createRuntimeCallbacks(sessionId),
-      }, prepared),
-      {
-        sdkSessionId: session.sdk_session_id || '',
-        lifecycle: new StreamGenerationStore(getDb()),
-        input,
-        originKind: autoTrigger ? 'cron' : 'interactive',
-      },
-    );
+        (abortController, generationId) => streamChat({
+          prompt: promptContent,
+          sessionId,
+          generationId,
+          sdkSessionId: session.sdk_session_id || undefined,
+          model: actualModel,
+          modelSelectionId: session.model_selection_id || undefined,
+          appendSystemPrompt: finalSystemPrompt,
+          workingDirectory,
+          abortController,
+          permissionMode: 'acceptEdits',
+          files: fileAttachments,
+          toolTimeoutSeconds: toolTimeout || 300,
+          provider: resolvedProvider,
+          providerId: effectiveProviderId || undefined,
+          sessionProviderId: session.provider_id || undefined,
+          frozenAgentConfig,
+          getPermissionProfile: () => (getSession(sessionId)?.permission_profile as 'default' | 'relaxed' | 'full_access') || 'default',
+          thinking: effectiveThinking as AgentStreamOptions['thinking'],
+          effort: effort as AgentStreamOptions['effort'],
+          enableFileCheckpointing: enableFileCheckpointing ?? true,
+          autoTrigger: !!autoTrigger,
+          agentId: session.agent_id || undefined,
+          ...createRuntimeCallbacks(sessionId),
+        }, prepared),
+        {
+          sdkSessionId: session.sdk_session_id || '',
+          lifecycle: new StreamGenerationStore(db),
+          input,
+          originKind: autoTrigger ? 'cron' : 'interactive',
+          boundProviderId: actualProviderId || null,
+          boundModel: actualModel ?? null,
+          boundModelSelectionId: session.model_selection_id || null,
+          boundCwd: workingDirectory || null,
+          boundAgentId: session.agent_id || null,
+          boundProviderDigest: providerBindingSnapshot?.digest ?? null,
+          boundAgentDigest: agentBindingSnapshot?.digest ?? null,
+        },
+      );
+      collectorStream = registered.collectorStream;
+      generation = registered.generation;
+    } catch (error) {
+      releaseResources(sessionId, lockId, error instanceof Error ? error.message : 'Registration failed');
+      const code = (error as { code?: string }).code;
+      if (code === 'BOUND_PROVIDER_CONFIG_CHANGED' || code === 'BOUND_AGENT_CONFIG_CHANGED') {
+        return NextResponse.json({
+          error: error instanceof Error ? error.message : 'Binding changed before registration',
+          code,
+          manualVerificationRequired: true,
+        }, { status: 409 });
+      }
+      throw error;
+    }
 
     // DB collector consumes independently — agent keeps running even if the
     // renderer disconnects mid-stream. The lock is only released when the

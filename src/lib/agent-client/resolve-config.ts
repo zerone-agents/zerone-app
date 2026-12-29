@@ -124,7 +124,7 @@ function resolveDbSubagentDefs(subagentIds: string[]): Record<string, AgentDefin
   return Object.keys(defs).length > 0 ? defs : undefined;
 }
 
-interface PersistedAgentRuntimeConfig {
+export interface PersistedAgentRuntimeConfig {
   defaultSkills?: unknown;
   description: string;
   systemPrompt: string;
@@ -261,7 +261,7 @@ export async function resolveAgentStreamConfig(
     path.join(os.homedir(), '.zerone', 'skills'),
   ];
 
-  const resolvedRemoteConfig = resolveAgentConfig(agentId);
+  const resolvedRemoteConfig = options.frozenAgentConfig ?? resolveAgentConfig(agentId);
   if (resolvedRemoteConfig && !skipPermissions && !permissionMode) {
     agentOptions.permissionMode = (resolvedRemoteConfig.permissionMode || 'auto') as AgentOptions['permissionMode'];
   }

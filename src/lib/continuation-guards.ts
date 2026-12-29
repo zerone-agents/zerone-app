@@ -2,11 +2,11 @@ import type Database from 'better-sqlite3';
 import type { NormalizedMessageParam } from '@zerone-agent/agent-sdk';
 import { readSessionOrigin } from './session-store/origins';
 import { getProvider } from './provider-service';
-import { resolveProvider } from './provider-resolver';
+import { resolveProvider, resolveForAgentRuntime } from './provider-resolver';
 import { isExistingDirectory } from './working-directory';
 import { getAgentConfig } from './db/agents';
 import type { ApiProvider } from '@/types';
-import { computeProviderBindingDigest, computeAgentBindingDigest } from './continuation-config';
+import { computeProviderBindingDigestForProvider, computeAgentBindingDigest } from './continuation-config';
 
 export interface ContinueGenerationRow {
   session_id: string;
@@ -309,6 +309,28 @@ export function readSessionBinding(db: Database.Database, sessionId: string): Se
  * binding. No silent provider/model/directory fallback is allowed for manual
  * continuation.
  */
+function isLoopbackBaseUrl(baseUrl: string | null | undefined): boolean {
+  if (!baseUrl) return false;
+  try {
+    const parsed = new URL(baseUrl);
+    const host = parsed.hostname.toLowerCase();
+    return host === 'localhost' || host === '::1' || host === '[::1]'
+      || host === '0.0.0.0' || /^127\./.test(host) || host.endsWith('.localhost');
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Credential readiness is independent from the configuration digest. Keyless
+ * anonymous endpoints are allowed only for local/loopback services; remote
+ * providers (api_key or auth_token auth style) require a non-empty credential.
+ */
+export function providerCredentialReady(provider: ApiProvider): boolean {
+  if (typeof provider.api_key === 'string' && provider.api_key.trim().length > 0) return true;
+  return isLoopbackBaseUrl(provider.base_url);
+}
+
 export function resolveBoundContinuationConfig(
   db: Database.Database,
   sessionId: string,
@@ -338,7 +360,10 @@ export function resolveBoundContinuationConfig(
         details: { boundProviderId },
       };
     }
-    const currentDigest = computeProviderBindingDigest(db, boundProviderId);
+    // Compute from the exact provider object about to be sent, not from a
+    // second mutable DB read. Registration/claim/dispatch all verify the same
+    // frozen non-sensitive binding.
+    const currentDigest = computeProviderBindingDigestForProvider(db, provider);
     const boundDigest = parent.bound_provider_digest ?? '';
     if (!boundDigest || !currentDigest) {
       return {
@@ -356,6 +381,18 @@ export function resolveBoundContinuationConfig(
         details: { boundProviderId, manualVerificationRequired: true },
       };
     }
+    // Digest equality proves configuration continuity, not account/credential
+    // readiness. Verify credential readiness independently by auth style:
+    // local/loopback anonymous services are allowed without a key; remote
+    // providers require a non-empty credential.
+    if (!providerCredentialReady(provider)) {
+      return {
+        ok: false,
+        code: 'BOUND_PROVIDER_CREDENTIAL_REQUIRED',
+        message: 'Bound provider requires credentials that are not currently ready; continuation refused',
+        details: { boundProviderId, manualVerificationRequired: true },
+      };
+    }
   } else if (parent.bound_provider_digest) {
     return {
       ok: false,
@@ -364,6 +401,8 @@ export function resolveBoundContinuationConfig(
       details: { manualVerificationRequired: true },
     };
   }
+  // /chat freezes the resolved actual model into session.model and bound_model
+  // at registration; a later real model change must still be rejected.
   const currentModel = session.model || '';
   const boundModel = parent.bound_model ?? currentModel;
   if ((parent.bound_model ?? '') !== currentModel) {
@@ -382,9 +421,9 @@ export function resolveBoundContinuationConfig(
       message: 'Session model selection changed after the original turn; continuation refused',
     };
   }
-  const resolved = resolveProvider({
-    providerId: boundProviderId || undefined,
-    sessionProviderId: boundProviderId || undefined,
+  // Resolve from the frozen provider object so the outbound request uses the
+  // exact endpoint/protocol/credential snapshot that just passed verification.
+  const resolved = resolveForAgentRuntime(provider, {
     model: boundModel || undefined,
     sessionModel: boundModel || undefined,
     skipFallback: true,

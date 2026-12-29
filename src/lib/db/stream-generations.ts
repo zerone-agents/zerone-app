@@ -1,6 +1,7 @@
 import { withSessionWrite } from '../session-store/origins';
 import { recordSessionError } from '../session-store/events';
 import { computeProviderBindingDigest, computeAgentBindingDigest } from '../continuation-config';
+import { hasPendingPermissionRequest } from './permission-expiry';
 import type Database from 'better-sqlite3';
 import { realpathSync } from 'node:fs';
 import type { GenerationDescriptor, PersistedProof, StreamGenerationInventory, StreamReconciledAck } from '../live-stream/protocol';
@@ -198,6 +199,25 @@ export class StreamGenerationStore {
       const boundAgentDigest = metadata?.boundAgentDigest !== undefined
         ? metadata.boundAgentDigest
         : computeAgentBindingDigest(this.db, boundAgentId);
+      // Re-verify the frozen resolution snapshot at registration: if config
+      // changed between resolving the outbound request and this write, fail
+      // closed instead of registering a mismatched digest.
+      if (metadata?.boundProviderDigest !== undefined && boundProviderId) {
+        const current = computeProviderBindingDigest(this.db, boundProviderId);
+        if (!boundProviderDigest || current !== boundProviderDigest) {
+          throw Object.assign(new Error('Provider configuration changed between resolve and registration'), {
+            code: 'BOUND_PROVIDER_CONFIG_CHANGED',
+          });
+        }
+      }
+      if (metadata?.boundAgentDigest !== undefined && boundAgentId) {
+        const current = computeAgentBindingDigest(this.db, boundAgentId);
+        if (!boundAgentDigest || current !== boundAgentDigest) {
+          throw Object.assign(new Error('Expert configuration changed between resolve and registration'), {
+            code: 'BOUND_AGENT_CONFIG_CHANGED',
+          });
+        }
+      }
       this.db.prepare(`INSERT INTO stream_generations(session_id, generation_id, state, started_at, origin_kind, chain_id,
           last_activity_at, bound_provider_id, bound_model, bound_model_selection_id, bound_cwd, bound_agent_id,
           bound_provider_digest, bound_agent_digest)
@@ -340,13 +360,28 @@ export class StreamGenerationStore {
     let changed = 0;
     for (const { session_id: sessionId } of sessions) {
       changed += this.mutate(sessionId, () => {
+        // A live, unexpired claim legitimately waiting for a valid pending
+        // approval is not an orphaned pre-start child. Only stale claim expiry
+        // or process death may interrupt it.
+        const protectedIds = new Set<string>();
+        if (staleOnly && hasPendingPermissionRequest(this.db, sessionId, interruptedAt)) {
+          const protectedRows = this.db.prepare(`SELECT cc.child_generation_id FROM session_continue_claims cc
+            JOIN stream_generations g ON g.session_id=cc.session_id AND g.generation_id=cc.child_generation_id
+            WHERE cc.session_id=? AND cc.status='claimed' AND cc.expires_at>?
+              AND g.interrupted_at IS NULL AND g.commit_token IS NULL AND g.state='running'`)
+            .pluck().all(sessionId, interruptedAt) as string[];
+          for (const id of protectedRows) protectedIds.add(id);
+        }
+        const protectSql = protectedIds.size
+          ? ` AND generation_id NOT IN (${[...protectedIds].map(() => '?').join(',')})`
+          : '';
         const interrupted = this.db.prepare(`UPDATE stream_generations SET interrupted_at = ?,
             business_outcome = CASE WHEN business_outcome = 'completed' THEN business_outcome ELSE 'interrupted' END,
             continuable = CASE WHEN stop_intent = 'none' AND business_outcome != 'completed'
               AND origin_kind IN ('interactive', 'continuation') AND auto_continue_used = 0 THEN 1 ELSE 0 END
           WHERE session_id = ? AND interrupted_at IS NULL AND commit_token IS NULL
-            AND state IN ${states}${filter}
-          RETURNING generation_id`).pluck().all(interruptedAt, sessionId, ...params) as string[];
+            AND state IN ${states}${filter}${protectSql}
+          RETURNING generation_id`).pluck().all(interruptedAt, sessionId, ...params, ...protectedIds) as string[];
         // A checkpointed input is recovered through history, not a restart signal.
         // Record the missing failure before publishing inventory; the generation's
         // stable error ID preserves a more specific error written by the collector.

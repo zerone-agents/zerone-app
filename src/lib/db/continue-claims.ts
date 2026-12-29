@@ -4,38 +4,10 @@ import { withSessionWrite } from '../session-store/origins';
 import { StreamGenerationStore } from './stream-generations';
 import { readSessionBinding, resolveBoundContinuationConfig, validateParentEligibility, type ContinueGenerationRow } from '../continuation-guards';
 
+import { parsePermissionExpiresAt, hasPendingPermissionRequest } from './permission-expiry';
+export { parsePermissionExpiresAt, hasPendingPermissionRequest };
+
 export const CONTINUE_CLAIM_TTL_MS = 10 * 60 * 1000;
-
-/**
- * Parse permission expiry timestamps explicitly. SQLite datetime() produces
- * 'YYYY-MM-DD HH:MM:SS' (UTC), while API/tests may store ISO with 'T'/'Z' or an
- * offset. Lexicographic comparison of these formats is invalid near/within the
- * same UTC day; always compare epoch millis.
- */
-export function parsePermissionExpiresAt(value: unknown): number | null {
-  if (typeof value !== 'string') return null;
-  const raw = value.trim();
-  if (!raw) return null;
-  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(raw)) {
-    return Date.parse(raw.replace(' ', 'T') + 'Z');
-  }
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(raw)) {
-    return Date.parse(raw + 'Z');
-  }
-  return Date.parse(raw);
-}
-
-export function hasPendingPermissionRequest(db: Database.Database, sessionId: string, now = Date.now()): boolean {
-  const rows = db.prepare("SELECT expires_at FROM permission_requests WHERE session_id=? AND status='pending'")
-    .all(sessionId) as Array<{ expires_at?: unknown }>;
-  for (const row of rows) {
-    if (row.expires_at === null || row.expires_at === undefined || row.expires_at === '') return true;
-    const expiry = parsePermissionExpiresAt(row.expires_at);
-    // Fail closed on unparseable expiry: still pending, not silently expired.
-    if (expiry === null || Number.isNaN(expiry) || expiry > now) return true;
-  }
-  return false;
-}
 
 const unresolvedStopSessions = new Set<string>();
 
@@ -368,11 +340,15 @@ export class ContinueClaimStore {
       const active = this.db.prepare('SELECT active_generation_id FROM stream_session_revisions WHERE session_id=?')
         .get(sessionId) as { active_generation_id: string | null } | undefined;
       let targetGenerationId = active?.active_generation_id ?? undefined;
-      if (!targetGenerationId || !this.getGeneration(sessionId, targetGenerationId)) {
-        targetGenerationId = this.db.prepare("SELECT generation_id FROM stream_generations WHERE session_id=? AND state != 'reconciled' ORDER BY started_at DESC, rowid DESC LIMIT 1")
-          .pluck().get(sessionId) as string | undefined;
+      let target = targetGenerationId ? this.getGeneration(sessionId, targetGenerationId) : undefined;
+      if (!target || !this.isStopEligibleGeneration(sessionId, target)) {
+        // Never fall back to a historical handed-off/completed task (for
+        // example A after its child C already handed off). Only genuinely
+        // in-flight generations can be stop targets.
+        targetGenerationId = undefined;
+        target = undefined;
       }
-      if (targetGenerationId) {
+      if (targetGenerationId && target) {
         this.db.prepare(`UPDATE stream_generations SET stop_intent='user_cancel', continuable=0
           WHERE session_id=? AND generation_id=?`).run(sessionId, targetGenerationId);
       }
@@ -436,9 +412,14 @@ export class ContinueClaimStore {
   revokeClaimsAfterStopFailure(sessionId: string, now = Date.now()): number {
     this.markStopUnresolved(sessionId, now);
     return withSessionWrite(this.db, () => {
+      const claims = this.db.prepare(`SELECT * FROM session_continue_claims
+        WHERE session_id=? AND status IN ('claimed','dispatched')`).all(sessionId) as ContinueClaimRow[];
       const result = this.db.prepare(`UPDATE session_continue_claims
         SET status='rejected', reject_reason='stop_intent_persist_failed', updated_at=?
         WHERE session_id=? AND status IN ('claimed','dispatched')`).run(now, sessionId);
+      for (const claim of claims) {
+        this.finalizeUnstartedChild(sessionId, claim.parent_generation_id, 'stop_intent_persist_failed', now);
+      }
       if (result.changes) {
         this.db.prepare('UPDATE stream_session_revisions SET revision=revision+1 WHERE session_id=? AND revision<?')
           .run(sessionId, Number.MAX_SAFE_INTEGER);
@@ -463,6 +444,67 @@ export class ContinueClaimStore {
   private updateClaimStatus(sessionId: string, parentGenerationId: string, status: ContinueClaimStatus, reason: string | null, now: number): void {
     this.db.prepare(`UPDATE session_continue_claims SET status=?, reject_reason=?, updated_at=?
       WHERE session_id=? AND parent_generation_id=?`).run(status, reason, now, sessionId, parentGenerationId);
+    if (status === 'rejected' || status === 'expired') {
+      this.finalizeUnstartedChild(sessionId, parentGenerationId, reason ?? status, now, status === 'rejected' && reason === 'user_cancel');
+    }
+  }
+
+  /** Is this generation genuinely in-flight (not historical handed-off/completed)? */
+  private isStopEligibleGeneration(sessionId: string, row: ContinueGenerationRow): boolean {
+    if (row.commit_token !== null) return false;
+    if (row.business_outcome === 'completed') return false;
+    if (row.state === 'persisted-awaiting-reconciliation' || row.state === 'reconciled') return false;
+    if (row.stop_intent === 'user_cancel' && row.interrupted_at !== null) return false;
+    // A claimed pre-start child is in-flight; a dispatched/owned producer or an
+    // active uncommitted running generation is in-flight as well.
+    const childClaim = this.db.prepare(`SELECT status FROM session_continue_claims
+      WHERE session_id=? AND child_generation_id=? AND status IN ('claimed','dispatched') LIMIT 1`)
+      .get(sessionId, row.generation_id);
+    if (childClaim) return true;
+    if (row.origin_kind === 'continuation') {
+      const parentClaim = this.db.prepare(`SELECT status FROM session_continue_claims
+        WHERE session_id=? AND child_generation_id=? LIMIT 1`).get(sessionId, row.generation_id);
+      if (parentClaim) return false;
+    }
+    return row.interrupted_at === null || row.terminal_seq !== null;
+  }
+
+  /**
+   * Definite pre-start rejection/expiry must not leave C looking running or
+   * selected as active inventory. Reuses the same transaction/pointer update
+   * for every rejection path.
+   */
+  finalizeUnstartedChild(
+    sessionId: string,
+    parentGenerationId: string,
+    reason: string,
+    now = Date.now(),
+    userCancel = false,
+  ): boolean {
+    const claim = this.getClaim(sessionId, parentGenerationId);
+    const childId = claim?.child_generation_id;
+    if (!childId) return false;
+    const child = this.getGeneration(sessionId, childId);
+    if (!child) return false;
+    const started = !!this.db.prepare('SELECT 1 FROM sdk_generation_producers WHERE app_session_id=? AND generation_id=? LIMIT 1')
+      .get(sessionId, childId)
+      || !!this.db.prepare('SELECT 1 FROM sdk_generation_operations WHERE app_session_id=? AND generation_id=? LIMIT 1')
+      .get(sessionId, childId)
+      || child.terminal_seq !== null || child.commit_token !== null;
+    if (started) return false;
+    const updated = this.db.prepare(`UPDATE stream_generations SET interrupted_at=COALESCE(interrupted_at, ?),
+        state='reconciled', reconciled_at=COALESCE(reconciled_at, ?),
+        stop_intent=CASE WHEN ? THEN 'user_cancel' ELSE stop_intent END,
+        business_outcome='interrupted', continuable=0
+      WHERE session_id=? AND generation_id=? AND commit_token IS NULL AND business_outcome != 'completed'`)
+      .run(now, now, userCancel ? 1 : 0, sessionId, childId);
+    if (!updated.changes) return false;
+    this.db.prepare(`UPDATE stream_session_revisions SET active_generation_id=?
+      WHERE session_id=? AND (active_generation_id=? OR active_generation_id IS NULL)`)
+      .run(parentGenerationId, sessionId, childId);
+    this.db.prepare(`UPDATE stream_session_revisions SET revision=revision+1 WHERE session_id=? AND revision<?`)
+      .run(sessionId, Number.MAX_SAFE_INTEGER);
+    return true;
   }
 
   private advanceRevision(sessionId: string): void {

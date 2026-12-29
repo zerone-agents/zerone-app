@@ -59,13 +59,16 @@ function interruptReq(sessionId: string): NextRequest {
 async function makeParent(opts: {
   messages?: Array<{ message: NormalizedMessageParam; contextAppend?: boolean }>;
   agentId?: string;
+  providerId?: string;
 } = {}) {
   const db = getDb();
   db.exec("UPDATE sdk_store_control SET cutover_state='active'");
-  const provider = createProvider({
-    name: 'p1-provider-' + crypto.randomUUID(), protocol: 'openai', api_key: 'test-only',
-    base_url: 'https://p1-test.invalid/v1',
-  });
+  const provider = opts.providerId
+    ? { id: opts.providerId }
+    : createProvider({
+      name: 'p1-provider-' + crypto.randomUUID(), protocol: 'openai', api_key: 'test-only',
+      base_url: 'https://p1-test.invalid/v1',
+    });
   const cwd = process.env.ZERONE_DATA_DIR!;
   const { id } = createSession('P1 parent', 'test-model', undefined, cwd);
   db.prepare('UPDATE chat_sessions SET provider_id=?, model=? WHERE id=?').run(provider.id, 'test-model', id);
@@ -908,4 +911,476 @@ test('#385 retry never bypasses original holder lock to finalize; stop ignores c
   assert.equal(cRowAfter.business_outcome, 'completed');
   assert.equal(cRowAfter.commit_token, cRowBefore.commit_token);
   assert.equal(new ContinueClaimStore(completedParent.db).getClaim(completedParent.id, completedParent.parentGenerationId)?.status, 'completed');
+});
+
+test('#402 same-parent in-flight retry returns original C read-only in-process and cross-process', async t => {
+  const { POST: continuePOST } = await import('../../app/api/chat/continue/route');
+  const { acquireSessionLock, releaseSessionLock } = await import('../../lib/db/locks');
+
+  const local = await makeParent();
+  markInterrupted(local.db, local.id, local.parentGenerationId);
+  let modelCalls = 0;
+  let releaseFirst!: (response: Response) => void;
+  let firstStarted!: () => void;
+  const started = new Promise<void>(resolve => { firstStarted = resolve; });
+  t.mock.method(globalThis, 'fetch', async () => {
+    modelCalls++;
+    firstStarted();
+    return new Promise<Response>(resolve => { releaseFirst = resolve; });
+  });
+  const startedRes = await continuePOST(continueReq(local.id, local.parentGenerationId));
+  assert.equal(startedRes.status, 200, await startedRes.clone().text());
+  await started;
+  const childId = String((await startedRes.clone().json()).generationId);
+  const pendingFirst = getPendingCollect(local.id)!;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const retry = await continuePOST(continueReq(local.id, local.parentGenerationId));
+    const body = await retry.json() as Record<string, unknown>;
+    assert.equal(retry.status, 200, JSON.stringify(body));
+    assert.equal(body.generationId, childId);
+    assert.equal(body.childGenerationId, childId);
+    assert.equal(body.inProgress, true);
+    assert.notEqual(body.started, true);
+  }
+  assert.equal(modelCalls, 1, 'same-parent retry never starts a second model request');
+  releaseFirst(sseAnswer('C 的唯一完整答复'));
+  await pendingFirst;
+
+  // Cross-process retry while another process holds the session lock and C is
+  // waiting on its first packet returns the same C read-only.
+  const cross = await makeParent();
+  markInterrupted(cross.db, cross.id, cross.parentGenerationId);
+  const claims = new ContinueClaimStore(cross.db);
+  const prepared = claims.prepareManualClaim({ sessionId: cross.id, parentGenerationId: cross.parentGenerationId });
+  assert.equal(claims.dispatchClaim({ sessionId: cross.id, parentGenerationId: cross.parentGenerationId }).dispatched, true);
+  assert.equal(acquireSessionLock(cross.id, 'cross-process-holder', 'cross-process', 600), true);
+  try {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const retry = await continuePOST(continueReq(cross.id, cross.parentGenerationId));
+      const body = await retry.json() as Record<string, unknown>;
+      assert.equal(retry.status, 200, JSON.stringify(body));
+      assert.equal(body.generationId, prepared.claim.child_generation_id);
+      assert.equal(body.inProgress, true);
+      assert.notEqual(body.started, true);
+    }
+  } finally {
+    releaseSessionLock(cross.id, 'cross-process-holder');
+  }
+  assert.equal(modelCalls, 1);
+});
+
+test('#403 half SSE shutdown, EOF truncation and C half-answer never report completed or resume A', async t => {
+  const { POST: chatPOST } = await import('../../app/api/chat/route');
+  const { POST: continuePOST } = await import('../../app/api/chat/continue/route');
+  const { POST: shutdownPOST } = await import('../../app/api/chat/shutdown/route');
+  const db = getDb();
+  db.exec("UPDATE sdk_store_control SET cutover_state='active'");
+  const provider = createProvider({ name: 'partial-' + crypto.randomUUID(), protocol: 'openai', api_key: 'test-only', base_url: 'https://partial.invalid/v1' });
+  const cwd = process.env.ZERONE_DATA_DIR!;
+  const prevToken = process.env.ZERONE_CRON_SHUTDOWN_TOKEN;
+  process.env.ZERONE_CRON_SHUTDOWN_TOKEN = 'partial-shutdown-token';
+  t.after(() => {
+    if (prevToken === undefined) delete process.env.ZERONE_CRON_SHUTDOWN_TOKEN;
+    else process.env.ZERONE_CRON_SHUTDOWN_TOKEN = prevToken;
+  });
+
+  const openHalfStream = (signal?: AbortSignal | null): Response => {
+    const encoder = new TextEncoder();
+    const chunk = { id: 'c', object: 'chat.completion.chunk', created: 1, model: 'test-model',
+      choices: [{ index: 0, delta: { role: 'assistant', content: '只说了半句' }, finish_reason: null }] };
+    let bodyController: ReadableStreamDefaultController<Uint8Array> | undefined;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        bodyController = controller;
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify(chunk)}\n\n`));
+      },
+    });
+    signal?.addEventListener('abort', () => { try { bodyController?.close(); } catch { /* closed */ } }, { once: true });
+    return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+  };
+
+  // 1. Half answer then /shutdown abort+drain.
+  const { id } = createSession('half shutdown', 'test-model', undefined, cwd);
+  db.prepare('UPDATE chat_sessions SET provider_id=?, model=?, sdk_cwd=? WHERE id=?').run(provider.id, 'test-model', cwd, id);
+  let fetchCalls = 0;
+  const shutdownFetch = t.mock.method(globalThis, 'fetch', async (_url: unknown, init?: RequestInit) => {
+    fetchCalls++;
+    return openHalfStream(init?.signal);
+  });
+  const chat = await chatPOST(new NextRequest('http://localhost/api/chat', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ session_id: id, content: '开始输出半句', model: 'test-model', clientMessageId: 'temp-' + crypto.randomUUID() }),
+  }));
+  assert.equal(chat.status, 200);
+  const collecting = getPendingCollect(id)!;
+  await new Promise(resolve => setTimeout(resolve, 80));
+  const shutdown = await shutdownPOST(new Request('http://localhost/api/chat/shutdown', {
+    method: 'POST', headers: { authorization: 'Bearer partial-shutdown-token' },
+  }));
+  assert.equal(shutdown.status, 200);
+  await collecting;
+  shutdownFetch.mock.restore();
+  const afterShutdown = db.prepare('SELECT generation_id,business_outcome FROM stream_generations WHERE session_id=? ORDER BY started_at DESC LIMIT 1')
+    .get(id) as { generation_id: string; business_outcome: string };
+  assert.notEqual(afterShutdown.business_outcome, 'completed', JSON.stringify(afterShutdown));
+  const afterShutdownCont = await continuePOST(continueReq(id, afterShutdown.generation_id));
+  const afterShutdownBody = await afterShutdownCont.json() as Record<string, unknown>;
+  assert.equal(afterShutdownCont.status, 409, JSON.stringify(afterShutdownBody));
+  assert.notEqual(afterShutdownBody.code, 'ALREADY_COMPLETED');
+  assert.equal(fetchCalls, 1);
+
+  // 2a. Real EOF without finish_reason/[DONE] -> SDK truncated result evidence.
+  const eofSession = createSession('half eof', 'test-model', undefined, cwd);
+  db.prepare('UPDATE chat_sessions SET provider_id=?, model=?, sdk_cwd=? WHERE id=?').run(provider.id, 'test-model', cwd, eofSession.id);
+  let eofCalls = 0;
+  const eofFetch = t.mock.method(globalThis, 'fetch', async () => {
+    eofCalls++;
+    const chunk = { id: 'c', object: 'chat.completion.chunk', created: 1, model: 'test-model',
+      choices: [{ index: 0, delta: { role: 'assistant', content: 'EOF 前只有这半句' }, finish_reason: null }] };
+    return new Response(`data: ${JSON.stringify(chunk)}\n\n`, { headers: { 'content-type': 'text/event-stream' } });
+  });
+  const eofChat = await chatPOST(new NextRequest('http://localhost/api/chat', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ session_id: eofSession.id, content: '提前 EOF', model: 'test-model', clientMessageId: 'temp-' + crypto.randomUUID() }),
+  }));
+  assert.equal(eofChat.status, 200);
+  await waitCollect(eofSession.id);
+  eofFetch.mock.restore();
+  const eofRow = db.prepare('SELECT generation_id,business_outcome FROM stream_generations WHERE session_id=? ORDER BY started_at DESC LIMIT 1')
+    .get(eofSession.id) as { generation_id: string; business_outcome: string };
+  assert.notEqual(eofRow.business_outcome, 'completed');
+  const eofCont = await continuePOST(continueReq(eofSession.id, eofRow.generation_id));
+  const eofBody = await eofCont.json() as { code?: string };
+  assert.equal(eofCont.status, 409, JSON.stringify(eofBody));
+  assert.equal(eofBody.code, 'PARENT_FAILED_MANUAL_REQUIRED');
+  assert.equal(eofCalls, 1);
+
+  // 2b. Exit before terminal write + restart generic marker: real truncated
+  // evidence still wins; generic marker alone is ignored for complete answer.
+  const exitParent = await makeParent({ messages: [{ message: { role: 'assistant', content: [{ type: 'text', text: '退出前已落库的半句' }] } }] });
+  const exactTruncated = 'truncated: ' + JSON.stringify({ errorCode: 'chat.error.responseInterrupted' });
+  recordSessionError(exitParent.db, exitParent.id, exitParent.parentGenerationId, exactTruncated);
+  recordSessionError(exitParent.db, exitParent.id, exitParent.parentGenerationId, JSON.stringify({ errorCode: 'chat.error.responseInterrupted' }));
+  markInterrupted(exitParent.db, exitParent.id, exitParent.parentGenerationId);
+
+  const genericOnly = await makeParent({ messages: [{ message: { role: 'assistant', content: [{ type: 'text', text: '完整答复' }] } }] });
+  recordSessionError(genericOnly.db, genericOnly.id, genericOnly.parentGenerationId, JSON.stringify({ errorCode: 'chat.error.responseInterrupted' }));
+  markInterrupted(genericOnly.db, genericOnly.id, genericOnly.parentGenerationId);
+  const { inspectGenerationTranscript } = await import('../../lib/session-store/generation');
+  assert.equal(inspectGenerationTranscript(exitParent.db, { appSessionId: exitParent.id, generationId: exitParent.parentGenerationId }).hasFailureEvidence, true);
+  assert.equal(inspectGenerationTranscript(genericOnly.db, { appSessionId: genericOnly.id, generationId: genericOnly.parentGenerationId }).hasFailureEvidence, false);
+  const exitCont = await continuePOST(continueReq(exitParent.id, exitParent.parentGenerationId));
+  const exitBody = await exitCont.json() as { code?: string };
+  assert.equal(exitCont.status, 409);
+  assert.equal(exitBody.code, 'PARENT_FAILED_MANUAL_REQUIRED');
+  // Complete answer with only the generic marker: only handoff, zero model rerun.
+  const genericCont = await continuePOST(continueReq(genericOnly.id, genericOnly.parentGenerationId));
+  const genericBody = await genericCont.json() as Record<string, unknown>;
+  assert.equal(genericCont.status, 409, JSON.stringify(genericBody));
+  assert.equal(genericBody.code, 'ALREADY_COMPLETED');
+  assert.equal(eofCalls, 1);
+
+  // 3. Continuation C itself gets a half answer + shutdown; retry A must not
+  // treat C as a completed continuation or launch another model call.
+  const parentC = await makeParent();
+  markInterrupted(parentC.db, parentC.id, parentC.parentGenerationId);
+  let cCalls = 0;
+  t.mock.method(globalThis, 'fetch', async (_url: unknown, init?: RequestInit) => {
+    cCalls++;
+    return openHalfStream(init?.signal);
+  });
+  const cStart = await continuePOST(continueReq(parentC.id, parentC.parentGenerationId));
+  assert.equal(cStart.status, 200, await cStart.clone().text());
+  const cId = String((await cStart.clone().json()).generationId);
+  const cCollecting = getPendingCollect(parentC.id)!;
+  await new Promise(resolve => setTimeout(resolve, 80));
+  getStreamRegistry().interrupt(parentC.id);
+  await cCollecting;
+  const cRow = parentC.db.prepare('SELECT business_outcome,stop_intent FROM stream_generations WHERE session_id=? AND generation_id=?')
+    .get(parentC.id, cId) as { business_outcome: string; stop_intent: string };
+  assert.notEqual(cRow.business_outcome, 'completed');
+  const retryA = await continuePOST(continueReq(parentC.id, parentC.parentGenerationId));
+  const retryBody = await retryA.json() as Record<string, unknown>;
+  assert.equal(retryA.status, 409, JSON.stringify(retryBody));
+  assert.notEqual(retryBody.code, 'ALREADY_COMPLETED');
+  assert.notEqual(retryBody.started, true);
+  assert.equal(cCalls, 1, 'C half answer never triggers a second continuation model request');
+});
+
+test('#405 unsealed no-holder child is manual (not inProgress) and stale race re-reads claim', async t => {
+  const { POST: continuePOST } = await import('../../app/api/chat/continue/route');
+  const parent = await makeParent();
+  markInterrupted(parent.db, parent.id, parent.parentGenerationId);
+  const claims = new ContinueClaimStore(parent.db);
+  const prepared = claims.prepareManualClaim({ sessionId: parent.id, parentGenerationId: parent.parentGenerationId });
+  const childId = prepared.claim.child_generation_id!;
+  assert.equal(claims.dispatchClaim({ sessionId: parent.id, parentGenerationId: parent.parentGenerationId }).dispatched, true);
+  // Simulate a producer row from a dead holder: ended=1, unsealed, C marked
+  // interrupted, zero active locks/root leases.
+  parent.db.prepare('INSERT INTO sdk_generation_control (app_session_id,generation_id,sealed) VALUES (?,?,0) ON CONFLICT(app_session_id,generation_id) DO UPDATE SET sealed=0')
+    .run(parent.id, childId);
+  parent.db.prepare('INSERT INTO sdk_generation_producers (app_session_id,generation_id,producer_id,ended) VALUES (?,?,?,1)')
+    .run(parent.id, childId, 'dead-producer');
+  parent.db.prepare('UPDATE stream_generations SET interrupted_at=?, business_outcome=?, terminal_seq=NULL, commit_token=NULL WHERE session_id=? AND generation_id=?')
+    .run(Date.now(), 'interrupted', parent.id, childId);
+  parent.db.prepare('DELETE FROM session_runtime_locks WHERE session_id=?').run(parent.id);
+  parent.db.prepare(`UPDATE sdk_root_leases SET expires_at_ms=? WHERE owner_id IS NOT NULL AND root_session_id IN
+    (SELECT root_session_id FROM sdk_session_bindings WHERE app_session_id=?)`).run(Date.now() - 1, parent.id);
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => { calls++; return sseAnswer('不应重跑'); });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const res = await continuePOST(continueReq(parent.id, parent.parentGenerationId));
+    const body = await res.json() as Record<string, unknown>;
+    assert.equal(res.status, 409, JSON.stringify(body));
+    assert.equal(body.inProgress, false, JSON.stringify(body));
+    assert.equal(body.manualVerificationRequired, true);
+  }
+  assert.equal(calls, 0);
+
+  // Simulate another process preparing/completing its claim immediately after
+  // the initial getClaim(A) returned undefined. The stale check must re-read.
+  const race = await makeParent();
+  markInterrupted(race.db, race.id, race.parentGenerationId);
+  const originalGetClaim = ContinueClaimStore.prototype.getClaim;
+  let injected = false;
+  let inHook = false;
+  let concurrentChildId = '';
+  t.mock.method(ContinueClaimStore.prototype, 'getClaim', function(this: ContinueClaimStore, sessionId: string, parentGenerationId: string) {
+    const result = originalGetClaim.call(this, sessionId, parentGenerationId);
+    if (!inHook && !injected && parentGenerationId === race.parentGenerationId && !result) {
+      injected = true;
+      inHook = true;
+      try {
+        const prep = new ContinueClaimStore(race.db).prepareManualClaim({ sessionId, parentGenerationId });
+        concurrentChildId = prep.claim.child_generation_id!;
+      } finally { inHook = false; }
+    }
+    return result;
+  });
+  const raceRes = await continuePOST(continueReq(race.id, race.parentGenerationId));
+  const raceBody = await raceRes.json() as Record<string, unknown>;
+  assert.equal(raceRes.status, 200, JSON.stringify(raceBody));
+  assert.notEqual(raceBody.code, 'STALE_EXPECTED_GENERATION');
+  assert.equal(raceBody.generationId, concurrentChildId);
+});
+
+test('#407 resolve-to-register base_url drift is rejected and never sends to B; credential policy verified', async t => {
+  const { POST: continuePOST } = await import('../../app/api/chat/continue/route');
+  const { POST: chatPOST } = await import('../../app/api/chat/route');
+  const db = getDb();
+  db.exec("UPDATE sdk_store_control SET cutover_state='active'");
+  const providerA = createProvider({ name: 'drift-ab-' + crypto.randomUUID(), protocol: 'openai', api_key: 'key-a', base_url: 'https://a.invalid/v1' });
+  const cwd = process.env.ZERONE_DATA_DIR!;
+  const { id } = createSession('drift ab', 'test-model', undefined, cwd, 'code', providerA.id);
+  db.prepare('UPDATE chat_sessions SET provider_id=?, model=?, sdk_cwd=? WHERE id=?').run(providerA.id, 'test-model', cwd, id);
+  const urls: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: unknown) => {
+    urls.push(String(input));
+    return sseAnswer('不应到达 B');
+  });
+  const originalRegister = StreamGenerationStore.prototype.registerStreamGeneration;
+  let mutated = false;
+  t.mock.method(StreamGenerationStore.prototype, 'registerStreamGeneration', function(this: StreamGenerationStore, sessionId: string, generationId: string, startedAt: number, input?: Parameters<StreamGenerationStore['registerStreamGeneration']>[3], metadata?: Parameters<StreamGenerationStore['registerStreamGeneration']>[4]) {
+    if (!mutated && sessionId === id) {
+      mutated = true;
+      updateProvider(providerA.id, { base_url: 'https://b.invalid/v1' } as never);
+    }
+    return originalRegister.call(this, sessionId, generationId, startedAt, input, metadata);
+  });
+  const chatRes = await chatPOST(new NextRequest('http://localhost/api/chat', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ session_id: id, content: '测试 A/B 绑定竞态', model: 'test-model', clientMessageId: 'temp-' + crypto.randomUUID() }),
+  }));
+  const body = await chatRes.json() as Record<string, unknown>;
+  assert.equal(chatRes.status, 409, JSON.stringify(body));
+  assert.equal(body.code, 'BOUND_PROVIDER_CONFIG_CHANGED');
+  assert.equal(mutated, true);
+  assert.equal(urls.some(url => url.includes('b.invalid')), false, JSON.stringify(urls));
+  assert.equal(urls.length, 0, 'registration rejected before any outbound request');
+
+  // Keyless local service remains compatible; remote provider without required
+  // credentials is rejected independently of the matching digest.
+  const localProvider = createProvider({ name: 'keyless-local-' + crypto.randomUUID(), protocol: 'openai', api_key: '', base_url: 'http://127.0.0.1:54321/v1' });
+  const local = await makeParent({ providerId: localProvider.id });
+  markInterrupted(local.db, local.id, local.parentGenerationId);
+  const localUrls: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: unknown) => { localUrls.push(String(url)); return sseAnswer('本地匿名续跑'); });
+  const localRes = await continuePOST(continueReq(local.id, local.parentGenerationId));
+  assert.equal(localRes.status, 200, await localRes.clone().text());
+  await waitCollect(local.id);
+  assert.ok(localUrls.some(url => url.includes('127.0.0.1:54321')));
+
+  const remoteNoKey = createProvider({ name: 'remote-no-key-' + crypto.randomUUID(), protocol: 'openai', api_key: '', base_url: 'https://remote-no-key.invalid/v1' });
+  const remote = await makeParent({ providerId: remoteNoKey.id });
+  markInterrupted(remote.db, remote.id, remote.parentGenerationId);
+  const beforeRemoteUrls = localUrls.length;
+  const remoteRes = await continuePOST(continueReq(remote.id, remote.parentGenerationId));
+  const remoteBody = await remoteRes.json() as { code?: string };
+  assert.equal(remoteRes.status, 409, JSON.stringify(remoteBody));
+  assert.equal(remoteBody.code, 'BOUND_PROVIDER_CREDENTIAL_REQUIRED');
+  assert.equal(localUrls.length, beforeRemoteUrls);
+});
+
+test('#409 pending-approval claim survives periodic reconcile, reports waiting, and late stop ignores handed-off A', async t => {
+  const { POST: continuePOST } = await import('../../app/api/chat/continue/route');
+  const { POST: interruptPOST } = await import('../../app/api/chat/interrupt/route');
+  const parent = await makeParent();
+  markInterrupted(parent.db, parent.id, parent.parentGenerationId);
+  const db = parent.db;
+  const permissionId = 'perm-wait-' + crypto.randomUUID();
+  let insertedApproval = false;
+  const originalDispatch = ContinueClaimStore.prototype.dispatchClaim;
+  t.mock.method(ContinueClaimStore.prototype, 'dispatchClaim', function(this: ContinueClaimStore, input: Parameters<ContinueClaimStore['dispatchClaim']>[0]) {
+    if (!insertedApproval && input.parentGenerationId === parent.parentGenerationId) {
+      insertedApproval = true;
+      db.prepare(`INSERT INTO permission_requests
+        (id,session_id,sdk_session_id,tool_name,tool_input,status,expires_at)
+        VALUES (?,?,?,?,?,'pending',?)`)
+        .run(permissionId, input.sessionId, 'sdk', 'Write', '{}', new Date(Date.now() + 30 * 60 * 1000).toISOString());
+    }
+    return originalDispatch.call(this, input);
+  });
+  let modelCalls = 0;
+  t.mock.method(globalThis, 'fetch', async () => { modelCalls++; return sseAnswer('审批后原 C 完成'); });
+  const first = await continuePOST(continueReq(parent.id, parent.parentGenerationId));
+  const firstBody = await first.json() as Record<string, unknown>;
+  assert.equal(first.status, 409, JSON.stringify(firstBody));
+  assert.equal(firstBody.code, 'PENDING_PERMISSION');
+  assert.equal(firstBody.pendingApproval, true);
+  assert.equal(firstBody.waitingForApproval, true);
+  assert.equal(firstBody.claimStatus, 'claimed');
+  assert.equal(modelCalls, 0);
+  const childId = String(firstBody.generationId);
+  assert.ok(childId);
+
+  // 31 seconds later: simulate periodic stale reconciliation with no active
+  // process lock/root lease. Valid unexpired claim + pending permission must not
+  // receive interrupted_at.
+  db.prepare('DELETE FROM session_runtime_locks WHERE session_id=?').run(parent.id);
+  db.prepare(`UPDATE sdk_root_leases SET expires_at_ms=? WHERE owner_id IS NOT NULL AND root_session_id IN
+    (SELECT root_session_id FROM sdk_session_bindings WHERE app_session_id=?)`).run(Date.now() - 1, parent.id);
+  new StreamGenerationStore(db).interruptUncommittedGenerations(Date.now() + 31_000, true);
+  const duringWait = db.prepare('SELECT interrupted_at,state FROM stream_generations WHERE session_id=? AND generation_id=?')
+    .get(parent.id, childId) as { interrupted_at: number | null; state: string };
+  assert.equal(duringWait.interrupted_at, null, JSON.stringify(duringWait));
+
+  const stillWaiting = await continuePOST(continueReq(parent.id, parent.parentGenerationId));
+  const stillWaitingBody = await stillWaiting.json() as Record<string, unknown>;
+  assert.equal(stillWaiting.status, 409);
+  assert.equal(stillWaitingBody.code, 'PENDING_PERMISSION');
+  assert.equal(stillWaitingBody.generationId, childId);
+  assert.equal(stillWaitingBody.pendingApproval, true);
+
+  // Approve -> exact original C starts once, no child_interrupted error.
+  db.prepare("UPDATE permission_requests SET status='allow' WHERE id=?").run(permissionId);
+  const afterApproval = await continuePOST(continueReq(parent.id, parent.parentGenerationId));
+  const approvalBody = await afterApproval.json() as Record<string, unknown>;
+  assert.equal(afterApproval.status, 200, JSON.stringify(approvalBody));
+  assert.equal(approvalBody.started, true);
+  assert.equal(approvalBody.generationId, childId);
+  const collectingC = getPendingCollect(parent.id)!;
+  await collectingC;
+  assert.equal(modelCalls, 1);
+
+  // Late stop after C handoff + client reconciliation must not rewrite A.
+  const cRow = db.prepare('SELECT commit_token FROM stream_generations WHERE session_id=? AND generation_id=?')
+    .get(parent.id, childId) as { commit_token: string | null };
+  assert.ok(cRow.commit_token);
+  new StreamGenerationStore(db).reconcileGeneration(parent.id, childId, cRow.commit_token!);
+  const aBefore = db.prepare('SELECT stop_intent,business_outcome FROM stream_generations WHERE session_id=? AND generation_id=?')
+    .get(parent.id, parent.parentGenerationId) as { stop_intent: string; business_outcome: string };
+  assert.equal(aBefore.stop_intent, 'none');
+  const lateStop = await interruptPOST(interruptReq(parent.id));
+  assert.equal(lateStop.status, 200, await lateStop.clone().text());
+  const aAfter = db.prepare('SELECT stop_intent,business_outcome FROM stream_generations WHERE session_id=? AND generation_id=?')
+    .get(parent.id, parent.parentGenerationId) as typeof aBefore;
+  assert.equal(aAfter.stop_intent, 'none', 'late stop never rewrites historical A to user_cancel');
+  const afterLateStopRetry = await continuePOST(continueReq(parent.id, parent.parentGenerationId));
+  const afterLateStopBody = await afterLateStopRetry.json() as Record<string, unknown>;
+  assert.notEqual(afterLateStopBody.code, 'PARENT_USER_CANCELLED', JSON.stringify(afterLateStopBody));
+});
+
+test('#411 omitted provider-default model is frozen and pre-start rejection closes C + active inventory', async t => {
+  const { POST: chatPOST } = await import('../../app/api/chat/route');
+  const { POST: continuePOST } = await import('../../app/api/chat/continue/route');
+  const db = getDb();
+  db.exec("UPDATE sdk_store_control SET cutover_state='active'");
+  const provider = createProvider({ name: 'default-model-' + crypto.randomUUID(), protocol: 'openai', api_key: 'test-key', base_url: 'https://default-model.invalid/v1' });
+  db.prepare(`INSERT INTO provider_models (id, provider_id, model_id, display_name, enabled)
+    VALUES (?, ?, 'model-a', 'model-a', 1)`).run(crypto.randomUUID(), provider.id);
+  const cwd = process.env.ZERONE_DATA_DIR!;
+  const { id } = createSession('default model omitted', '', undefined, cwd, 'code', provider.id);
+  db.prepare('UPDATE chat_sessions SET provider_id=?, model=?, sdk_cwd=? WHERE id=?').run(provider.id, '', cwd, id);
+
+  const seenModels: unknown[] = [];
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async (_url: unknown, init?: RequestInit) => {
+    calls++;
+    const payload = JSON.parse(String(init?.body)) as { model?: string };
+    seenModels.push(payload.model);
+    if (calls === 1) {
+      return new Promise<Response>((_resolve, reject) => {
+        const abort = () => reject(new DOMException('Aborted', 'AbortError'));
+        if (init?.signal?.aborted) abort();
+        else init?.signal?.addEventListener('abort', abort, { once: true });
+      });
+    }
+    return sseAnswer('默认模型续跑成功');
+  });
+  const chat = await chatPOST(new NextRequest('http://localhost/api/chat', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ session_id: id, content: '未指定模型', clientMessageId: 'temp-' + crypto.randomUUID() }),
+  }));
+  assert.equal(chat.status, 200, await chat.clone().text());
+  const pendingA = getPendingCollect(id)!;
+  await new Promise(resolve => setTimeout(resolve, 30));
+  getStreamRegistry().interrupt(id);
+  await pendingA;
+  const parentRow = db.prepare(`SELECT generation_id,bound_model,business_outcome FROM stream_generations
+    WHERE session_id=? ORDER BY started_at DESC LIMIT 1`).get(id) as { generation_id: string; bound_model: string | null; business_outcome: string };
+  assert.equal(parentRow.bound_model, 'model-a', JSON.stringify(parentRow));
+  assert.deepEqual(seenModels, ['model-a']);
+  const { resolveBoundContinuationConfig, readGenerationRow } = await import('../../lib/continuation-guards');
+  const parentConfigRow = readGenerationRow(db, id, parentRow.generation_id)!;
+  const boundDefault = resolveBoundContinuationConfig(db, id, parentConfigRow);
+  assert.equal(boundDefault.ok, true, JSON.stringify(boundDefault));
+  if (boundDefault.ok) assert.equal(boundDefault.config.model, 'model-a');
+  // Real drift of the session model to a different model still refuses.
+  db.prepare('UPDATE chat_sessions SET model=? WHERE id=?').run('model-b', id);
+  const driftedModel = resolveBoundContinuationConfig(db, id, parentConfigRow);
+  assert.equal(driftedModel.ok, false);
+  if (!driftedModel.ok) assert.equal(driftedModel.code, 'BOUND_MODEL_CHANGED');
+  db.prepare('UPDATE chat_sessions SET model=? WHERE id=?').run('model-a', id);
+
+  // Drift injected after CAS (dispatchClaim returns dispatched) before send:
+  // claim becomes rejected and C is synchronously closed/cleared in inventory.
+  const rejected = await makeParent();
+  markInterrupted(rejected.db, rejected.id, rejected.parentGenerationId);
+  const originalDispatch = ContinueClaimStore.prototype.dispatchClaim;
+  let injectedAfterCas = false;
+  t.mock.method(ContinueClaimStore.prototype, 'dispatchClaim', function(this: ContinueClaimStore, input: Parameters<ContinueClaimStore['dispatchClaim']>[0]) {
+    const result = originalDispatch.call(this, input);
+    if (result.dispatched && input.parentGenerationId === rejected.parentGenerationId && !injectedAfterCas) {
+      injectedAfterCas = true;
+      updateProvider(rejected.providerId, { base_url: 'https://after-cas.invalid/v1' } as never);
+    }
+    return result;
+  });
+  const beforeCalls = calls;
+  const rejectedRes = await continuePOST(continueReq(rejected.id, rejected.parentGenerationId));
+  const rejectedBody = await rejectedRes.json() as Record<string, unknown>;
+  assert.equal(rejectedRes.status, 409, JSON.stringify(rejectedBody));
+  assert.equal(rejectedBody.code, 'BOUND_PROVIDER_CONFIG_CHANGED');
+  const claimAfter = new ContinueClaimStore(rejected.db).getClaim(rejected.id, rejected.parentGenerationId);
+  assert.equal(claimAfter?.status, 'rejected');
+  assert.ok(claimAfter?.child_generation_id);
+  const cId = claimAfter.child_generation_id;
+  const childAfter = rejected.db.prepare('SELECT state,business_outcome FROM stream_generations WHERE session_id=? AND generation_id=?')
+    .get(rejected.id, cId) as { state: string; business_outcome: string };
+  assert.notEqual(childAfter.state, 'running');
+  assert.notEqual(childAfter.business_outcome, 'running');
+  const inventory = new StreamGenerationStore(rejected.db).listGenerationInventory(rejected.id);
+  assert.notEqual(inventory.activeGeneration?.generationId, cId);
+  assert.notEqual(inventory.activeGeneration?.state, 'running');
+  assert.equal(calls, beforeCalls, 'model never called after rejected CAS');
 });

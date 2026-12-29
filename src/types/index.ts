@@ -1255,6 +1255,8 @@ export interface AgentStreamOptions {
   }>;
   /** Agent ID — triggers agent-specific systemPrompt, tools, permissionMode, maxTurns */
   agentId?: string;
+  /** Frozen expert config resolved at request admission for this outbound call. */
+  frozenAgentConfig?: import('../lib/agent-client/resolve-config').PersistedAgentRuntimeConfig;
   /** Enable file checkpointing for rewind support */
   enableFileCheckpointing?: boolean;
   /** When true, this is an auto-trigger turn (invisible to user) — skip rewind point emission */

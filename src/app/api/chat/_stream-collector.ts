@@ -21,6 +21,10 @@ interface CollectorState {
   tokenUsage: TokenUsage | undefined;
   assistantSdkUuid: string | null;
   compactFailures: { error: string; createdAt: string }[];
+  sawAssistantComplete: boolean;
+  sawSuccessfulResult: boolean;
+  sawTerminalEvent: boolean;
+  requestedOutcome?: 'interrupted';
 }
 
 function createState(): CollectorState {
@@ -34,6 +38,9 @@ function createState(): CollectorState {
     tokenUsage: undefined,
     assistantSdkUuid: null,
     compactFailures: [],
+    sawAssistantComplete: false,
+    sawSuccessfulResult: false,
+    sawTerminalEvent: false,
   };
 }
 
@@ -156,6 +163,9 @@ function handleCompactEvent(state: CollectorState, event: AgentRuntimeEvent): vo
 function handleStatusEvent(sessionId: string, state: CollectorState, event: AgentRuntimeEvent): void {
   try {
     const statusData = JSON.parse(event.data);
+    if (statusData._internal && statusData.type === 'assistant_complete') {
+      state.sawAssistantComplete = true;
+    }
     if (statusData.model) {
       updateSessionModel(sessionId, statusData.model);
     }
@@ -179,6 +189,8 @@ function handleResultEvent(sessionId: string, state: CollectorState, event: Agen
       state.hasError = true;
       state.errorMessage = getSdkResultErrorContent(resultData);
       flushText(state);
+    } else if (resultData.subtype === 'success') {
+      state.sawSuccessfulResult = true;
     }
     if (resultData.usage) {
       state.tokenUsage = {
@@ -237,7 +249,10 @@ function processRuntimeEvent(sessionId: string, state: CollectorState, event: Ag
         state.assistantSdkUuid = event.data || null;
         break;
       case 'stopped':
+        state.sawTerminalEvent = true;
+        return true;
       case 'done':
+        state.sawTerminalEvent = true;
         return true;
     }
   return false;
@@ -271,7 +286,8 @@ async function persistGenerationWithRetry(sessionId: string, state: CollectorSta
       for (const [attempt, failure] of state.compactFailures.entries()) {
         recordCompactFailure(db,sessionId,generationId,failure.error,{attempt,createdAt:failure.createdAt});
       }
-      await settleStreamGeneration(sessionId,{generationId,terminalObserved:Promise.resolve(terminalSeq)},state.hasError?state.errorMessage:undefined);
+      const requestedOutcome = state.hasError ? undefined : state.requestedOutcome;
+      await settleStreamGeneration(sessionId,{generationId,terminalObserved:Promise.resolve(terminalSeq)},state.hasError?state.errorMessage:undefined,requestedOutcome);
       return;
     } catch (error) {
       // A started continuation can reach terminal while its SDK runtime is
@@ -374,6 +390,12 @@ async function collectResponse(
       closeReasoningBlock(state);
       flushText(state);
       if (generation) {
+        // An explicit abort/drain can legally end the SDK stream without an
+        // error result, but missing finish_reason/[DONE]/result-success means
+        // the partial text is NOT a completed answer.
+        if (state.sawTerminalEvent && !state.hasError && !state.sawSuccessfulResult && !state.sawAssistantComplete) {
+          state.requestedOutcome = 'interrupted';
+        }
         const terminalSeq = await generation.terminalObserved;
         // onComplete releases the session lock: keep ownership across retries
         // so a later query cannot append its messages ahead of this answer.

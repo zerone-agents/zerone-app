@@ -124,11 +124,14 @@ export function inspectGenerationTranscript(db: Database.Database, key: Generati
   const lastIsFinalAssistant = last?.role === 'assistant'
     && hasMessageText(last) && !hasMessageToolUse(last);
   const hasAssistantText = messages.some(message => message.role === 'assistant' && hasMessageText(message));
-  // Restart reconciliation records a generic responseInterrupted marker for
-  // every uncommitted generation; that is not business failure/truncation.
+  // Restart reconciliation records one exact generic marker for uncommitted
+  // generations; that alone is not failure/truncation. Real stream errors,
+  // including `truncated: {"errorCode":"chat.error.responseInterrupted"}`,
+  // must remain durable failure evidence.
+  const restartMarker = JSON.stringify({ errorCode: 'chat.error.responseInterrupted' });
   const hasFailureEvidence = !!db.prepare(`SELECT 1 FROM session_runtime_events
     WHERE app_session_id=? AND generation_id=? AND kind='error'
-      AND content NOT LIKE '%chat.error.responseInterrupted%' LIMIT 1`).get(key.appSessionId, key.generationId);
+      AND content != ? LIMIT 1`).get(key.appSessionId, key.generationId, restartMarker);
   return {
     hasFinalAnswer: lastIsFinalAssistant && !blockingToolCode && !hasFailureEvidence,
     hasAssistantText,

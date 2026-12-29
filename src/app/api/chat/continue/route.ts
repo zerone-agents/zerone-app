@@ -49,9 +49,59 @@ function pendingBlockCode(db: ReturnType<typeof getDb>, sessionId: string): stri
 }
 
 function hasGenerationErrorEvent(db: ReturnType<typeof getDb>, sessionId: string, generationId: string): boolean {
+  // Only the exact generic restart-reconciliation marker is non-failure.
+  // `truncated: {"errorCode":"chat.error.responseInterrupted"}` is real
+  // truncation evidence and must never be filtered out.
+  const restartMarker = JSON.stringify({ errorCode: 'chat.error.responseInterrupted' });
   return !!db.prepare(`SELECT 1 FROM session_runtime_events
     WHERE app_session_id=? AND generation_id=? AND kind='error'
-      AND content NOT LIKE '%chat.error.responseInterrupted%' LIMIT 1`).get(sessionId, generationId);
+      AND content != ? LIMIT 1`).get(sessionId, generationId, restartMarker);
+}
+
+function hasActiveSessionLease(db: ReturnType<typeof getDb>, sessionId: string, now = Date.now()): boolean {
+  return !!db.prepare(`SELECT 1 FROM sdk_session_bindings b
+    JOIN sdk_root_leases l ON l.root_session_id=b.root_session_id
+    WHERE b.app_session_id=? AND l.expires_at_ms>? LIMIT 1`).get(sessionId, now);
+}
+
+function blockedClaimResponse(
+  db: ReturnType<typeof getDb>,
+  sessionId: string,
+  claim: ContinueClaimRow,
+  blockCode: string,
+): NextResponse {
+  const child = claim.child_generation_id
+    ? readGenerationRow(db, sessionId, claim.child_generation_id)
+    : undefined;
+  const waitingApproval = blockCode === 'PENDING_PERMISSION';
+  return NextResponse.json({
+    sessionId,
+    parentGenerationId: claim.parent_generation_id,
+    generationId: claim.child_generation_id,
+    childGenerationId: claim.child_generation_id,
+    ownerPromptId: claim.owner_prompt_id,
+    reason: waitingApproval ? 'waiting_approval' : 'blocked',
+    chainId: claim.chain_id,
+    error: waitingApproval
+      ? 'Permission request is pending; continuation claim is waiting for approval'
+      : 'Continuation could not be dispatched',
+    code: blockCode,
+    started: false,
+    inProgress: true,
+    handedOff: false,
+    pendingApproval: waitingApproval,
+    waitingForApproval: waitingApproval,
+    claimStatus: claim.status,
+    childState: child?.state ?? null,
+    childBusinessOutcome: child?.business_outcome ?? null,
+    manualVerificationRequired: true,
+    claim: {
+      status: claim.status,
+      dispatchAttempts: claim.dispatch_attempts,
+      updatedAt: claim.updated_at,
+      rejectReason: claim.reject_reason,
+    },
+  }, { status: 409 });
 }
 
 function tryFinalizeDurableGeneration(
@@ -136,8 +186,17 @@ function existingClaimResponse(
   });
   if (claim.status === 'claimed') {
     if (!allowFinalize) {
+      const waitingChild = claim.child_generation_id
+        ? readGenerationRow(db, sessionId, claim.child_generation_id)
+        : undefined;
       return {
-        response: NextResponse.json({ ...base(), started: false, inProgress: true }, { status: 200 }),
+        response: NextResponse.json({
+          ...base(),
+          started: false,
+          inProgress: true,
+          childState: waitingChild?.state ?? null,
+          childBusinessOutcome: waitingChild?.business_outcome ?? null,
+        }, { status: 200 }),
         claim,
       };
     }
@@ -181,6 +240,10 @@ function existingClaimResponse(
         }, { status: 409 }),
         claim,
       };
+    }
+    const waitingBlock = pendingBlockCode(db, sessionId);
+    if (waitingBlock) {
+      return { response: blockedClaimResponse(db, sessionId, claim, waitingBlock), claim };
     }
     return {
       response: NextResponse.json({ ...base(), started: false, inProgress: true }, { status: 200 }),
@@ -247,6 +310,23 @@ function existingClaimResponse(
           claim,
         };
       }
+      if (child?.business_outcome === 'interrupted' && child?.stop_intent !== 'user_cancel') {
+        return {
+          response: NextResponse.json({
+            ...base(),
+            error: 'Continuation child ended without a real final assistant answer; manual verification required',
+            code: 'PARENT_INCOMPLETE_MANUAL_REQUIRED',
+            started: false,
+            inProgress: false,
+            handedOff: true,
+            childState: child?.state ?? null,
+            childBusinessOutcome: child?.business_outcome ?? null,
+            childCommitToken: child?.commit_token ?? null,
+            manualVerificationRequired: true,
+          }, { status: 409 }),
+          claim,
+        };
+      }
       return {
         response: NextResponse.json({
           ...base(),
@@ -260,7 +340,14 @@ function existingClaimResponse(
         claim,
       };
     }
-    if (canReconcile || !hasStartedChildEvidence(db, sessionId, childId)) {
+    const hasStartedEvidence = hasStartedChildEvidence(db, sessionId, childId);
+    if (canReconcile || !hasStartedEvidence) {
+      if (!canReconcile && !hasStartedEvidence) {
+        // Close the never-started child synchronously so inventory no longer
+        // reports it as active while preserving the deterministic manual error.
+        new ContinueClaimStore(db).finalizeUnstartedChild(sessionId, claim.parent_generation_id, 'never_started');
+        child = readGenerationRow(db, sessionId, childId) ?? child;
+      }
       return {
         response: NextResponse.json({
           ...base(),
@@ -281,8 +368,28 @@ function existingClaimResponse(
         claim,
       };
     }
-    // Child is genuinely in flight (or has an active producer); retry remains
-    // a dedup/in-progress response until its owner settles it.
+    if (!hasActiveSessionLease(db, sessionId)) {
+      // Historical producer/journal rows are not proof of a live holder. An
+      // unsealed child with no active holder must block explicitly for manual
+      // verification, never report permanent inProgress.
+      return {
+        response: NextResponse.json({
+          ...base(),
+          error: 'Continuation child is unsealed and has no active holder; manual verification required',
+          code: 'CONTINUE_CHILD_UNSEALED_MANUAL_REQUIRED',
+          started: false,
+          inProgress: false,
+          handedOff: false,
+          childState: child.state,
+          childBusinessOutcome: child.business_outcome ?? null,
+          reason: verify.reason ?? 'no active holder and handoff not sealable',
+          retryable: false,
+          manualVerificationRequired: true,
+        }, { status: 409 }),
+        claim,
+      };
+    }
+    // Child has a live holder/lease; retry remains a dedup/in-progress response.
     return {
       response: NextResponse.json({
         ...base(),
@@ -316,6 +423,24 @@ function existingClaimResponse(
           ...base(),
           error: 'Continuation child failed; manual verification required',
           code: 'PARENT_FAILED_MANUAL_REQUIRED',
+          started: false,
+          inProgress: false,
+          handedOff: true,
+          childState: child?.state ?? null,
+          childBusinessOutcome: child?.business_outcome ?? null,
+          childCommitToken: child?.commit_token ?? null,
+          manualVerificationRequired: true,
+        }, { status: 409 }),
+        claim,
+      };
+    }
+    if (handedOff && claim.child_generation_id
+      && child?.business_outcome === 'interrupted' && child?.stop_intent !== 'user_cancel') {
+      return {
+        response: NextResponse.json({
+          ...base(),
+          error: 'Continuation child ended without a real final assistant answer; manual verification required',
+          code: 'PARENT_INCOMPLETE_MANUAL_REQUIRED',
           started: false,
           inProgress: false,
           handedOff: true,
@@ -387,6 +512,42 @@ function existingClaimResponse(
   } else if (claim.reject_reason === 'parent_failed') {
     code = 'PARENT_FAILED_MANUAL_REQUIRED';
     message = 'Parent generation failed; manual verification required';
+  } else if (claim.reject_reason === 'bound_provider_config_changed') {
+    code = 'BOUND_PROVIDER_CONFIG_CHANGED';
+    message = 'Provider configuration changed after the original turn; continuation refused';
+  } else if (claim.reject_reason === 'bound_provider_credential_required') {
+    code = 'BOUND_PROVIDER_CREDENTIAL_REQUIRED';
+    message = 'Bound provider credentials are not ready; continuation refused';
+  } else if (claim.reject_reason === 'bound_model_changed') {
+    code = 'BOUND_MODEL_CHANGED';
+    message = 'Session model changed after the original turn; continuation refused';
+  } else if (claim.reject_reason === 'bound_model_selection_changed') {
+    code = 'BOUND_MODEL_SELECTION_CHANGED';
+    message = 'Session model selection changed after the original turn; continuation refused';
+  } else if (claim.reject_reason === 'bound_model_unavailable') {
+    code = 'BOUND_MODEL_UNAVAILABLE';
+    message = 'Original model is unavailable; continuation refused';
+  } else if (claim.reject_reason === 'bound_provider_unavailable') {
+    code = 'BOUND_PROVIDER_UNAVAILABLE';
+    message = 'Original provider is unavailable; continuation refused';
+  } else if (claim.reject_reason === 'bound_provider_changed') {
+    code = 'BOUND_PROVIDER_CHANGED';
+    message = 'Session provider changed after the original turn; continuation refused';
+  } else if (claim.reject_reason === 'bound_agent_changed') {
+    code = 'BOUND_AGENT_CHANGED';
+    message = 'Session expert changed after the original turn; continuation refused';
+  } else if (claim.reject_reason === 'bound_agent_config_changed') {
+    code = 'BOUND_AGENT_CONFIG_CHANGED';
+    message = 'Expert configuration changed after the original turn; continuation refused';
+  } else if (claim.reject_reason === 'bound_agent_unavailable') {
+    code = 'BOUND_AGENT_UNAVAILABLE';
+    message = 'Original expert is unavailable; continuation refused';
+  } else if (claim.reject_reason === 'bound_cwd_changed') {
+    code = 'BOUND_CWD_CHANGED';
+    message = 'Working directory changed after the original turn; continuation refused';
+  } else if (claim.reject_reason === 'bound_cwd_invalid') {
+    code = 'BOUND_CWD_INVALID';
+    message = 'Original working directory is invalid; continuation refused';
   }
   return {
     response: NextResponse.json({
@@ -394,6 +555,7 @@ function existingClaimResponse(
       error: message,
       code,
       started: false,
+      inProgress: false,
       handedOff: false,
       status: 'failed',
       manualVerificationRequired: true,
@@ -445,6 +607,14 @@ export async function POST(request: NextRequest) {
 
   const latestBeforeLock = getLatestGenerationId(db, sessionId);
   if (!existingBeforeLock && latestBeforeLock !== expectedGenerationId) {
+    // Another process may have created/handed off the same-parent claim in the
+    // tiny window after our first claim read. Re-read before declaring stale.
+    const concurrentClaim = claims.getClaim(sessionId, expectedGenerationId);
+    if (concurrentClaim) {
+      // Read-only here: we have not acquired the session lock yet, so never
+      // bypass the original holder's settlement ownership.
+      return existingClaimResponse(db, sessionId, concurrentClaim, { allowFinalize: false }).response;
+    }
     return jsonError(409, 'STALE_EXPECTED_GENERATION', 'expectedGenerationId is not the latest generation', {
       latestGenerationId: latestBeforeLock ?? null,
     });
@@ -457,8 +627,14 @@ export async function POST(request: NextRequest) {
     });
   }
 
-  // In-process active stream must not race continuation.
+  // In-process active stream must not race continuation. A same-parent retry
+  // while the original child is still in flight returns the existing C
+  // read-only (idempotent) instead of an opaque SESSION_BUSY.
   if (getStreamRegistry().getSnapshot(sessionId)?.phase === 'active') {
+    const activeClaim = existingBeforeLock ?? claims.getClaim(sessionId, expectedGenerationId);
+    if (activeClaim && (activeClaim.status === 'claimed' || activeClaim.status === 'dispatched')) {
+      return existingClaimResponse(db, sessionId, activeClaim, { allowFinalize: false }).response;
+    }
     return jsonError(409, 'SESSION_BUSY', 'Session has an active stream');
   }
 
@@ -513,12 +689,25 @@ export async function POST(request: NextRequest) {
     }
 
     // Pending questions/permissions block manual continuation regardless of
-    // parent interruption state; preserve P0 specific blocking codes.
+    // parent interruption state; preserve P0 specific blocking codes. If a
+    // claimed pre-start child is legitimately waiting for approval, return its
+    // identity and waiting reason instead of a bare block/no detail.
     const pendingCode = pendingBlockCode(db, sessionId);
     if (pendingCode) {
       releaseLock();
+      if (existing && existing.status === 'claimed') {
+        return blockedClaimResponse(db, sessionId, existing, pendingCode);
+      }
       return jsonError(409, pendingCode, pendingCode === 'PENDING_PERMISSION'
-        ? 'Permission request is pending' : 'Questions are pending', { manualVerificationRequired: true });
+        ? 'Permission request is pending' : 'Questions are pending', {
+          manualVerificationRequired: true,
+          ...(existing?.child_generation_id ? {
+            generationId: existing.child_generation_id,
+            childGenerationId: existing.child_generation_id,
+            inProgress: existing.status === 'dispatched',
+            claimStatus: existing.status,
+          } : {}),
+        });
     }
 
     if (claims.isStopUnresolved(sessionId)) {
@@ -628,12 +817,7 @@ export async function POST(request: NextRequest) {
         releaseLock();
         const latestClaim = dispatch.claim ?? existing;
         if (latestClaim.status === 'claimed' && dispatch.blockCode) {
-          return jsonError(409, dispatch.blockCode, 'Continuation could not be dispatched', {
-            started: false,
-            inProgress: true,
-            generationId: latestClaim.child_generation_id,
-            manualVerificationRequired: true,
-          });
+          return blockedClaimResponse(db, sessionId, latestClaim, dispatch.blockCode);
         }
         return existingClaimResponse(db, sessionId, latestClaim, { allowFinalize: true }).response;
       }
@@ -794,6 +978,9 @@ export async function POST(request: NextRequest) {
       });
       if (!dispatch.dispatched) {
         releaseLock();
+        if (dispatch.claim && dispatch.claim.status === 'claimed' && dispatch.blockCode) {
+          return blockedClaimResponse(db, sessionId, dispatch.claim, dispatch.blockCode);
+        }
         if (dispatch.claim && dispatch.claim.status !== 'dispatched') {
           return existingClaimResponse(db, sessionId, dispatch.claim, { allowFinalize: true }).response;
         }
