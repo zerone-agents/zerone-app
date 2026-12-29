@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, memo } from "react";
+import { useState, useEffect, useRef, memo } from "react";
 import { usePathname } from "next/navigation";
 import { useAppRouter } from '@/hooks/useAppRouter';
 import { AppLink } from './AppLink';
@@ -92,9 +92,13 @@ export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelec
 
   const [toolsExpanded, setToolsExpanded] = useState(isActiveToolsRoute);
 
+  const prevPathnameRef = useRef(pathname);
   useEffect(() => {
-    if (!autoApproveState.loaded) {
-      void refreshAutoApproveWarning();
+    if (prevPathnameRef.current !== pathname) {
+      prevPathnameRef.current = pathname;
+      if (!autoApproveState.loaded) {
+        void refreshAutoApproveWarning();
+      }
     }
   }, [pathname, autoApproveState.loaded]);
 

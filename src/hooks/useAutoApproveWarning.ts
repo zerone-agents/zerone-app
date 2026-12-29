@@ -51,23 +51,37 @@ export function setAutoApproveWarningSnapshot(enabled: boolean): number {
   return generation;
 }
 
-export function refreshAutoApproveWarning(): Promise<void> {
+export function refreshAutoApproveWarning(options?: { force?: boolean }): Promise<void> {
   if (typeof window === 'undefined' || typeof fetch === 'undefined') {
     return Promise.resolve();
   }
-  if (inflight) return inflight;
+  const force = options?.force === true;
+  if (force) {
+    generation += 1;
+    inflight = null;
+  } else if (inflight) {
+    return inflight;
+  }
 
   const requestGeneration = generation;
   const promise = fetch('/api/settings/app')
     .then((response) => (response.ok ? response.json() : null))
     .then((data) => {
       if (requestGeneration !== generation) return;
-      if (!data) return;
+      if (!data) {
+        if (force) {
+          updateSnapshot({ enabled: snapshot.enabled, loaded: false });
+        }
+        return;
+      }
       const next = data.settings?.[AUTO_APPROVE_SETTING_KEY] === 'true';
       updateSnapshot({ enabled: next, loaded: true });
     })
     .catch(() => {
-      // Keep previous snapshot when fetch fails.
+      // On forced reconcile failure, mark unloaded so next focus/route retries cleanly.
+      if (force && requestGeneration === generation) {
+        updateSnapshot({ enabled: snapshot.enabled, loaded: false });
+      }
     })
     .finally(() => {
       if (inflight === promise) {

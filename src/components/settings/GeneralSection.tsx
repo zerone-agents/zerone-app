@@ -113,7 +113,9 @@ export function GeneralSection() {
         window.dispatchEvent(new Event(AUTO_APPROVE_CHANGED_EVENT));
       }
     } catch {
-      // ignore
+      // Outcome is indeterminate (e.g. connection reset after server commit);
+      // force an authoritative GET without retrying the PUT.
+      await refreshAutoApproveWarning({ force: true });
     } finally {
       setSkipPermSaving(false);
       setShowSkipPermWarning(false);

@@ -866,3 +866,148 @@ test('clicking warning icon while on /settings#general scrolls #auto-approve-set
 
   assert.equal(scrolledIntoView, 1);
 });
+
+test('force refresh reconciles after indeterminate PUT network error without reusing stale GET or retrying PUT', async () => {
+  resetAutoApproveWarningForTest({ enabled: false, loaded: true });
+  const staleGet = deferred<Response>();
+  let tracking = false;
+  let trackedGetCalls = 0;
+  let putCalls = 0;
+
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.includes('/api/settings/app') && init?.method === 'PUT') {
+      if (String(init.body || '').includes(AUTO_APPROVE_SETTING_KEY)) {
+        putCalls += 1;
+        throw new TypeError('connectionreset');
+      }
+      return Response.json({ success: true });
+    }
+    if (url.includes('/api/settings/app')) {
+      if (!tracking) {
+        return Response.json({ settings: { [AUTO_APPROVE_SETTING_KEY]: '' } });
+      }
+      trackedGetCalls += 1;
+      if (trackedGetCalls === 1) {
+        // Pre-save in-flight stale GET that would return false
+        return staleGet.promise;
+      }
+      // Authoritative GET issued by force refresh returns persisted true
+      return Response.json({ settings: { [AUTO_APPROVE_SETTING_KEY]: 'true' } });
+    }
+    if (url.includes('/api/chat/sessions')) {
+      return Response.json({ sessions: [] });
+    }
+    return Response.json({});
+  }) as typeof fetch;
+
+  const { navRoot } = await mountGeneralAndNavRail().mount();
+  tracking = true;
+
+  // Kick off an in-flight GET before the PUT fails
+  const staleRefreshPromise = refreshAutoApproveWarning();
+  assert.equal(trackedGetCalls, 1);
+
+  // Simulate GeneralSection PUT catching a network error and invoking force refresh
+  await act(async () => {
+    try {
+      await fetch('/api/settings/app', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ settings: { [AUTO_APPROVE_SETTING_KEY]: 'true' } }),
+      });
+    } catch {
+      await refreshAutoApproveWarning({ force: true });
+    }
+  });
+
+  // Must not retry PUT; must issue a brand-new authoritative GET
+  assert.equal(putCalls, 1);
+  assert.equal(trackedGetCalls, 2);
+  assert.equal(getAutoApproveWarning(), true);
+  assert.equal(getAutoApproveWarningState().loaded, true);
+  assert.equal(navRoot.root.findByType('aside').props['data-auto-approve-warning'], 'true');
+  assert.equal(
+    navRoot.root.findAllByProps({ 'data-testid': 'auto-approve-warning-icon' }).filter((n) => n.type === 'button').length,
+    1,
+  );
+
+  // Releasing the earlier stale false GET must NOT clear the reconciled warning
+  await act(async () => {
+    staleGet.resolve(Response.json({ settings: { [AUTO_APPROVE_SETTING_KEY]: '' } }));
+    await staleRefreshPromise;
+    await Promise.resolve();
+  });
+  assert.equal(getAutoApproveWarning(), true);
+  assert.equal(navRoot.root.findByType('aside').props['data-auto-approve-warning'], 'true');
+});
+
+test('explicit HTTP 500 on PUT keeps previous state and forced refresh failure marks unloaded for retry', async () => {
+  resetAutoApproveWarningForTest({ enabled: true, loaded: true });
+  let tracking = false;
+  let trackedGetCalls = 0;
+  let putCalls = 0;
+  let failNextGet = true;
+
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.includes('/api/settings/app') && init?.method === 'PUT') {
+      if (String(init.body || '').includes(AUTO_APPROVE_SETTING_KEY)) {
+        putCalls += 1;
+        return new Response('Internal Server Error', { status: 500 });
+      }
+      return Response.json({ success: true });
+    }
+    if (url.includes('/api/settings/app')) {
+      if (!tracking) {
+        return Response.json({ settings: { [AUTO_APPROVE_SETTING_KEY]: 'true' } });
+      }
+      trackedGetCalls += 1;
+      if (failNextGet) {
+        return new Response('Service Unavailable', { status: 503 });
+      }
+      return Response.json({ settings: { [AUTO_APPROVE_SETTING_KEY]: 'true' } });
+    }
+    if (url.includes('/api/chat/sessions')) {
+      return Response.json({ sessions: [] });
+    }
+    return Response.json({});
+  }) as typeof fetch;
+
+  const { generalRoot } = await mountGeneralAndNavRail().mount();
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  tracking = true;
+
+  // Toggle off hits explicit HTTP 500 -> keeps enabled=true and loaded=true, no extra forced GET
+  const autoApproveSwitch = generalRoot.root.findAllByType(Switch)[0];
+  await act(async () => {
+    autoApproveSwitch.props.onCheckedChange(false);
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  assert.equal(putCalls, 1);
+  assert.equal(trackedGetCalls, 0);
+  assert.equal(getAutoApproveWarning(), true);
+  assert.equal(getAutoApproveWarningState().loaded, true);
+
+  // Forced refresh failure marks loaded=false so subsequent focus can retry once
+  await act(async () => {
+    await refreshAutoApproveWarning({ force: true });
+  });
+  assert.equal(trackedGetCalls, 1);
+  assert.equal(getAutoApproveWarningState().loaded, false);
+  assert.equal(getAutoApproveWarning(), true);
+
+  failNextGet = false;
+  await act(async () => {
+    window.dispatchEvent(new Event('focus'));
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  assert.equal(trackedGetCalls, 2);
+  assert.equal(getAutoApproveWarningState().loaded, true);
+  assert.equal(getAutoApproveWarning(), true);
+});
