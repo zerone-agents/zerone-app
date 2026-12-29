@@ -2256,6 +2256,38 @@ test.describe('Right workspace file Tab regressions @workspace', () => {
     expect(dialogCount).toBe(1);
   });
 
+  test('composer Skills menu omits Manage skills and keeps dirty editor intact', async ({ page }) => {
+    await seedWorkspace(page);
+    await page.route('**/api/skills?*', route => route.fulfill({
+      json: { skills: [{ name: 'demo', description: 'Demo skill', source: 'installed' }] },
+    }));
+    await page.evaluate(({ key, snapshot }) => {
+      localStorage.setItem(key, JSON.stringify(snapshot));
+    }, {
+      key: WORKSPACE_KEY,
+      snapshot: {
+        version: 1,
+        open: true,
+        tabs: [fileTab('file', '/repo/alpha.txt')],
+        activeTabId: 'file',
+        width: 640,
+        fileTreeWidth: 240,
+      },
+    });
+    await page.reload();
+    await waitForPageReady(page);
+    const panel = visiblePanel(page);
+    await openSourceEditor(panel);
+    const editor = panel.locator('.cm-content');
+    await replaceEditorText(editor, 'must survive Skills menu');
+
+    await page.getByRole('button', { name: 'Skills', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Manage skills', exact: true })).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`/chat/${SESSION_ID}$`));
+    await expect(editor).toBeVisible();
+    await expect(editor).toHaveText('must survive Skills menu');
+  });
+
   test('corrupt snapshot falls back to the closed launcher state', async ({ page }) => {
     await seedWorkspace(page, { open: false, rawSnapshot: '{not-json' });
     const workspace = page.locator('aside[aria-label="Right Workspace"]');

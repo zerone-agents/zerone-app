@@ -174,11 +174,14 @@ export function restoreCloudSkillPreferences(
   if (!uninstalled && !pendingBackfill) return;
   const db = getDb();
   // A later version may bring back declarations missing at uninstall.
+  // If the package was a known expert and reinstalled without a type, inherit
+  // the archived expert type so preferences backfill immediately on same-hash reinstall.
   db.prepare(`
-    UPDATE cloud_skills SET legacy_package = (
-      SELECT legacy_package FROM cloud_skill_uninstalls WHERE skill_name = ?
-    ) WHERE skill_name = ?
-  `).run(name, name);
+    UPDATE cloud_skills SET
+      legacy_package = (SELECT legacy_package FROM cloud_skill_uninstalls WHERE skill_name = ?),
+      type = COALESCE(type, (SELECT CASE WHEN skill_type = 'expert' THEN 'expert' ELSE NULL END FROM cloud_skill_uninstalls WHERE skill_name = ?))
+    WHERE skill_name = ?
+  `).run(name, name, name);
   const record = getCloudSkill(name)!;
   const key = record.settingKey;
   if (record.type === 'expert') {

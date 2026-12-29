@@ -128,11 +128,11 @@ async function testMobileResponsive(context: BrowserContext) {
   const hamburgerCount = await hamburger.count();
   record('Responsive', 'Hamburger menu button exists', hamburgerCount > 0 ? 'PASS' : 'FAIL', `Found ${hamburgerCount} potential hamburger buttons`);
 
-  // Test skills page on mobile
-  await page.goto('http://localhost:3000/skills', { waitUntil: 'networkidle' });
+  // Test memory page on mobile (legacy /skills route redirects away)
+  await page.goto('http://localhost:3000/memory', { waitUntil: 'networkidle' });
   await page.waitForTimeout(500);
-  await page.screenshot({ path: '/Users/zerone/Documents/code/opus-4.6-test/src/__tests__/screenshots/mobile-skills.png', fullPage: true });
-  record('Responsive', 'Skills page renders on mobile', 'PASS', 'Screenshot taken');
+  await page.screenshot({ path: '/Users/zerone/Documents/code/opus-4.6-test/src/__tests__/screenshots/mobile-memory.png', fullPage: true });
+  record('Responsive', 'Memory page renders on mobile', page.url().includes('/memory') ? 'PASS' : 'FAIL', `URL: ${page.url()}`);
 
   // Test settings page on mobile
   await page.goto('http://localhost:3000/settings', { waitUntil: 'networkidle' });

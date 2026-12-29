@@ -43,9 +43,10 @@ async function pendingSkillUpdate(name: string, state?: SkillStatus, expertOnly 
     return { meta: { name, url: '', type: state.type ?? undefined }, version: latestVersion as string };
   }
   const meta = await fetchSkillMeta(name);
-  if (!meta?.fileHash || meta.name !== name) throw new Error('Cannot check cloud skill');
+  if (!meta || meta.name !== name) throw new Error('Cannot check cloud skill');
   if (expertOnly && meta.type && meta.type !== 'expert') return null;
   if (expertOnly && state.type !== 'expert' && meta.type !== 'expert') return null;
+  if (!meta.fileHash) throw new Error('Cannot check cloud skill');
   return !state.installed || state.hash !== meta.fileHash ? { meta, version: undefined } : null;
 }
 
@@ -75,7 +76,8 @@ async function checkSkillUpdates(agents: RemoteAgent[], confirm?: ConfirmLegacyU
       const result = await installCloudSkill(pending.meta, confirm ? { confirm, updateOnly: true } : 'automatic', pending.version);
       if (!result.ok) failures.push({ name: skillName, status: result.status, cancelled: result.cancelled });
     } catch {
-      failures.push({ name: skillName, status: 0 });
+      const confirmedExpert = inventory.get(skillName)?.type === 'expert';
+      failures.push({ name: expertOnly && !confirmedExpert ? '' : skillName, status: 0 });
     }
   }
   return failures;

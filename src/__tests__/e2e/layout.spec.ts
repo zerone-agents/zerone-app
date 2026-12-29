@@ -156,7 +156,7 @@ test.describe('Layout', () => {
       await goToChat(page);
 
       // Expand Tools and navigate to Memory via sidebar nav
-      await page.locator('aside nav button').filter({ hasText: /^Tools$/ }).click();
+      await page.locator('aside nav button').filter({ hasText: /^(工具|Tools)$/ }).click();
       await page.locator('aside nav a[href="/memory"]').click();
       await waitForPageReady(page);
 
@@ -165,10 +165,10 @@ test.describe('Layout', () => {
       const memoryClasses = await memoryLink.getAttribute('class') || '';
       expect(memoryClasses).toContain('bg-primary/10');
 
-      // Chat should NOT have the active foreground class
-      const chatLink = page.locator('aside nav a').filter({ hasText: /^Chat$/ });
-      const chatClasses = await chatLink.getAttribute('class') || '';
-      expect(chatClasses).not.toContain('text-sidebar-accent-foreground');
+      // New chat button should NOT have the active highlight class
+      const newChatBtn = page.locator('aside nav button').filter({ hasText: /^(新建会话|New chat|Chat)$/ });
+      const newChatClasses = await newChatBtn.getAttribute('class') || '';
+      expect(newChatClasses).not.toContain('bg-primary/10');
     });
   });
 
@@ -178,10 +178,10 @@ test.describe('Layout', () => {
       await expect(page.locator('header h1:has-text("Chat")')).toBeVisible();
     });
 
-    test('header shows "Memory" title on /memory', async ({ page }) => {
+    test('memory page shows heading on /memory', async ({ page }) => {
       await page.goto('/memory');
       await waitForPageReady(page);
-      await expect(page.locator('header h1')).toHaveText(/Memory/);
+      await expect(page.locator('h3').filter({ hasText: /^(记忆|Memory)$/ })).toBeVisible();
     });
 
     test('header shows "Settings" title on /settings', async ({ page }) => {

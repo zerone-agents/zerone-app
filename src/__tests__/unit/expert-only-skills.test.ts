@@ -12,7 +12,7 @@ import type { AgentSkillDialog } from '../../components/agents/AgentSkillDialog'
 import { I18nContext } from '../../components/layout/I18nProvider';
 import { translate } from '../../i18n';
 import { getDb, saveAgentConfigs, setAgentSkillEnabled, upsertCloudSkill } from '../../lib/db';
-import { checkAgentsNeedingUpdates } from '../../lib/remote-agents';
+import { checkAgentsNeedingUpdates, updateAgentSkills } from '../../lib/remote-agents';
 import { resolveSkillSnapshot } from '../../lib/skill-resolver';
 import { skillTargetId } from '../../lib/skill-installation';
 import type { RemoteAgent } from '../../types';
@@ -421,23 +421,29 @@ test('deferred backfill across missing-type reinstall and second uninstall never
   removeCloudSkill(name, new Set([key]));
   assert.equal(getUninstalledCloudSkillType(name), 'expert');
 
-  // Reinstall with missing type (null): uninstalled gate clears, backfill stays pending.
+  // Reinstall with missing type (null) inherits archived 'expert' and backfills immediately.
   upsertCloudSkill(name, 'h2', null, 'inst-2');
-  // Preserve original settingKey by updating row to simulate managed transition.
   getDb().prepare('UPDATE cloud_skills SET setting_key = ?, package_id = ?, active_version_id = ? WHERE skill_name = ?')
     .run(key, 'pkg-two-round', 'ver-2', name);
   restoreCloudSkillPreferences(name, undefined, []);
   assert.equal(wasCloudSkillUninstalled(name), false);
-  assert.equal(hasPendingSkillBackfill(name), true);
-
-  // Auto-update restores type = 'expert': deferred backfill applies A=0, B=1 and clears archive.
-  getDb().prepare("UPDATE cloud_skills SET type = 'expert', file_hash = 'h3' WHERE skill_name = ?").run(name);
-  restoreCloudSkillPreferences(name, undefined, []);
   assert.equal(hasPendingSkillBackfill(name), false);
+  assert.equal(getCloudSkill(name)?.type, 'expert');
   const rowA = getDb().prepare('SELECT enabled FROM agent_skills WHERE agent_id = ? AND skill_name = ?').get(agentA, key) as { enabled: number } | undefined;
   const rowB = getDb().prepare('SELECT enabled FROM agent_skills WHERE agent_id = ? AND skill_name = ?').get(agentB, key) as { enabled: number } | undefined;
   assert.equal(rowA?.enabled, 0);
   assert.equal(rowB?.enabled, 1);
+
+  // Unknown-type reinstall (skill_type IS NULL) stays fail-closed with pending backfill.
+  const unknownName = 'unknown-type-defer';
+  upsertCloudSkill(unknownName, 'hu1', null, 'inst-u1');
+  const unknownKey = getCloudSkill(unknownName)!.settingKey;
+  removeCloudSkill(unknownName, new Set([unknownKey]));
+  assert.equal(getUninstalledCloudSkillType(unknownName), null);
+  upsertCloudSkill(unknownName, 'hu2', null, 'inst-u2');
+  restoreCloudSkillPreferences(unknownName, undefined, []);
+  assert.equal(wasCloudSkillUninstalled(unknownName), false);
+  assert.equal(hasPendingSkillBackfill(unknownName), true);
 
   // Round 2: B explicitly disables (1 -> 0), then managed uninstall and restore by bound agent C.
   setAgentSkillEnabled(agentB, key, false);
@@ -450,4 +456,36 @@ test('deferred backfill across missing-type reinstall and second uninstall never
   assert.equal(rowBAfter?.enabled, 0);
   assert.equal(rowBAfter?.preference_locked, 1);
   assert.equal(rowCAfter?.enabled, 1);
+});
+
+test('manual update does not report community package name when metadata lacks fileHash', async t => {
+  const commName = 'comm-no-hash';
+  const agent = { id: 'no-hash-agent', config: { defaultSkills: [commName] } } as RemoteAgent;
+  const origWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: {
+      electronAPI: {
+        agents: {
+          fetch: async () => ({
+            ok: true,
+            data: { success: true, data: { name: commName, type: 'community', url: 'https://example.test/pkg.zip' } },
+          }),
+        },
+      },
+    },
+  });
+  t.after(() => {
+    if (origWindow) Object.defineProperty(globalThis, 'window', origWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+  });
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url.startsWith('/api/skills/check-installed')) {
+      return Response.json({ installed: true, uninstalled: false, hash: 'old-hash', type: null });
+    }
+    throw new Error('Unexpected fetch: ' + url);
+  });
+
+  const failures = await updateAgentSkills(agent, () => false);
+  assert.deepEqual(failures, []);
 });
