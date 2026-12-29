@@ -30,9 +30,10 @@ async function pendingSkillUpdate(name: string, state?: SkillStatus, expertOnly 
   // A version manifest need not publish the marketplace hash. Compare
   // versions in that case and switch via the same versioned endpoint.
   if (state.version && !state.hash) {
-    if (expertOnly && state.type !== 'expert') {
+    if (expertOnly) {
       const meta = await fetchSkillMeta(name);
-      if (!meta || meta.name !== name || meta.type !== 'expert') return null;
+      if (meta && meta.name === name && meta.type && meta.type !== 'expert') return null;
+      if (state.type !== 'expert' && (!meta || meta.name !== name || meta.type !== 'expert')) return null;
     }
     const res = await fetch('/api/skills/' + encodeURIComponent(name) + '/versions');
     if (!res.ok) throw new Error('Cannot check skill versions');
@@ -43,6 +44,7 @@ async function pendingSkillUpdate(name: string, state?: SkillStatus, expertOnly 
   }
   const meta = await fetchSkillMeta(name);
   if (!meta?.fileHash || meta.name !== name) throw new Error('Cannot check cloud skill');
+  if (expertOnly && meta.type && meta.type !== 'expert') return null;
   if (expertOnly && state.type !== 'expert' && meta.type !== 'expert') return null;
   return !state.installed || state.hash !== meta.fileHash ? { meta, version: undefined } : null;
 }
@@ -60,7 +62,12 @@ export interface SkillUpdateFailure {
 async function checkSkillUpdates(agents: RemoteAgent[], confirm?: ConfirmLegacyUpdate, expertOnly = false) {
   const failures: SkillUpdateFailure[] = [];
   const allSkills = defaultNames(agents);
-  const inventory = await loadSkillStatuses(allSkills).catch(() => new Map<string, SkillStatus>());
+  let inventory: Map<string, SkillStatus>;
+  try {
+    inventory = await loadSkillStatuses(allSkills);
+  } catch {
+    return expertOnly ? [{ name: '', status: 500 }] : allSkills.map(name => ({ name, status: 0 }));
+  }
   for (const skillName of allSkills) {
     try {
       const pending = await pendingSkillUpdate(skillName, inventory.get(skillName), expertOnly);

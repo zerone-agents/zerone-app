@@ -91,6 +91,7 @@ export interface SkillSnapshotResolution {
     skills: ResolvedSkill[];
     incomplete: boolean;
     restorable: string[];
+    restorableTypes?: Record<string, string | null>;
   }>;
 }
 
@@ -491,14 +492,19 @@ export async function resolveSkillSnapshot(request: ResolveSnapshotRequest): Pro
       if (!previous || (!previous.effective && (row.effective || !row.reason))) result.set(key, row);
     }
     let restorable: string[] = [];
+    const restorableTypes: Record<string, string | null> = {};
     if (policy.includeRestorable && agentId) {
       const defaults = getAgentConfig(agentId)?.config.defaultSkills;
       if (Array.isArray(defaults) && defaults.length) {
         uninstalledCache ??= getAllUninstalledCloudSkills();
         restorable = [...new Set(defaults)].filter((name): name is string => {
           if (typeof name !== 'string' || !uninstalledCache!.has(name)) return false;
-          const storedType = getCloudSkill(name)?.type;
-          return storedType === 'expert' || storedType == null;
+          const storedType = getCloudSkill(name)?.type ?? null;
+          if (storedType === 'expert' || storedType == null) {
+            restorableTypes[name] = storedType;
+            return true;
+          }
+          return false;
         });
       }
     }
@@ -506,6 +512,7 @@ export async function resolveSkillSnapshot(request: ResolveSnapshotRequest): Pro
       skills: [...result.values()].sort((a, b) => a.name.localeCompare(b.name)),
       incomplete: inventory.errors.length > 0,
       restorable,
+      ...(Object.keys(restorableTypes).length > 0 ? { restorableTypes } : {}),
     };
   }
   return {

@@ -41,8 +41,8 @@ export function UpdateAgentSkills({ agent, onUpdated }: {
         {t(updating ? 'agents.updatingSkills' : 'agents.updateSkills')}
       </Button>
       {failures.map(({ name, status }) => (
-        <p key={name} role="alert" className="text-xs text-destructive break-all">
-          {name} — {t(status === 409 ? 'agents.skills.restoreConflict' : 'agents.skills.updateFailed')}
+        <p key={name || 'batch-error'} role="alert" className="text-xs text-destructive break-all">
+          {name ? `${name} — ` : ''}{t(status === 409 ? 'agents.skills.restoreConflict' : 'agents.skills.updateFailed')}
         </p>
       ))}
     </div>

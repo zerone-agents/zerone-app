@@ -140,9 +140,9 @@ test.describe('Layout', () => {
     test('Memory nav is highlighted on /memory', async ({ page }) => {
       await page.goto('/memory');
       await waitForPageReady(page);
-      const memoryNav = navLink(page, 'Memory');
+      const memoryNav = page.locator('aside nav a[href="/memory"]');
       const classes = await memoryNav.getAttribute('class');
-      expect(classes).toContain('bg-sidebar-accent');
+      expect(classes).toContain('bg-primary/10');
     });
 
     test('Settings nav is highlighted on /settings', async ({ page }) => {
@@ -155,14 +155,15 @@ test.describe('Layout', () => {
     test('navigating via sidebar updates highlight', async ({ page }) => {
       await goToChat(page);
 
-      // Navigate to Memory via sidebar nav
-      await page.locator('aside nav a').filter({ hasText: /^Memory$/ }).click();
+      // Expand Tools and navigate to Memory via sidebar nav
+      await page.locator('aside nav button').filter({ hasText: /^Tools$/ }).click();
+      await page.locator('aside nav a[href="/memory"]').click();
       await waitForPageReady(page);
 
-      // Memory should have the active accent class
-      const memoryLink = page.locator('aside nav a').filter({ hasText: /^Memory$/ });
+      // Memory should have the active highlight class
+      const memoryLink = page.locator('aside nav a[href="/memory"]');
       const memoryClasses = await memoryLink.getAttribute('class') || '';
-      expect(memoryClasses).toContain('text-sidebar-accent-foreground');
+      expect(memoryClasses).toContain('bg-primary/10');
 
       // Chat should NOT have the active foreground class
       const chatLink = page.locator('aside nav a').filter({ hasText: /^Chat$/ });
@@ -180,7 +181,7 @@ test.describe('Layout', () => {
     test('header shows "Memory" title on /memory', async ({ page }) => {
       await page.goto('/memory');
       await waitForPageReady(page);
-      await expect(page.locator('header h1:has-text("Memory")')).toBeVisible();
+      await expect(page.locator('header h1')).toHaveText(/Memory/);
     });
 
     test('header shows "Settings" title on /settings', async ({ page }) => {

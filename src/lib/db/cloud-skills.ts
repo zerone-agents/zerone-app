@@ -204,10 +204,10 @@ export function restoreCloudSkillPreferences(
         ON CONFLICT(agent_id, skill_name) DO UPDATE SET enabled = 1, preference_locked = 1
       `).run(restoreAgentId, key);
     }
+    db.prepare('DELETE FROM uninstalled_skill_choices WHERE skill_name = ?').run(name);
+    db.prepare('DELETE FROM uninstalled_pending_skill_disables WHERE package_name = ?').run(name);
+    db.prepare('DELETE FROM uninstalled_skill_disables WHERE skill_name = ?').run(name);
   }
-  db.prepare('DELETE FROM uninstalled_skill_choices WHERE skill_name = ?').run(name);
-  db.prepare('DELETE FROM uninstalled_pending_skill_disables WHERE package_name = ?').run(name);
-  db.prepare('DELETE FROM uninstalled_skill_disables WHERE skill_name = ?').run(name);
   db.prepare('DELETE FROM cloud_skill_uninstalls WHERE skill_name = ?').run(name);
 }
 

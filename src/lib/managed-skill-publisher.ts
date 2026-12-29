@@ -71,7 +71,8 @@ export async function publishManagedCloudPackage(body: InstallCloudBody, version
       if (!restoring || body.automatic || typeof restoreAgentId !== 'string' || !restoreAgentId) {
         return false;
       }
-      if ((type ?? existing?.type) !== 'expert') return false;
+      if (existing?.type && type && existing.type !== type) return false;
+      if (existing?.type ? existing.type !== 'expert' : type !== 'expert') return false;
       const defaults = getAgentConfig(restoreAgentId)?.config.defaultSkills;
       return Array.isArray(defaults) && defaults.includes(name);
     };

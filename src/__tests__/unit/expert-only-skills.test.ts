@@ -245,3 +245,146 @@ test('AgentSkillDialog renders installed experts offline and omits community/cus
     await act(async () => { root.unmount(); });
   }
 });
+
+test('AgentSkillDialog gates missing-type restorable packages on cloud expert confirmation and shows search empty copy', async t => {
+  const origAct = Object.getOwnPropertyDescriptor(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
+  const origWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true });
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: {
+      electronAPI: {
+        agents: {
+          fetch: async () => ({
+            ok: true,
+            data: {
+              success: true,
+              data: [
+                { name: 'legacy-comm', type: 'community', title: 'Legacy Community', description: 'Comm' },
+                { name: 'legacy-exp', type: 'expert', title: 'Legacy Expert', description: 'Exp' },
+              ],
+            },
+          }),
+        },
+      },
+    },
+  });
+  t.after(() => {
+    if (origAct) Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', origAct);
+    else Reflect.deleteProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
+    if (origWindow) Object.defineProperty(globalThis, 'window', origWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+  });
+
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url.includes('/api/agents/dlg-restore/skills')) {
+      return Response.json({
+        skills: [],
+        restorable: ['legacy-comm', 'legacy-exp'],
+        restorableTypes: { 'legacy-comm': null, 'legacy-exp': null },
+        incomplete: false,
+      });
+    }
+    throw new Error('unexpected fetch: ' + url);
+  });
+
+  const mod = await import('node:module');
+  const loader = mod.default as unknown as {
+    _load: (request: string, parent: NodeModule | null, isMain: boolean) => unknown;
+  };
+  const originalLoad = loader._load;
+  const passThrough = ({ children }: { children?: unknown }) => createElement('div', null, children as never);
+  loader._load = (request, parent, isMain) => {
+    if (request === '@/components/ui/dialog') {
+      return {
+        Dialog: ({ open, children }: { open: boolean; children?: unknown }) => open ? createElement('div', null, children as never) : null,
+        DialogContent: passThrough,
+        DialogHeader: passThrough,
+        DialogTitle: passThrough,
+        DialogDescription: passThrough,
+      };
+    }
+    if (request === '@/components/ui/tooltip') {
+      return { TooltipProvider: passThrough, Tooltip: passThrough, TooltipTrigger: passThrough, TooltipContent: passThrough };
+    }
+    return originalLoad.call(loader, request, parent, isMain);
+  };
+  const { createRequire } = await import('node:module');
+  const req = createRequire(import.meta.url);
+  delete req.cache[req.resolve('../../components/agents/AgentSkillDialog')];
+  let LocalDialog: typeof AgentSkillDialog;
+  try {
+    ({ AgentSkillDialog: LocalDialog } = req('../../components/agents/AgentSkillDialog') as { AgentSkillDialog: typeof AgentSkillDialog });
+  } finally {
+    loader._load = originalLoad;
+  }
+
+  let root!: ReactTestRenderer;
+  await act(async () => {
+    root = create(createElement(
+      I18nContext.Provider,
+      { value: { locale: 'en', setLocale: () => {}, t: (key, params) => translate('en', key, params) } },
+      createElement(LocalDialog, {
+        open: true,
+        onOpenChange: () => {},
+        agentId: 'dlg-restore',
+        agentName: 'Demo Agent',
+      }),
+    ));
+  });
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+  try {
+    const rendered = JSON.stringify(root.toJSON());
+    assert.ok(!rendered.includes('legacy-comm'));
+    assert.ok(rendered.includes('legacy-exp'));
+    assert.ok(rendered.includes('Reinstall'));
+
+    // Searching with no matching expert shows search empty copy instead of "No skills installed".
+    const input = root.root.findByType('input');
+    await act(async () => {
+      input.props.onChange({ target: { value: 'nonexistent-query' } });
+    });
+    const afterSearch = JSON.stringify(root.toJSON());
+    assert.ok(afterSearch.includes('No matching expert skills'));
+    assert.ok(!afterSearch.includes('No skills installed'));
+  } finally {
+    await act(async () => { root.unmount(); });
+  }
+});
+
+test('manual update badge excludes local expert when cloud metadata reports community conflict', async t => {
+  const conflictName = 'conflict-exp-comm';
+  upsertCloudSkill(conflictName, 'old-hash', 'expert', undefined);
+  const agent = { id: 'conflict-agent', config: { defaultSkills: [conflictName] } } as RemoteAgent;
+  const origWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: {
+      electronAPI: {
+        agents: {
+          fetch: async () => ({
+            ok: true,
+            data: {
+              success: true,
+              data: { name: conflictName, type: 'community', fileHash: 'new-hash', url: 'https://example.test/pkg.zip' },
+            },
+          }),
+        },
+      },
+    },
+  });
+  t.after(() => {
+    if (origWindow) Object.defineProperty(globalThis, 'window', origWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+  });
+
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url.startsWith('/api/skills/check-installed')) {
+      return Response.json({ installed: true, uninstalled: false, hash: 'old-hash', type: 'expert' });
+    }
+    throw new Error('Unexpected fetch: ' + url);
+  });
+
+  const needs = await checkAgentsNeedingUpdates([agent]);
+  assert.equal(needs['conflict-agent'], false);
+});

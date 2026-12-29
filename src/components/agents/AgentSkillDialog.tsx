@@ -134,9 +134,20 @@ export function AgentSkillDialog({
       if (!res.ok) {
         throw new Error('Failed to fetch skills');
       }
-      const data = await res.json() as { skills: SkillItem[]; restorable?: string[]; incomplete?: boolean };
-      setRestorable(data.restorable ?? []);
+      const data = await res.json() as {
+        skills: SkillItem[];
+        restorable?: string[];
+        restorableTypes?: Record<string, string | null>;
+        incomplete?: boolean;
+      };
       const { skills: cloudMap, error: cloudError } = cloudResult;
+      const confirmedRestorable = (data.restorable ?? []).filter((name) => {
+        const remoteType = cloudMap.get(name)?.type;
+        if (remoteType !== undefined && remoteType !== 'expert') return false;
+        const localType = data.restorableTypes?.[name];
+        return localType === 'expert' || remoteType === 'expert';
+      });
+      setRestorable(confirmedRestorable);
 
       const mergedSkills = data.skills.map((skill) => {
         const fallback = skill.source === 'cloud' && (skill.reason === 'missing' || !skill.description)
@@ -249,7 +260,7 @@ export function AgentSkillDialog({
 
             {expertSkills.length === 0 && removed.length === 0 && (
               <p className="text-sm text-muted-foreground text-center py-4">
-                {t('agents.skills.empty')}
+                {t(q ? 'agents.skills.noSearchResults' : 'agents.skills.empty')}
               </p>
             )}
           </div>

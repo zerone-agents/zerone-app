@@ -62,7 +62,7 @@ npm run electron:dev     # 完整桌面应用
 1. **配置 Provider** -- 前往 **设置 > Providers** 添加 API 凭证，支持 Anthropic、Bedrock、Vertex 或自定义端点。
 2. **创建对话** -- 选择工作目录、交互模式（Code / Plan / Ask）和模型。
 3. **管理记忆**（可选）-- 在 Memory 页面查看和管理全局、用户与工作区记忆。
-4. **添加 MCP 服务器**（可选）-- 在侧边栏的 **MCP** 页面添加和管理 MCP 服务器。自定义技能在单独的 **Skills** 页面管理。
+4. **添加 MCP 服务器**（可选）-- 在侧边栏的 **MCP** 页面添加和管理 MCP 服务器。
 
 ---
 

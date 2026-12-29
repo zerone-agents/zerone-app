@@ -176,13 +176,14 @@ export function commitManagedSkillVersion(
     flushObservedLegacyDeclarations(db);
     let revision: number;
     if (current) {
+      const nextType = input.restoring && current.type ? current.type : (input.type ?? null);
       const updated = db.prepare(`
         UPDATE cloud_skills
         SET file_hash = ?, type = COALESCE(?, type), command_names = ?,
             installation_id = ?, active_version_id = ?, version_choice = ?, revision = revision + 1,
             updated_at = datetime('now')
         WHERE skill_name = ? AND package_id = ? AND revision = ?
-      `).run(input.fileHash ?? null, input.type ?? null, commandsJson, `managed:${input.versionId}`,
+      `).run(input.fileHash ?? null, nextType, commandsJson, `managed:${input.versionId}`,
         input.versionId, input.nextVersionChoice, input.name, input.packageId, input.startRevision);
       if (updated.changes !== 1) throw new ManagedSkillConflictError();
       revision = input.startRevision + 1;

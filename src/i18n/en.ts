@@ -79,6 +79,7 @@ const en = {
   'agents.skills.restoreConflict': 'The installation directory is occupied or has changed. Your files were preserved. Check the directory and try again.',
   'agents.skills.restoreFailed': 'Could not reinstall the skill. Try again.',
   'agents.skills.empty': 'No skills installed',
+  'agents.skills.noSearchResults': 'No matching expert skills',
   'agents.skills.startChat': 'Start Chat',
   'agents.activated': 'Activated',
   'agents.notActivated': 'Not Activated',
