@@ -58,10 +58,10 @@ function hasGenerationErrorEvent(db: ReturnType<typeof getDb>, sessionId: string
       AND content != ? LIMIT 1`).get(sessionId, generationId, restartMarker);
 }
 
-function hasActiveSessionLease(db: ReturnType<typeof getDb>, sessionId: string, now = Date.now()): boolean {
-  return !!db.prepare(`SELECT 1 FROM sdk_session_bindings b
-    JOIN sdk_root_leases l ON l.root_session_id=b.root_session_id
-    WHERE b.app_session_id=? AND l.expires_at_ms>? LIMIT 1`).get(sessionId, now);
+function hasLiveChildHolder(db: ReturnType<typeof getDb>, sessionId: string, childId: string): boolean {
+  if (getStreamRegistry().getActiveGenerationId(sessionId) === childId) return true;
+  return !!db.prepare(`SELECT 1 FROM sdk_generation_producers
+    WHERE app_session_id=? AND generation_id=? AND ended=0 LIMIT 1`).get(sessionId, childId);
 }
 
 function blockedClaimResponse(
@@ -110,7 +110,7 @@ function tryFinalizeDurableGeneration(
   generationId: string,
   options: { allowTerminalFromRunningProof?: boolean } = {},
 ): { finalized: boolean; row: ContinueGenerationRow | undefined; verify: ReturnType<typeof verifyGenerationHandoff> } {
-  const missing = { ready: false, hasAssistantAnswer: false, hasFinalAnswer: false, hasFailureEvidence: false };
+  const missing = { ready: false, hasAssistantAnswer: false, hasFinalAnswer: false, hasFailureEvidence: false, hasInterruptionEvidence: false };
   const row = readGenerationRow(db, sessionId, generationId);
   if (!row) return { finalized: false, row, verify: { ...missing, reason: 'generation missing' } };
   if (hasDurableHandoff(db, sessionId, generationId)) {
@@ -124,7 +124,7 @@ function tryFinalizeDurableGeneration(
   }
   if (row.terminal_seq === null) {
     if (!options.allowTerminalFromRunningProof) return { finalized: false, row, verify };
-    if (!verify.hasAssistantAnswer || hasError || verify.blockingToolCode || row.stop_intent !== 'none') {
+    if (!verify.hasAssistantAnswer || hasError || verify.hasInterruptionEvidence || verify.blockingToolCode || row.stop_intent !== 'none') {
       return { finalized: false, row, verify };
     }
     if (row.interrupted_at !== null) {
@@ -141,12 +141,14 @@ function tryFinalizeDurableGeneration(
     const latest = readGenerationRow(db, sessionId, generationId);
     if (!latest || latest.terminal_seq === null) return { finalized: false, row: latest, verify };
     if (latest.interrupted_at !== null && latest.stop_intent === 'none'
-      && latest.business_outcome !== 'failed' && verify.ready && verify.hasAssistantAnswer && !hasError) {
+      && latest.business_outcome !== 'failed' && verify.ready && verify.hasAssistantAnswer
+      && !hasError && !verify.hasInterruptionEvidence) {
       db.prepare('UPDATE stream_generations SET interrupted_at=NULL WHERE session_id=? AND generation_id=?')
         .run(sessionId, generationId);
     }
     const failed = latest.business_outcome === 'failed' || hasError;
-    const requested = failed ? 'failed' : latest.stop_intent === 'user_cancel' ? 'interrupted' : undefined;
+    const requested = failed ? 'failed'
+      : (latest.stop_intent === 'user_cancel' || verify.hasInterruptionEvidence) ? 'interrupted' : undefined;
     finalizeGeneration(db, { appSessionId: sessionId, generationId }, undefined, requested);
   } catch {
     return { finalized: false, row: readGenerationRow(db, sessionId, generationId), verify };
@@ -288,7 +290,14 @@ function existingClaimResponse(
       finalized = result.finalized;
       child = result.row ?? child;
       if (finalized) {
-        new ContinueClaimStore(db).setClaimStatus(sessionId, claim.parent_generation_id, 'completed');
+        const childFailed = child?.business_outcome === 'failed' || hasGenerationErrorEvent(db, sessionId, childId);
+        const childIncomplete = child?.business_outcome === 'interrupted';
+        new ContinueClaimStore(db).setClaimStatus(
+          sessionId,
+          claim.parent_generation_id,
+          childFailed || childIncomplete ? 'rejected' : 'completed',
+          childFailed ? 'parent_failed' : childIncomplete ? 'child_incomplete' : undefined,
+        );
         claim = new ContinueClaimStore(db).getClaim(sessionId, claim.parent_generation_id) ?? claim;
       }
     }
@@ -368,7 +377,7 @@ function existingClaimResponse(
         claim,
       };
     }
-    if (!hasActiveSessionLease(db, sessionId)) {
+    if (!hasLiveChildHolder(db, sessionId, childId)) {
       // Historical producer/journal rows are not proof of a live holder. An
       // unsealed child with no active holder must block explicitly for manual
       // verification, never report permanent inProgress.
@@ -497,12 +506,21 @@ function existingClaimResponse(
   } else if (claim.reject_reason === 'child_interrupted') {
     code = 'CONTINUE_CHILD_INTERRUPTED_BEFORE_START';
     message = 'Continuation child was interrupted on restart before it started';
+  } else if (claim.reject_reason === 'child_incomplete') {
+    code = 'PARENT_INCOMPLETE_MANUAL_REQUIRED';
+    message = 'Continuation child ended without a real final assistant answer; manual verification required';
   } else if (claim.reject_reason === 'pending_permission') {
     code = 'PENDING_PERMISSION';
     message = 'Permission request is pending';
   } else if (claim.reject_reason === 'pending_question') {
     code = 'PENDING_QUESTIONS';
     message = 'Questions are pending';
+  } else if (claim.reject_reason === 'stop_requested' || claim.reject_reason === 'continue_stopped_before_start') {
+    code = 'CONTINUE_STOPPED_BEFORE_START';
+    message = 'Continuation was stopped before dispatch';
+  } else if (claim.reject_reason === 'newer_user_instruction_manual_required') {
+    code = 'NEWER_USER_INSTRUCTION_MANUAL_REQUIRED';
+    message = 'A newer user instruction exists on the current effective branch; continuation refused';
   } else if (claim.reject_reason === 'expired') {
     code = 'CLAIM_EXPIRED';
     message = 'Continuation claim expired';
@@ -627,13 +645,35 @@ export async function POST(request: NextRequest) {
     });
   }
 
+  // Register this in-flight continuation preparation durably so an
+  // /interrupt accepted while waiting for context or another continuation lock
+  // prevents any claim, child start, model call, or tool side effect.
+  const preparationId = `continue-prep-${randomUUID()}`;
+  claims.beginPreparation(sessionId, expectedGenerationId, preparationId);
+  const stopPreparationResponse = () => jsonError(
+    409,
+    'CONTINUE_STOPPED_BEFORE_START',
+    'Continuation was stopped before dispatch; no model call or tool execution occurred',
+    { started: false, stopped: true, manualVerificationRequired: false, retryable: true },
+  );
+  let preparationClosed = false;
+  const closePreparation = () => {
+    if (preparationClosed) return;
+    preparationClosed = true;
+    try { claims.endPreparation(sessionId, preparationId); } catch { /* best effort */ }
+  };
+
+  try {
+
   // In-process active stream must not race continuation. A same-parent retry
-  // while the original child is still in flight returns the existing C
-  // read-only (idempotent) instead of an opaque SESSION_BUSY.
   if (getStreamRegistry().getSnapshot(sessionId)?.phase === 'active') {
     const activeClaim = existingBeforeLock ?? claims.getClaim(sessionId, expectedGenerationId);
     if (activeClaim && (activeClaim.status === 'claimed' || activeClaim.status === 'dispatched')) {
-      return existingClaimResponse(db, sessionId, activeClaim, { allowFinalize: false }).response;
+      const childIsActiveHolder = !!activeClaim.child_generation_id
+        && hasLiveChildHolder(db, sessionId, activeClaim.child_generation_id);
+      // Only the child itself may be reported as in progress. An unrelated
+      // active stream B must not mask C's real rejected/unsealed state.
+      return existingClaimResponse(db, sessionId, activeClaim, { allowFinalize: !childIsActiveHolder }).response;
     }
     return jsonError(409, 'SESSION_BUSY', 'Session has an active stream');
   }
@@ -650,11 +690,21 @@ export async function POST(request: NextRequest) {
     // still fail fast with zero DB side effects.
     const deadline = Date.now() + 15_000;
     while (Date.now() < deadline) {
+      if (claims.isPreparationStopped(sessionId, preparationId)) {
+        closePreparation();
+        return stopPreparationResponse();
+      }
       const concurrentClaim = claims.getClaim(sessionId, expectedGenerationId);
-      if (concurrentClaim) return existingClaimResponse(db, sessionId, concurrentClaim, { allowFinalize: false }).response;
-      const lockRow = db.prepare('SELECT lock_id FROM session_runtime_locks WHERE session_id=?')
-        .get(sessionId) as { lock_id: string } | undefined;
-      if (!lockRow) {
+      if (concurrentClaim) {
+        const resp = existingClaimResponse(db, sessionId, concurrentClaim, { allowFinalize: false }).response;
+        closePreparation();
+        return resp;
+      }
+      const lockRow = db.prepare('SELECT lock_id, expires_at FROM session_runtime_locks WHERE session_id=?')
+        .get(sessionId) as { lock_id: string; expires_at: string } | undefined;
+      const nowUtc = new Date().toISOString().replace('T', ' ').slice(0, 19);
+      if (!lockRow || lockRow.expires_at <= nowUtc) {
+        // Missing or expired lock: acquireSessionLock also removes expired rows.
         acquired = acquireSessionLock(sessionId, lockId, 'continue');
         if (acquired) break;
       } else if (!lockRow.lock_id.startsWith('continue-')) {
@@ -662,9 +712,37 @@ export async function POST(request: NextRequest) {
       }
       await new Promise<void>(resolve => setTimeout(resolve, 20));
     }
-    const concurrentClaim = claims.getClaim(sessionId, expectedGenerationId);
-    if (concurrentClaim) return existingClaimResponse(db, sessionId, concurrentClaim, { allowFinalize: false }).response;
-    if (!acquired) return jsonError(409, 'SESSION_BUSY', 'Session is busy processing another request');
+    if (acquired) {
+      // Every return/error after re-lock must release the lock unless the
+      // subsequent dispatch path explicitly takes ownership of it.
+      let keepLock = false;
+      try {
+        const concurrentClaim = claims.getClaim(sessionId, expectedGenerationId);
+        if (concurrentClaim) {
+          const resp = existingClaimResponse(db, sessionId, concurrentClaim, { allowFinalize: false }).response;
+          closePreparation();
+          return resp;
+        }
+        keepLock = true;
+      } finally {
+        if (!keepLock) {
+          try { releaseSessionLock(sessionId, lockId); } catch { /* best effort */ }
+          acquired = false;
+        }
+      }
+    }
+    const finalClaim = acquired ? undefined : claims.getClaim(sessionId, expectedGenerationId);
+    if (finalClaim) {
+      closePreparation();
+      return existingClaimResponse(db, sessionId, finalClaim, { allowFinalize: false }).response;
+    }
+    if (!acquired) {
+      closePreparation();
+      return jsonError(409, 'SESSION_BUSY', 'Session is busy processing another request', {
+        retryable: true,
+        reason: 'continuation preparation still in progress; retry with the original parent generation',
+      });
+    }
   }
 
   let lockHeld = true;
@@ -673,6 +751,10 @@ export async function POST(request: NextRequest) {
   };
 
   try {
+    if (claims.isPreparationStopped(sessionId, preparationId)) {
+      releaseLock();
+      return stopPreparationResponse();
+    }
     // Build expensive/system prompt context while holding the session lock so
     // claim preparation + dispatch + stream registration remain race-free.
     let finalSystemPrompt = '';
@@ -681,6 +763,10 @@ export async function POST(request: NextRequest) {
       finalSystemPrompt = (await buildCliToolsContext()) ?? '';
     } catch (error) {
       console.warn('[continue] Failed to build CLI tools context:', error);
+    }
+    if (claims.isPreparationStopped(sessionId, preparationId)) {
+      releaseLock();
+      return stopPreparationResponse();
     }
     if (!canInstallToolResultProjection()) {
       releaseLock();
@@ -758,6 +844,7 @@ export async function POST(request: NextRequest) {
 
     // Final dispatch-time block decisions evaluated inside the CAS transaction.
     const extraBlock = (): string | null => {
+      if (claims.isPreparationStopped(sessionId, preparationId)) return 'CONTINUE_STOPPED_BEFORE_START';
       const pending = pendingBlockCode(db, sessionId);
       if (pending) return pending;
       if (claims.isStopUnresolved(sessionId)) return 'CONTINUE_STOP_UNRESOLVED';
@@ -770,6 +857,7 @@ export async function POST(request: NextRequest) {
       const freshTranscript = inspectGenerationTranscript(db, { appSessionId: sessionId, generationId: expectedGenerationId });
       if (freshTranscript.blockingToolCode) return freshTranscript.blockingToolCode;
       if (freshTranscript.hasFailureEvidence) return 'PARENT_FAILED_MANUAL_REQUIRED';
+      if (freshTranscript.hasInterruptionEvidence) return 'PARENT_INCOMPLETE_MANUAL_REQUIRED';
       if (freshParent.terminal_seq !== null || freshParent.business_outcome === 'completed'
         || hasDurableHandoff(db, sessionId, expectedGenerationId)) return 'ALREADY_COMPLETED';
       const freshEligibility = validateParentEligibility(db, {
@@ -816,6 +904,11 @@ export async function POST(request: NextRequest) {
         return jsonError(409, boundExisting.code, boundExisting.message, {
           ...(boundExisting.details ?? {}), manualVerificationRequired: true,
         });
+      }
+      if (claims.isPreparationStopped(sessionId, preparationId)) {
+        claims.setClaimStatus(sessionId, expectedGenerationId, 'rejected', 'stop_requested');
+        releaseLock();
+        return stopPreparationResponse();
       }
       dispatch = claims.dispatchClaim({
         sessionId,
@@ -875,8 +968,18 @@ export async function POST(request: NextRequest) {
       // Same-generation real answer + durable receipts: only complete the real
       // handoff; never rerun the model or create a continuation child.
       const verifyBefore = verifyGenerationHandoff(db, { appSessionId: sessionId, generationId: expectedGenerationId });
+      if (parentTranscript.hasInterruptionEvidence || verifyBefore.hasInterruptionEvidence) {
+        releaseLock();
+        return jsonError(409, 'PARENT_INCOMPLETE_MANUAL_REQUIRED',
+          'Parent generation ended without a real final assistant answer; manual verification required', {
+            handedOff: false,
+            businessOutcome: 'interrupted',
+            manualVerificationRequired: true,
+          });
+      }
       const completeAnswerProof = verifyBefore.ready && verifyBefore.hasAssistantAnswer
         && !verifyBefore.hasFailureEvidence && !verifyBefore.blockingToolCode
+        && !verifyBefore.hasInterruptionEvidence
         && parent.stop_intent === 'none';
       if (completeAnswerProof || (parent.terminal_seq !== null && verifyBefore.ready)) {
         const result = tryFinalizeDurableGeneration(db, sessionId, expectedGenerationId, {
@@ -965,6 +1068,10 @@ export async function POST(request: NextRequest) {
         });
       }
 
+      if (claims.isPreparationStopped(sessionId, preparationId)) {
+        releaseLock();
+        return stopPreparationResponse();
+      }
       try {
         prepared = claims.prepareManualClaim({
           sessionId,
@@ -980,6 +1087,11 @@ export async function POST(request: NextRequest) {
         throw error;
       }
 
+      if (claims.isPreparationStopped(sessionId, preparationId)) {
+        claims.setClaimStatus(sessionId, expectedGenerationId, 'rejected', 'stop_requested');
+        releaseLock();
+        return stopPreparationResponse();
+      }
       dispatch = claims.dispatchClaim({
         sessionId,
         parentGenerationId: expectedGenerationId,
@@ -1046,6 +1158,11 @@ export async function POST(request: NextRequest) {
       ? `Continue the interrupted task using owner prompt ${ownerAfter.ownerPromptId} on the current effective branch. Do not repeat already committed tool side effects.`
       : `Continue the interrupted task ${expectedGenerationId} on the current effective branch. Do not repeat already committed tool side effects.`;
 
+    if (claims.isPreparationStopped(sessionId, preparationId)) {
+      claims.setClaimStatus(sessionId, expectedGenerationId, 'rejected', 'stop_requested');
+      releaseLock();
+      return stopPreparationResponse();
+    }
     const registry = getStreamRegistry();
     const store = new StreamGenerationStore(db);
     let collectorStream: ReadableStream<AgentRuntimeEvent>;
@@ -1148,5 +1265,8 @@ export async function POST(request: NextRequest) {
       const active = registry.getSnapshot(sessionId)?.phase === 'active';
       if (!active) releaseLock();
     }
+  }
+  } finally {
+    closePreparation();
   }
 }

@@ -742,6 +742,9 @@ function runMigrations(db: Database.Database): void {
   // Non-sensitive canonical configuration digests; credentials are excluded.
   addColumnIfMissing(db, 'stream_generations', 'bound_provider_digest TEXT');
   addColumnIfMissing(db, 'stream_generations', 'bound_agent_digest TEXT');
+  // Durable end-of-stream evidence persisted before the terminal write so a
+  // crash or rejected terminal write cannot later infer completion from last text.
+  addColumnIfMissing(db, 'stream_generations', 'stream_end_evidence TEXT');
   db.exec(`
     CREATE TABLE IF NOT EXISTS session_continue_claims (
       session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
@@ -769,6 +772,19 @@ function runMigrations(db: Database.Database): void {
     );
   `);
   addColumnIfMissing(db, 'session_continue_claims', 'dispatch_attempts INTEGER NOT NULL DEFAULT 0');
+  // Process-local claim owner identity lets stale reconciliation distinguish a
+  // just-approved pre-start child awaiting dispatch from an orphaned claim.
+  addColumnIfMissing(db, 'session_continue_claims', 'owner TEXT');
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS session_continue_preparations (
+      preparation_id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+      parent_generation_id TEXT NOT NULL,
+      started_at INTEGER NOT NULL,
+      stop_requested_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_continue_preparations_session ON session_continue_preparations(session_id, started_at);
+  `);
 
   addColumnIfMissing(db, 'cron_tasks', 'validation_error TEXT');
   addColumnIfMissing(db, 'cron_tasks', 'next_run_at INTEGER');

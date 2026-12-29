@@ -128,6 +128,42 @@ export function readEffectiveContextMessages(
   return messages;
 }
 
+function isRealUserInstruction(message: NormalizedMessageParam): boolean {
+  if (message.role !== 'user') return false;
+  const content = (message as { content?: unknown }).content;
+  if (typeof content === 'string') return content.trim().length > 0;
+  if (!Array.isArray(content) || content.length === 0) return false;
+  // Pure tool_result carriers are user-role plumbing, not a new user instruction.
+  return content.some(block => !(
+    block && typeof block === 'object' && (block as { type?: unknown }).type === 'tool_result'
+  ));
+}
+
+function readLastEffectiveUserInstructionRecordId(db: Database.Database, sessionId: string): string | null {
+  const rows = db.prepare(`
+    SELECT r.record_id AS recordId, r.message_json AS messageJson
+    FROM chat_sessions c
+    JOIN sdk_sessions s ON s.session_id = c.sdk_session_id
+    JOIN sdk_context_segments seg ON seg.session_id = s.session_id AND seg.branch_id = s.current_branch_id
+    LEFT JOIN sdk_context_refs ref ON ref.session_id = seg.session_id
+      AND ref.branch_id = seg.branch_id AND ref.segment_ordinal = seg.ordinal
+    JOIN sdk_message_records r ON r.record_id = CASE
+      WHEN seg.kind = 'records' THEN ref.record_id
+      ELSE seg.summary_record_id
+    END
+    WHERE c.id = ? AND r.kind = 'message'
+    ORDER BY seg.ordinal, CASE WHEN seg.kind = 'records' THEN ref.ordinal ELSE -1 END
+  `).all(sessionId) as Array<{ recordId: string; messageJson: string }>;
+  let last: string | null = null;
+  for (const row of rows) {
+    try {
+      const message = JSON.parse(row.messageJson) as NormalizedMessageParam;
+      if (isRealUserInstruction(message)) last = row.recordId;
+    } catch { /* malformed effective record cannot authorize a newer instruction */ }
+  }
+  return last;
+}
+
 export function isGenerationStopRequested(
   db: Database.Database,
   sessionId: string,
@@ -265,6 +301,18 @@ export function validateParentEligibility(
         message: 'Original user input receipt is missing on the current effective branch; recover the draft instead of continuing',
         details: {
           draftRecovered: hasRecoveryDraft(db, input.sessionId, input.parentGenerationId),
+          manualVerificationRequired: true,
+        },
+      };
+    }
+    const lastUserRecordId = readLastEffectiveUserInstructionRecordId(db, input.sessionId);
+    if (lastUserRecordId !== owner.recordId) {
+      return {
+        ok: false,
+        code: 'NEWER_USER_INSTRUCTION_MANUAL_REQUIRED',
+        message: 'A newer user instruction exists on the current effective branch; refuse to continue the older task automatically',
+        details: {
+          latestUserRecordId: lastUserRecordId,
           manualVerificationRequired: true,
         },
       };

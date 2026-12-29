@@ -64,6 +64,7 @@ function flushText(state: CollectorState): void {
 
 function handleTextEvent(state: CollectorState, event: AgentRuntimeEvent): void {
   closeReasoningBlock(state);
+  if (state.sawAssistantComplete) state.sawAssistantComplete = false;
   state.currentText += event.data;
 }
 
@@ -79,6 +80,7 @@ function handleReasoningEvent(state: CollectorState, event: AgentRuntimeEvent): 
 }
 
 function handleToolUseEvent(state: CollectorState, event: AgentRuntimeEvent): void {
+  state.sawAssistantComplete = false;
   closeReasoningBlock(state);
   flushText(state);
   try {
@@ -95,6 +97,7 @@ function handleToolUseEvent(state: CollectorState, event: AgentRuntimeEvent): vo
 }
 
 function handleToolResultEvent(state: CollectorState, event: AgentRuntimeEvent): void {
+  state.sawAssistantComplete = false;
   try {
     const resultData = JSON.parse(event.data);
     const newBlock = {

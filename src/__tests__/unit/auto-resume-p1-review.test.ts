@@ -105,6 +105,16 @@ async function waitCollect(sessionId: string): Promise<void> {
   await pending;
 }
 
+async function waitForStreamingContent(sessionId: string, expected: string, generationId?: string): Promise<void> {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    const snapshot = getStreamRegistry().getSnapshot(sessionId, generationId);
+    if (snapshot?.streamingContent.includes(expected)) return;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.fail(`streaming content never arrived: ${expected}`);
+}
+
 test.after(async () => {
   getStreamRegistry().dispose();
   await stopMemoryService();
@@ -1013,7 +1023,7 @@ test('#403 half SSE shutdown, EOF truncation and C half-answer never report comp
   }));
   assert.equal(chat.status, 200);
   const collecting = getPendingCollect(id)!;
-  await new Promise(resolve => setTimeout(resolve, 80));
+  await waitForStreamingContent(id, '只说了半句');
   const shutdown = await shutdownPOST(new Request('http://localhost/api/chat/shutdown', {
     method: 'POST', headers: { authorization: 'Bearer partial-shutdown-token' },
   }));
@@ -1093,7 +1103,7 @@ test('#403 half SSE shutdown, EOF truncation and C half-answer never report comp
   assert.equal(cStart.status, 200, await cStart.clone().text());
   const cId = String((await cStart.clone().json()).generationId);
   const cCollecting = getPendingCollect(parentC.id)!;
-  await new Promise(resolve => setTimeout(resolve, 80));
+  await waitForStreamingContent(parentC.id, '只说了半句', cId);
   getStreamRegistry().interrupt(parentC.id);
   await cCollecting;
   const cRow = parentC.db.prepare('SELECT business_outcome,stop_intent FROM stream_generations WHERE session_id=? AND generation_id=?')
@@ -1391,4 +1401,452 @@ test('#411 omitted provider-default model is frozen and pre-start rejection clos
   assert.notEqual(inventory.activeGeneration?.generationId, cId);
   assert.notEqual(inventory.activeGeneration?.state, 'running');
   assert.equal(calls, beforeCalls, 'model never called after rejected CAS');
+});
+
+test('#111 durable interruption evidence blocks completion inference and C terminal-write failure retry', async t => {
+  const { POST: continuePOST } = await import('../../app/api/chat/continue/route');
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => { calls++; return sseAnswer('不应重跑'); });
+  const parent = await makeParent({ messages: [{ message: { role: 'assistant', content: [{ type: 'text', text: '只有半段文本' }] } }] });
+  new StreamGenerationStore(parent.db).recordStreamEndEvidence(parent.id, parent.parentGenerationId, 'interrupted');
+  const retry = await continuePOST(continueReq(parent.id, parent.parentGenerationId));
+  const body = await retry.json() as Record<string, unknown>;
+  assert.equal(retry.status, 409, JSON.stringify(body));
+  assert.equal(body.code, 'PARENT_INCOMPLETE_MANUAL_REQUIRED');
+  assert.notEqual(body.code, 'ALREADY_COMPLETED');
+  assert.equal(calls, 0);
+
+  const childParent = await makeParent();
+  markInterrupted(childParent.db, childParent.id, childParent.parentGenerationId);
+  const claims = new ContinueClaimStore(childParent.db);
+  const prepared = claims.prepareManualClaim({ sessionId: childParent.id, parentGenerationId: childParent.parentGenerationId });
+  const childId = prepared.claim.child_generation_id!;
+  childParent.db.prepare("UPDATE session_continue_claims SET status='dispatched', dispatched_at=? WHERE session_id=? AND parent_generation_id=?")
+    .run(Date.now(), childParent.id, childParent.parentGenerationId);
+  const runtime = await createAppSessionRuntime(childParent.id, childId);
+  const binding = { appSessionId: childParent.id, sessionId: runtime.agentOptions.sessionId!, rootSessionId: runtime.agentOptions.sessionId! };
+  try {
+    await runtime.run(() => appendSessionMessage(runtime.store, runtime.coordinator, binding,
+      { role: 'assistant', content: [{ type: 'text', text: 'C 的半段回答' }] }, true));
+  } finally { await runtime.close(); }
+  new StreamGenerationStore(childParent.db).recordStreamEndEvidence(childParent.id, childId, 'interrupted');
+  const cRetry = await continuePOST(continueReq(childParent.id, childParent.parentGenerationId));
+  const cBody = await cRetry.json() as Record<string, unknown>;
+  assert.equal(cRetry.status, 409, JSON.stringify(cBody));
+  assert.notEqual(cBody.code, 'ALREADY_COMPLETED');
+  assert.notEqual(cBody.childBusinessOutcome, 'completed');
+  const claimAfter = claims.getClaim(childParent.id, childParent.parentGenerationId);
+  assert.notEqual(claimAfter?.status, 'completed');
+  assert.equal(calls, 0);
+});
+
+test('#113 tool-round completion is not inherited by a half-answer next round', async t => {
+  const { POST: chatPOST } = await import('../../app/api/chat/route');
+  const { POST: continuePOST } = await import('../../app/api/chat/continue/route');
+  const db = getDb();
+  db.exec("UPDATE sdk_store_control SET cutover_state='active'");
+  const provider = createProvider({ name: 'tool-half-' + crypto.randomUUID(), protocol: 'openai', api_key: 'test-only', base_url: 'https://tool-half.invalid/v1' });
+  const cwd = process.env.ZERONE_DATA_DIR!;
+  const openHalfStream = (signal?: AbortSignal | null): Response => {
+    const encoder = new TextEncoder();
+    const chunk = { id: 'c', object: 'chat.completion.chunk', created: 1, model: 'test-model',
+      choices: [{ index: 0, delta: { role: 'assistant', content: '第二轮半句' }, finish_reason: null }] };
+    let bodyController: ReadableStreamDefaultController<Uint8Array> | undefined;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        bodyController = controller;
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify(chunk)}\n\n`));
+      },
+    });
+    signal?.addEventListener('abort', () => { try { bodyController?.close(); } catch { /* closed */ } }, { once: true });
+    return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+  };
+  const ssePreambleTool = (name: string, args: Record<string, unknown>): Response => {
+    const p = { id: 'c', object: 'chat.completion.chunk', created: 1, model: 'test-model',
+      choices: [{ index: 0, delta: { role: 'assistant', content: '先执行工具' }, finish_reason: null }] };
+    const t = { id: 'c', object: 'chat.completion.chunk', created: 1, model: 'test-model',
+      choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'call_' + crypto.randomUUID(), type: 'function', function: { name, arguments: JSON.stringify(args) } }] }, finish_reason: null }] };
+    const end = { id: 'c', object: 'chat.completion.chunk', created: 1, model: 'test-model',
+      choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] };
+    return new Response(`data: ${JSON.stringify(p)}\n\ndata: ${JSON.stringify(t)}\n\ndata: ${JSON.stringify(end)}\n\ndata: [DONE]\n\n`, {
+      headers: { 'content-type': 'text/event-stream' },
+    });
+  };
+  const makeSession = (title: string) => {
+    const { id } = createSession(title, 'test-model', undefined, cwd);
+    db.prepare("UPDATE chat_sessions SET provider_id=?, model=?, sdk_cwd=?, permission_profile='full_access' WHERE id=?")
+      .run(provider.id, 'test-model', cwd, id);
+    return id;
+  };
+  const partialSession = makeSession('tool half');
+  const partialMarker = path.join(cwd, 'tool-half-' + crypto.randomUUID() + '.txt');
+  let partialFetch = 0;
+  t.mock.method(globalThis, 'fetch', async (_url: unknown, init?: RequestInit) => {
+    partialFetch++;
+    return partialFetch === 1 ? ssePreambleTool('Write', { file_path: partialMarker, content: 'once' }) : openHalfStream(init?.signal);
+  });
+  const chatRes = await chatPOST(new NextRequest('http://localhost/api/chat', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ session_id: partialSession, content: '工具后半句', model: 'test-model', clientMessageId: 'temp-' + crypto.randomUUID() }),
+  }));
+  assert.equal(chatRes.status, 200);
+  const collecting = getPendingCollect(partialSession)!;
+  await waitForStreamingContent(partialSession, '第二轮半句');
+  getStreamRegistry().interrupt(partialSession);
+  await collecting;
+  assert.equal(partialFetch, 2);
+  assert.equal(fs.existsSync(partialMarker), true);
+  const partialRow = db.prepare('SELECT generation_id,business_outcome FROM stream_generations WHERE session_id=? ORDER BY started_at DESC LIMIT 1')
+    .get(partialSession) as { generation_id: string; business_outcome: string };
+  assert.notEqual(partialRow.business_outcome, 'completed');
+  const retry = await continuePOST(continueReq(partialSession, partialRow.generation_id));
+  const retryBody = await retry.json() as Record<string, unknown>;
+  assert.equal(retry.status, 409, JSON.stringify(retryBody));
+  assert.notEqual(retryBody.code, 'ALREADY_COMPLETED');
+  assert.equal(partialFetch, 2);
+
+  const completeSession = makeSession('tool complete');
+  const completeMarker = path.join(cwd, 'tool-complete-' + crypto.randomUUID() + '.txt');
+  let completeFetch = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    completeFetch++;
+    return completeFetch === 1
+      ? sseToolCall('Write', { file_path: completeMarker, content: 'once' })
+      : sseAnswer('最终完整答复');
+  });
+  const completeChat = await chatPOST(new NextRequest('http://localhost/api/chat', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ session_id: completeSession, content: '工具后完整答复', model: 'test-model', clientMessageId: 'temp-' + crypto.randomUUID() }),
+  }));
+  assert.equal(completeChat.status, 200);
+  await waitCollect(completeSession);
+  const completeRow = db.prepare('SELECT generation_id,business_outcome,commit_token FROM stream_generations WHERE session_id=? ORDER BY started_at DESC LIMIT 1')
+    .get(completeSession) as { generation_id: string; business_outcome: string; commit_token: string | null };
+  assert.equal(completeRow.business_outcome, 'completed');
+  const completeRetry = await continuePOST(continueReq(completeSession, completeRow.generation_id));
+  const completeBody = await completeRetry.json() as Record<string, unknown>;
+  assert.equal(completeRetry.status, 409, JSON.stringify(completeBody));
+  assert.equal(completeBody.code, 'ALREADY_COMPLETED');
+  assert.equal(completeFetch, 2);
+  try { fs.unlinkSync(partialMarker); } catch { /* ignore */ }
+  try { fs.unlinkSync(completeMarker); } catch { /* ignore */ }
+});
+
+test('#115 stop accepted during continuation preparation blocks claim, model and tools', async t => {
+  const { POST: continuePOST } = await import('../../app/api/chat/continue/route');
+  const { POST: interruptPOST } = await import('../../app/api/chat/interrupt/route');
+  const { acquireSessionLock, releaseSessionLock } = await import('../../lib/db/locks');
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => { calls++; return sseAnswer('不应启动'); });
+  const parent = await makeParent();
+  markInterrupted(parent.db, parent.id, parent.parentGenerationId);
+  const lockId = 'continue-holder-' + crypto.randomUUID();
+  assert.equal(acquireSessionLock(parent.id, lockId, 'continue', 600), true);
+  try {
+    const pending = continuePOST(continueReq(parent.id, parent.parentGenerationId));
+    const deadline = Date.now() + 3000;
+    while (Date.now() < deadline) {
+      const prepCount = parent.db.prepare('SELECT count(*) FROM session_continue_preparations WHERE session_id=?')
+        .pluck().get(parent.id) as number;
+      if (prepCount > 0) break;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    const stopRes = await interruptPOST(interruptReq(parent.id));
+    const stopBody = await stopRes.json() as Record<string, unknown>;
+    assert.equal(stopRes.status, 200, JSON.stringify(stopBody));
+    assert.equal(stopBody.accepted, true);
+    assert.equal(stopBody.targetGenerationId, null);
+    releaseSessionLock(parent.id, lockId);
+    const res = await pending;
+    const body = await res.json() as Record<string, unknown>;
+    assert.equal(res.status, 409, JSON.stringify(body));
+    assert.equal(body.code, 'CONTINUE_STOPPED_BEFORE_START');
+    assert.equal(body.started, false);
+    assert.equal(calls, 0);
+    assert.equal(parent.db.prepare('SELECT count(*) FROM session_continue_claims WHERE session_id=?').pluck().get(parent.id), 0);
+  } finally {
+    releaseSessionLock(parent.id, lockId);
+  }
+
+  // Stop arriving after the lock is acquired and context built (before claim).
+  const second = await makeParent();
+  markInterrupted(second.db, second.id, second.parentGenerationId);
+  const originalGetClaim = ContinueClaimStore.prototype.getClaim;
+  let injected = false;
+  t.mock.method(ContinueClaimStore.prototype, 'getClaim', function(this: ContinueClaimStore, sessionId: string, parentGenerationId: string) {
+    const result = originalGetClaim.call(this, sessionId, parentGenerationId);
+    if (!injected && sessionId === second.id && parentGenerationId === second.parentGenerationId) {
+      const held = second.db.prepare('SELECT 1 FROM session_runtime_locks WHERE session_id=? AND lock_id LIKE ?')
+        .get(sessionId, 'continue-%');
+      if (held) {
+        injected = true;
+        new ContinueClaimStore(second.db).recordUserStopIntent(sessionId);
+      }
+    }
+    return result;
+  });
+  const stopped = await continuePOST(continueReq(second.id, second.parentGenerationId));
+  const stoppedBody = await stopped.json() as Record<string, unknown>;
+  assert.equal(stopped.status, 409, JSON.stringify(stoppedBody));
+  assert.equal(stoppedBody.code, 'CONTINUE_STOPPED_BEFORE_START');
+  assert.equal(calls, 0);
+  assert.equal(second.db.prepare('SELECT count(*) FROM session_continue_claims WHERE session_id=?').pluck().get(second.id), 0);
+});
+
+test('#117 lock released on post-relock existing C return and expired continuation lock is re-acquired', async t => {
+  const { POST: continuePOST } = await import('../../app/api/chat/continue/route');
+  const { acquireSessionLock, releaseSessionLock } = await import('../../lib/db/locks');
+
+  // Post-relock existing-C return must not leak the lock.
+  const race = await makeParent();
+  markInterrupted(race.db, race.id, race.parentGenerationId);
+  const holder = 'continue-holder-' + crypto.randomUUID();
+  assert.equal(acquireSessionLock(race.id, holder, 'continue', 600), true);
+  const originalGetClaim = ContinueClaimStore.prototype.getClaim;
+  let getCalls = 0;
+  let injected = false;
+  t.mock.method(ContinueClaimStore.prototype, 'getClaim', function(this: ContinueClaimStore, sessionId: string, parentGenerationId: string) {
+    const result = originalGetClaim.call(this, sessionId, parentGenerationId);
+    if (sessionId === race.id && parentGenerationId === race.parentGenerationId) {
+      getCalls++;
+      if (!injected && getCalls === 2) {
+        injected = true;
+        new ContinueClaimStore(race.db).prepareManualClaim({ sessionId, parentGenerationId });
+        releaseSessionLock(race.id, holder);
+        return undefined;
+      }
+    }
+    return result;
+  });
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => { calls++; return sseAnswer('不应重跑'); });
+  const res = await continuePOST(continueReq(race.id, race.parentGenerationId));
+  const body = await res.json() as Record<string, unknown>;
+  assert.equal(res.status, 200, JSON.stringify(body));
+  assert.equal(body.inProgress, true);
+  assert.equal(calls, 0);
+  assert.equal(race.db.prepare('SELECT count(*) FROM session_runtime_locks WHERE session_id=?').pluck().get(race.id), 0);
+
+  // A lock that expires while waiting is re-acquired instead of waiting 15s.
+  const expired = await makeParent();
+  markInterrupted(expired.db, expired.id, expired.parentGenerationId);
+  const staleLock = 'continue-stale-' + crypto.randomUUID();
+  assert.equal(acquireSessionLock(expired.id, staleLock, 'continue', 2), true);
+  let expiredCalls = 0;
+  t.mock.method(globalThis, 'fetch', async () => { expiredCalls++; return sseAnswer('过期锁后续跑'); });
+  const startedAt = Date.now();
+  const started = await continuePOST(continueReq(expired.id, expired.parentGenerationId));
+  const elapsed = Date.now() - startedAt;
+  const startedBody = await started.json() as Record<string, unknown>;
+  assert.equal(started.status, 200, JSON.stringify(startedBody));
+  assert.ok(elapsed < 10_000, `expected expired lock re-acquisition, waited ${elapsed}ms`);
+  await waitCollect(expired.id);
+  assert.equal(expiredCalls, 1);
+  assert.equal(expired.db.prepare('SELECT count(*) FROM session_runtime_locks WHERE session_id=?').pluck().get(expired.id), 0);
+});
+
+test('#119 approved waiting C survives periodic reconciliation and resumes as original C', async t => {
+  const { POST: continuePOST } = await import('../../app/api/chat/continue/route');
+  const parent = await makeParent();
+  markInterrupted(parent.db, parent.id, parent.parentGenerationId);
+  const db = parent.db;
+  const claims = new ContinueClaimStore(db);
+  const prepared = claims.prepareManualClaim({ sessionId: parent.id, parentGenerationId: parent.parentGenerationId });
+  const childId = prepared.claim.child_generation_id!;
+  const permissionId = 'perm-approved-wait-' + crypto.randomUUID();
+  db.prepare(`INSERT INTO permission_requests
+    (id,session_id,sdk_session_id,tool_name,tool_input,status,expires_at)
+    VALUES (?,?,?,?,?,'pending',?)`)
+    .run(permissionId, parent.id, parent.sdkSessionId, 'Write', '{}', new Date(Date.now() + 30 * 60 * 1000).toISOString());
+  const pending = claims.dispatchClaim({ sessionId: parent.id, parentGenerationId: parent.parentGenerationId });
+  assert.equal(pending.dispatched, false);
+  assert.equal(pending.blockCode, 'PENDING_PERMISSION');
+  db.prepare('DELETE FROM session_runtime_locks WHERE session_id=?').run(parent.id);
+  db.prepare(`UPDATE sdk_root_leases SET expires_at_ms=? WHERE owner_id IS NOT NULL AND root_session_id IN
+    (SELECT root_session_id FROM sdk_session_bindings WHERE app_session_id=?)`).run(Date.now() - 1, parent.id);
+  // Wait pending 31s: protected.
+  new StreamGenerationStore(db).interruptUncommittedGenerations(Date.now() + 31_000, true);
+  const pendingRow = db.prepare('SELECT interrupted_at FROM stream_generations WHERE session_id=? AND generation_id=?')
+    .get(parent.id, childId) as { interrupted_at: number | null };
+  assert.equal(pendingRow.interrupted_at, null);
+  // Approve, then wait another 31s: same-process approved waiting-dispatch C protected.
+  db.prepare("UPDATE permission_requests SET status='allow', resolved_at=datetime('now') WHERE id=?").run(permissionId);
+  new StreamGenerationStore(db).interruptUncommittedGenerations(Date.now() + 62_000, true);
+  const approvedRow = db.prepare('SELECT interrupted_at FROM stream_generations WHERE session_id=? AND generation_id=?')
+    .get(parent.id, childId) as { interrupted_at: number | null };
+  assert.equal(approvedRow.interrupted_at, null);
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => { calls++; return sseAnswer('原C获批继续'); });
+  const resumed = await continuePOST(continueReq(parent.id, parent.parentGenerationId));
+  const resumedBody = await resumed.json() as Record<string, unknown>;
+  assert.equal(resumed.status, 200, JSON.stringify(resumedBody));
+  assert.equal(resumedBody.started, true);
+  assert.equal(resumedBody.generationId, childId);
+  await waitCollect(parent.id);
+  assert.equal(calls, 1);
+});
+
+test('#121 preset-synced effective provider config works for repeated normal chats', async t => {
+  const { POST: chatPOST } = await import('../../app/api/chat/route');
+  const { createFromPreset } = await import('../../lib/provider-service');
+  const { replaceProviderPresets, clearProviderCatalogCache } = await import('../../lib/provider-catalog-sync');
+  const db = getDb();
+  db.exec("UPDATE sdk_store_control SET cutover_state='active'");
+  const cwd = process.env.ZERONE_DATA_DIR!;
+  const preset = (key: string, baseUrl: string, lockedApiKey: string) => ({
+    id: 1, key, name: key, description: '', descriptionEn: '', protocol: 'openai' as const,
+    authStyle: 'api_key' as const, baseUrl,
+    defaultModels: [{ modelId: 'preset-model', displayName: 'Preset Model', contextWindow: 100000 }],
+    fields: [], iconKey: 'x', builtin: true, lockedApiKey, createdAt: '', updatedAt: '',
+  });
+  let fetchCalls = 0;
+  t.mock.method(globalThis, 'fetch', async () => { fetchCalls++; return sseAnswer('预设同步正常'); });
+  const runCase = async (key: string, initial: { baseUrl: string; lockedApiKey: string }, resync: { baseUrl: string; lockedApiKey: string }) => {
+    clearProviderCatalogCache();
+    replaceProviderPresets([preset(key, initial.baseUrl, initial.lockedApiKey)]);
+    const provider = createFromPreset(key);
+    const { id } = createSession('preset chat ' + key, 'preset-model', undefined, cwd);
+    db.prepare('UPDATE chat_sessions SET provider_id=?, model=?, sdk_cwd=? WHERE id=?').run(provider.id, 'preset-model', cwd, id);
+    replaceProviderPresets([preset(key, resync.baseUrl, resync.lockedApiKey)]);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const res = await chatPOST(new NextRequest('http://localhost/api/chat', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ session_id: id, content: '预设测试', model: 'preset-model', clientMessageId: 'temp-' + crypto.randomUUID() }),
+      }));
+      const body = await res.json() as Record<string, unknown>;
+      assert.equal(res.status, 200, JSON.stringify(body));
+      await waitCollect(id);
+    }
+  };
+  await runCase('preset-address-' + crypto.randomUUID(), { baseUrl: 'http://127.0.0.1:54321/v1', lockedApiKey: '' }, { baseUrl: 'http://127.0.0.1:54322/v1', lockedApiKey: '' });
+  await runCase('preset-key-' + crypto.randomUUID(), { baseUrl: 'http://127.0.0.1:54323/v1', lockedApiKey: '' }, { baseUrl: 'http://127.0.0.1:54323/v1', lockedApiKey: 'preset-key-present' });
+  await runCase('preset-rotate-' + crypto.randomUUID(), { baseUrl: 'http://127.0.0.1:54324/v1', lockedApiKey: 'preset-key-old' }, { baseUrl: 'http://127.0.0.1:54324/v1', lockedApiKey: 'preset-key-new' });
+  assert.equal(fetchCalls, 6);
+});
+
+test('#123 appended real user instruction B blocks old A continuation; pure tool result does not', async t => {
+  const { POST: continuePOST } = await import('../../app/api/chat/continue/route');
+  const { appendAppMessage } = await import('../../lib/session-store/app-operations');
+  const parent = await makeParent();
+  markInterrupted(parent.db, parent.id, parent.parentGenerationId);
+  await appendAppMessage(parent.id, 'user', '新的真实指令B');
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => { calls++; return sseAnswer('不应续跑旧A'); });
+  const blocked = await continuePOST(continueReq(parent.id, parent.parentGenerationId));
+  const blockedBody = await blocked.json() as Record<string, unknown>;
+  assert.equal(blocked.status, 409, JSON.stringify(blockedBody));
+  assert.equal(blockedBody.code, 'NEWER_USER_INSTRUCTION_MANUAL_REQUIRED');
+  assert.equal(calls, 0);
+  assert.equal(parent.db.prepare('SELECT count(*) FROM session_continue_claims WHERE session_id=?').pluck().get(parent.id), 0);
+
+  const toolCarrier = await makeParent({ messages: [
+    { message: { role: 'assistant', content: [{ type: 'tool_use', id: 'tool-1', name: 'Read', input: { file_path: 'x' } }] } },
+    { message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tool-1', content: 'ok' }] } },
+  ] });
+  markInterrupted(toolCarrier.db, toolCarrier.id, toolCarrier.parentGenerationId);
+  const toolRes = await continuePOST(continueReq(toolCarrier.id, toolCarrier.parentGenerationId));
+  const toolBody = await toolRes.json() as Record<string, unknown>;
+  assert.equal(toolRes.status, 200, JSON.stringify(toolBody));
+  assert.equal(toolBody.started, true);
+  await waitCollect(toolCarrier.id);
+  assert.equal(calls, 1);
+});
+
+test('#125 unrelated active stream B does not mask unsealed child C manual error', async t => {
+  const { POST: chatPOST } = await import('../../app/api/chat/route');
+  const { POST: continuePOST } = await import('../../app/api/chat/continue/route');
+  const parent = await makeParent();
+  markInterrupted(parent.db, parent.id, parent.parentGenerationId);
+  const claims = new ContinueClaimStore(parent.db);
+  const prepared = claims.prepareManualClaim({ sessionId: parent.id, parentGenerationId: parent.parentGenerationId });
+  const childId = prepared.claim.child_generation_id!;
+  assert.equal(claims.dispatchClaim({ sessionId: parent.id, parentGenerationId: parent.parentGenerationId }).dispatched, true);
+  parent.db.prepare('INSERT INTO sdk_generation_control (app_session_id,generation_id,sealed) VALUES (?,?,0) ON CONFLICT(app_session_id,generation_id) DO UPDATE SET sealed=0')
+    .run(parent.id, childId);
+  parent.db.prepare('INSERT INTO sdk_generation_producers (app_session_id,generation_id,producer_id,ended) VALUES (?,?,?,1)')
+    .run(parent.id, childId, 'dead-producer');
+  parent.db.prepare('UPDATE stream_generations SET interrupted_at=?, business_outcome=?, terminal_seq=NULL, commit_token=NULL WHERE session_id=? AND generation_id=?')
+    .run(Date.now(), 'interrupted', parent.id, childId);
+  parent.db.prepare('DELETE FROM session_runtime_locks WHERE session_id=?').run(parent.id);
+  parent.db.prepare(`UPDATE sdk_root_leases SET expires_at_ms=? WHERE owner_id IS NOT NULL AND root_session_id IN
+    (SELECT root_session_id FROM sdk_session_bindings WHERE app_session_id=?)`).run(Date.now() - 1, parent.id);
+  let calls = 0;
+  let releaseB!: () => void;
+  const heldB = new Promise<Response>(resolve => { releaseB = () => resolve(sseAnswer('B 完成')); });
+  t.mock.method(globalThis, 'fetch', async () => { calls++; return calls === 1 ? heldB : sseAnswer('不应重跑'); });
+  const chatB = await chatPOST(new NextRequest('http://localhost/api/chat', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ session_id: parent.id, content: '无关新任务 B', model: 'test-model', clientMessageId: 'temp-' + crypto.randomUUID() }),
+  }));
+  assert.equal(chatB.status, 200, await chatB.clone().text());
+  const deadline = Date.now() + 3000;
+  while (calls === 0 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(calls, 1);
+  const duringB = await continuePOST(continueReq(parent.id, parent.parentGenerationId));
+  const duringBody = await duringB.json() as Record<string, unknown>;
+  assert.equal(duringB.status, 409, JSON.stringify(duringBody));
+  assert.equal(duringBody.code, 'CONTINUE_CHILD_UNSEALED_MANUAL_REQUIRED');
+  assert.equal(duringBody.inProgress, false);
+  assert.equal(calls, 1, 'retrying A while unrelated B is active must not call model');
+  releaseB();
+  await waitCollect(parent.id);
+  const afterB = await continuePOST(continueReq(parent.id, parent.parentGenerationId));
+  const afterBody = await afterB.json() as Record<string, unknown>;
+  assert.equal(afterB.status, 409, JSON.stringify(afterBody));
+  assert.equal(afterBody.code, 'CONTINUE_CHILD_UNSEALED_MANUAL_REQUIRED');
+  assert.equal(calls, 1);
+});
+
+test('#115 stop accepted during ordinary /chat preparation blocks new and existing-session start', async t => {
+  const { POST: chatPOST } = await import('../../app/api/chat/route');
+  const db = getDb();
+  db.exec("UPDATE sdk_store_control SET cutover_state='active'");
+  const provider = createProvider({ name: 'chat-prep-stop-' + crypto.randomUUID(), protocol: 'openai', api_key: 'test-only', base_url: 'https://chat-prep-stop.invalid/v1' });
+  const cwd = process.env.ZERONE_DATA_DIR!;
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => { calls++; return sseAnswer('正常回答'); });
+  let armedSession: string | null = null;
+  const originalBegin = ContinueClaimStore.prototype.beginPreparation;
+  t.mock.method(ContinueClaimStore.prototype, 'beginPreparation', function(this: ContinueClaimStore, sessionId: string, parentId: string, preparationId: string) {
+    originalBegin.call(this, sessionId, parentId, preparationId);
+    if (sessionId === armedSession) {
+      armedSession = null;
+      // Same durable write performed by /interrupt, committed on the registered
+      // preparation before the route reaches tool-context completion/model start.
+      new ContinueClaimStore(db).recordUserStopIntent(sessionId);
+    }
+  });
+
+  const runStopDuringPrep = async (sessionId: string, content: string) => {
+    const before = calls;
+    armedSession = sessionId;
+    const res = await chatPOST(new NextRequest('http://localhost/api/chat', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ session_id: sessionId, content, model: 'test-model', clientMessageId: 'temp-' + crypto.randomUUID() }),
+    }));
+    const body = await res.json() as Record<string, unknown>;
+    assert.equal(res.status, 409, JSON.stringify(body));
+    assert.equal(body.code, 'CHAT_STOPPED_BEFORE_START');
+    assert.equal(body.started, false);
+    assert.equal(calls, before, 'stopped chat preparation must not call model or tools');
+    assert.equal(db.prepare('SELECT count(*) FROM session_runtime_locks WHERE session_id=?').pluck().get(sessionId), 0);
+  };
+
+  // New session, no previous answer.
+  const fresh = createSession('chat prep stop new', 'test-model', undefined, cwd);
+  db.prepare('UPDATE chat_sessions SET provider_id=?, model=?, sdk_cwd=? WHERE id=?').run(provider.id, 'test-model', cwd, fresh.id);
+  await runStopDuringPrep(fresh.id, '新会话准备期停止');
+
+  // Existing session with a previous completed answer.
+  const existing = createSession('chat prep stop existing', 'test-model', undefined, cwd);
+  db.prepare('UPDATE chat_sessions SET provider_id=?, model=?, sdk_cwd=? WHERE id=?').run(provider.id, 'test-model', cwd, existing.id);
+  const firstChat = await chatPOST(new NextRequest('http://localhost/api/chat', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ session_id: existing.id, content: '上一轮回答', model: 'test-model', clientMessageId: 'temp-' + crypto.randomUUID() }),
+  }));
+  assert.equal(firstChat.status, 200);
+  await waitCollect(existing.id);
+  assert.equal(calls, 1);
+  await runStopDuringPrep(existing.id, '已有会话准备期停止');
+  assert.equal(calls, 1);
 });

@@ -11,6 +11,8 @@ import { validateChatRequestAsync, releaseResources } from './_request-validator
 import { processFileAttachments, resolveStreamFiles } from './_file-attachments';
 import { collectStreamResponse } from './_stream-collector';
 import { getDb, StreamGenerationStore } from '@/lib/db';
+import { ContinueClaimStore } from '@/lib/db/continue-claims';
+import { randomUUID } from 'node:crypto';
 import { resolveAgentConfig } from '@/lib/agent-client/resolve-config';
 import { captureProviderBindingSnapshot, captureAgentBindingSnapshot } from '@/lib/continuation-config';
 
@@ -20,6 +22,8 @@ export const dynamic = 'force-dynamic';
 export async function POST(request: NextRequest) {
   let activeSessionId: string | undefined;
   let activeLockId: string | undefined;
+  let preparationSessionId: string | undefined;
+  let preparationId: string | undefined;
 
   try {
     const validation = await validateChatRequestAsync(request);
@@ -29,6 +33,24 @@ export async function POST(request: NextRequest) {
     activeSessionId = sessionId;
     activeLockId = lockId;
 
+    const prepClaims = new ContinueClaimStore(getDb());
+    preparationSessionId = sessionId;
+    preparationId = `chat-prep-${randomUUID()}`;
+    prepClaims.beginPreparation(sessionId, prepClaims.getLatestGenerationId(sessionId) ?? '', preparationId);
+    const stopPreparationResponse = () => NextResponse.json({
+      error: 'Chat send was stopped before start; no model call or tool execution occurred',
+      code: 'CHAT_STOPPED_BEFORE_START',
+      started: false,
+      stopped: true,
+      manualVerificationRequired: false,
+    }, { status: 409 });
+    const isPreparationStopped = () => prepClaims.isPreparationStopped(sessionId, preparationId!);
+
+    if (isPreparationStopped()) {
+      releaseResources(sessionId, lockId, 'Stopped before start');
+      return stopPreparationResponse();
+    }
+
     const workingDirectory = session.sdk_cwd || session.working_directory || session.workspace_directory || undefined;
     const prepared = body.skillName && body.skillSourceId
       ? await prepareSkillQuery(workingDirectory, session.agent_id || undefined, body.skillName, body.skillSourceId)
@@ -36,6 +58,10 @@ export async function POST(request: NextRequest) {
     if ((body.skillName || body.skillSourceId) && !prepared) {
       releaseResources(sessionId, lockId);
       return NextResponse.json({ code: 'SKILL_CHANGED' }, { status: 409 });
+    }
+    if (isPreparationStopped()) {
+      releaseResources(sessionId, lockId, 'Stopped before start');
+      return stopPreparationResponse();
     }
     expireTerminalSdkTasks(sessionId);
 
@@ -95,6 +121,11 @@ export async function POST(request: NextRequest) {
       const cliToolsCtx = await buildCliToolsContext();
       finalSystemPrompt = (cliToolsCtx || '');
     } catch { /* CLI tools context injection failed — don't block chat */ }
+
+    if (isPreparationStopped()) {
+      releaseResources(sessionId, lockId, 'Stopped before start');
+      return stopPreparationResponse();
+    }
 
     // Steering/skill guidance applies to this request; it is not authored user
     // content. Keeping it out of the transcript also preserves the pending echo.
@@ -195,5 +226,9 @@ export async function POST(request: NextRequest) {
       status: 500,
       headers: { 'Content-Type': 'application/json' },
     });
+  } finally {
+    if (preparationSessionId && preparationId) {
+      try { new ContinueClaimStore(getDb()).endPreparation(preparationSessionId, preparationId); } catch { /* best effort */ }
+    }
   }
 }

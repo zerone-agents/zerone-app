@@ -90,7 +90,9 @@ export function resetStaleRuntimeState(): void {
         WHERE b.app_session_id=chat_sessions.id AND l.expires_at_ms>?)`
   ).run(now, 'Server process restarted', now, nowMs)))();
   const locksResult = db.prepare('DELETE FROM session_runtime_locks WHERE expires_at<=?').run(now);
-  const interrupted = new StreamGenerationStore(db).interruptUncommittedGenerations(nowMs, true);
+  const interrupted = new StreamGenerationStore(db).interruptUncommittedGenerations(nowMs, true, {
+    protectSameProcessClaims: false,
+  });
   if (statusResult.changes > 0 || locksResult.changes > 0 || interrupted > 0) {
     console.log(
       `[db] reset stale runtime state: sessions=${statusResult.changes}, locks=${locksResult.changes}, streams=${interrupted}`

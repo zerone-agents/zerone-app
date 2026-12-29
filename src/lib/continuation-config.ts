@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type Database from 'better-sqlite3';
+import { getPreset } from './provider-catalog-sync';
 
 /**
  * Stable, non-sensitive configuration digest. Credentials/API keys, headers and
@@ -93,11 +94,30 @@ export function captureProviderBindingSnapshot(db: Database.Database, provider: 
   return { providerId: provider.id, digest: computeProviderBindingDigestForProvider(db, provider) };
 }
 
+/**
+ * Resolve the effective provider object including builtin preset overrides.
+ * Registration, claim and dispatch must digest the same effective config that
+ * /chat resolved, not the stale raw api_providers row.
+ */
+function readEffectiveProviderForBinding(db: Database.Database, providerId: string): ProviderBindingInput | undefined {
+  const row = db.prepare(`SELECT id, protocol, base_url, preset_key, is_builtin, role_models_json, api_key
+    FROM api_providers WHERE id=?`).get(providerId) as ProviderBindingInput | undefined;
+  if (!row) return undefined;
+  if (!row.is_builtin || !row.preset_key) return row;
+  const preset = getPreset(row.preset_key);
+  if (!preset) return row;
+  return {
+    ...row,
+    protocol: preset.protocol,
+    base_url: preset.baseUrl || null,
+    api_key: preset.lockedApiKey || null,
+  };
+}
+
 export function computeProviderBindingDigest(db: Database.Database, providerId: string | null | undefined): string | null {
   const id = providerId || '';
   if (!id) return null;
-  const provider = db.prepare(`SELECT id, protocol, base_url, preset_key, is_builtin, role_models_json, api_key
-    FROM api_providers WHERE id=?`).get(id) as ProviderBindingInput | undefined;
+  const provider = readEffectiveProviderForBinding(db, id);
   if (!provider) return null;
   return computeProviderBindingDigestForProvider(db, provider);
 }

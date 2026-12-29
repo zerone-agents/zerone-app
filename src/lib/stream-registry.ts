@@ -26,6 +26,8 @@ interface RegisteredStreamState extends ServerStreamState {
   rejectTerminal: (error: unknown) => void;
   lifecycle?: StreamGenerationStore;
   stopRetention?: () => void;
+  sawSuccessfulResult?: boolean;
+  lastRoundAssistantComplete?: boolean;
 }
 
 /**
@@ -134,6 +136,8 @@ export class StreamRegistry {
       sequence: 0,
       eventLog: [],
       runtimeListeners: new Set(),
+      sawSuccessfulResult: false,
+      lastRoundAssistantComplete: false,
     };
     if (opts.registerGeneration !== false) {
       opts.lifecycle?.registerStreamGeneration(sessionId, generationId, state.startedAt, opts.input, {
@@ -229,6 +233,35 @@ export class StreamRegistry {
     };
   }
 
+  /** Track last-round completion semantics; a tool-round assistant_complete is not final. */
+  private trackCompletionEvidence(state: RegisteredStreamState, event: AgentRuntimeEvent): void {
+    if (event.type === 'tool_use' || event.type === 'tool_result') {
+      state.lastRoundAssistantComplete = false;
+      return;
+    }
+    if (event.type === 'text') {
+      if (state.lastRoundAssistantComplete) state.lastRoundAssistantComplete = false;
+      return;
+    }
+    if (event.type === 'status') {
+      try {
+        const statusData = JSON.parse(event.data) as { _internal?: boolean; type?: string };
+        if (statusData._internal && statusData.type === 'assistant_complete') {
+          state.lastRoundAssistantComplete = true;
+        }
+      } catch { /* malformed status has no completion proof */ }
+      return;
+    }
+    if (event.type === 'result') {
+      try {
+        const resultData = JSON.parse(event.data) as { subtype?: string; is_error?: boolean; error?: unknown };
+        state.sawSuccessfulResult = resultData.subtype === 'success' && !resultData.is_error && !resultData.error;
+      } catch { state.sawSuccessfulResult = false; }
+      return;
+    }
+    if (event.type === 'error') state.sawSuccessfulResult = false;
+  }
+
   private async consumeStream(
     state: RegisteredStreamState,
     stream: ReadableStream<AgentRuntimeEvent>,
@@ -242,6 +275,7 @@ export class StreamRegistry {
         if (done) break;
         state.lastEventTime = Date.now();
         if (event.type === 'stopped') sourceStopped = true;
+        this.trackCompletionEvidence(state, event);
         const canonical = { ...event, projectionClock: { id: `${state.generationId}:${state.sequence + 1}`, time: Date.now() } };
         applyIncrementalRuntimeEvent(state, canonical);
         this.recordEvent(state, canonical);
@@ -298,6 +332,14 @@ export class StreamRegistry {
         isUserStopped: state.snapshot.isUserStopped, isSteered: state.snapshot.isSteered }),
     }, true);
     try {
+      // Evidence must commit before the terminal transition so restart or a
+      // rejected terminal write can never infer completion from last text.
+      const evidence: 'completed' | 'failed' | 'interrupted' = overrides.phase === 'error'
+        ? 'failed'
+        : overrides.phase === 'stopped'
+          ? (state.sawSuccessfulResult && state.lastRoundAssistantComplete ? 'completed' : 'interrupted')
+          : 'completed';
+      state.lifecycle?.recordStreamEndEvidence(state.sessionId, state.generationId, evidence);
       state.lifecycle?.markGenerationTerminal(state.sessionId, state.generationId, state.sequence);
       state.resolveTerminal(state.sequence);
     } catch (error) {
@@ -449,6 +491,12 @@ export class StreamRegistry {
       phase: state.snapshot.phase,
       startedAt: state.startedAt,
     };
+  }
+
+  /** Return the generation id of the currently active local stream, if any. */
+  getActiveGenerationId(sessionId: string): string | undefined {
+    const state = this.states.get(sessionId);
+    return state?.snapshot.phase === 'active' ? state.generationId : undefined;
   }
 
   /** Return active session ids so application shutdown can interrupt them as a group. */

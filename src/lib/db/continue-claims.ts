@@ -5,6 +5,7 @@ import { StreamGenerationStore } from './stream-generations';
 import { readSessionBinding, resolveBoundContinuationConfig, validateParentEligibility, type ContinueGenerationRow } from '../continuation-guards';
 
 import { parsePermissionExpiresAt, hasPendingPermissionRequest } from './permission-expiry';
+import { currentContinueClaimOwner } from './runtime-owner';
 export { parsePermissionExpiresAt, hasPendingPermissionRequest };
 
 export const CONTINUE_CLAIM_TTL_MS = 10 * 60 * 1000;
@@ -42,6 +43,7 @@ export interface ContinueClaimRow {
   dispatched_at: number | null;
   dispatch_attempts: number;
   updated_at: number | null;
+  owner?: string | null;
 }
 
 export class ContinueClaimError extends Error {
@@ -85,6 +87,32 @@ export class ContinueClaimStore {
   getClaim(sessionId: string, parentGenerationId: string): ContinueClaimRow | undefined {
     return this.db.prepare('SELECT * FROM session_continue_claims WHERE session_id=? AND parent_generation_id=?')
       .get(sessionId, parentGenerationId) as ContinueClaimRow | undefined;
+  }
+
+  beginPreparation(sessionId: string, parentGenerationId: string, preparationId: string, now = Date.now()): void {
+    withSessionWrite(this.db, () => {
+      // Stale rows from crashed processes must not accrue forever or intercept
+      // unrelated later stops.
+      this.db.prepare('DELETE FROM session_continue_preparations WHERE started_at < ?')
+        .run(now - CONTINUE_CLAIM_TTL_MS * 2);
+      this.db.prepare(`INSERT INTO session_continue_preparations
+        (preparation_id, session_id, parent_generation_id, started_at, stop_requested_at)
+        VALUES (?, ?, ?, ?, NULL)`)
+        .run(preparationId, sessionId, parentGenerationId, now);
+    });
+  }
+
+  endPreparation(sessionId: string, preparationId: string): void {
+    withSessionWrite(this.db, () => {
+      this.db.prepare('DELETE FROM session_continue_preparations WHERE session_id=? AND preparation_id=?')
+        .run(sessionId, preparationId);
+    });
+  }
+
+  isPreparationStopped(sessionId: string, preparationId: string): boolean {
+    const row = this.db.prepare(`SELECT stop_requested_at FROM session_continue_preparations
+      WHERE session_id=? AND preparation_id=?`).get(sessionId, preparationId) as { stop_requested_at: number | null } | undefined;
+    return row?.stop_requested_at !== null && row?.stop_requested_at !== undefined;
   }
 
   getLatestGenerationId(sessionId: string): string | undefined {
@@ -198,12 +226,13 @@ export class ContinueClaimStore {
 
       this.db.prepare(`INSERT INTO session_continue_claims(
           session_id, parent_generation_id, chain_id, owner_prompt_id, reason, from_version,
-          armed_at, expires_at, status, child_generation_id, updated_at
-        ) VALUES (?, ?, ?, ?, 'manual', NULL, ?, ?, 'claimed', ?, ?)`)
+          armed_at, expires_at, status, child_generation_id, updated_at, owner
+        ) VALUES (?, ?, ?, ?, 'manual', NULL, ?, ?, 'claimed', ?, ?, ?)`)
         .run(
           input.sessionId, input.parentGenerationId, chainId,
           owner.ownerPromptId,
           now, now + ttlMs, childGenerationId, now,
+          currentContinueClaimOwner(),
         );
       this.advanceRevision(input.sessionId);
 
@@ -335,6 +364,7 @@ export class ContinueClaimStore {
     targetGenerationId: string | null;
     revokedChildGenerationIds: string[];
     pendingChildGenerationIds: string[];
+    stoppedPreparationCount?: number;
   } {
     return this.streams.mutateMetadata(sessionId, () => {
       const active = this.db.prepare('SELECT active_generation_id FROM stream_session_revisions WHERE session_id=?')
@@ -399,11 +429,18 @@ export class ContinueClaimStore {
           }
         }
       }
+      // A continuation request may still be preparing (waiting for context or
+      // another continuation lock) before any claim/child exists. Record the
+      // stop against every active preparation so it aborts after re-checking.
+      const stoppedPreparations = this.db.prepare(`UPDATE session_continue_preparations
+        SET stop_requested_at=COALESCE(stop_requested_at, ?)
+        WHERE session_id=? AND stop_requested_at IS NULL`).run(stoppedAt, sessionId);
       if (targetGenerationId || activeClaims.length) this.advanceRevision(sessionId);
       return {
         targetGenerationId: targetGenerationId ?? null,
         revokedChildGenerationIds,
         pendingChildGenerationIds,
+        ...(stoppedPreparations.changes ? { stoppedPreparationCount: stoppedPreparations.changes } : {}),
       };
     });
   }

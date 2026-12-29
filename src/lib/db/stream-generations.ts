@@ -2,6 +2,7 @@ import { withSessionWrite } from '../session-store/origins';
 import { recordSessionError } from '../session-store/events';
 import { computeProviderBindingDigest, computeAgentBindingDigest } from '../continuation-config';
 import { hasPendingPermissionRequest } from './permission-expiry';
+import { currentContinueClaimOwner } from './runtime-owner';
 import type Database from 'better-sqlite3';
 import { realpathSync } from 'node:fs';
 import type { GenerationDescriptor, PersistedProof, StreamGenerationInventory, StreamReconciledAck } from '../live-stream/protocol';
@@ -49,6 +50,7 @@ interface GenerationRow {
   bound_agent_id?: string | null;
   bound_provider_digest?: string | null;
   bound_agent_digest?: string | null;
+  stream_end_evidence?: 'completed' | 'failed' | 'interrupted' | null;
 }
 
 function identifier(value: string): void {
@@ -241,6 +243,20 @@ export class StreamGenerationStore {
     });
   }
 
+  /**
+   * Persist interruption/completion evidence BEFORE any terminal transition.
+   * Deliberately does not advance inventory revision: it is evidence, not a
+   * lifecycle state change, and must survive a crash at markGenerationTerminal.
+   */
+  recordStreamEndEvidence(sessionId: string, generationId: string, evidence: 'completed' | 'failed' | 'interrupted'): void {
+    identifier(sessionId); identifier(generationId);
+    if (!['completed', 'failed', 'interrupted'].includes(evidence)) throw new Error('Invalid stream end evidence');
+    withSessionWrite(this.db, () => {
+      this.db.prepare('UPDATE stream_generations SET stream_end_evidence=COALESCE(stream_end_evidence, ?) WHERE session_id=? AND generation_id=? AND commit_token IS NULL')
+        .run(evidence, sessionId, generationId);
+    });
+  }
+
   markGenerationTerminal(sessionId: string, generationId: string, terminalSeq: number): void {
     sequence(terminalSeq);
     this.mutate(sessionId, () => {
@@ -348,7 +364,7 @@ export class StreamGenerationStore {
   interruptUncommittedGenerations(
     interruptedAt: number,
     staleOnly = false,
-    options: { preserveTerminal?: boolean } = {},
+    options: { preserveTerminal?: boolean; protectSameProcessClaims?: boolean } = {},
   ): number {
     sequence(interruptedAt);
     const filter = staleOnly ? ` AND NOT EXISTS (SELECT 1 FROM session_runtime_locks l WHERE l.session_id=stream_generations.session_id AND l.expires_at>?)
@@ -364,12 +380,25 @@ export class StreamGenerationStore {
         // approval is not an orphaned pre-start child. Only stale claim expiry
         // or process death may interrupt it.
         const protectedIds = new Set<string>();
-        if (staleOnly && hasPendingPermissionRequest(this.db, sessionId, interruptedAt)) {
+        if (staleOnly) {
+          // A valid unexpired claimed pre-start child either waits on a pending
+          // approval or was just approved and awaits dispatch in this process.
+          // Neither is an orphaned producer. A restarted process has a new owner
+          // identity, so its old claims remain eligible for interruption.
+          const hasPending = hasPendingPermissionRequest(this.db, sessionId, interruptedAt);
+          const hasAllowed = !!this.db.prepare("SELECT 1 FROM permission_requests WHERE session_id=? AND status='allow' LIMIT 1")
+            .get(sessionId);
           const protectedRows = this.db.prepare(`SELECT cc.child_generation_id FROM session_continue_claims cc
             JOIN stream_generations g ON g.session_id=cc.session_id AND g.generation_id=cc.child_generation_id
             WHERE cc.session_id=? AND cc.status='claimed' AND cc.expires_at>?
-              AND g.interrupted_at IS NULL AND g.commit_token IS NULL AND g.state='running'`)
-            .pluck().all(sessionId, interruptedAt) as string[];
+              AND g.interrupted_at IS NULL AND g.commit_token IS NULL AND g.state='running'
+              AND ((?=1 AND cc.owner=?) OR ?=1)`)
+            .pluck().all(
+              sessionId, interruptedAt,
+              (options.protectSameProcessClaims !== false || hasAllowed) ? 1 : 0,
+              currentContinueClaimOwner(),
+              hasPending ? 1 : 0,
+            ) as string[];
           for (const id of protectedRows) protectedIds.add(id);
         }
         const protectSql = protectedIds.size

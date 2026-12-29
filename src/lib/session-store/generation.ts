@@ -110,6 +110,7 @@ export function inspectGenerationTranscript(db: Database.Database, key: Generati
   hasAssistantText: boolean;
   blockingToolCode?: string;
   hasFailureEvidence: boolean;
+  hasInterruptionEvidence: boolean;
 } {
   const transcript = readGenerationTranscript(db, key);
   const messages = transcript
@@ -129,14 +130,18 @@ export function inspectGenerationTranscript(db: Database.Database, key: Generati
   // including `truncated: {"errorCode":"chat.error.responseInterrupted"}`,
   // must remain durable failure evidence.
   const restartMarker = JSON.stringify({ errorCode: 'chat.error.responseInterrupted' });
-  const hasFailureEvidence = !!db.prepare(`SELECT 1 FROM session_runtime_events
+  const endEvidence = db.prepare('SELECT stream_end_evidence FROM stream_generations WHERE session_id=? AND generation_id=?')
+    .pluck().get(key.appSessionId, key.generationId) as string | null | undefined;
+  const hasInterruptionEvidence = endEvidence === 'interrupted';
+  const hasFailureEvidence = endEvidence === 'failed' || !!db.prepare(`SELECT 1 FROM session_runtime_events
     WHERE app_session_id=? AND generation_id=? AND kind='error'
       AND content != ? LIMIT 1`).get(key.appSessionId, key.generationId, restartMarker);
   return {
-    hasFinalAnswer: lastIsFinalAssistant && !blockingToolCode && !hasFailureEvidence,
+    hasFinalAnswer: lastIsFinalAssistant && !blockingToolCode && !hasFailureEvidence && !hasInterruptionEvidence,
     hasAssistantText,
     blockingToolCode,
     hasFailureEvidence,
+    hasInterruptionEvidence,
   };
 }
 
@@ -146,7 +151,7 @@ function resolveGenerationOutcome(db: Database.Database, key: GenerationKey, req
     .get(key.appSessionId, key.generationId) as { stop_intent: string; business_outcome: string } | undefined;
   const transcript = inspectGenerationTranscript(db, key);
   if (row?.business_outcome === 'failed' || transcript.hasFailureEvidence) return 'failed';
-  if (requested === 'interrupted' || row?.stop_intent === 'user_cancel') return 'interrupted';
+  if (requested === 'interrupted' || row?.stop_intent === 'user_cancel' || transcript.hasInterruptionEvidence) return 'interrupted';
   if (transcript.blockingToolCode || !transcript.hasFinalAnswer) return 'interrupted';
   return 'completed';
 }
@@ -184,31 +189,32 @@ export function finalizeGeneration(
 export function verifyGenerationHandoff(
   db:Database.Database,
   key:GenerationKey,
-): { ready:boolean; reason?:string; hasAssistantAnswer:boolean; hasFinalAnswer:boolean; blockingToolCode?:string; hasFailureEvidence:boolean } {
+): { ready:boolean; reason?:string; hasAssistantAnswer:boolean; hasFinalAnswer:boolean; blockingToolCode?:string; hasFailureEvidence:boolean; hasInterruptionEvidence:boolean } {
   if (db.prepare('SELECT 1 FROM sdk_generation_producers WHERE app_session_id=? AND generation_id=? AND ended=0').get(key.appSessionId,key.generationId)) {
-    return { ready:false, reason:'generation has active producer', hasAssistantAnswer:false, hasFinalAnswer:false, hasFailureEvidence:false };
+    return { ready:false, reason:'generation has active producer', hasAssistantAnswer:false, hasFinalAnswer:false, hasFailureEvidence:false, hasInterruptionEvidence:false };
   }
   if (db.prepare('SELECT sealed FROM sdk_generation_control WHERE app_session_id=? AND generation_id=?').pluck().get(key.appSessionId,key.generationId)!==1) {
-    return { ready:false, reason:'generation not sealed', hasAssistantAnswer:false, hasFinalAnswer:false, hasFailureEvidence:false };
+    return { ready:false, reason:'generation not sealed', hasAssistantAnswer:false, hasFinalAnswer:false, hasFailureEvidence:false, hasInterruptionEvidence:false };
   }
   const ops=db.prepare(`SELECT j.* FROM sdk_generation_operations g JOIN sdk_operation_journal j ON j.operation_id=g.operation_id AND j.session_id=g.session_id
     LEFT JOIN sdk_operation_receipts r ON r.operation_id=j.operation_id AND r.session_id=j.session_id
     WHERE g.app_session_id=? AND g.generation_id=? ORDER BY r.commit_seq,j.rowid`).all(key.appSessionId,key.generationId) as {operation_id:string;session_id:string;fingerprint:string;prepared_json:string|null}[];
   const count=db.prepare('SELECT count(*) FROM sdk_generation_operations WHERE app_session_id=? AND generation_id=?').pluck().get(key.appSessionId,key.generationId);
-  if(count!==ops.length) return { ready:false, reason:'generation journal missing', hasAssistantAnswer:false, hasFinalAnswer:false, hasFailureEvidence:false };
+  if(count!==ops.length) return { ready:false, reason:'generation journal missing', hasAssistantAnswer:false, hasFinalAnswer:false, hasFailureEvidence:false, hasInterruptionEvidence:false };
   for(const op of ops){
     const result=lookupReceipt(db,op.session_id,op.operation_id);
-    if(result.status!=='committed'||result.receipt.fingerprint!==op.fingerprint) return { ready:false, reason:'generation receipt missing or mismatched', hasAssistantAnswer:false, hasFinalAnswer:false, hasFailureEvidence:false };
-    if(!op.prepared_json) return { ready:false, reason:'generation prepared payload missing before handoff', hasAssistantAnswer:false, hasFinalAnswer:false, hasFailureEvidence:false };
+    if(result.status!=='committed'||result.receipt.fingerprint!==op.fingerprint) return { ready:false, reason:'generation receipt missing or mismatched', hasAssistantAnswer:false, hasFinalAnswer:false, hasFailureEvidence:false, hasInterruptionEvidence:false };
+    if(!op.prepared_json) return { ready:false, reason:'generation prepared payload missing before handoff', hasAssistantAnswer:false, hasFinalAnswer:false, hasFailureEvidence:false, hasInterruptionEvidence:false };
   }
   const transcript=inspectGenerationTranscript(db,key);
-  const complete=transcript.hasFinalAnswer && !transcript.blockingToolCode && !transcript.hasFailureEvidence;
+  const complete=transcript.hasFinalAnswer && !transcript.blockingToolCode && !transcript.hasFailureEvidence && !transcript.hasInterruptionEvidence;
   return {
     ready:true,
     hasAssistantAnswer:complete,
     hasFinalAnswer:transcript.hasFinalAnswer,
     blockingToolCode:transcript.blockingToolCode,
     hasFailureEvidence:transcript.hasFailureEvidence,
+    hasInterruptionEvidence:transcript.hasInterruptionEvidence,
   };
 }
 
