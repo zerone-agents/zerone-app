@@ -18,7 +18,10 @@ import {
   clearQueue, findQueuedMessage, getQueueEdit, getQueueWithdrawalIntent,
   isQueueItemSending, peekMessage, setQueueSending,
 } from '../../lib/message-queue';
-import { clearSnapshot, isQueuedStreamActive, startStream } from '../../lib/stream-session-manager';
+import { clearSnapshot, getSnapshot, isQueuedStreamActive, startStream } from '../../lib/stream-session-manager';
+import { translate } from '../../i18n';
+import { getChatErrorPresentation } from '../../lib/chat-error-display';
+import { getStreamErrorContent } from '../../lib/stream-error-content';
 import { tryDrainNow } from '../../lib/queue-drainer';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -180,12 +183,17 @@ test('#247 unavailable upload directory fails before delivery, keeps pending Q/c
     model: 'model-b',
     files: [attachmentFile('blocked-file', 'demo.txt', 'RECOVERABLE BYTES')],
   };
+  const storageLog = t.mock.method(console, 'error', () => {});
   const failed = await chatPOST(chatReq(id, '附件目录故障', extra));
   const failedBody = await failed.json() as Record<string, unknown>;
+  assert.ok(storageLog.mock.calls.some(call => call.arguments.some(arg => String(arg).includes(uploadDir))),
+    'original filesystem path remains in local server diagnostics');
+  storageLog.mock.restore();
   assert.equal(failed.status, 500, JSON.stringify(failedBody));
   assert.equal(failedBody.code, 'ATTACHMENT_STORAGE_FAILED');
   assert.equal(failedBody.started, false);
   assert.equal(failedBody.retryable, true);
+  assert.ok(!String(failedBody.error).includes(uploadDir), 'client error response does not expose local directory');
   assert.equal(modelCalls, 0);
   assert.equal(claims.getPendingSteer(id, itemId)?.state, 'pending', 'failed storage keeps steer pending');
   assert.equal(db.prepare('SELECT COUNT(*) AS count FROM stream_generations WHERE session_id=?').pluck().get(id), 0);
@@ -451,6 +459,8 @@ test('#249/#253 client keeps local stream on delivered cancel and only accepts e
   const responses: Response[] = [
     new Response('{"pending":', { status: 200, headers: { 'content-type': 'application/json' } }),
     Response.json({}),
+    Response.json({ pending: false, withdrawn: false }),
+    Response.json({ pending: false, itemState: 'pending' }),
     Response.json({ pending: false }),
   ];
   let steerRequests = 0;
@@ -484,9 +494,17 @@ test('#249/#253 client keeps local stream on delivered cancel and only accepts e
     await flushMicrotasks();
     assert.ok(findQueuedMessage(id, qid), '{} is not confirmation');
 
+    for (const body of ['pending:false+withdrawn:false', 'pending:false+itemState:pending']) {
+      await act(async () => { hook2.cancelMessage(qid); });
+      await flushMicrotasks();
+      assert.ok(findQueuedMessage(id, qid), body + ' is not withdrawal confirmation');
+      assert.equal(getQueueWithdrawalIntent(id, qid), 'cancel', body + ' keeps retry intent');
+      assert.equal(getQueueEdit(id), undefined, body + ' does not open edit draft');
+    }
+
     await act(async () => { hook2.cancelMessage(qid); });
     await waitUntil(() => !findQueuedMessage(id, qid), 'legacy pending:false confirms withdrawal');
-    assert.equal(steerRequests, 3);
+    assert.equal(steerRequests, 5);
   } finally {
     await act(async () => { root?.unmount(); });
     clearQueue(id);
@@ -647,6 +665,156 @@ test('#251 editing reserves the session edit slot, leaves later items untouched,
     await act(async () => { root?.unmount(); });
     clearQueue(id);
     clearSnapshot(id);
+    t.mock.restoreAll();
+  }
+});
+
+
+test('#247 case-variant filenames on case-insensitive volumes keep distinct bytes at one millisecond via /chat + /steer', { timeout: 120_000 }, async t => {
+  const { POST: chatPOST } = await import('../../app/api/chat/route');
+  const { POST: steerPOST } = await import('../../app/api/chat/steer/route');
+  const db = getDb();
+  const cwd = makeCwd('247-case-variant');
+  const { id } = await makeSessionIn(cwd);
+  const itemId = 'q-case-' + crypto.randomUUID().slice(0, 8);
+  let modelCalls = 0;
+  t.mock.method(globalThis, 'fetch', async () => { modelCalls++; return sseAnswer('大小写变体完成'); });
+  const originalNow = Date.now;
+  const fixedNow = originalNow();
+  let response: Response;
+  try {
+    Date.now = () => fixedNow;
+    response = await chatPOST(chatReq(id, '同一毫秒大小写变体', {
+      queueItemId: itemId,
+      files: [
+        attachmentFile('case-lower', 'demo.txt', 'HELLO1'),
+        attachmentFile('case-upper', 'Demo.txt', 'HELLO_TWO'),
+      ],
+    }));
+  } finally {
+    Date.now = originalNow;
+  }
+  const body = await response.json() as Record<string, unknown>;
+  assert.equal(response.status, 200, JSON.stringify(body));
+  assert.equal(body.started, true);
+  const steerCancel = await steerPOST(steerReq(id, { itemId, cancel: true }));
+  assert.equal(steerCancel.status, 200);
+  assert.equal(steerCancel.headers.get('x-steer-item-state'), 'delivered');
+  await waitCollect(id);
+  assert.equal(modelCalls, 1);
+
+  const uploadDir = path.join(cwd, '.zerone-uploads');
+  const names = fs.readdirSync(uploadDir);
+  assert.equal(names.length, 2, JSON.stringify(names));
+  assert.ok(names.every(name => name.startsWith(`${fixedNow}-`)), 'both promoted in the same fixed millisecond');
+  assert.equal(new Set(names.map(name => name.toLowerCase())).size, 2,
+    'final filenames differ beyond letter case, so case-insensitive volumes cannot alias them');
+  const contents = names.map(name => fs.readFileSync(path.join(uploadDir, name), 'utf8')).sort();
+  assert.deepEqual(contents, ['HELLO1', 'HELLO_TWO']);
+  assert.equal(fs.existsSync(path.join(cwd, '.zerone-upload-staging')), false);
+  const row = db.prepare(`SELECT state FROM session_pending_steers WHERE session_id=? AND item_id=?`)
+    .get(id, itemId) as { state: string };
+  assert.equal(row.state, 'delivered');
+  clearSnapshot(id);
+  t.mock.restoreAll();
+});
+
+test('#247 exclusive promotion retries EEXIST with a fresh unique path without overwriting', { timeout: 120_000 }, async t => {
+  const { processFileAttachments, commitStagedAttachments } = await import('../../app/api/chat/_file-attachments');
+  const cwd = makeCwd('247-excl-retry');
+  const { id } = await makeSessionIn(cwd);
+  const session = getDb().prepare('SELECT * FROM chat_sessions WHERE id=?').get(id) as Parameters<typeof processFileAttachments>[3];
+  const processed = processFileAttachments('独占重试', undefined, [
+    attachmentFile('retry-a', 'demo.txt', 'FIRST_BYTES'),
+    attachmentFile('retry-b', 'Demo.txt', 'SECOND_BYTES'),
+  ] as never, session, undefined, { stageUploads: true, deferTitleUpdate: true });
+
+  const originalCopy = fs.copyFileSync.bind(fs);
+  let collisionPath = '';
+  let conflictCount = 0;
+  t.mock.method(fs, 'copyFileSync', ((
+    source: Parameters<typeof fs.copyFileSync>[0],
+    destination: Parameters<typeof fs.copyFileSync>[1],
+    mode?: number,
+  ) => {
+    if (conflictCount++ === 0) {
+      collisionPath = String(destination);
+      // Simulate an external writer winning the destination before our EXCL create.
+      fs.writeFileSync(destination, 'EXTERNAL_COLLISION_SENTINEL');
+      const error = new Error('EEXIST: file already exists') as NodeJS.ErrnoException;
+      error.code = 'EEXIST';
+      throw error;
+    }
+    originalCopy(source, destination, mode);
+  }) as typeof fs.copyFileSync);
+
+  const rollback = commitStagedAttachments(processed);
+  const firstMeta = processed.fileMeta?.[0];
+  const secondMeta = processed.fileMeta?.[1];
+  assert.ok(firstMeta && secondMeta);
+  const promotedPaths = [firstMeta.filePath, secondMeta.filePath];
+  try {
+    assert.equal(conflictCount, 3, 'one simulated collision then two exclusive successes');
+    assert.ok(collisionPath, 'collision path recorded');
+    assert.equal(fs.readFileSync(collisionPath, 'utf8'), 'EXTERNAL_COLLISION_SENTINEL',
+      'pre-existing colliding destination is never overwritten or deleted');
+    assert.notEqual(firstMeta.filePath, collisionPath, 'conflicting metadata path moves to retry destination');
+    assert.equal(fs.readFileSync(firstMeta.filePath, 'utf8'), 'FIRST_BYTES');
+    assert.equal(fs.readFileSync(secondMeta.filePath, 'utf8'), 'SECOND_BYTES');
+  } finally {
+    rollback();
+    t.mock.restoreAll();
+  }
+  for (const promotedPath of promotedPaths) assert.equal(fs.existsSync(promotedPath), false, 'rollback removes promoted file');
+  assert.equal(fs.readFileSync(collisionPath, 'utf8'), 'EXTERNAL_COLLISION_SENTINEL',
+    'rollback never deletes external collision winner');
+});
+
+test('#265 ATTACHMENT_STORAGE_FAILED renders queue-aware Chinese/English copy and hides raw filesystem paths', async t => {
+  const secretPath = '/private/diagnostic-only/.zerone-uploads';
+  try {
+    for (const queued of [true, false]) {
+      const sessionId = `r12-attach-i18n-${queued ? 'q' : 'direct'}-${crypto.randomUUID().slice(0, 8)}`;
+      t.mock.restoreAll();
+      t.mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
+        if (String(input) === '/api/chat') {
+          return Response.json({ error: `ENOENT: no such directory, copyfile ${secretPath}`, code: 'ATTACHMENT_STORAGE_FAILED' }, { status: 500 });
+        }
+        return Response.json({ active: false, dbActive: false });
+      });
+      await startStream({
+        sessionId,
+        content: queued ? '带队列附件' : '直接附件',
+        queueItemId: queued ? `q-att-${crypto.randomUUID().slice(0, 8)}` : undefined,
+        clientMessageId: 'temp-' + crypto.randomUUID(),
+        mode: 'code',
+        model: 'test-model',
+        providerId: 'p',
+      } as Parameters<typeof startStream>[0]);
+      const snapshot = getSnapshot(sessionId);
+      assert.ok(snapshot);
+      assert.equal(snapshot.errorCode, queued
+        ? 'streamError.attachmentStorageFailedQueued'
+        : 'streamError.attachmentStorageFailed');
+      assert.equal(snapshot.errorParams, null);
+      assert.equal(snapshot.error, null);
+      const content = getStreamErrorContent(snapshot);
+      assert.ok(content);
+      const zh = getChatErrorPresentation(content, (key, values) => translate('zh', key, values));
+      const en = getChatErrorPresentation(content, (key, values) => translate('en', key, values));
+      assert.equal(zh.text, queued
+        ? '附件保存失败，消息仍在队列中，请重试'
+        : '附件保存失败，请重试');
+      assert.equal(en.text, queued
+        ? 'Attachment save failed. The message is still in the queue. Please retry.'
+        : 'Attachment save failed. Please retry.');
+      assert.ok(!zh.text.includes(secretPath) && !en.text.includes(secretPath));
+      assert.ok(!zh.text.includes('发生错误'));
+      if (queued) assert.ok(zh.text.includes('仍在队列中'));
+      else assert.ok(!zh.text.includes('队列'));
+      clearSnapshot(sessionId);
+    }
+  } finally {
     t.mock.restoreAll();
   }
 });

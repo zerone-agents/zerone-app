@@ -23,7 +23,14 @@ export interface ProcessedFileResult {
   pendingTitle?: string;
   stagedUploads?: {
     stagingRoot: string;
-    files: Array<{ stagedPath: string; finalPath: string }>;
+    files: Array<{
+      stagedPath: string;
+      finalPath: string;
+      fileIndex: number;
+      uploadDir: string;
+      stamp: number;
+      safeName: string;
+    }>;
   };
 }
 
@@ -52,8 +59,6 @@ export function processFileAttachments(
     stagingRoot: stagingRoot ?? '',
     files: [],
   };
-  const reservedPaths = new Set<string>();
-
   try {
     if (files && files.length > 0) {
       fileMeta = files.map((f, fileIndex) => {
@@ -77,19 +82,24 @@ export function processFileAttachments(
             const uploadDirPath = path.join(workDir, '.zerone-uploads');
             const safeName = path.basename(normalizedName).replace(/[\\/:*?"<>|]/g, '_');
             const stamp = Date.now();
-            let finalPath = path.join(uploadDirPath, `${stamp}-${safeName}`);
-            let suffix = 1;
-            while (reservedPaths.has(finalPath) || fs.existsSync(finalPath)) {
-              finalPath = path.join(uploadDirPath, `${stamp}-${suffix++}-${safeName}`);
-            }
-            reservedPaths.add(finalPath);
+            // Every attachment owns an identifier outside its (possibly case-only
+            // differing) filename so case-insensitive filesystems cannot alias
+            // two paths that differ only in spelling.
+            const finalPath = createStagedFinalPath(uploadDirPath, stamp, safeName);
             // Each input gets its own staging root: byte-identical names in the
             // same millisecond can never overwrite or rename each other's source.
             const persisted = persistFileToUploadsDir(
               { id: f.id, name: normalizedName, type: f.type, data: f.data },
               path.join(stagingRoot, String(fileIndex)),
             );
-            stagedUploads.files.push({ stagedPath: persisted.filePath, finalPath });
+            stagedUploads.files.push({
+              stagedPath: persisted.filePath,
+              finalPath,
+              fileIndex,
+              uploadDir: uploadDirPath,
+              stamp,
+              safeName,
+            });
             return { ...persisted, name: normalizedName, filePath: finalPath };
           }
           return persistFileToUploadsDir({ id: f.id, name: f.name, type: f.type, data: f.data }, workDir);
@@ -145,8 +155,15 @@ export function processFileAttachments(
   };
 }
 
+function createStagedFinalPath(uploadDir: string, stamp: number, safeName: string): string {
+  const uniqueId = randomUUID().replaceAll('-', '').slice(0, 16);
+  return path.join(uploadDir, `${stamp}-${uniqueId}-${safeName}`);
+}
+
 /**
  * Promote staged upload bytes before the delivery/registration transaction.
+ * Exclusive destination creation plus fresh-identifier retries ensure a
+ * concurrent writer or a case-insensitive alias can never be overwritten.
  * Returns a rollback that removes only the final files moved by this call if
  * registration is rejected; on failure it already removes any partial output.
  */
@@ -157,8 +174,24 @@ export function commitStagedAttachments(result: ProcessedFileResult): () => void
   try {
     for (const file of staged.files) {
       fs.mkdirSync(path.dirname(file.finalPath), { recursive: true });
-      fs.renameSync(file.stagedPath, file.finalPath);
-      moved.push(file.finalPath);
+      let finalPath = file.finalPath;
+      let conflicts = 0;
+      while (true) {
+        try {
+          fs.copyFileSync(file.stagedPath, finalPath, fs.constants.COPYFILE_EXCL);
+          break;
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || conflicts >= 8) throw error;
+          conflicts++;
+          finalPath = createStagedFinalPath(file.uploadDir, file.stamp, file.safeName);
+        }
+      }
+      if (finalPath !== file.finalPath) {
+        file.finalPath = finalPath;
+        const meta = result.fileMeta?.[file.fileIndex];
+        if (meta) meta.filePath = finalPath;
+      }
+      moved.push(finalPath);
     }
   } catch (error) {
     for (const movedPath of moved) {

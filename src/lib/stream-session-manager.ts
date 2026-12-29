@@ -251,19 +251,24 @@ const START_ERROR_I18N_KEYS: Record<string, string> = {
   BOUND_PROVIDER_CONFIG_CHANGED: 'streamError.boundProviderConfigChanged',
   CHAT_STOPPED_BEFORE_START: 'streamError.chatStoppedBeforeStart',
   STEER_WITHDRAWN: 'streamError.steerWithdrawn',
+  ATTACHMENT_STORAGE_FAILED: 'streamError.attachmentStorageFailed',
   'compact.noHistory': 'compact.noHistory',
 };
 
 function failToStart(stream: ActiveStream, error: unknown): void {
   const message = error instanceof Error ? error.message : 'Unknown error';
   const code = (error as { code?: string })?.code;
-  const mapped = code ? START_ERROR_I18N_KEYS[code] : undefined;
+  const mapped = code === 'ATTACHMENT_STORAGE_FAILED' && stream.queueItemId
+    ? 'streamError.attachmentStorageFailedQueued'
+    : code ? START_ERROR_I18N_KEYS[code] : undefined;
   const errorCode = mapped ?? 'streamError.general';
   stream.snapshot = {
     ...buildSnapshot(stream),
     phase: 'error',
     completedAt: Date.now(),
-    error: message,
+    // Mapped codes render locale-specific copy; keep raw filesystem details
+    // out of the persisted error payload.
+    error: code === 'ATTACHMENT_STORAGE_FAILED' ? null : message,
     errorCode,
     errorParams: mapped ? null : { message },
     finalMessageContent: null,

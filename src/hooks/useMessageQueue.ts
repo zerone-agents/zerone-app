@@ -134,8 +134,9 @@ function submitWithdrawal(
       }
       if (record.itemState === 'withdrawn' || record.withdrawn === true) return 'withdrawn';
       // Legacy cancel responses only carried pending:false. Only accept that
-      // explicit JSON shape; truncated bodies or {} remain retryable.
-      if (record.pending === false) return 'withdrawn';
+      // exact single-field JSON shape; contradictory fields (for example
+      // withdrawn:false or itemState:'pending') remain retryable.
+      if (record.pending === false && Object.keys(record).length === 1) return 'withdrawn';
       return 'failed';
     } catch {
       return 'failed';

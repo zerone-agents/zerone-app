@@ -1191,6 +1191,8 @@ const en = {
   'streamError.boundProviderConfigChanged': 'Provider configuration changed before the request started. Please retry.',
   'streamError.chatStoppedBeforeStart': 'The message was stopped before it started. No model request was sent.',
   'streamError.steerWithdrawn': 'The queued message was withdrawn before it started. No model request was sent.',
+  'streamError.attachmentStorageFailed': 'Attachment save failed. Please retry.',
+  'streamError.attachmentStorageFailedQueued': 'Attachment save failed. The message is still in the queue. Please retry.',
   'streamError.reconnecting': 'Connection interrupted, reconnecting...',
   'streamError.reconnectFailed': 'Reconnect failed, please retry.',
 

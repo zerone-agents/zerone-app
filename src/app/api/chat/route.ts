@@ -211,8 +211,11 @@ export async function POST(request: NextRequest) {
       rollbackCommittedAttachments?.();
       rollbackCommittedAttachments = undefined;
       releaseResources(sessionId, lockId, error instanceof Error ? error.message : 'Attachment storage failed');
+      // Keep the underlying filesystem path in local diagnostics only; the
+      // client renders the bilingual error from `code`.
+      console.error('[chat] Attachment storage failed:', error);
       return NextResponse.json({
-        error: error instanceof Error ? error.message : 'Attachment storage failed',
+        error: 'Attachment storage failed',
         code: 'ATTACHMENT_STORAGE_FAILED',
         started: false,
         retryable: true,
