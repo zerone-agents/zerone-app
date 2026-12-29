@@ -24,7 +24,10 @@ import {
 } from '../../lib/session-stream-store';
 import { LiveStreamSync } from '../../lib/live-stream/sync-client';
 import { StreamControlSession } from '../../lib/live-stream/control-session';
+import { ControlDelivery } from '../../lib/live-stream/control-delivery';
 import { emptyStreamSnapshot } from '../../lib/live-stream/delta-reducer';
+import { encodedFrameBytes, MAX_DATA_FRAME_BYTES } from '../../lib/live-stream/protocol';
+import { WebSocket as NodeWebSocket, WebSocketServer } from 'ws';
 import type { StreamGenerationStore } from '../../lib/db/stream-generations';
 import type { StreamGenerationInventory, StreamSignal, StreamSummarySnapshot } from '../../lib/live-stream/protocol';
 import type { ChatSession, SessionStreamSnapshot } from '../../types';
@@ -482,6 +485,262 @@ test('acceptSessionInventory keeps generation id for reconciled ACK cleanup (#33
   // Empty summary-sync must NOT clear a locally started session not yet synced from server
   acceptSessionSummarySync([]);
   assert.equal(getSessionStreamSummaries().get('session-new')?.active, true);
+});
+
+test('chunked stream.summary-sync stays under 64 KiB over real ControlDelivery + loopback WS (#336)', async () => {
+  const snapshots: StreamSummarySnapshot[] = [];
+  for (let i = 0; i < 360; i += 1) {
+    const sessionId = `session-project-${String(i).padStart(4, '0')}-00000000-0000-4000-8000-000000000000`;
+    const isPendingQuestion = i === 10 || i === 359;
+    const isPendingApproval = i === 200 || i === 359;
+    snapshots.push({
+      type: 'stream.summary-snapshot',
+      sessionId,
+      generationId: `gen-${sessionId}`,
+      summary: {
+        phase: 'active',
+        pendingPermission: isPendingApproval,
+        pendingQuestions: isPendingQuestion ? 1 : 0,
+      },
+    });
+  }
+
+  const fakeStore = {
+    subscribeInventory() { return () => {}; },
+    listGenerationInventory(sessionId: string) {
+      return {
+        type: 'stream.generation-inventory' as const,
+        sessionId,
+        inventoryRevision: 0,
+        activeGeneration: null,
+        unreconciledGenerations: [],
+      };
+    },
+    reconcileGeneration() { throw new Error('not used'); },
+  } as unknown as StreamGenerationStore;
+
+  const wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await new Promise<void>((resolve) => wss.once('listening', resolve));
+  const { port } = wss.address() as { port: number };
+
+  let serverControl: StreamControlSession | undefined;
+  let delivery: ControlDelivery | undefined;
+  let closeCode: number | null = null;
+  let syncApplyCount = 0;
+  const receivedFrames: Array<{ type: string; bytes: number; totalChunks?: number; chunkIndex?: number }> = [];
+
+  const sync = new LiveStreamSync({
+    sendControl() {},
+    sendData() {},
+    onInventory: acceptSessionInventory,
+    onSummary: acceptSessionSignal,
+    onSummarySnapshot: acceptSessionSummarySnapshot,
+    onSummarySync(items) {
+      syncApplyCount += 1;
+      acceptSessionSummarySync(items);
+    },
+    onNotification() {},
+    onView() {},
+    reconcile: async (proof) => proof,
+  });
+
+  wss.on('connection', (serverWs) => {
+    delivery = new ControlDelivery(serverWs, () => serverWs.terminate());
+    serverControl = new StreamControlSession(
+      fakeStore,
+      (payload) => delivery!.send(payload),
+      {
+        subscribeSignals() { return () => {}; },
+        getSignals() { return []; },
+        getAllSummarySnapshots() { return snapshots; },
+      },
+    );
+    serverWs.on('message', (raw) => {
+      serverControl!.handle(JSON.parse(raw.toString()) as Record<string, unknown>);
+    });
+  });
+
+  const clientWs = new NodeWebSocket(`ws://127.0.0.1:${port}`);
+  try {
+    await new Promise<void>((resolve, reject) => {
+      clientWs.once('open', resolve);
+      clientWs.once('error', reject);
+    });
+    clientWs.on('close', (code) => { closeCode = code; });
+    const done = new Promise<void>((resolve) => {
+      clientWs.on('message', (raw) => {
+        const text = raw.toString();
+        const msg = JSON.parse(text) as { type: string; totalChunks?: number; chunkIndex?: number };
+        receivedFrames.push({
+          type: msg.type,
+          bytes: encodedFrameBytes(msg),
+          totalChunks: msg.totalChunks,
+          chunkIndex: msg.chunkIndex,
+        });
+        assert.equal(sync.acceptControl(msg), true);
+        if (syncApplyCount === 1) resolve();
+      });
+    });
+
+    sync.setSummarySubscribed(true);
+    sync.controlOpened();
+    clientWs.send(JSON.stringify({ type: 'stream.summary-subscribe', protocolVersion: 2 }));
+
+    await Promise.race([
+      done,
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timed out waiting for chunked summary-sync')), 3000)),
+    ]);
+
+    assert.equal(closeCode, null);
+    assert.ok(receivedFrames.length > 1, `expected >1 chunk, got ${receivedFrames.length}`);
+    for (const frame of receivedFrames) {
+      assert.equal(frame.type, 'stream.summary-sync');
+      assert.ok(frame.bytes <= MAX_DATA_FRAME_BYTES, `frame exceeded 64 KiB: ${frame.bytes}`);
+    }
+    // Applied ONCE atomically after all chunks arrived
+    assert.equal(syncApplyCount, 1);
+
+    const qId = 'session-project-0010-00000000-0000-4000-8000-000000000000';
+    const aId = 'session-project-0200-00000000-0000-4000-8000-000000000000';
+    const bothId = 'session-project-0359-00000000-0000-4000-8000-000000000000';
+    assert.equal(getSessionStreamSummaries().get(qId)?.hasPendingQuestion, true);
+    assert.equal(getSessionStreamSummaries().get(qId)?.needsApproval, false);
+    assert.equal(getSessionStreamSummaries().get(aId)?.needsApproval, true);
+    assert.equal(getSessionStreamSummaries().get(aId)?.hasPendingQuestion, false);
+    assert.equal(getSessionStreamSummaries().get(bothId)?.needsApproval, true);
+    assert.equal(getSessionStreamSummaries().get(bothId)?.hasPendingQuestion, true);
+
+    // Incomplete old syncId is discarded cleanly when a new syncId completes
+    sync.acceptControl({
+      type: 'stream.summary-sync',
+      syncId: 'stale-sync',
+      chunkIndex: 0,
+      totalChunks: 2,
+      snapshots: [],
+    });
+    assert.equal(syncApplyCount, 1);
+    sync.acceptControl({
+      type: 'stream.summary-sync',
+      syncId: 'fresh-sync',
+      chunkIndex: 0,
+      totalChunks: 1,
+      snapshots: [snapshots[10]],
+    });
+    assert.equal(syncApplyCount, 2);
+    assert.equal(getSessionStreamSummaries().get(qId)?.hasPendingQuestion, true);
+    assert.equal(getSessionStreamSummaries().get(aId)?.needsApproval, false);
+  } finally {
+    sync.dispose();
+    serverControl?.dispose();
+    delivery?.dispose();
+    clientWs.close();
+    await new Promise<void>((resolve) => wss.close(() => resolve()));
+  }
+});
+
+test('leaving last content session sends empty control-subscribe and drops server listeners without disconnecting (#337)', () => {
+  const inventoryListeners = new Map<string, Set<(inventory: StreamGenerationInventory) => void>>();
+  const signalListeners = new Map<string, Set<(signal: StreamSignal) => void>>();
+  const globalSignalListeners = new Set<(signal: StreamSignal) => void>();
+
+  const fakeStore = {
+    subscribeInventory(sessionId: string, listener: (inventory: StreamGenerationInventory) => void) {
+      let set = inventoryListeners.get(sessionId);
+      if (!set) inventoryListeners.set(sessionId, set = new Set());
+      set.add(listener);
+      return () => set!.delete(listener);
+    },
+    listGenerationInventory(sessionId: string): StreamGenerationInventory {
+      return {
+        type: 'stream.generation-inventory',
+        sessionId,
+        inventoryRevision: 0,
+        activeGeneration: null,
+        unreconciledGenerations: [],
+      };
+    },
+    reconcileGeneration() { throw new Error('not used'); },
+  } as unknown as StreamGenerationStore;
+
+  const sentControl: Array<Record<string, unknown>> = [];
+  const serverSentSignals: StreamSignal[] = [];
+  const serverRef: { current?: StreamControlSession } = {};
+
+  const sync = new LiveStreamSync({
+    sendControl(message) {
+      const record = message as Record<string, unknown>;
+      sentControl.push(record);
+      serverRef.current?.handle(record);
+    },
+    sendData() {},
+    onInventory: acceptSessionInventory,
+    onSummary: acceptSessionSignal,
+    onSummarySnapshot: acceptSessionSummarySnapshot,
+    onSummarySync: acceptSessionSummarySync,
+    onNotification() {},
+    onView() {},
+    reconcile: async (proof) => proof,
+  });
+
+  const serverControl = new StreamControlSession(
+    fakeStore,
+    (payload) => {
+      if (payload.type === 'stream.signal') serverSentSignals.push(payload);
+      sync.acceptControl(payload);
+    },
+    {
+      subscribeSignals(sessionId, listener) {
+        let set = signalListeners.get(sessionId);
+        if (!set) signalListeners.set(sessionId, set = new Set());
+        set.add(listener);
+        return () => set!.delete(listener);
+      },
+      subscribeAllSignals(listener) {
+        globalSignalListeners.add(listener);
+        return () => globalSignalListeners.delete(listener);
+      },
+      getAllSummarySnapshots() { return []; },
+      getSignals() { return []; },
+    },
+  );
+  serverRef.current = serverControl;
+
+  try {
+    // List enables independent summary subscription; user opens idle session C
+    sync.setSummarySubscribed(true);
+    sync.setSessions(['session-c']);
+    sync.controlOpened();
+
+    assert.equal(inventoryListeners.get('session-c')?.size, 1);
+    assert.equal(signalListeners.get('session-c')?.size, 1);
+
+    // User leaves C while summary subscription keeps control WS alive
+    sync.setSessions([]);
+
+    const lastControl = sentControl.at(-1);
+    assert.deepEqual(lastControl, {
+      type: 'stream.control-subscribe',
+      protocolVersion: 2,
+      sessionIds: [],
+    });
+    assert.equal(inventoryListeners.get('session-c')?.size ?? 0, 0);
+    assert.equal(signalListeners.get('session-c')?.size ?? 0, 0);
+    assert.equal(globalSignalListeners.size, 1);
+
+    // Another client starts C and triggers a question -> summary still arrives, NO stream.signal
+    const qSignal: StreamSignal = {
+      ...makeSignal('session-c', { eventSeq: 1, kind: 'question', action: 'requested', pendingQuestions: 1 }),
+      generationId: 'gen-c-remote',
+    };
+    for (const listener of signalListeners.get('session-c') ?? []) listener(qSignal);
+    for (const listener of globalSignalListeners) listener(qSignal);
+
+    assert.equal(serverSentSignals.length, 0);
+    assert.equal(getSessionStreamSummaries().get('session-c')?.hasPendingQuestion, true);
+  } finally {
+    sync.dispose();
+    serverControl.dispose();
+  }
 });
 
 test('useCronHandler tracks background approval and question states independently across multiple sessions', async () => {

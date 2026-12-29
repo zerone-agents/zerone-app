@@ -48,6 +48,8 @@ export function isSummarySnapshot(value: unknown): value is StreamSummarySnapsho
 
 export function isSummarySync(value: unknown): value is StreamSummarySync {
   return isRecord(value) && value.type === 'stream.summary-sync'
+    && id(value.syncId) && seq(value.chunkIndex) && seq(value.totalChunks)
+    && value.totalChunks >= 1 && value.chunkIndex < value.totalChunks
     && Array.isArray(value.snapshots) && value.snapshots.every(isSummarySnapshot);
 }
 

@@ -48,6 +48,11 @@ export class LiveStreamSync {
   private active = new Map<string, string>();
   private sessions = new Set<string>();
   private summarySubscribed = false;
+  private summarySyncAssembly: {
+    syncId: string;
+    totalChunks: number;
+    chunks: Map<number, StreamSummarySnapshot[]>;
+  } | null = null;
   private foreground: string | null = null;
   private controlConnected = false;
   private dataConnected = false;
@@ -70,6 +75,7 @@ export class LiveStreamSync {
 
   setSessions(sessionIds: string[]): void {
     if (this.disposed) return;
+    const hadSessions = this.sessions.size > 0;
     this.sessions = new Set(sessionIds);
     for (const [key, entry] of this.entries) if (!this.sessions.has(entry.document.identity.sessionId)) this.remove(key, entry);
     for (const sessionId of this.inventories.keys()) {
@@ -78,13 +84,16 @@ export class LiveStreamSync {
         this.active.delete(sessionId);
       }
     }
-    if (this.controlConnected && this.sessions.size > 0) this.sendControlSubscribe();
+    if (this.controlConnected && (this.sessions.size > 0 || (hadSessions && this.summarySubscribed))) {
+      this.sendControlSubscribe();
+    }
   }
 
   setSummarySubscribed(enabled: boolean): void {
     if (this.disposed) return;
     if (this.summarySubscribed === enabled) return;
     this.summarySubscribed = enabled;
+    if (!enabled) this.summarySyncAssembly = null;
     if (this.controlConnected && enabled) this.sendSummarySubscribe();
   }
 
@@ -107,7 +116,10 @@ export class LiveStreamSync {
     if (this.summarySubscribed) this.sendSummarySubscribe();
     for (const entry of this.entries.values()) if (entry.awaitingAck) this.sendReconciled(entry);
   }
-  controlClosed(): void { this.controlConnected = false; }
+  controlClosed(): void {
+    this.controlConnected = false;
+    this.summarySyncAssembly = null;
+  }
   dataOpened(): void {
     if (this.disposed) return;
     this.dataConnected = true;
@@ -174,7 +186,24 @@ export class LiveStreamSync {
     }
     if (value.type === 'stream.summary-sync') {
       if (!isSummarySync(value) || !this.summarySubscribed) return false;
-      this.options.onSummarySync?.(value.snapshots);
+      if (!this.summarySyncAssembly || this.summarySyncAssembly.syncId !== value.syncId) {
+        this.summarySyncAssembly = {
+          syncId: value.syncId,
+          totalChunks: value.totalChunks,
+          chunks: new Map(),
+        };
+      } else if (this.summarySyncAssembly.totalChunks !== value.totalChunks) {
+        return false;
+      }
+      this.summarySyncAssembly.chunks.set(value.chunkIndex, value.snapshots);
+      if (this.summarySyncAssembly.chunks.size === this.summarySyncAssembly.totalChunks) {
+        const merged: StreamSummarySnapshot[] = [];
+        for (let i = 0; i < this.summarySyncAssembly.totalChunks; i += 1) {
+          merged.push(...(this.summarySyncAssembly.chunks.get(i) ?? []));
+        }
+        this.summarySyncAssembly = null;
+        this.options.onSummarySync?.(merged);
+      }
       return true;
     }
     if (value.type === 'stream.summary-snapshot') {

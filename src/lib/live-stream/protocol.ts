@@ -62,6 +62,9 @@ export interface StreamSummarySnapshot extends StreamIdentity {
 
 export interface StreamSummarySync {
   type: 'stream.summary-sync';
+  syncId: string;
+  chunkIndex: number;
+  totalChunks: number;
   snapshots: StreamSummarySnapshot[];
 }
 

@@ -1,9 +1,41 @@
 import type { StreamGenerationStore } from '../db/stream-generations';
-import type { StreamGenerationInventory, StreamReconciledAck, StreamSignal, StreamPersisted, StreamSummarySnapshot, StreamSummarySync } from './protocol';
+import { encodedFrameBytes, MAX_DATA_FRAME_BYTES, type StreamGenerationInventory, type StreamReconciledAck, type StreamSignal, type StreamPersisted, type StreamSummarySnapshot, type StreamSummarySync } from './protocol';
 import type { StreamRegistry } from '../stream-registry';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 type ControlMessage = StreamGenerationInventory | StreamReconciledAck | StreamSignal | StreamPersisted | StreamSummarySnapshot | StreamSummarySync;
+
+function chunkSummarySync(snapshots: StreamSummarySnapshot[], syncId = randomUUID()): StreamSummarySync[] {
+  if (snapshots.length === 0) {
+    return [{ type: 'stream.summary-sync', syncId, chunkIndex: 0, totalChunks: 1, snapshots: [] }];
+  }
+  const chunks: StreamSummarySnapshot[][] = [];
+  let current: StreamSummarySnapshot[] = [];
+  for (const snapshot of snapshots) {
+    const candidate: StreamSummarySync = {
+      type: 'stream.summary-sync',
+      syncId,
+      chunkIndex: chunks.length,
+      totalChunks: 999_999,
+      snapshots: [...current, snapshot],
+    };
+    if (current.length > 0 && encodedFrameBytes(candidate) > MAX_DATA_FRAME_BYTES) {
+      chunks.push(current);
+      current = [snapshot];
+    } else {
+      current.push(snapshot);
+    }
+  }
+  if (current.length > 0) chunks.push(current);
+  const totalChunks = chunks.length;
+  return chunks.map((items, chunkIndex) => ({
+    type: 'stream.summary-sync',
+    syncId,
+    chunkIndex,
+    totalChunks,
+    snapshots: items,
+  }));
+}
 
 /** One control connection. SQLite is authoritative, including after renderer restart. */
 export class StreamControlSession {
@@ -33,10 +65,11 @@ export class StreamControlSession {
           });
         });
       }
-      this.send({
-        type: 'stream.summary-sync',
-        snapshots: this.registry?.getAllSummarySnapshots?.() ?? [],
-      });
+      const snapshots = this.registry?.getAllSummarySnapshots?.() ?? [];
+      for (const frame of chunkSummarySync(snapshots)) {
+        if (this.disposed) return true;
+        this.send(frame);
+      }
       return true;
     }
     if (value.type === 'stream.control-subscribe') {
