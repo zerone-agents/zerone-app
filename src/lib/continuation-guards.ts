@@ -139,7 +139,7 @@ function isRealUserInstruction(message: NormalizedMessageParam): boolean {
   ));
 }
 
-function readLastEffectiveUserInstructionRecordId(db: Database.Database, sessionId: string): string | null {
+export function readLastEffectiveUserInstructionRecordId(db: Database.Database, sessionId: string): string | null {
   const rows = db.prepare(`
     SELECT r.record_id AS recordId, r.message_json AS messageJson
     FROM chat_sessions c
@@ -325,6 +325,21 @@ export function validateParentEligibility(
     messageId: '',
   };
   return { ok: true, parent, owner };
+}
+
+/**
+ * After acquiring the SDK root lease and before each outbound model request,
+ * verify the effective branch's last real user instruction still belongs to
+ * the original owner prompt (pure tool_result carriers are ignored).
+ */
+export function isOwnerInstructionStillCurrent(
+  db: Database.Database,
+  sessionId: string,
+  generationId: string,
+): boolean {
+  const owner = resolveOwnerPromptProof(db, sessionId, generationId);
+  if (!owner) return false;
+  return readLastEffectiveUserInstructionRecordId(db, sessionId) === owner.recordId;
 }
 
 export interface BoundContinuationConfig {

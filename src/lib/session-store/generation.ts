@@ -100,6 +100,13 @@ function hasMessageToolUse(message: NormalizedMessageParam | undefined): boolean
     && (block as { type?: unknown }).type === 'tool_use');
 }
 
+function hasMessageToolResult(message: NormalizedMessageParam | undefined): boolean {
+  if (!message) return false;
+  const content = (message as { content?: unknown }).content;
+  return Array.isArray(content) && content.some((block) => block && typeof block === 'object'
+    && (block as { type?: unknown }).type === 'tool_result');
+}
+
 /**
  * Completion is a business outcome over the durable transcript, not a synonym
  * for handoff/commit_token. Intermediate progress text next to tool_use is
@@ -108,6 +115,8 @@ function hasMessageToolUse(message: NormalizedMessageParam | undefined): boolean
 export function inspectGenerationTranscript(db: Database.Database, key: GenerationKey): {
   hasFinalAnswer: boolean;
   hasAssistantText: boolean;
+  hasToolActivity: boolean;
+  hasEndEvidence: boolean;
   blockingToolCode?: string;
   hasFailureEvidence: boolean;
   hasInterruptionEvidence: boolean;
@@ -125,6 +134,7 @@ export function inspectGenerationTranscript(db: Database.Database, key: Generati
   const lastIsFinalAssistant = last?.role === 'assistant'
     && hasMessageText(last) && !hasMessageToolUse(last);
   const hasAssistantText = messages.some(message => message.role === 'assistant' && hasMessageText(message));
+  const hasToolActivity = messages.some(message => hasMessageToolUse(message) || hasMessageToolResult(message));
   // Restart reconciliation records one exact generic marker for uncommitted
   // generations; that alone is not failure/truncation. Real stream errors,
   // including `truncated: {"errorCode":"chat.error.responseInterrupted"}`,
@@ -137,8 +147,12 @@ export function inspectGenerationTranscript(db: Database.Database, key: Generati
     WHERE app_session_id=? AND generation_id=? AND kind='error'
       AND content != ? LIMIT 1`).get(key.appSessionId, key.generationId, restartMarker);
   return {
-    hasFinalAnswer: lastIsFinalAssistant && !blockingToolCode && !hasFailureEvidence && !hasInterruptionEvidence,
+    // Text alone is never proof of completion: a drained/crashed half answer can
+    // have identical text to a complete frame. Require durable normal-end proof.
+    hasFinalAnswer: lastIsFinalAssistant && endEvidence === 'completed' && !blockingToolCode && !hasFailureEvidence && !hasInterruptionEvidence,
     hasAssistantText,
+    hasToolActivity,
+    hasEndEvidence: endEvidence === 'completed' || endEvidence === 'failed' || endEvidence === 'interrupted',
     blockingToolCode,
     hasFailureEvidence,
     hasInterruptionEvidence,

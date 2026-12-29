@@ -5,7 +5,7 @@ import { StreamGenerationStore } from './stream-generations';
 import { readSessionBinding, resolveBoundContinuationConfig, validateParentEligibility, type ContinueGenerationRow } from '../continuation-guards';
 
 import { parsePermissionExpiresAt, hasPendingPermissionRequest } from './permission-expiry';
-import { currentContinueClaimOwner } from './runtime-owner';
+import { currentContinueClaimOwner, isRuntimeOwnerDead } from './runtime-owner';
 export { parsePermissionExpiresAt, hasPendingPermissionRequest };
 
 export const CONTINUE_CLAIM_TTL_MS = 10 * 60 * 1000;
@@ -266,6 +266,17 @@ export class ContinueClaimStore {
         this.updateClaimStatus(claim.session_id, claim.parent_generation_id, 'expired', 'expired', now);
         this.advanceRevision(claim.session_id);
         return { dispatched: false, claim: this.getClaim(claim.session_id, claim.parent_generation_id) };
+      }
+      if (claim.owner && isRuntimeOwnerDead(claim.owner)) {
+        // The process that won the claim is provably gone; never let a later
+        // process dispatch its pre-start child on approval or retry timing.
+        this.updateClaimStatus(claim.session_id, claim.parent_generation_id, 'rejected', 'child_interrupted', now);
+        this.advanceRevision(claim.session_id);
+        return {
+          dispatched: false,
+          claim: this.getClaim(claim.session_id, claim.parent_generation_id),
+          blockCode: 'CONTINUE_CHILD_INTERRUPTED_BEFORE_START',
+        };
       }
       if (this.isStopUnresolved(claim.session_id)) {
         return { dispatched: false, claim, blockCode: 'CONTINUE_STOP_UNRESOLVED' };

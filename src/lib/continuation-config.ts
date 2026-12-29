@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type Database from 'better-sqlite3';
-import { getPreset } from './provider-catalog-sync';
+import { getPreset, mergeBuiltinProvider } from './provider-catalog-sync';
 
 /**
  * Stable, non-sensitive configuration digest. Credentials/API keys, headers and
@@ -72,6 +72,26 @@ function readProviderModels(db: Database.Database, providerId: string) {
   }
 }
 
+function readPresetBindingShape(presetKey: string | null | undefined) {
+  if (!presetKey) return null;
+  const preset = getPreset(presetKey);
+  if (!preset) return { key: presetKey, present: false };
+  // Include catalog identity/presence and non-secret endpoint/protocol fields,
+  // never credential content or credential hashes. Catalog becoming empty or
+  // preset removal (fallback to raw row) therefore changes the digest.
+  return {
+    key: preset.key,
+    present: true,
+    protocol: preset.protocol,
+    baseUrl: preset.baseUrl,
+    models: (preset.defaultModels ?? []).map(model => ({
+      modelId: model.modelId,
+      selectionId: model.selectionId ?? null,
+      contextWindow: model.contextWindow ?? null,
+    })),
+  };
+}
+
 /** Digest from the exact provider object frozen for outbound use. */
 export function computeProviderBindingDigestForProvider(db: Database.Database, provider: ProviderBindingInput): string {
   return digest({
@@ -81,6 +101,7 @@ export function computeProviderBindingDigestForProvider(db: Database.Database, p
     baseUrl: provider.base_url ?? '',
     presetKey: provider.preset_key ?? '',
     isBuiltin: Number(provider.is_builtin ?? 0),
+    preset: readPresetBindingShape(provider.preset_key),
     roleModels: parseJson(provider.role_models_json),
     models: readProviderModels(db, provider.id),
     // Presence only: key rotation stays allowed without storing/hashing secret material.
@@ -100,18 +121,10 @@ export function captureProviderBindingSnapshot(db: Database.Database, provider: 
  * /chat resolved, not the stale raw api_providers row.
  */
 function readEffectiveProviderForBinding(db: Database.Database, providerId: string): ProviderBindingInput | undefined {
-  const row = db.prepare(`SELECT id, protocol, base_url, preset_key, is_builtin, role_models_json, api_key
-    FROM api_providers WHERE id=?`).get(providerId) as ProviderBindingInput | undefined;
+  const row = db.prepare(`SELECT * FROM api_providers WHERE id=?`).get(providerId) as
+    Parameters<typeof mergeBuiltinProvider>[0] | undefined;
   if (!row) return undefined;
-  if (!row.is_builtin || !row.preset_key) return row;
-  const preset = getPreset(row.preset_key);
-  if (!preset) return row;
-  return {
-    ...row,
-    protocol: preset.protocol,
-    base_url: preset.baseUrl || null,
-    api_key: preset.lockedApiKey || null,
-  };
+  return mergeBuiltinProvider(row);
 }
 
 export function computeProviderBindingDigest(db: Database.Database, providerId: string | null | undefined): string | null {

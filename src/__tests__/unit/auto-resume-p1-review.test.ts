@@ -313,6 +313,7 @@ test('#66 three breakpoints: pre-terminal complete answer, post-terminal restart
 
   // Breakpoint 1: answer sealed, exit before terminal write -> handoff only.
   const beforeTerminal = await makeParent({ messages: [{ message: { role: 'assistant', content: [{ type: 'text', text: '完整回答一' }] } }] });
+  new StreamGenerationStore(beforeTerminal.db).recordStreamEndEvidence(beforeTerminal.id, beforeTerminal.parentGenerationId, 'completed');
   let calls = 0;
   t.mock.method(globalThis, 'fetch', async () => { calls++; return sseAnswer('不应重跑'); });
   const bp1 = await POST(continueReq(beforeTerminal.id, beforeTerminal.parentGenerationId));
@@ -327,6 +328,7 @@ test('#66 three breakpoints: pre-terminal complete answer, post-terminal restart
   // clears stale marker and performs a real handoff with commit_token/records.
   const afterTerminal = await makeParent({ messages: [{ message: { role: 'assistant', content: [{ type: 'text', text: '完整回答二' }] } }] });
   const store = new StreamGenerationStore(afterTerminal.db);
+  store.recordStreamEndEvidence(afterTerminal.id, afterTerminal.parentGenerationId, 'completed');
   store.markGenerationTerminal(afterTerminal.id, afterTerminal.parentGenerationId, 3);
   resetStaleRuntimeState();
   const bp2 = await POST(continueReq(afterTerminal.id, afterTerminal.parentGenerationId));
@@ -454,6 +456,8 @@ test('#68/#70/#72 stop persistence failure, cross-process persisted stop, accept
   const restart = await makeParent();
   markInterrupted(restart.db, restart.id, restart.parentGenerationId);
   new ContinueClaimStore(restart.db).prepareManualClaim({ sessionId: restart.id, parentGenerationId: restart.parentGenerationId });
+  restart.db.prepare('UPDATE session_continue_claims SET owner=? WHERE session_id=?')
+    .run('process:99999999:continue-claim:restarted', restart.id);
   resetStaleRuntimeState();
   const restartRes = await continuePOST(continueReq(restart.id, restart.parentGenerationId));
   const restartBody = await restartRes.json() as { code: string };
@@ -810,6 +814,7 @@ test('#387 same-parent retry reconciles sealed child evidence or gives explicit 
   } finally {
     await runtime.close();
   }
+  new StreamGenerationStore(parent.db).recordStreamEndEvidence(parent.id, childId, 'completed');
   let calls = 0;
   t.mock.method(globalThis, 'fetch', async () => { calls++; return sseAnswer('不应重跑'); });
   const first = await continuePOST(continueReq(parent.id, parent.parentGenerationId));
@@ -859,6 +864,7 @@ test('#385 retry never bypasses original holder lock to finalize; stop ignores c
   } finally {
     await runtime.close();
   }
+  new StreamGenerationStore(busy.db).recordStreamEndEvidence(busy.id, busyChild, 'completed');
   let calls = 0;
   t.mock.method(globalThis, 'fetch', async () => { calls++; return sseAnswer('不应重跑'); });
   assert.equal(acquireSessionLock(busy.id, 'other-owner', 'external-process', 600), true);
@@ -964,6 +970,8 @@ test('#402 same-parent in-flight retry returns original C read-only in-process a
   const prepared = claims.prepareManualClaim({ sessionId: cross.id, parentGenerationId: cross.parentGenerationId });
   assert.equal(claims.dispatchClaim({ sessionId: cross.id, parentGenerationId: cross.parentGenerationId }).dispatched, true);
   assert.equal(acquireSessionLock(cross.id, 'cross-process-holder', 'cross-process', 600), true);
+  cross.db.prepare('UPDATE stream_generations SET holder_lock_id=? WHERE session_id=? AND generation_id=?')
+    .run('cross-process-holder', cross.id, prepared.claim.child_generation_id!);
   try {
     for (let attempt = 0; attempt < 2; attempt++) {
       const retry = await continuePOST(continueReq(cross.id, cross.parentGenerationId));
@@ -1074,6 +1082,7 @@ test('#403 half SSE shutdown, EOF truncation and C half-answer never report comp
   markInterrupted(exitParent.db, exitParent.id, exitParent.parentGenerationId);
 
   const genericOnly = await makeParent({ messages: [{ message: { role: 'assistant', content: [{ type: 'text', text: '完整答复' }] } }] });
+  new StreamGenerationStore(genericOnly.db).recordStreamEndEvidence(genericOnly.id, genericOnly.parentGenerationId, 'completed');
   recordSessionError(genericOnly.db, genericOnly.id, genericOnly.parentGenerationId, JSON.stringify({ errorCode: 'chat.error.responseInterrupted' }));
   markInterrupted(genericOnly.db, genericOnly.id, genericOnly.parentGenerationId);
   const { inspectGenerationTranscript } = await import('../../lib/session-store/generation');

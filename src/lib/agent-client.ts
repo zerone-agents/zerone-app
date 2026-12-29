@@ -25,7 +25,7 @@ import { resolveAgentStreamConfig } from './agent-client/resolve-config';
 import { buildFinalPrompt } from './agent-client/build-prompt';
 import { createAgentToolServices, createAskUserHandler } from './agent-client/tool-services';
 import { installToolResultProjection, ToolResultProjectionBlockedError } from './agent-client/tool-result-projection';
-import { isGenerationStopRequested } from './continuation-guards';
+import { isGenerationStopRequested, isOwnerInstructionStillCurrent } from './continuation-guards';
 import { recordSessionError } from './session-store/events';
 import { installDevLlmRequestTrace, traceLlmRequestSession } from './agent-client/llm-request-trace';
 import {
@@ -269,7 +269,21 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
         const config = await resolveAgentStreamConfig(options, requestMemoryProvider, enqueue, prepared);
         const { agentOptions, resolvedWorkingDirectory, skipPermissions, telegramOpts } = config;
         if (!options.generationId) throw new Error('Agent generation identity is required');
-        sessionRuntime = await createAppSessionRuntime(sessionId, options.generationId);
+        const generationId = options.generationId;
+        const isContinuation = options.continuationReminder !== undefined;
+        const isStopRequested = () => isGenerationStopRequested(getDb(), sessionId, generationId);
+        const assertOwnerInstruction = () => {
+          if (!isContinuation) return;
+          if (!isOwnerInstructionStillCurrent(getDb(), sessionId, generationId)) {
+            throw Object.assign(new Error('NEWER_USER_INSTRUCTION_MANUAL_REQUIRED: newer user instruction on effective branch'), {
+              code: 'NEWER_USER_INSTRUCTION_MANUAL_REQUIRED',
+            });
+          }
+        };
+        sessionRuntime = await createAppSessionRuntime(sessionId, generationId);
+        // Root lease is now held: re-verify that B did not land between CAS and
+        // lease acquisition, before creating any model request.
+        assertOwnerInstruction();
         Object.assign(agentOptions, sessionRuntime.agentOptions);
         resolved = config.resolved;
         agentOptions.toolServices = createAgentToolServices(
@@ -307,7 +321,6 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
         }
 
         // ── Step 3: Build prompt ──
-        const isContinuation = options.continuationReminder !== undefined;
         const finalPrompt = isContinuation ? '' : await buildFinalPrompt({
           prompt,
           files,
@@ -315,44 +328,50 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
           useHistory: false,
           workingDirectory: resolvedWorkingDirectory.path,
         });
-        if (isContinuation) {
-          const existingHooks = agentOptions.hooks;
-          agentOptions.hooks = {
-            ...(existingHooks ?? {}),
-            PreToolUse: [
-              ...(existingHooks?.PreToolUse ?? []),
-              {
-                hooks: [async () => {
-                  // Cross-process stop can land while the first model packet is
-                  // already in flight. Check durable stop state synchronously
-                  // immediately before any tool execution (including Write/Edit).
-                  try {
-                    if (isGenerationStopRequested(getDb(), sessionId, options.generationId!)) {
-                      markSessionInterrupted(sessionId);
-                      if (!abortController?.signal.aborted) {
-                        abortController?.abort(new Error('Stopped by persisted user stop intent'));
-                      }
-                      void sdkAgent?.interrupt().catch(() => {});
-                      return { block: true, message: 'CONTINUE_STOPPED: user stop intent persisted before tool execution' };
+        // Apply durable stop-intent checks to ordinary turns and continuations
+        // alike. Cross-process /interrupt may not reach our local registry, so
+        // G's persisted stop_intent must block tool execution (Write/Edit/etc.).
+        const existingHooks = agentOptions.hooks;
+        agentOptions.hooks = {
+          ...(existingHooks ?? {}),
+          PreToolUse: [
+            ...(existingHooks?.PreToolUse ?? []),
+            {
+              hooks: [async () => {
+                try {
+                  if (isStopRequested()) {
+                    markSessionInterrupted(sessionId);
+                    if (!abortController?.signal.aborted) {
+                      abortController?.abort(new Error('Stopped by persisted user stop intent'));
                     }
-                  } catch {
-                    return { block: true, message: 'CONTINUE_STOP_CHECK_FAILED: unable to verify persisted stop state before tool execution' };
+                    void sdkAgent?.interrupt().catch(() => {});
+                    return { block: true, message: 'USER_STOPPED: user stop intent persisted before tool execution' };
                   }
-                  return undefined;
-                }],
-              },
-            ],
-          };
-        }
+                  assertOwnerInstruction();
+                } catch (error) {
+                  if ((error as { code?: string })?.code === 'NEWER_USER_INSTRUCTION_MANUAL_REQUIRED') {
+                    if (!abortController?.signal.aborted) abortController?.abort(error);
+                    return { block: true, message: 'NEWER_USER_INSTRUCTION_MANUAL_REQUIRED' };
+                  }
+                  return { block: true, message: 'STOP_CHECK_FAILED: unable to verify persisted stop state before tool execution' };
+                }
+                return undefined;
+              }],
+            },
+          ],
+        };
         sdkAgent = createAgent(agentOptions);
         if (isContinuation) {
           const installed = installToolResultProjection(sdkAgent, {
             beforeRequest: () => {
-              if (isGenerationStopRequested(getDb(), sessionId, options.generationId!)) {
+              if (isStopRequested()) {
                 throw Object.assign(new Error('CONTINUE_STOPPED: stop intent persisted before model request'), {
                   code: 'CONTINUE_STOPPED',
                 });
               }
+              // Executed synchronously before every outbound model request under
+              // the held SDK root lease; B after CAS/lease cannot join A's prompt.
+              assertOwnerInstruction();
             },
           });
           if (!installed) {
@@ -383,26 +402,24 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
           sessionOutcome = 'aborted';
           return;
         }
-        if (isContinuation && isGenerationStopRequested(getDb(), sessionId, options.generationId!)) {
+        if (isStopRequested()) {
           sessionOutcome = 'aborted';
           abortController?.abort(new Error('Stopped by persisted user stop intent'));
           return;
         }
-        if (isContinuation) {
-          stopIntentPollInterval = setInterval(() => {
-            try {
-              if (!isGenerationStopRequested(getDb(), sessionId, options.generationId!)) return;
-              markSessionInterrupted(sessionId);
-              if (!abortController?.signal.aborted) {
-                abortController?.abort(new Error('Stopped by persisted user stop intent'));
-              }
-              // Cross-process stop: the holder must really interrupt its SDK
-              // agent, not merely flip a local flag.
-              void sdkAgent?.interrupt().catch(() => {});
-            } catch { /* retry on next poll */ }
-          }, 250);
-          stopIntentPollInterval.unref?.();
-        }
+        stopIntentPollInterval = setInterval(() => {
+          try {
+            if (!isStopRequested()) return;
+            markSessionInterrupted(sessionId);
+            if (!abortController?.signal.aborted) {
+              abortController?.abort(new Error('Stopped by persisted user stop intent'));
+            }
+            // Cross-process stop: the holder must really interrupt its SDK
+            // agent, not merely flip a local flag.
+            void sdkAgent?.interrupt().catch(() => {});
+          } catch { /* retry on next poll */ }
+        }, 250);
+        stopIntentPollInterval.unref?.();
         const conversation = traceLlmRequestSession(
           sessionId,
           isContinuation
@@ -439,6 +456,18 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
 
         await sessionRuntime.run(async () => {
         streamLoop: for await (const message of conversation) {
+          // Check durable stop intent before delivering the first packet and
+          // subsequent model/tool packets (cross-process interrupts included).
+          try {
+            if (isStopRequested()) {
+              sessionOutcome = 'aborted';
+              if (!abortController?.signal.aborted) {
+                abortController?.abort(new Error('Stopped by persisted user stop intent'));
+              }
+              void activeAgent.interrupt?.().catch(() => {});
+              break streamLoop;
+            }
+          } catch { /* unreadable stop row must not bypass abort signal */ }
           if (abortController?.signal.aborted) {
             sessionOutcome = 'aborted';
             break;
@@ -529,6 +558,17 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
         }
 
       } catch (error) {
+        if ((error as { code?: string } | null)?.code === 'NEWER_USER_INSTRUCTION_MANUAL_REQUIRED') {
+          sessionOutcome = 'aborted';
+          try {
+            getDb().prepare(`UPDATE session_continue_claims
+              SET status='rejected', reject_reason='newer_user_instruction_manual_required', updated_at=?
+              WHERE session_id=? AND child_generation_id=? AND status IN ('claimed','dispatched')`)
+              .run(Date.now(), sessionId, options.generationId!);
+          } catch { /* collector/claim retry still fails closed on C evidence */ }
+          if (!abortController?.signal.aborted) abortController?.abort(error);
+          return;
+        }
         if (error instanceof ToolResultProjectionBlockedError || (error instanceof Error && (error as {code?:string}).code === 'CONTINUE_STOPPED')) {
           sessionOutcome = 'aborted';
           abortController?.abort();

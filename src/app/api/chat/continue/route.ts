@@ -14,6 +14,7 @@ import {
   type DispatchClaimResult,
 } from '@/lib/db';
 import { acquireSessionLock } from '@/lib/db/locks';
+import { isRuntimeOwnerDead } from '@/lib/db/runtime-owner';
 import { readSessionOrigin } from '@/lib/session-store/origins';
 import { finalizeGeneration, verifyGenerationHandoff, inspectGenerationTranscript } from '@/lib/session-store/generation';
 import {
@@ -59,9 +60,20 @@ function hasGenerationErrorEvent(db: ReturnType<typeof getDb>, sessionId: string
 }
 
 function hasLiveChildHolder(db: ReturnType<typeof getDb>, sessionId: string, childId: string): boolean {
+  const child = readGenerationRow(db, sessionId, childId) as
+    { interrupted_at?: number | null; holder_lock_id?: string | null } | undefined;
+  if (!child || child.interrupted_at !== null && child.interrupted_at !== undefined) return false;
   if (getStreamRegistry().getActiveGenerationId(sessionId) === childId) return true;
-  return !!db.prepare(`SELECT 1 FROM sdk_generation_producers
-    WHERE app_session_id=? AND generation_id=? AND ended=0 LIMIT 1`).get(sessionId, childId);
+  // Historical ended=0 producer rows and another turn B's session lock are not
+  // evidence that C is alive. Require an unexpired session lock explicitly
+  // recorded as C's holder lease (renewed by C's process while it runs).
+  const lockId = child.holder_lock_id ?? db.prepare(
+    'SELECT holder_lock_id FROM stream_generations WHERE session_id=? AND generation_id=?',
+  ).pluck().get(sessionId, childId) as string | null | undefined;
+  if (!lockId) return false;
+  const nowUtc = new Date().toISOString().replace('T', ' ').slice(0, 19);
+  return !!db.prepare('SELECT 1 FROM session_runtime_locks WHERE session_id=? AND lock_id=? AND expires_at>? LIMIT 1')
+    .get(sessionId, lockId, nowUtc);
 }
 
 function blockedClaimResponse(
@@ -118,6 +130,9 @@ function tryFinalizeDurableGeneration(
   }
   const verify = verifyGenerationHandoff(db, { appSessionId: sessionId, generationId });
   if (!verify.ready) return { finalized: false, row, verify };
+  if (lacksCompletionEvidence(inspectGenerationTranscript(db, { appSessionId: sessionId, generationId }))) {
+    return { finalized: false, row, verify };
+  }
   const hasError = hasGenerationErrorEvent(db, sessionId, generationId) || verify.hasFailureEvidence;
   if (row.stop_intent === 'user_cancel' && !row.commit_token) {
     if (row.terminal_seq === null) return { finalized: false, row, verify };
@@ -163,13 +178,23 @@ function hasStartedChildEvidence(db: ReturnType<typeof getDb>, sessionId: string
   return false;
 }
 
+function lacksCompletionEvidence(transcript: {
+  hasEndEvidence: boolean;
+  hasAssistantText: boolean;
+}): boolean {
+  // Assistant text without durable normal-end proof is an ambiguous partial
+  // answer. Committed tool results without trailing assistant text remain
+  // safely continuable via the normal eligibility checks.
+  return !transcript.hasEndEvidence && transcript.hasAssistantText;
+}
+
 function existingClaimResponse(
   db: ReturnType<typeof getDb>,
   sessionId: string,
   initialClaim: ContinueClaimRow,
   options: { allowFinalize?: boolean } = {},
 ): { response: NextResponse; claim: ContinueClaimRow } {
-  const allowFinalize = options.allowFinalize !== false;
+  let allowFinalize = options.allowFinalize !== false;
   let claim = initialClaim;
   const base = () => ({
     sessionId,
@@ -187,21 +212,6 @@ function existingClaimResponse(
     },
   });
   if (claim.status === 'claimed') {
-    if (!allowFinalize) {
-      const waitingChild = claim.child_generation_id
-        ? readGenerationRow(db, sessionId, claim.child_generation_id)
-        : undefined;
-      return {
-        response: NextResponse.json({
-          ...base(),
-          started: false,
-          inProgress: true,
-          childState: waitingChild?.state ?? null,
-          childBusinessOutcome: waitingChild?.business_outcome ?? null,
-        }, { status: 200 }),
-        claim,
-      };
-    }
     const child = claim.child_generation_id
       ? readGenerationRow(db, sessionId, claim.child_generation_id)
       : undefined;
@@ -217,6 +227,25 @@ function existingClaimResponse(
           handedOff: false,
           manualVerificationRequired: true,
         }, { status: 409 }),
+        claim,
+      };
+    }
+    if (claim.owner && isRuntimeOwnerDead(claim.owner)) {
+      const store = new ContinueClaimStore(db);
+      store.setClaimStatus(sessionId, claim.parent_generation_id, 'rejected', 'child_interrupted');
+      claim = store.getClaim(sessionId, claim.parent_generation_id) ?? claim;
+      return existingClaimResponse(db, sessionId, claim, { allowFinalize: true });
+    }
+    if (!allowFinalize) {
+      const waitingChild = child;
+      return {
+        response: NextResponse.json({
+          ...base(),
+          started: false,
+          inProgress: true,
+          childState: waitingChild?.state ?? null,
+          childBusinessOutcome: waitingChild?.business_outcome ?? null,
+        }, { status: 200 }),
         claim,
       };
     }
@@ -256,6 +285,20 @@ function existingClaimResponse(
     let child = claim.child_generation_id
       ? readGenerationRow(db, sessionId, claim.child_generation_id)
       : undefined;
+    if (!allowFinalize) {
+      const verifyNow = claim.child_generation_id
+        ? verifyGenerationHandoff(db, { appSessionId: sessionId, generationId: claim.child_generation_id })
+        : undefined;
+      const sealedReady = !!verifyNow?.ready && !lacksCompletionEvidence(inspectGenerationTranscript(db, {
+        appSessionId: sessionId, generationId: claim.child_generation_id!,
+      }));
+      if (!sealedReady && (!claim.child_generation_id || !hasLiveChildHolder(db, sessionId, claim.child_generation_id))) {
+        // Read-only callers (pre-lock races, other turns holding the session
+        // lock) must fail closed for unsealed/unproven C without a live holder,
+        // while never finalizing a sealed C owned by another lock holder.
+        allowFinalize = true;
+      }
+    }
     if (!allowFinalize) {
       return {
         response: NextResponse.json({
@@ -300,6 +343,22 @@ function existingClaimResponse(
         );
         claim = new ContinueClaimStore(db).getClaim(sessionId, claim.parent_generation_id) ?? claim;
       }
+    }
+    if (!finalized && lacksCompletionEvidence(inspectGenerationTranscript(db, { appSessionId: sessionId, generationId: childId }))) {
+      return {
+        response: NextResponse.json({
+          ...base(),
+          error: 'Continuation child ended without normal-end evidence and produced partial output; manual verification required',
+          code: 'PARENT_INCOMPLETE_MANUAL_REQUIRED',
+          started: false,
+          inProgress: false,
+          handedOff: false,
+          childState: child?.state ?? null,
+          childBusinessOutcome: child?.business_outcome ?? null,
+          manualVerificationRequired: true,
+        }, { status: 409 }),
+        claim,
+      };
     }
     if (finalized) {
       if (child?.business_outcome === 'failed' || hasGenerationErrorEvent(db, sessionId, childId)) {
@@ -506,6 +565,9 @@ function existingClaimResponse(
   } else if (claim.reject_reason === 'child_interrupted') {
     code = 'CONTINUE_CHILD_INTERRUPTED_BEFORE_START';
     message = 'Continuation child was interrupted on restart before it started';
+  } else if (claim.reject_reason === 'claim_owner_exited') {
+    code = 'CONTINUE_CLAIM_OWNER_EXITED_MANUAL_REQUIRED';
+    message = 'The continuation claim holder exited before dispatch; manual verification required';
   } else if (claim.reject_reason === 'child_incomplete') {
     code = 'PARENT_INCOMPLETE_MANUAL_REQUIRED';
     message = 'Continuation child ended without a real final assistant answer; manual verification required';
@@ -859,7 +921,9 @@ export async function POST(request: NextRequest) {
       if (freshTranscript.hasFailureEvidence) return 'PARENT_FAILED_MANUAL_REQUIRED';
       if (freshTranscript.hasInterruptionEvidence) return 'PARENT_INCOMPLETE_MANUAL_REQUIRED';
       if (freshParent.terminal_seq !== null || freshParent.business_outcome === 'completed'
-        || hasDurableHandoff(db, sessionId, expectedGenerationId)) return 'ALREADY_COMPLETED';
+        || hasDurableHandoff(db, sessionId, expectedGenerationId)) {
+        return freshTranscript.hasFinalAnswer ? 'ALREADY_COMPLETED' : 'PARENT_INCOMPLETE_MANUAL_REQUIRED';
+      }
       const freshEligibility = validateParentEligibility(db, {
         sessionId,
         parentGenerationId: expectedGenerationId,
@@ -872,6 +936,7 @@ export async function POST(request: NextRequest) {
       } catch (error) {
         return (error as { code?: string }).code ?? 'CONTINUE_TOOL_RESULT_UNSAFE';
       }
+      if (lacksCompletionEvidence(freshTranscript)) return 'PARENT_INCOMPLETE_MANUAL_REQUIRED';
       const freshBound = resolveBoundContinuationConfig(db, sessionId, freshParent);
       if (!freshBound.ok) return freshBound.code;
       return null;
@@ -1068,6 +1133,15 @@ export async function POST(request: NextRequest) {
         });
       }
 
+      if (lacksCompletionEvidence(parentTranscript)) {
+        releaseLock();
+        return jsonError(409, 'PARENT_INCOMPLETE_MANUAL_REQUIRED',
+          'Parent generation has assistant text without normal-end completion evidence; manual verification required', {
+            handedOff: hasDurableHandoff(db, sessionId, expectedGenerationId),
+            manualVerificationRequired: true,
+          });
+      }
+
       if (claims.isPreparationStopped(sessionId, preparationId)) {
         releaseLock();
         return stopPreparationResponse();
@@ -1163,6 +1237,10 @@ export async function POST(request: NextRequest) {
       releaseLock();
       return stopPreparationResponse();
     }
+    // Record C's own session-lock lease as its durable holder identity so
+    // cross-process retries can distinguish a live C from stale producer rows.
+    db.prepare('UPDATE stream_generations SET holder_lock_id=? WHERE session_id=? AND generation_id=?')
+      .run(lockId, sessionId, childGenerationId);
     const registry = getStreamRegistry();
     const store = new StreamGenerationStore(db);
     let collectorStream: ReadableStream<AgentRuntimeEvent>;

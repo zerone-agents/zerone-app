@@ -745,6 +745,7 @@ function runMigrations(db: Database.Database): void {
   // Durable end-of-stream evidence persisted before the terminal write so a
   // crash or rejected terminal write cannot later infer completion from last text.
   addColumnIfMissing(db, 'stream_generations', 'stream_end_evidence TEXT');
+  addColumnIfMissing(db, 'stream_generations', 'holder_lock_id TEXT');
   db.exec(`
     CREATE TABLE IF NOT EXISTS session_continue_claims (
       session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,

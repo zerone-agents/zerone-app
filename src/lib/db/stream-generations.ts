@@ -1,8 +1,7 @@
 import { withSessionWrite } from '../session-store/origins';
 import { recordSessionError } from '../session-store/events';
 import { computeProviderBindingDigest, computeAgentBindingDigest } from '../continuation-config';
-import { hasPendingPermissionRequest } from './permission-expiry';
-import { currentContinueClaimOwner } from './runtime-owner';
+import { isRuntimeOwnerDead } from './runtime-owner';
 import type Database from 'better-sqlite3';
 import { realpathSync } from 'node:fs';
 import type { GenerationDescriptor, PersistedProof, StreamGenerationInventory, StreamReconciledAck } from '../live-stream/protocol';
@@ -25,6 +24,8 @@ export interface GenerationRegistrationMetadata {
   boundAgentId?: string | null;
   boundProviderDigest?: string | null;
   boundAgentDigest?: string | null;
+  /** Chat preparation row checked atomically with G insertion/registration. */
+  preparationId?: string;
 }
 
 interface GenerationRow {
@@ -177,6 +178,17 @@ export class StreamGenerationStore {
   registerStreamGeneration(sessionId: string, generationId: string, startedAt: number, input?: ChatInput, metadata?: GenerationRegistrationMetadata): void {
     identifier(sessionId); identifier(generationId); sequence(startedAt);
     this.mutate(sessionId, () => {
+      if (metadata?.preparationId) {
+        // Serialized with recordUserStopIntent's preparation-stop transaction:
+        // either stop wins before this insert (rejected here), or G exists when
+        // stop runs and becomes the explicit user_cancel target.
+        const prep = this.db.prepare(`SELECT stop_requested_at FROM session_continue_preparations
+          WHERE session_id=? AND preparation_id=?`).get(sessionId, metadata.preparationId) as
+          { stop_requested_at: number | null } | undefined;
+        if (!prep || prep.stop_requested_at !== null) {
+          throw Object.assign(new Error('Chat send was stopped before start'), { code: 'CHAT_STOPPED_BEFORE_START' });
+        }
+      }
       const existing = this.row(sessionId, generationId);
       if (existing) {
         if (existing.started_at !== startedAt) throw new Error('Generation identity conflict');
@@ -381,25 +393,18 @@ export class StreamGenerationStore {
         // or process death may interrupt it.
         const protectedIds = new Set<string>();
         if (staleOnly) {
-          // A valid unexpired claimed pre-start child either waits on a pending
-          // approval or was just approved and awaits dispatch in this process.
-          // Neither is an orphaned producer. A restarted process has a new owner
-          // identity, so its old claims remain eligible for interruption.
-          const hasPending = hasPendingPermissionRequest(this.db, sessionId, interruptedAt);
-          const hasAllowed = !!this.db.prepare("SELECT 1 FROM permission_requests WHERE session_id=? AND status='allow' LIMIT 1")
-            .get(sessionId);
-          const protectedRows = this.db.prepare(`SELECT cc.child_generation_id FROM session_continue_claims cc
+          // Protect unexpired pre-start claims whose owning PROCESS is still
+          // alive, regardless of which process opens SQLite or whether approval
+          // was already granted. Only a provably dead owner (ESRCH) is reclaimed.
+          const candidates = this.db.prepare(`SELECT cc.child_generation_id AS id, cc.owner AS owner
+            FROM session_continue_claims cc
             JOIN stream_generations g ON g.session_id=cc.session_id AND g.generation_id=cc.child_generation_id
             WHERE cc.session_id=? AND cc.status='claimed' AND cc.expires_at>?
-              AND g.interrupted_at IS NULL AND g.commit_token IS NULL AND g.state='running'
-              AND ((?=1 AND cc.owner=?) OR ?=1)`)
-            .pluck().all(
-              sessionId, interruptedAt,
-              (options.protectSameProcessClaims !== false || hasAllowed) ? 1 : 0,
-              currentContinueClaimOwner(),
-              hasPending ? 1 : 0,
-            ) as string[];
-          for (const id of protectedRows) protectedIds.add(id);
+              AND g.interrupted_at IS NULL AND g.commit_token IS NULL AND g.state='running'`)
+            .all(sessionId, interruptedAt) as Array<{ id: string; owner: string | null }>;
+          for (const row of candidates) {
+            if (!row.owner || !isRuntimeOwnerDead(row.owner)) protectedIds.add(row.id);
+          }
         }
         const protectSql = protectedIds.size
           ? ` AND generation_id NOT IN (${[...protectedIds].map(() => '?').join(',')})`

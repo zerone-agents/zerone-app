@@ -181,6 +181,7 @@ export async function POST(request: NextRequest) {
           boundAgentId: session.agent_id || null,
           boundProviderDigest: providerBindingSnapshot?.digest ?? null,
           boundAgentDigest: agentBindingSnapshot?.digest ?? null,
+          preparationId,
         },
       );
       collectorStream = registered.collectorStream;
@@ -188,6 +189,9 @@ export async function POST(request: NextRequest) {
     } catch (error) {
       releaseResources(sessionId, lockId, error instanceof Error ? error.message : 'Registration failed');
       const code = (error as { code?: string }).code;
+      if (code === 'CHAT_STOPPED_BEFORE_START') {
+        return stopPreparationResponse();
+      }
       if (code === 'BOUND_PROVIDER_CONFIG_CHANGED' || code === 'BOUND_AGENT_CONFIG_CHANGED') {
         return NextResponse.json({
           error: error instanceof Error ? error.message : 'Binding changed before registration',

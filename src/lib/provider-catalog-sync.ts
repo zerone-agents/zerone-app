@@ -6,9 +6,7 @@ import {
 } from '@/lib/db/provider-presets';
 import { getDb } from '@/lib/db/connection';
 import type { CatalogModel, PresetField, VendorPreset, Protocol, AuthStyle } from '@/lib/provider-catalog';
-import type { RemoteProviderPreset, RemoteProviderField } from '@/types';
-
-let memoryCache: VendorPreset[] | null = null;
+import type { RemoteProviderPreset, RemoteProviderField, ApiProvider } from '@/types';
 
 function toNow(): string {
   return new Date().toISOString().replace('T', ' ').split('.')[0];
@@ -55,16 +53,29 @@ function dbPresetToVendorPreset(row: import('@/lib/db/provider-presets').DbProvi
 }
 
 export function getVendorPresets(): VendorPreset[] {
-  if (memoryCache) return memoryCache;
-  const rows = getAllProviderPresets();
-  memoryCache = rows.map(dbPresetToVendorPreset);
-  return memoryCache;
+  // Always read SQLite: another process can replace presets without invalidating
+  // this process's memory cache. Outbound resolution and binding verification
+  // must never depend on a process-local snapshot.
+  return getAllProviderPresets().map(dbPresetToVendorPreset);
 }
 
 export function getPreset(key: string): VendorPreset | undefined {
-  if (memoryCache) return memoryCache.find(p => p.key === key);
   const row = getProviderPreset(key);
   return row ? dbPresetToVendorPreset(row) : undefined;
+}
+
+/** Shared builtin preset merge used by normal send, binding and re-verification. */
+export function mergeBuiltinProvider(provider: ApiProvider): ApiProvider {
+  if (!provider.is_builtin || !provider.preset_key) return provider;
+  const preset = getPreset(provider.preset_key);
+  if (!preset) return provider;
+  return {
+    ...provider,
+    name: provider.name || preset.name,
+    protocol: preset.protocol,
+    base_url: preset.baseUrl || null,
+    api_key: preset.lockedApiKey || null,
+  };
 }
 
 export function getDefaultModelsForProvider(presetKey?: string | null): CatalogModel[] {
@@ -74,7 +85,7 @@ export function getDefaultModelsForProvider(presetKey?: string | null): CatalogM
 }
 
 export function clearProviderCatalogCache(): void {
-  memoryCache = null;
+  // Kept for API compatibility; preset reads are always SQLite-fresh.
 }
 
 /**
@@ -120,6 +131,4 @@ export function replaceProviderPresets(
       });
     }
   })();
-
-  memoryCache = null;
 }

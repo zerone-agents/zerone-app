@@ -220,6 +220,7 @@ test('P0 stop-first revocation: stop after claim registration before SDK start y
 test('P0 already-answered parent only performs handoff and never calls model or creates child', async t => {
   const { POST } = await import('../../app/api/chat/continue/route');
   const { id, parentGenerationId, db } = await createParentWithHistory({ assistantText: '已经完整回答' });
+  new StreamGenerationStore(db).recordStreamEndEvidence(id, parentGenerationId, 'completed');
   const store = new StreamGenerationStore(db);
   store.markGenerationTerminal(id, parentGenerationId, 5);
   assert.equal(store.readPersistedGeneration(id, parentGenerationId), null);
