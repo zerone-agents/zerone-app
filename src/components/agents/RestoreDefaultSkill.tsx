@@ -17,7 +17,10 @@ export function RestoreDefaultSkill({ name, agentId, onRestored }: {
     setStage('busy');
     try {
       const meta = await fetchSkillMeta(name);
-      if (!meta || meta.name !== name) throw new Error('Skill unavailable');
+      if (!meta || meta.name !== name || meta.type !== 'expert') {
+        setStage('failed');
+        return;
+      }
       const install = await installCloudSkill(meta, { restoreAgentId: agentId });
       if (!install.ok) {
         setStage(install.status === 409 ? 'conflict' : 'failed');

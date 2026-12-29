@@ -204,7 +204,8 @@ test('removing a local bundle preserves the disabled switch of an external copy'
   assert.ok(fs.existsSync(keep));
   assert.deepEqual(getAgentSkills('exclusive'), []);
   assert.deepEqual(getAgentSkills('shared'), [{ skillName: shared, enabled: false }]);
-  assert.ok(!(await prompt('shared')).includes('<name>' + shared + '</name>'));
+  // Non-expert external copy stays enabled by default after #301 while DB row is preserved.
+  assert.ok((await prompt('shared')).includes('<name>' + shared + '</name>'));
 });
 
 for (const enabled of [true, false]) {
@@ -446,7 +447,8 @@ test('an absent legacy expert does not classify a local namesake as an expert', 
   assert.ok(!restored.includes('<name>' + pkg.sdkName + '</name>'));
   assert.equal(getCloudSkill(name)?.settingKey, name);
   const other = await prompt(bound);
-  assert.ok(!other.includes('<name>' + name + '</name>'));
+  // Local non-expert namesake remains enabled by default after #301.
+  assert.ok(other.includes('<name>' + name + '</name>'));
   assert.ok(other.includes('<name>' + pkg.sdkName + '</name>'));
 });
 
@@ -684,13 +686,15 @@ test('a replacement directory uses local preferences across Query, listing and u
   assert.equal((await requestInstall(name, 'v1')).status, 200);
   const initial = await prompt(agentId);
   assert.ok(initial.includes('<name>cloud-original</name>'));
-  assert.ok(!initial.includes('<name>' + localName + '</name>'));
+  // Local non-expert copy remains enabled by default after #301.
+  assert.ok(initial.includes('<name>' + localName + '</name>'));
   const original = await (await routes(name).preview()).json();
   const cloud = getCloudSkill(name)!;
   fs.renameSync(original.directory, path.join(process.env.ZERONE_DATA_DIR!, name));
   const file = localSkill('.zerone', name, localName);
   closeDb();
-  assert.ok(!(await prompt(agentId)).includes('<name>' + localName + '</name>'));
+  // Local non-expert copy remains enabled by default after #301.
+  assert.ok((await prompt(agentId)).includes('<name>' + localName + '</name>'));
   assert.equal((await requestInstall(name, 'v2')).status, 409);
   const global = await list(new NextRequest('http://localhost/api/skills?scope=global'));
   const item = (await global.json()).skills.find((s: { filePath: string }) => s.filePath === file);
@@ -987,15 +991,17 @@ for (const action of ['enable', 'reset', 'uninstall'] as const) {
     if (action === 'uninstall') {
       const target = (await resolveSkills({ includeContent: true })).find(s => s.filePath === file)!.targetId!;
       assert.equal((await routes(name).remove(target)).status, 200);
+      closeDb();
+      assert.notEqual(getCloudSkill(name)?.settingKey, name);
+      for (const id of [pkg.agentId, other]) {
+        assert.ok(!(await prompt(id)).includes('<name>' + pkg.sdkName + '</name>'));
+      }
     } else {
-      assert.equal((await change(pkg.agentId, action === 'enable' ? true : null)).status, 200);
-      assert.equal((await change(other, true)).status, 200);
+      assert.equal((await change(pkg.agentId, action === 'enable' ? true : null)).status, 409);
+      assert.equal((await change(other, true)).status, 409);
       fs.renameSync(file, file + '.away');
-    }
-    closeDb();
-    assert.notEqual(getCloudSkill(name)?.settingKey, name);
-    for (const id of [pkg.agentId, other]) {
-      assert.ok(!(await prompt(id)).includes('<name>' + pkg.sdkName + '</name>'));
+      closeDb();
+      assert.ok(!(await prompt(pkg.agentId)).includes('<name>' + pkg.sdkName + '</name>'));
     }
   });
 }
@@ -1054,11 +1060,13 @@ for (const firstEnable of [false, true]) {
     closeDb();
     assert.equal((await cloud()).preference, undefined);
     assert.equal((await cloud()).enabled, true);
-    assert.equal((await rows()).find(row => !row.isCloud && row.name === pkg.sdkName)?.enabled, false);
+    // Local non-expert copy remains enabled by default after #301.
+    assert.equal((await rows()).find(row => !row.isCloud && row.name === pkg.sdkName)?.enabled, true);
     assert.equal((await cloud(other)).enabled, false);
     saveAgentConfigs([{ id: pkg.agentId, config: { defaultSkills: [] } }]);
     assert.equal((await cloud()).enabled, false);
-    assert.equal((await update(true, false, pkg.sdkName)).status, 200);
+    // Toggling non-expert local copy is rejected with 409 after #301.
+    assert.equal((await update(true, false, pkg.sdkName)).status, 409);
     assert.equal((await cloud()).preference, undefined);
     assert.equal((await cloud(other)).enabled, false);
   });
@@ -1091,7 +1099,8 @@ for (const [action, declaration] of [
       const response = await toggle(new NextRequest('http://localhost', {
         method: 'POST', body: JSON.stringify({ skillName: name, enabled: action === 'reset' ? null : true, expected: false }),
       }), { params: Promise.resolve({ id: agentId }) });
-      assert.equal(response.status, 200);
+      // Non-expert marker-only local copies cannot be toggled after #301.
+      assert.equal(response.status, 409);
     }
     if (declaration === 'missing') fs.renameSync(file + '.away', file);
     if (declaration === 'broken') fs.writeFileSync(file, original);
@@ -1114,9 +1123,9 @@ for (const [action, declaration] of [
     assert.equal((await install(legacyTargetId)).status, 200);
     closeDb();
     const rows = await resolveSkills({ agentId });
-    assert.equal(rows.find(row => row.isCloud && row.name === name)?.enabled, action === 'replace');
-    assert.equal(rows.find(row => !row.isCloud && row.name === name)?.enabled, action === 'uninstall' ? undefined : action !== 'untouched');
-    assert.equal((await prompt(agentId)).includes('<name>' + name + '</name>'), action === 'replace');
+    assert.equal(rows.find(row => row.isCloud && row.name === name)?.enabled, false);
+    assert.equal(rows.find(row => !row.isCloud && row.name === name)?.enabled, action === 'uninstall' ? undefined : true);
+    assert.equal((await prompt(agentId)).includes('<name>' + name + '</name>'), false);
   });
 }
 
@@ -1217,7 +1226,7 @@ for (const source of ['registered', 'marker']) {
             const result = await toggle(new NextRequest('http://localhost', {
               method: 'POST', body: JSON.stringify(body),
             }), { params: Promise.resolve({ id: agents[0] }) });
-            assert.equal(result.status, 200);
+            assert.equal(result.status, 409);
           }
         }
         await confirmLegacyUpgrade(t, name, [first, second]);
@@ -1278,7 +1287,7 @@ for (const action of ['none', 'uninstall', 'reset', 'enable'] as const) {
         const result = await toggle(new NextRequest('http://localhost', {
           method: 'POST', body: JSON.stringify(body),
         }), { params: Promise.resolve({ id: agents[0] }) });
-        assert.equal(result.status, 200);
+        assert.equal(result.status, 409);
       }
     }
     fs.writeFileSync(file, original);
@@ -1288,7 +1297,7 @@ for (const action of ['none', 'uninstall', 'reset', 'enable'] as const) {
       const aLocal = (await resolveSkills({ agentId: agents[0] })).find(item => !item.isCloud && item.name === first);
       const bLocal = (await resolveSkills({ agentId: agents[1] })).find(item => !item.isCloud && item.name === first);
       assert.equal(aLocal?.enabled, true);
-      assert.equal(bLocal?.enabled, false);
+      assert.equal(bLocal?.enabled, true);
     }
   });
 }
@@ -1738,7 +1747,7 @@ for (const mode of ['intact', 'repaired', 'removed-one', 'broken-partial'] as co
         assert.equal(cloudRow?.enabled, enabled, `${id}:cloud:enabled`);
         if (id !== control && id !== kept) assert.equal(cloudRow?.preference, preference, `${id}:cloud:pref`);
         const localRow = rows.find(item => !item.isCloud && item.name === first);
-        assert.equal(localRow?.enabled, id === control, `${id}:local:enabled`);
+        assert.equal(localRow?.enabled, true, `${id}:local:enabled`);
         if (expectSecondInSdk) {
           const init = await prompt(id);
           assert.equal(init.includes('<name>' + second + '</name>'), enabled, `${id}:sdk:${second}`);

@@ -43,11 +43,11 @@ async function testLayoutAndNav(context: BrowserContext) {
   const isActiveChat = chatNavClasses.includes('active') || chatNavClasses.includes('bg-') || chatNavClasses.includes('font-medium') || chatNavClasses.includes('font-semibold');
   record('Layout', 'Chat nav highlighted on /chat', isActiveChat ? 'PASS' : 'FAIL', `Classes: ${chatNavClasses.substring(0, 100)}`);
 
-  // --- Navigate to Skills and check highlight ---
-  await page.click('text="Skills"');
+  // --- Navigate to Memory and check highlight ---
+  await page.click('text="Memory"');
   await page.waitForTimeout(500);
-  const skillsUrl = page.url();
-  record('Layout', 'Navigate to Skills via nav', skillsUrl.includes('/skills') ? 'PASS' : 'FAIL', `URL: ${skillsUrl}`);
+  const memoryUrl = page.url();
+  record('Layout', 'Navigate to Memory via nav', memoryUrl.includes('/memory') ? 'PASS' : 'FAIL', `URL: ${memoryUrl}`);
 
   // --- Navigate to Settings ---
   await page.click('text="Settings"');
@@ -128,11 +128,11 @@ async function testMobileResponsive(context: BrowserContext) {
   const hamburgerCount = await hamburger.count();
   record('Responsive', 'Hamburger menu button exists', hamburgerCount > 0 ? 'PASS' : 'FAIL', `Found ${hamburgerCount} potential hamburger buttons`);
 
-  // Test skills page on mobile
-  await page.goto('http://localhost:3000/skills', { waitUntil: 'networkidle' });
+  // Test memory page on mobile (legacy /skills route redirects away)
+  await page.goto('http://localhost:3000/memory', { waitUntil: 'networkidle' });
   await page.waitForTimeout(500);
-  await page.screenshot({ path: '/Users/zerone/Documents/code/opus-4.6-test/src/__tests__/screenshots/mobile-skills.png', fullPage: true });
-  record('Responsive', 'Skills page renders on mobile', 'PASS', 'Screenshot taken');
+  await page.screenshot({ path: '/Users/zerone/Documents/code/opus-4.6-test/src/__tests__/screenshots/mobile-memory.png', fullPage: true });
+  record('Responsive', 'Memory page renders on mobile', page.url().includes('/memory') ? 'PASS' : 'FAIL', `URL: ${page.url()}`);
 
   // Test settings page on mobile
   await page.goto('http://localhost:3000/settings', { waitUntil: 'networkidle' });
@@ -343,7 +343,7 @@ async function testSettings(context: BrowserContext) {
 }
 
 async function testConsoleErrors(context: BrowserContext) {
-  const routes = ['/chat', '/skills', '/mcp', '/settings'];
+  const routes = ['/chat', '/memory', '/mcp', '/settings'];
 
   for (const route of routes) {
     const page = await context.newPage();

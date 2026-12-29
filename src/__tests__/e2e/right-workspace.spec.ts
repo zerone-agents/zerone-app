@@ -2256,7 +2256,7 @@ test.describe('Right workspace file Tab regressions @workspace', () => {
     expect(dialogCount).toBe(1);
   });
 
-  test('composer Manage skills uses the facade and keeps the dirty editor when rejected', async ({ page }) => {
+  test('composer Skills menu omits Manage skills and keeps dirty editor intact', async ({ page }) => {
     await seedWorkspace(page);
     await page.route('**/api/skills?*', route => route.fulfill({
       json: { skills: [{ name: 'demo', description: 'Demo skill', source: 'installed' }] },
@@ -2279,23 +2279,13 @@ test.describe('Right workspace file Tab regressions @workspace', () => {
     const panel = visiblePanel(page);
     await openSourceEditor(panel);
     const editor = panel.locator('.cm-content');
-    await replaceEditorText(editor, 'must survive Manage skills rejection');
+    await replaceEditorText(editor, 'must survive Skills menu');
 
     await page.getByRole('button', { name: 'Skills', exact: true }).click();
-    const manageSkills = page.getByRole('button', { name: 'Manage skills', exact: true });
-    await expect(manageSkills).toBeVisible();
-    let dialogCount = 0;
-    page.on('dialog', dialog => {
-      dialogCount += 1;
-      void dialog.dismiss();
-    });
-    await manageSkills.click();
-
+    await expect(page.getByRole('button', { name: 'Manage skills', exact: true })).toHaveCount(0);
     await expect(page).toHaveURL(new RegExp(`/chat/${SESSION_ID}$`));
     await expect(editor).toBeVisible();
-    await expect(editor).toHaveText('must survive Manage skills rejection');
-    await expect(manageSkills).toBeVisible();
-    expect(dialogCount).toBe(1);
+    await expect(editor).toHaveText('must survive Skills menu');
   });
 
   test('corrupt snapshot falls back to the closed launcher state', async ({ page }) => {

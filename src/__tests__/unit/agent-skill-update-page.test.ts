@@ -53,7 +53,12 @@ test('activated Agent keeps configuration, chat and retry after cancel, director
     }
     if (url === '/api/agents/owner/skills') {
       opened++;
-      return Response.json({ skills: [], incomplete: outcome === 'failure', restorable: ['removed'] });
+      return Response.json({
+        skills: [],
+        incomplete: outcome === 'failure',
+        restorable: ['removed'],
+        restorableTypes: { removed: 'expert' },
+      });
     }
     throw new Error(url);
   });

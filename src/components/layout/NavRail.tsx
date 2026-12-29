@@ -17,7 +17,6 @@ import {
   AgentIcon,
   ToolIcon,
   SettingsIcon,
-  SkillIcon,
   McpIcon,
   CliIcon,
   BridgeIcon,
@@ -55,7 +54,6 @@ const primaryNavItems: NavItem[] = [
 ];
 
 const toolSubItems: NavItem[] = [
-  { href: "/skills", labelKey: "extensions.skills", icon: SkillIcon },
   { href: "/memory", labelKey: "nav.memory", icon: MemoryIcon },
   { href: "/cron", labelKey: "nav.cron", icon: CronIcon },
   { href: "/mcp", labelKey: "extensions.mcpServers", icon: McpIcon },
@@ -92,7 +90,7 @@ export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelec
 
   useEffect(() => {
     if (pathname === "/tools") {
-      router.replace("/skills");
+      router.replace("/memory");
     }
     if (!isActiveToolsRoute) {
       requestAnimationFrame(() => setToolsExpanded(false));

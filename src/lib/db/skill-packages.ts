@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { getDb } from './connection';
 import {
   getCloudSkill,
+  hasPendingSkillBackfill,
   isManagedCloudSkill,
   restoreCloudSkillPreferences,
   wasCloudSkillUninstalled,
@@ -176,13 +177,14 @@ export function commitManagedSkillVersion(
     flushObservedLegacyDeclarations(db);
     let revision: number;
     if (current) {
+      const nextType = input.restoring && current.type ? current.type : (input.type ?? null);
       const updated = db.prepare(`
         UPDATE cloud_skills
         SET file_hash = ?, type = COALESCE(?, type), command_names = ?,
             installation_id = ?, active_version_id = ?, version_choice = ?, revision = revision + 1,
             updated_at = datetime('now')
         WHERE skill_name = ? AND package_id = ? AND revision = ?
-      `).run(input.fileHash ?? null, input.type ?? null, commandsJson, `managed:${input.versionId}`,
+      `).run(input.fileHash ?? null, nextType, commandsJson, `managed:${input.versionId}`,
         input.versionId, input.nextVersionChoice, input.name, input.packageId, input.startRevision);
       if (updated.changes !== 1) throw new ManagedSkillConflictError();
       revision = input.startRevision + 1;
@@ -202,7 +204,9 @@ export function commitManagedSkillVersion(
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(input.versionId, input.name, input.packageId, input.version ?? null, input.fileHash ?? null,
       input.rootPath, declarationsJson, commandsJson, input.treeHash ?? null);
-    if (input.restoring) restoreCloudSkillPreferences(input.name, input.restoreAgentId, input.declarations);
+    if (input.restoring || hasPendingSkillBackfill(input.name)) {
+      restoreCloudSkillPreferences(input.name, input.restoreAgentId, input.declarations);
+    }
     return { revision };
   });
   return run.immediate();
@@ -253,9 +257,9 @@ export function uninstallManagedSkill(
     `).run(skillName, current.packageId, current.activeVersionId, current.revision);
     if (updated.changes !== 1) return false;
     db.prepare(`
-      INSERT OR REPLACE INTO cloud_skill_uninstalls (skill_name, legacy_package, target_id)
-      VALUES (?, 0, NULL)
-    `).run(skillName);
+      INSERT OR REPLACE INTO cloud_skill_uninstalls (skill_name, legacy_package, target_id, skill_type, pending_backfill)
+      VALUES (?, 0, NULL, ?, 0)
+    `).run(skillName, current.type ?? null);
     return true;
   });
   return run.immediate();

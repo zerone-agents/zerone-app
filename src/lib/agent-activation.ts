@@ -12,6 +12,7 @@ export interface SkillStatus {
   hash?: string | null;
   version?: string;
   pinnedVersion?: string | null;
+  type?: string | null;
 }
 
 export async function loadSkillStatuses(names: string[]): Promise<Map<string, SkillStatus>> {

@@ -285,37 +285,6 @@ export async function switchToFilesTab(page: Page) {
 }
 
 // ---------------------------------------------------------------------------
-// Skills viewer helpers (read-only)
-// ---------------------------------------------------------------------------
-
-/** Navigate to the skills page. */
-export async function goToSkills(page: Page) {
-  await page.goto('/skills');
-  await waitForPageReady(page);
-}
-
-/** The skills search/filter input. */
-export function skillsSearchInput(page: Page): Locator {
-  return page.locator('input[placeholder*="Filter"]').first();
-}
-
-/** All skill list items in the skills viewer. */
-export function skillListItems(page: Page): Locator {
-  return page.locator('div.cursor-pointer.rounded-md:has(span.truncate)');
-}
-
-/** Click a skill by name in the skills list. */
-export async function selectSkill(page: Page, name: string) {
-  await page.locator(`text=/${name}`).click();
-  await page.waitForTimeout(200);
-}
-
-/** The skill preview content area (read-only pre block). */
-export function skillPreviewContent(page: Page): Locator {
-  return page.locator('.font-mono pre');
-}
-
-// ---------------------------------------------------------------------------
 // Code Block verification helpers (V2)
 // ---------------------------------------------------------------------------
 

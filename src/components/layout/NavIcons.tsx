@@ -1,6 +1,6 @@
 "use client";
 
-import { Lightning, Brain, Wrench, Terminal, LinkSimple, GearSix, Plug } from "@/components/ui/icon";
+import { Brain, Wrench, Terminal, LinkSimple, GearSix, Plug } from "@/components/ui/icon";
 
 export interface NavIconProps {
   size?: number;
@@ -58,17 +58,6 @@ export function ToolIcon({ size = 24, weight = "regular", className }: NavIconPr
 export function SettingsIcon({ size = 24, weight = "regular", className }: NavIconProps) {
   return (
     <GearSix size={size} weight={weight} className={className} />
-  );
-}
-
-/* ─── Skills — lightning bolt (Phosphor Lightning) ────────── */
-export function SkillIcon({ size = 24, weight = "regular", className }: NavIconProps) {
-  return (
-    <Lightning
-      size={size}
-      weight={weight}
-      className={className}
-    />
   );
 }
 

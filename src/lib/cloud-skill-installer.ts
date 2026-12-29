@@ -5,7 +5,7 @@ import path from "path";
 import os from "os";
 import {
   clearObservedLegacyDeclarations, cloudSkillSettingKey, flushObservedLegacyDeclarations, getAgentConfig,
-  getCloudSkill, getDb, hasLegacyCloudUninstall, isManagedCloudSkill, preserveLegacyDisables,
+  getCloudSkill, getDb, getUninstalledCloudSkillType, hasLegacyCloudUninstall, hasPendingSkillBackfill, isManagedCloudSkill, preserveLegacyDisables,
   registerLegacyVersion, restoreCloudSkillPreferences, upsertCloudSkill, wasCloudSkillUninstalled,
 } from "@/lib/db";
 import { cloudDirectoryState, readSkillVersion, skillTargetId } from "@/lib/skill-installation";
@@ -114,6 +114,9 @@ async function installLegacyCloudPackage(body: InstallCloudBody, version?: strin
     const validRestore = () => {
       if (restoreAgentId === undefined) return true;
       if (!restoring || body.automatic || typeof restoreAgentId !== "string" || !restoreAgentId) return false;
+      const storedType = existing?.type ?? getUninstalledCloudSkillType(name) ?? null;
+      if (storedType !== "expert") return false;
+      if (type && type !== storedType) return false;
       const defaults = getAgentConfig(restoreAgentId)?.config.defaultSkills;
       return Array.isArray(defaults) && defaults.includes(name);
     };
@@ -218,7 +221,9 @@ async function installLegacyCloudPackage(body: InstallCloudBody, version?: strin
             }
           }
           upsertCloudSkill(name, fileHash ?? null, type ?? null, nextId, staged.commands);
-          if (!body.automatic) restoreCloudSkillPreferences(name, restoreAgentId, staged.declarations);
+          if (!body.automatic || hasPendingSkillBackfill(name)) {
+            restoreCloudSkillPreferences(name, body.automatic ? undefined : restoreAgentId, staged.declarations);
+          }
           swap.publish();
           return NextResponse.json({ success: true, skillName: name, version, skipped: false, backup: needsBackup ? backup : undefined });
         }).immediate();

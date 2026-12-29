@@ -4,7 +4,7 @@ import path from 'path';
 import { defaultRegistry, loadSkillsFromFilesystem, type SkillDefinition } from '@zerone-agent/agent-sdk';
 import {
   cloudSkillSettingKey, getAgentConfig, getAllActiveManagedSkills, getAllCloudSkills, getAllUninstalledCloudSkills,
-  isManagedCloudSkill, observeLegacyDeclarations, readLegacyInstallationDeclarations, readLegacySkillImports,
+  getCloudSkill, getUninstalledCloudSkillType, isManagedCloudSkill, observeLegacyDeclarations, readLegacyInstallationDeclarations, readLegacySkillImports,
   readLegacySkillResets, readPendingSkillDisables, readSkillPreferences, getDb, managedTargetId,
 } from '@/lib/db';
 import { discoverZeronePackages } from './skill-discovery';
@@ -29,6 +29,7 @@ export interface ResolvedSkill {
   skillSourceId?: string;
   settingKey: string;
   isCloud: boolean;
+  isExpert?: boolean;
   name: string;
   description: string;
   source: 'cloud' | 'zerone' | 'global' | 'project';
@@ -72,6 +73,7 @@ export interface CloudSkillInstallStatus {
   hash: string | null;
   version?: string;
   pinnedVersion?: string | null;
+  type?: string | null;
 }
 
 export interface InstalledCloudSkillsResolution {
@@ -89,6 +91,7 @@ export interface SkillSnapshotResolution {
     skills: ResolvedSkill[];
     incomplete: boolean;
     restorable: string[];
+    restorableTypes?: Record<string, string | null>;
   }>;
 }
 
@@ -112,6 +115,25 @@ export interface ResolveSkillsOptions {
   view?: 'settings' | 'invocation';
   /** Additional user-level directories. Primarily useful for isolated callers and tests. */
   extraUserSkillDirs?: string[];
+}
+
+export function isIgnorableSkillScanError(error: NodeJS.ErrnoException, roots: ReadonlySet<string>): boolean {
+  if (error.code === 'ENOENT') {
+    if (error.path) {
+      if (roots.has(path.resolve(error.path))) return true;
+      if (path.basename(error.path).toLowerCase() === 'skill.md') return true;
+    }
+    if (/SKILL\.md/i.test(error.message)) return true;
+  }
+  if (!error.code && (
+    error.name === 'YAMLParseError'
+    || /^Invalid YAML frontmatter:/i.test(error.message)
+    || /^Invalid SKILL\.md format:/i.test(error.message)
+    || /^SKILL\.md must have a description field/i.test(error.message)
+  )) {
+    return true;
+  }
+  return false;
 }
 
 // One operation owns one inventory. No process-wide cache and no default
@@ -138,9 +160,8 @@ export async function discoverSkills({ cwd, extraUserSkillDirs = [getZeroneSkill
   });
   const { errors: scanErrors } = await loadSkillsFromFilesystem(cwd || process.cwd(), project ? ['user', 'project'] : ['user'],
     { extraUserSkillDirs: [...dirs, ...managedRoots.map(entry => entry.root)] }, registry);
-  // An optional root that has never been created is an empty source.
-  const errors = scanErrors.filter((error: NodeJS.ErrnoException) =>
-    error.code !== 'ENOENT' || !error.path || !roots.has(path.resolve(error.path)));
+  // An optional root that has never been created or a missing SKILL.md is skipped silently.
+  const errors = scanErrors.filter((error: NodeJS.ErrnoException) => !isIgnorableSkillScanError(error, roots));
   const records = getAllCloudSkills();
   const cloud = new Map(records.map(row => [row.skillName, row]));
   const managedByName = new Map(managedActive.map(entry => [entry.record.skillName, entry]));
@@ -286,9 +307,10 @@ export async function discoverSkills({ cwd, extraUserSkillDirs = [getZeroneSkill
     }
     function append(key: string, pkg?: string, candidate?: SkillCandidate) {
       const project = candidate?.source === 'project';
-      const decision = project ? undefined : choice(key, pkg);
+      const isExpert = !project && !!pkg && cloud.get(pkg)?.type === 'expert';
+      const decision = isExpert ? choice(key, pkg) : undefined;
       const preference = decision?.value;
-      const enabled = project || (preference ?? (cloud.get(pkg ?? '')?.type !== 'expert' || bindings.has(pkg)));
+      const enabled = !isExpert || (preference ?? bindings.has(pkg));
       const skill = candidate && definitions.get(candidate);
       const reason = !candidate ? 'missing' : candidate.source === 'zerone' && cloudPackageName(candidate.skill, pending) ? 'unconfirmed'
         : conflicts.has(candidate.skill.name) ? 'conflict' : !skill ? 'shadowed'
@@ -297,6 +319,7 @@ export async function discoverSkills({ cwd, extraUserSkillDirs = [getZeroneSkill
       if (effective && skill) skills.push(skill);
       rows.push({
         name: candidate?.skill.name ?? pkg!, settingKey: key, isCloud: !!pkg,
+        ...(isExpert ? { isExpert: true } : {}),
         description: candidate?.skill.description ?? '', source: candidate?.source ?? 'cloud',
         enabled, effective, reason, preference,
         ...(decision ? { preferenceSource: decision.source } : {}),
@@ -403,6 +426,7 @@ export async function resolveInstalledCloudSkills(): Promise<InstalledCloudSkill
             ? (activeUsable ? managed.version.version ?? record?.fileHash ?? undefined : undefined)
             : ((!record || (state === 'owned' && !record.fileHash)) && packages.has(name) ? readSkillVersion(name) : undefined),
           ...(managed ? { pinnedVersion: record?.versionChoice ?? null } : {}),
+          ...(record ? { type: record.type ?? null } : {}),
         };
       });
     },
@@ -486,19 +510,27 @@ export async function resolveSkillSnapshot(request: ResolveSnapshotRequest): Pro
       if (!previous || (!previous.effective && (row.effective || !row.reason))) result.set(key, row);
     }
     let restorable: string[] = [];
+    const restorableTypes: Record<string, string | null> = {};
     if (policy.includeRestorable && agentId) {
       const defaults = getAgentConfig(agentId)?.config.defaultSkills;
       if (Array.isArray(defaults) && defaults.length) {
         uninstalledCache ??= getAllUninstalledCloudSkills();
-        restorable = [...new Set(defaults)].filter(
-          (name): name is string => typeof name === 'string' && uninstalledCache!.has(name),
-        );
+        restorable = [...new Set(defaults)].filter((name): name is string => {
+          if (typeof name !== 'string' || !uninstalledCache!.has(name)) return false;
+          const storedType = getCloudSkill(name)?.type ?? getUninstalledCloudSkillType(name) ?? null;
+          if (storedType === 'expert' || storedType == null) {
+            restorableTypes[name] = storedType;
+            return true;
+          }
+          return false;
+        });
       }
     }
     return {
       skills: [...result.values()].sort((a, b) => a.name.localeCompare(b.name)),
       incomplete: inventory.errors.length > 0,
       restorable,
+      ...(Object.keys(restorableTypes).length > 0 ? { restorableTypes } : {}),
     };
   }
   return {

@@ -154,5 +154,6 @@ test('legacy shared keys cannot grant an expert or erase an explicit disable', a
   await setEnabled(bound, cloud.settingKey, true);
   const menu = await resolveSkills({ agentId: bound, view: 'invocation', enabledOnly: true });
   assert.ok(menu.some(s => s.name === 'legacy-expert'));
-  assert.ok(!menu.some(s => s.name === pkg));
+  // Local non-expert namesake remains enabled by default after #301.
+  assert.ok(menu.some(s => s.name === pkg));
 });

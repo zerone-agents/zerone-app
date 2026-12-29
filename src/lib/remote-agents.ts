@@ -21,23 +21,32 @@ async function loadActivationStates(): Promise<Set<string>> {
   return new Set();
 }
 
-async function pendingSkillUpdate(name: string, state?: SkillStatus) {
+async function pendingSkillUpdate(name: string, state?: SkillStatus, expertOnly = false) {
   if (!state) throw new Error('Missing installation status');
   if (state.uninstalled) return null;
+  if (expertOnly && state.type !== undefined && state.type !== null && state.type !== 'expert') return null;
   // An explicit version pin opts out of automatic/marketplace latest tracking.
   if (state.pinnedVersion) return null;
   // A version manifest need not publish the marketplace hash. Compare
   // versions in that case and switch via the same versioned endpoint.
   if (state.version && !state.hash) {
+    if (expertOnly) {
+      const meta = await fetchSkillMeta(name);
+      if (meta && meta.name === name && meta.type && meta.type !== 'expert') return null;
+      if (state.type !== 'expert' && (!meta || meta.name !== name || meta.type !== 'expert')) return null;
+    }
     const res = await fetch('/api/skills/' + encodeURIComponent(name) + '/versions');
     if (!res.ok) throw new Error('Cannot check skill versions');
     const { latestVersion, currentVersion } = await res.json();
     if (!latestVersion || currentVersion !== state.version) throw new Error('Unknown skill version');
     if (state.installed && currentVersion === latestVersion) return null;
-    return { meta: { name, url: '' }, version: latestVersion as string };
+    return { meta: { name, url: '', type: state.type ?? undefined }, version: latestVersion as string };
   }
   const meta = await fetchSkillMeta(name);
-  if (!meta?.fileHash || meta.name !== name) throw new Error('Cannot check cloud skill');
+  if (!meta || meta.name !== name) throw new Error('Cannot check cloud skill');
+  if (expertOnly && meta.type && meta.type !== 'expert') return null;
+  if (expertOnly && state.type !== 'expert' && meta.type !== 'expert') return null;
+  if (!meta.fileHash) throw new Error('Cannot check cloud skill');
   return !state.installed || state.hash !== meta.fileHash ? { meta, version: undefined } : null;
 }
 
@@ -51,18 +60,24 @@ export interface SkillUpdateFailure {
   cancelled?: boolean;
 }
 
-async function checkSkillUpdates(agents: RemoteAgent[], confirm?: ConfirmLegacyUpdate) {
+async function checkSkillUpdates(agents: RemoteAgent[], confirm?: ConfirmLegacyUpdate, expertOnly = false) {
   const failures: SkillUpdateFailure[] = [];
   const allSkills = defaultNames(agents);
-  const inventory = await loadSkillStatuses(allSkills).catch(() => new Map<string, SkillStatus>());
+  let inventory: Map<string, SkillStatus>;
+  try {
+    inventory = await loadSkillStatuses(allSkills);
+  } catch {
+    return expertOnly ? [{ name: '', status: 500 }] : allSkills.map(name => ({ name, status: 0 }));
+  }
   for (const skillName of allSkills) {
     try {
-      const pending = await pendingSkillUpdate(skillName, inventory.get(skillName));
+      const pending = await pendingSkillUpdate(skillName, inventory.get(skillName), expertOnly);
       if (!pending) continue;
       const result = await installCloudSkill(pending.meta, confirm ? { confirm, updateOnly: true } : 'automatic', pending.version);
       if (!result.ok) failures.push({ name: skillName, status: result.status, cancelled: result.cancelled });
     } catch {
-      failures.push({ name: skillName, status: 0 });
+      const confirmedExpert = inventory.get(skillName)?.type === 'expert';
+      failures.push({ name: expertOnly && !confirmedExpert ? '' : skillName, status: 0 });
     }
   }
   return failures;
@@ -74,7 +89,7 @@ export async function checkAgentsNeedingUpdates(agents: RemoteAgent[]): Promise<
   const pending = new Set<string>();
   for (const name of names) {
     try {
-      if (await pendingSkillUpdate(name, inventory.get(name))) pending.add(name);
+      if (await pendingSkillUpdate(name, inventory.get(name), true)) pending.add(name);
     } catch {
       // Other defaults can still be checked when one endpoint is unavailable.
     }
@@ -89,7 +104,7 @@ export async function checkAgentNeedsUpdate(agent: RemoteAgent): Promise<boolean
 }
 
 export async function updateAgentSkills(agent: RemoteAgent, confirm: ConfirmLegacyUpdate) {
-  return checkSkillUpdates([agent], confirm);
+  return checkSkillUpdates([agent], confirm, true);
 }
 
 function computeManifestHash(entries: AgentManifestEntry[]): string {
