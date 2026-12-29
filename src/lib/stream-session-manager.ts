@@ -250,6 +250,7 @@ const START_ERROR_I18N_KEYS: Record<string, string> = {
   BOUND_AGENT_CONFIG_CHANGED: 'streamError.boundAgentConfigChanged',
   BOUND_PROVIDER_CONFIG_CHANGED: 'streamError.boundProviderConfigChanged',
   CHAT_STOPPED_BEFORE_START: 'streamError.chatStoppedBeforeStart',
+  STEER_WITHDRAWN: 'streamError.steerWithdrawn',
   'compact.noHistory': 'compact.noHistory',
 };
 

@@ -117,7 +117,7 @@ export function unsteerMessage(sessionId: string, id: string): boolean {
   const index = queue.findIndex((message) => message.id === id);
   if (index === -1 || queue[index].steerOrder === undefined) return false;
   const updated = queue.map((message) => (
-    message.id === id ? { ...message, steerOrder: undefined } : message
+    message.id === id ? { ...message, steerOrder: undefined, steerRequested: true } : message
   ));
   const steered = updated.filter((message) => message.steerOrder !== undefined)
     .sort((a, b) => (a.steerOrder ?? 0) - (b.steerOrder ?? 0));

@@ -1198,6 +1198,8 @@ export interface QueuedMessage {
   skillSourceId?: string;
   /** Set when the user chooses this item as the next steering message. */
   steerOrder?: number;
+  /** True once a /steer request was attempted; withdrawal must revoke any persisted pending row. */
+  steerRequested?: boolean;
   createdAt: number;
 }
 

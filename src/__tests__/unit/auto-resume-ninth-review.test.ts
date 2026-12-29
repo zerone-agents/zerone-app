@@ -23,7 +23,7 @@ import { clearQueue, getQueue } from '../../lib/message-queue';
 import { resolveSessionSkills } from '../../lib/agent-client/skill-adapter';
 import { computeResolvedSkillsDigest, resolveSkillSubagentIds } from '../../lib/agent-client/skill-binding-digest';
 import { resolveAgentRuntimeSnapshot } from '../../lib/agent-runtime-snapshot';
-import { getSnapshot } from '../../lib/stream-session-manager';
+import { clearSnapshot, getSnapshot } from '../../lib/stream-session-manager';
 import { getChatErrorPresentation } from '../../lib/chat-error-display';
 import { translate } from '../../i18n';
 
@@ -624,6 +624,7 @@ test('#208 startStream preserves three binding/stop 409 codes and renders Chines
     assert.equal(zhPres.text, zhText);
     assert.equal(enPres.text, enText);
     assert.ok(!zhPres.text.includes('English technical detail'));
+    clearSnapshot(sessionId);
     t.mock.restoreAll();
   }
 });

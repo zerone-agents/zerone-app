@@ -1,5 +1,5 @@
 import { createAgent, type Agent, type CreateMessageParams, type LLMProvider, type NormalizedContentBlock, type NormalizedMessageParam } from '@zerone-agent/agent-sdk';
-import { installProviderTransportGuard, withGuardedOutboundFetch, withGuardedOutboundFetchStream } from './outbound-fetch-guard';
+import { installProviderTransportGuard, withGuardedOutboundFetch, withGuardedOutboundFetchStream, type OutboundGuard } from './outbound-fetch-guard';
 
 export const TOOL_RESULT_UNKNOWN_PLACEHOLDER = '执行中断、结果未知、勿假设成功';
 
@@ -18,8 +18,8 @@ export interface ToolResultProjection {
 }
 
 export interface ToolResultProjectionOptions {
-  /** Synchronous fail-closed guard invoked before every outbound model request. */
-  beforeRequest?: () => void;
+  /** Fail-closed guard invoked before every outbound model request (may await fresh binding resolution). */
+  beforeRequest?: OutboundGuard;
 }
 
 export class ToolResultProjectionBlockedError extends Error {
@@ -232,30 +232,31 @@ export function wrapProviderWithToolResultProjection(
 ): LLMProvider {
   installProviderTransportGuard(provider);
   const project = (params: CreateMessageParams): CreateMessageParams => {
-    options.beforeRequest?.();
     const { messages } = assertToolResultProjectionSafe(params.messages);
     return { ...params, messages };
   };
   return new Proxy(provider, {
     get(target, prop, receiver) {
       if (prop === 'createMessage') {
-        return (params: CreateMessageParams) => {
+        return (params: CreateMessageParams) => (async () => {
+          await options.beforeRequest?.();
           const projected = project(params);
           return withGuardedOutboundFetch(
             () => options.beforeRequest?.(),
             () => target.createMessage(projected),
           );
-        };
+        })();
       }
       if (prop === 'createMessageStream') {
         if (!target.createMessageStream) return undefined;
-        return (params: CreateMessageParams) => {
+        return (params: CreateMessageParams) => (async function* () {
+          await options.beforeRequest?.();
           const projected = project(params);
-          return withGuardedOutboundFetchStream(
+          yield* withGuardedOutboundFetchStream(
             () => options.beforeRequest?.(),
             () => target.createMessageStream!(projected),
           );
-        };
+        })();
       }
       const value = Reflect.get(target, prop, receiver);
       return typeof value === 'function' ? value.bind(target) : value;
@@ -266,29 +267,29 @@ export function wrapProviderWithToolResultProjection(
 /** Wrap a provider with a synchronous pre-request guard only (no projection). */
 export function wrapProviderWithRequestGuard(
   provider: LLMProvider,
-  beforeRequest?: () => void,
+  beforeRequest?: OutboundGuard,
 ): LLMProvider {
   installProviderTransportGuard(provider);
   return new Proxy(provider, {
     get(target, prop, receiver) {
       if (prop === 'createMessage') {
-        return (params: CreateMessageParams) => {
-          beforeRequest?.();
+        return (params: CreateMessageParams) => (async () => {
+          await beforeRequest?.();
           return withGuardedOutboundFetch(
             () => beforeRequest?.(),
             () => target.createMessage(params),
           );
-        };
+        })();
       }
       if (prop === 'createMessageStream') {
         if (!target.createMessageStream) return undefined;
-        return (params: CreateMessageParams) => {
-          beforeRequest?.();
-          return withGuardedOutboundFetchStream(
+        return (params: CreateMessageParams) => (async function* () {
+          await beforeRequest?.();
+          yield* withGuardedOutboundFetchStream(
             () => beforeRequest?.(),
             () => target.createMessageStream!(params),
           );
-        };
+        })();
       }
       const value = Reflect.get(target, prop, receiver);
       return typeof value === 'function' ? value.bind(target) : value;
@@ -297,7 +298,7 @@ export function wrapProviderWithRequestGuard(
 }
 
 /** Install a fail-closed guard before every outbound model request on one agent. */
-export function installRequestGuard(agent: Agent, beforeRequest: () => void): boolean {
+export function installRequestGuard(agent: Agent, beforeRequest: OutboundGuard): boolean {
   const holder = agent as unknown as { provider?: LLMProvider; __requestGuardInstalled?: boolean };
   if (holder.__requestGuardInstalled) return true;
   if (!holder.provider) return false;

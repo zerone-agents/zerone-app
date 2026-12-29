@@ -1187,6 +1187,7 @@ const en = {
   'streamError.boundAgentConfigChanged': 'Expert configuration changed before the request started. Please retry.',
   'streamError.boundProviderConfigChanged': 'Provider configuration changed before the request started. Please retry.',
   'streamError.chatStoppedBeforeStart': 'The message was stopped before it started. No model request was sent.',
+  'streamError.steerWithdrawn': 'The queued message was withdrawn before it started. No model request was sent.',
   'streamError.reconnecting': 'Connection interrupted, reconnecting...',
   'streamError.reconnectFailed': 'Reconnect failed, please retry.',
 

@@ -15,14 +15,18 @@ import { AsyncLocalStorage } from 'node:async_hooks';
  *   object that route EVERY request (including image fallback) through the
  *   scoped guarded transport fetch.
  */
-const scopeStorage = new AsyncLocalStorage<() => void>();
+export type OutboundGuard = () => void | Promise<void>;
+
+const scopeStorage = new AsyncLocalStorage<OutboundGuard>();
 
 type FetchFn = (input: any, init?: any) => Promise<Response>;
 
 async function scopedFetch(input: any, init?: any): Promise<Response> {
-  // Synchronous persisted-state check before every actual HTTP request,
-  // including SDK-internal fallback/retry requests.
-  scopeStorage.getStore()?.();
+  // Persisted-state/binding check before every actual HTTP request, including
+  // SDK-internal fallback/retry requests. The guard may await a fresh skill
+  // resolution so unchanged version state is cached and changes block pre-fetch.
+  const guard = scopeStorage.getStore();
+  if (guard) await guard();
   return globalThis.fetch(input, init);
 }
 
@@ -288,9 +292,10 @@ export function installProviderTransportGuard(provider: any): boolean {
   const client = provider.client;
   if (client && typeof client === 'object' && typeof client.fetch === 'function') {
     const originalFetch = client.fetch as FetchFn;
-    let fallbackGuard: (() => void) | undefined;
-    const guardedClientFetch: FetchFn = (input, init) => {
-      (scopeStorage.getStore() ?? fallbackGuard)?.();
+    let fallbackGuard: OutboundGuard | undefined;
+    const guardedClientFetch: FetchFn = async (input, init) => {
+      const guard = scopeStorage.getStore() ?? fallbackGuard;
+      if (guard) await guard();
       return originalFetch.call(client, input, init);
     };
     client.fetch = guardedClientFetch;
@@ -316,7 +321,7 @@ export function installProviderTransportGuard(provider: any): boolean {
 }
 
 export function withGuardedOutboundFetch<T>(
-  beforeFetch: () => void,
+  beforeFetch: OutboundGuard,
   work: () => Promise<T>,
 ): Promise<T> {
   try {
@@ -327,7 +332,7 @@ export function withGuardedOutboundFetch<T>(
 }
 
 export async function* withGuardedOutboundFetchStream<T>(
-  beforeFetch: () => void,
+  beforeFetch: OutboundGuard,
   work: () => AsyncGenerator<T>,
 ): AsyncGenerator<T> {
   let generator: AsyncGenerator<T> | undefined;

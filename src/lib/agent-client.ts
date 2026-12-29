@@ -22,6 +22,8 @@ import { createDiagnosticLogger } from './diagnostic-log';
 import { DreamScheduler, DEFAULT_GLOBAL_DREAM_PROMPT } from './dreaming';
 import type { PreparedSkillQuery } from './skill-resolver';
 import { resolveAgentStreamConfig } from './agent-client/resolve-config';
+import { resolveAgentRuntimeSnapshot } from './agent-runtime-snapshot';
+import { computeCurrentSkillsDigest, readSkillStateFingerprint } from './agent-client/skill-binding-digest';
 import { buildFinalPrompt } from './agent-client/build-prompt';
 import { createAgentToolServices, createAskUserHandler } from './agent-client/tool-services';
 import { installRequestGuard, installToolResultProjection, ToolResultProjectionBlockedError } from './agent-client/tool-result-projection';
@@ -262,7 +264,6 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
       };
 
       let resolved: (Awaited<ReturnType<typeof resolveAgentStreamConfig>>)['resolved'] | undefined;
-      let resolvedSkillDigest: string | null = null;
       try {
         // ── Step 1: Resolve config ──
         const requestMemoryProvider = new FileMemoryProvider(undefined, {
@@ -272,7 +273,6 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
         });
         const config = await resolveAgentStreamConfig(options, requestMemoryProvider, enqueue, prepared);
         const { agentOptions, resolvedWorkingDirectory, skipPermissions, telegramOpts } = config;
-        resolvedSkillDigest = config.mountedSkillDigest;
         if (!options.generationId) throw new Error('Agent generation identity is required');
         const generationId = options.generationId;
         const isContinuation = options.continuationReminder !== undefined;
@@ -319,17 +319,41 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
             throw Object.assign(new Error(`${bound.code}: ${bound.message}`), { code: bound.code });
           }
         };
-        const assertBoundGenerationCurrent = () => {
-          if (resolvedSkillDigest) {
-            const currentRow = readGenerationRow(getDb(), sessionId, generationId);
-            if (currentRow?.bound_skill_digest && currentRow.bound_skill_digest !== resolvedSkillDigest) {
-              if (isContinuation) rejectContinuationClaim('BOUND_AGENT_CONFIG_CHANGED');
-              throw Object.assign(
-                new Error('BOUND_AGENT_CONFIG_CHANGED: resolved skill set differs from the registered binding digest'),
-                { code: 'BOUND_AGENT_CONFIG_CHANGED' },
-              );
-            }
+        let skillCheckCache: { key: string; digest: string } | null = null;
+        const assertCurrentSkillBinding = async () => {
+          const db = getDb();
+          const currentRow = readGenerationRow(db, sessionId, generationId);
+          const boundSkillDigest = currentRow?.bound_skill_digest;
+          if (!boundSkillDigest) return;
+          const boundAgentId = currentRow?.bound_agent_id || options.agentId || undefined;
+          const runtimeConfig = boundAgentId
+            ? resolveAgentRuntimeSnapshot(db, boundAgentId).runtimeConfig
+            : undefined;
+          const fingerprint = readSkillStateFingerprint();
+          const cacheKey = fingerprint
+            ? [fingerprint, resolvedWorkingDirectory.path, boundAgentId ?? '', JSON.stringify(runtimeConfig ?? null)].join('|')
+            : '';
+          let currentDigest: string;
+          if (cacheKey && skillCheckCache?.key === cacheKey) {
+            currentDigest = skillCheckCache.digest;
+          } else {
+            currentDigest = await computeCurrentSkillsDigest({
+              cwd: resolvedWorkingDirectory.path,
+              mainAgentId: boundAgentId,
+              runtimeConfig,
+            });
+            if (cacheKey) skillCheckCache = { key: cacheKey, digest: currentDigest };
           }
+          if (currentDigest !== boundSkillDigest) {
+            if (isContinuation) rejectContinuationClaim('BOUND_AGENT_CONFIG_CHANGED');
+            throw Object.assign(
+              new Error('BOUND_AGENT_CONFIG_CHANGED: current effective mounted skills differ from the registered binding digest'),
+              { code: 'BOUND_AGENT_CONFIG_CHANGED' },
+            );
+          }
+        };
+        const assertBoundGenerationCurrent = async () => {
+          await assertCurrentSkillBinding();
           if (isContinuation) {
             assertBoundContinuationCurrent();
             return;
@@ -343,7 +367,7 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
         // Root lease is now held: re-verify that B/config/branch/session drift
         // between CAS and lease acquisition is blocked before any model request.
         if (isContinuation) assertOwnerInstruction();
-        assertBoundGenerationCurrent();
+        await assertBoundGenerationCurrent();
         Object.assign(agentOptions, sessionRuntime.agentOptions);
         resolved = config.resolved;
         agentOptions.toolServices = createAgentToolServices(
@@ -403,9 +427,9 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
             }
             assertOwnerInstruction();
             // Tool execution is an outbound side effect too: archive/delete,
-            // provider/endpoint or expert binding drift after the in-flight
-            // model response must block the tool synchronously with zero writes.
-            assertBoundGenerationCurrent();
+            // provider/endpoint, expert binding or mounted-skill drift after
+            // the in-flight model response must block the tool with zero writes.
+            await assertBoundGenerationCurrent();
           } catch (error) {
             const code = (error as { code?: string })?.code;
             if (code === 'NEWER_USER_INSTRUCTION_MANUAL_REQUIRED') {
@@ -444,7 +468,7 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
         sdkAgent = createAgent(agentOptions);
         if (isContinuation) {
           const installed = installToolResultProjection(sdkAgent, {
-            beforeRequest: () => {
+            beforeRequest: async () => {
               if (isStopRequested()) {
                 markSessionInterrupted(sessionId);
                 if (!abortController?.signal.aborted) {
@@ -454,11 +478,11 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
                   code: 'CONTINUE_STOPPED',
                 });
               }
-              // Executed synchronously before every outbound model request under
-              // the held SDK root lease; B/config/branch drift after CAS/lease
-              // cannot join A's prompt or use the old resolved config.
+              // Executed before every outbound model request under the held SDK
+              // root lease; B/config/branch/skill drift after CAS/lease cannot
+              // join A's prompt or use the old resolved/mounted config.
               assertOwnerInstruction();
-              assertBoundContinuationCurrent();
+              await assertBoundGenerationCurrent();
             },
           });
           if (!installed) {
@@ -471,7 +495,7 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
           // re-verify their frozen provider/preset/session binding
           // before every actual outbound request (including later tool rounds
           // and SDK-internal image fallback retries).
-          const installed = installRequestGuard(sdkAgent, () => {
+          const installed = installRequestGuard(sdkAgent, async () => {
             if (isStopRequested()) {
               markSessionInterrupted(sessionId);
               if (!abortController?.signal.aborted) {
@@ -482,7 +506,7 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
                 code: 'CHAT_STOPPED_BEFORE_REQUEST',
               });
             }
-            assertBoundGenerationCurrent();
+            await assertBoundGenerationCurrent();
           });
           if (!installed) {
             throw Object.assign(new Error('CHAT_REQUEST_GUARD_UNAVAILABLE: pre-request stop guard could not be installed'), {

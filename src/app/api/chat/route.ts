@@ -49,10 +49,52 @@ export async function POST(request: NextRequest) {
       manualVerificationRequired: false,
     }, { status: 409 });
     const isPreparationStopped = () => prepClaims.isPreparationStopped(sessionId, preparationId!);
+    const queueItemId = typeof body.queueItemId === 'string' && body.queueItemId.trim().length > 0 && body.queueItemId.length <= 200
+      ? body.queueItemId : undefined;
+    const duplicateSteerResponse = (deliveredGenerationId: string | null) => NextResponse.json({
+      sessionId,
+      started: true,
+      duplicate: true,
+      alreadyDelivered: true,
+      queueItemId,
+      generationId: deliveredGenerationId,
+      deliveredGenerationId,
+    }, { status: 200 });
+    const withdrawnSteerResponse = () => NextResponse.json({
+      error: 'Queued message was withdrawn before delivery; no model call or tool execution occurred',
+      code: 'STEER_WITHDRAWN',
+      started: false,
+      withdrawn: true,
+      retryable: false,
+    }, { status: 409 });
 
     if (isPreparationStopped()) {
       releaseResources(sessionId, lockId, 'Stopped before start');
       return stopPreparationResponse();
+    }
+
+    // Terminal delivered/withdrawn steer replays must be answered BEFORE any
+    // attachment write, title/session model/provider mutation or prompt work.
+    // The registration transaction still re-verifies this atomically.
+    if (queueItemId) {
+      const existingSteer = prepClaims.getPendingSteer(sessionId, queueItemId);
+      if (existingSteer?.state === 'delivered') {
+        releaseResources(sessionId, lockId);
+        return duplicateSteerResponse(existingSteer.delivered_generation_id ?? null);
+      }
+      if (existingSteer?.state === 'withdrawn') {
+        releaseResources(sessionId, lockId);
+        return withdrawnSteerResponse();
+      }
+      // A steer-prompted queue send whose durable steer row was never recorded
+      // is a late/ambiguous steer, not an ordinary FIFO item. Refuse before
+      // attachment/model/settings side effects (FIFO items have no steer prompt).
+      const looksLikeSteer = typeof body.userPromptAppend === 'string'
+        && body.userPromptAppend.includes('The following message is supplemental information from the user.');
+      if (!existingSteer && looksLikeSteer) {
+        releaseResources(sessionId, lockId);
+        return withdrawnSteerResponse();
+      }
     }
 
     const workingDirectory = session.sdk_cwd || session.working_directory || session.workspace_directory || undefined;
@@ -70,8 +112,6 @@ export async function POST(request: NextRequest) {
     expireTerminalSdkTasks(sessionId);
 
     const { content, model, files, toolTimeout, provider_id, userPromptAppend, autoTrigger, thinking, effort, enableFileCheckpointing, displayOverride } = body;
-    const queueItemId = typeof body.queueItemId === 'string' && body.queueItemId.trim().length > 0 && body.queueItemId.length <= 200
-      ? body.queueItemId : undefined;
     const effectiveThinking = thinking ?? { type: 'adaptive' };
 
     const telegramNotifyOpts = {
@@ -137,7 +177,7 @@ export async function POST(request: NextRequest) {
     }
     // Freeze the exact skill resolution snapshot before registration so A's
     // digest, SDK binding and first outbound all observe the same skill set.
-    const boundSkillDigest = computePreparedSkillDigest(prepared, agentId, skillSubagentIds);
+    const boundSkillDigest = computePreparedSkillDigest(prepared, agentId, frozenAgentConfig);
 
     const fileAttachments = resolveStreamFiles(files, fileMeta);
 
@@ -222,28 +262,14 @@ export async function POST(request: NextRequest) {
         // starting another model/tool turn or writing input rows.
         releaseResources(sessionId, lockId);
         const deliveredGenerationId = (error as { deliveredGenerationId?: string | null }).deliveredGenerationId ?? null;
-        return NextResponse.json({
-          sessionId,
-          started: true,
-          duplicate: true,
-          alreadyDelivered: true,
-          queueItemId,
-          generationId: deliveredGenerationId,
-          deliveredGenerationId,
-        }, { status: 200 });
+        return duplicateSteerResponse(deliveredGenerationId);
       }
       releaseResources(sessionId, lockId, error instanceof Error ? error.message : 'Registration failed');
       if (code === 'CHAT_STOPPED_BEFORE_START') {
         return stopPreparationResponse();
       }
       if (code === 'STEER_WITHDRAWN') {
-        return NextResponse.json({
-          error: 'Queued message was withdrawn before delivery; no model call or tool execution occurred',
-          code,
-          started: false,
-          withdrawn: true,
-          retryable: false,
-        }, { status: 409 });
+        return withdrawnSteerResponse();
       }
       if (code === 'BOUND_PROVIDER_CONFIG_CHANGED' || code === 'BOUND_AGENT_CONFIG_CHANGED') {
         return NextResponse.json({

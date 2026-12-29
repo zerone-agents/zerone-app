@@ -7,6 +7,8 @@ import {
   createStoredAgentBindingLoader,
   readAgentSkillsSnapshot,
   readMountedSubagentBindings,
+  readLegacySkillResetsSnapshot,
+  readPendingSkillDisablesSnapshot,
   type AgentBindingSnapshot,
 } from './continuation-config';
 
@@ -18,25 +20,6 @@ export interface PersistedAgentRuntimeConfig {
   permissionMode: string;
   maxTurns: number;
   subagentDefs?: Record<string, AgentDefinition>;
-}
-
-function readLegacySkillResets(db: Database.Database, agentId: string): string[] {
-  try {
-    return db.prepare('SELECT setting_key FROM legacy_skill_resets WHERE agent_id=? ORDER BY setting_key')
-      .pluck().all(agentId) as string[];
-  } catch {
-    return [];
-  }
-}
-
-function readPendingSkillDisables(db: Database.Database, agentId: string): Array<{ targetId: string; name: string }> {
-  try {
-    return db.prepare(`SELECT target_id AS targetId, skill_name AS name
-      FROM pending_skill_disables WHERE agent_id=? ORDER BY target_id, skill_name`).all(agentId) as
-      Array<{ targetId: string; name: string }>;
-  } catch {
-    return [];
-  }
 }
 
 function buildRuntimeSubagentDefs(
@@ -107,8 +90,8 @@ export function resolveAgentRuntimeSnapshot(
       config: stored.rawConfig,
       skills: readAgentSkillsSnapshot(db, id),
       subagents: mountedSubagents,
-      legacySkillResets: readLegacySkillResets(db, id),
-      pendingSkillDisables: readPendingSkillDisables(db, id),
+      legacySkillResets: readLegacySkillResetsSnapshot(db, id),
+      pendingSkillDisables: readPendingSkillDisablesSnapshot(db, id),
     });
     return {
       runtimeConfig,

@@ -1184,6 +1184,7 @@ const zh: Record<TranslationKey, string> = {
   'streamError.boundAgentConfigChanged': '专家配置在请求开始前发生变化，请重试。',
   'streamError.boundProviderConfigChanged': '提供方配置在请求开始前发生变化，请重试。',
   'streamError.chatStoppedBeforeStart': '消息在开始前已停止，未发送模型请求。',
+  'streamError.steerWithdrawn': '排队消息在开始前已撤回，未发送模型请求。',
   'streamError.reconnecting': '连接中断，正在重新连接...',
   'streamError.reconnectFailed': '重新连接失败，请重试。',
 

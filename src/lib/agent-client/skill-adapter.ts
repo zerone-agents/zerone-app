@@ -21,12 +21,19 @@ export const SDK_SKILL_DISCOVERY_OPTIONS: Pick<AgentOptions, 'settingSources' | 
  * Bind an exact per-agent SkillDefinition list onto an SDK AgentDefinition,
  * enforcing allowedTools/disallowedTools and explicit empty-set isolation.
  */
-export function bindSkills(definition: AgentDefinition, skills: SkillDefinition[]): void {
+export function filterBoundSkills(
+  definition: Pick<AgentDefinition, 'capabilities' | 'availableSkills'>,
+  skills: SkillDefinition[],
+): SkillDefinition[] {
   const caps = definition.capabilities;
   const denied = caps?.disallowedTools?.some(matchesSkillTool)
     || (caps?.allowedTools?.length && !caps.allowedTools.some(matchesSkillTool));
-  const selected = denied ? [] : filterSkillsByAllowlist(skills, definition.availableSkills);
-  definition.capabilities = { ...caps, skills: selected };
+  return denied ? [] : filterSkillsByAllowlist(skills, definition.availableSkills);
+}
+
+export function bindSkills(definition: AgentDefinition, skills: SkillDefinition[]): void {
+  const selected = filterBoundSkills(definition, skills);
+  definition.capabilities = { ...definition.capabilities, skills: selected };
   definition.availableSkills = toAvailableSkills(selected.map(skill => skill.name));
 }
 

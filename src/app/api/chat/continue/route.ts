@@ -30,8 +30,7 @@ import {
 } from '@/lib/continuation-guards';
 import { assertToolResultProjectionSafe, canInstallToolResultProjection } from '@/lib/agent-client/tool-result-projection';
 import { streamChat } from '@/lib/agent-client';
-import { resolveSessionSkills } from '@/lib/agent-client/skill-adapter';
-import { computeResolvedSkillsDigest, resolveSkillSubagentIds } from '@/lib/agent-client/skill-binding-digest';
+import { computeCurrentSkillsDigest } from '@/lib/agent-client/skill-binding-digest';
 import { resolveAgentRuntimeSnapshot } from '@/lib/agent-runtime-snapshot';
 import { getStreamRegistry } from '@/lib/stream-registry';
 import { getPendingQuestions } from '@/lib/question-registry';
@@ -263,10 +262,35 @@ function existingClaimResponse(
       rejectReason: claim.reject_reason,
     },
   });
+  let readOnlySnapshot = false;
+  let readOnlyChild: ContinueGenerationRow | undefined;
+  if (!allowFinalize) {
+    // Read claim + child in one SQLite snapshot so a live holder's concurrent
+    // dispatch/completion can never mix a stale claim with a newer child state.
+    const snapshot = db.transaction(() => {
+      const latest = new ContinueClaimStore(db).getClaim(sessionId, claim.parent_generation_id);
+      const latestChild = latest?.child_generation_id
+        ? readGenerationRow(db, sessionId, latest.child_generation_id)
+        : undefined;
+      return { latest, latestChild };
+    })();
+    if (snapshot.latest && (
+      snapshot.latest.status !== claim.status
+      || snapshot.latest.dispatch_attempts !== claim.dispatch_attempts
+      || snapshot.latest.updated_at !== claim.updated_at
+      || snapshot.latest.child_generation_id !== claim.child_generation_id
+      || (snapshot.latest.owner ?? null) !== (claim.owner ?? null)
+    )) {
+      return recheckLatest(snapshot.latest, false);
+    }
+    if (snapshot.latest) claim = snapshot.latest;
+    readOnlyChild = snapshot.latestChild;
+    readOnlySnapshot = true;
+  }
   if (claim.status === 'claimed') {
-    const child = claim.child_generation_id
-      ? readGenerationRow(db, sessionId, claim.child_generation_id)
-      : undefined;
+    const child = readOnlySnapshot
+      ? readOnlyChild
+      : (claim.child_generation_id ? readGenerationRow(db, sessionId, claim.child_generation_id) : undefined);
     const store = new ContinueClaimStore(db);
     const rejectSnapshot = (reason: string) => {
       const snapshot = claim;
@@ -364,9 +388,9 @@ function existingClaimResponse(
     };
   }
   if (claim.status === 'dispatched') {
-    let child = claim.child_generation_id
-      ? readGenerationRow(db, sessionId, claim.child_generation_id)
-      : undefined;
+    let child = readOnlySnapshot
+      ? readOnlyChild
+      : (claim.child_generation_id ? readGenerationRow(db, sessionId, claim.child_generation_id) : undefined);
     if (!allowFinalize) {
       const verifyNow = claim.child_generation_id
         ? verifyGenerationHandoff(db, { appSessionId: sessionId, generationId: claim.child_generation_id })
@@ -1130,16 +1154,10 @@ export async function POST(request: NextRequest) {
     if (parentSkillDigest) {
       const boundAgentId = parent.bound_agent_id || session.agent_id || undefined;
       const runtimeConfig = resolveAgentRuntimeSnapshot(db, boundAgentId).runtimeConfig;
-      const subagentIds = resolveSkillSubagentIds(runtimeConfig, boundAgentId);
-      const currentSkills = await resolveSessionSkills({
+      const currentSkillDigest = await computeCurrentSkillsDigest({
         cwd: parent.bound_cwd || session.sdk_cwd || session.working_directory || session.workspace_directory || process.cwd(),
         mainAgentId: boundAgentId,
-        subagentIds,
-      });
-      const currentSkillDigest = computeResolvedSkillsDigest({
-        mainSkills: currentSkills.mainSkills,
-        skillsForSubagent: id => currentSkills.skillsForSubagent(id),
-        subagentIds,
+        runtimeConfig,
       });
       if (currentSkillDigest !== parentSkillDigest) {
         releaseLock();

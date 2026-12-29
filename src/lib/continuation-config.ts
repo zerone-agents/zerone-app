@@ -166,6 +166,28 @@ export function readAgentSkillsSnapshot(db: Database.Database, agentId: string):
   }
 }
 
+export function readLegacySkillResetsSnapshot(db: Database.Database, agentId: string): string[] {
+  try {
+    return db.prepare('SELECT setting_key FROM legacy_skill_resets WHERE agent_id=? ORDER BY setting_key')
+      .pluck().all(agentId) as string[];
+  } catch {
+    return [];
+  }
+}
+
+export function readPendingSkillDisablesSnapshot(
+  db: Database.Database,
+  agentId: string,
+): Array<{ targetId: string; name: string }> {
+  try {
+    return db.prepare(`SELECT target_id AS targetId, skill_name AS name
+      FROM pending_skill_disables WHERE agent_id=? ORDER BY target_id, skill_name`).all(agentId) as
+      Array<{ targetId: string; name: string }>;
+  } catch {
+    return [];
+  }
+}
+
 export function computeAgentBindingDigestFromSnapshot(input: AgentBindingInput): string {
   return digest({
     version: 1,
@@ -249,19 +271,8 @@ export function readMountedSubagentBindings(
     const allowedTools = Array.isArray(cfg.allowedTools)
       ? (cfg.allowedTools as unknown[]).filter((item): item is string => typeof item === 'string')
       : [];
-    const legacySkillResets = (() => {
-      try {
-        return (db.prepare('SELECT setting_key FROM legacy_skill_resets WHERE agent_id=? ORDER BY setting_key')
-          .pluck().all(rawId) as string[]);
-      } catch { return []; }
-    })();
-    const pendingSkillDisables = (() => {
-      try {
-        return (db.prepare(`SELECT target_id AS targetId, skill_name AS name
-          FROM pending_skill_disables WHERE agent_id=? ORDER BY target_id, skill_name`).all(rawId) as
-          Array<{ targetId: string; name: string }>);
-      } catch { return []; }
-    })();
+    const legacySkillResets = readLegacySkillResetsSnapshot(db, rawId);
+    const pendingSkillDisables = readPendingSkillDisablesSnapshot(db, rawId);
     result.push({
       id: stored.id || rawId,
       config: cfg,
@@ -309,19 +320,8 @@ export function captureAgentBindingSnapshot(
     const mountedSubagents = canDelegateToSubagents(allowed, true)
       ? readMountedSubagentBindings(db, storedSubagents ?? stored?.subagents, new Set(), load)
       : [];
-    const legacySkillResets = (() => {
-      try {
-        return db.prepare('SELECT setting_key FROM legacy_skill_resets WHERE agent_id=? ORDER BY setting_key')
-          .pluck().all(id) as string[];
-      } catch { return []; }
-    })();
-    const pendingSkillDisables = (() => {
-      try {
-        return db.prepare(`SELECT target_id AS targetId, skill_name AS name
-          FROM pending_skill_disables WHERE agent_id=? ORDER BY target_id, skill_name`).all(id) as
-          Array<{ targetId: string; name: string }>;
-      } catch { return []; }
-    })();
+    const legacySkillResets = readLegacySkillResetsSnapshot(db, id);
+    const pendingSkillDisables = readPendingSkillDisablesSnapshot(db, id);
     return {
       agentId: id,
       digest: computeAgentBindingDigestFromSnapshot({

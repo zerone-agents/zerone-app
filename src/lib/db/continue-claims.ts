@@ -13,6 +13,7 @@ import {
   bindUnboundPendingSteersInTransaction,
   hasPendingSteerInTransaction,
   listPendingSteersInTransaction,
+  getPendingSteerInTransaction,
   type PendingSteerRow,
 } from './pending-steers';
 export { parsePermissionExpiresAt, hasPendingPermissionRequest };
@@ -600,6 +601,10 @@ export class ContinueClaimStore {
 
   listPendingSteers(sessionId: string): PendingSteerRow[] {
     return listPendingSteersInTransaction(this.db, sessionId);
+  }
+
+  getPendingSteer(sessionId: string, itemId: string): PendingSteerRow | undefined {
+    return getPendingSteerInTransaction(this.db, sessionId, itemId);
   }
 
   hasPendingSteer(sessionId: string): boolean {
