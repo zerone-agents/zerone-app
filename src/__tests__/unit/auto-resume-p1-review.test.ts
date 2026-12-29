@@ -1314,11 +1314,14 @@ test('#411 omitted provider-default model is frozen and pre-start rejection clos
 
   const seenModels: unknown[] = [];
   let calls = 0;
+  let signalFirstFetch!: () => void;
+  const firstFetchStarted = new Promise<void>(resolve => { signalFirstFetch = resolve; });
   t.mock.method(globalThis, 'fetch', async (_url: unknown, init?: RequestInit) => {
     calls++;
     const payload = JSON.parse(String(init?.body)) as { model?: string };
     seenModels.push(payload.model);
     if (calls === 1) {
+      signalFirstFetch();
       return new Promise<Response>((_resolve, reject) => {
         const abort = () => reject(new DOMException('Aborted', 'AbortError'));
         if (init?.signal?.aborted) abort();
@@ -1333,7 +1336,12 @@ test('#411 omitted provider-default model is frozen and pre-start rejection clos
   }));
   assert.equal(chat.status, 200, await chat.clone().text());
   const pendingA = getPendingCollect(id)!;
-  await new Promise(resolve => setTimeout(resolve, 30));
+  // Wait until the first outbound model request is actually in flight; fixed
+  // sleeps can lose the startup race under full-suite CI load.
+  await Promise.race([
+    firstFetchStarted,
+    new Promise((_, reject) => setTimeout(() => reject(new Error('first model request did not start')), 5_000)),
+  ]);
   getStreamRegistry().interrupt(id);
   await pendingA;
   const parentRow = db.prepare(`SELECT generation_id,bound_model,business_outcome FROM stream_generations
