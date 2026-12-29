@@ -29,6 +29,7 @@ export interface PanelContextValue {
 export interface StreamingContextValue {
   activeStreamingSessions: Set<string>;
   pendingApprovalSessionIds: Set<string>;
+  pendingQuestionSessionIds: Set<string>;
   completedSessions: Set<string>;
   markSessionRead: (sessionId: string) => void;
 }

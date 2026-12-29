@@ -28,6 +28,12 @@ export function useCronHandler(activeSessionId?: string) {
       .map((summary) => summary.sessionId);
     return ids.length > 0 ? new Set(ids) : EMPTY_SET;
   }, [summaries]);
+  const pendingQuestionSessionIds = useMemo(() => {
+    const ids = [...summaries.values()]
+      .filter((summary) => summary.hasPendingQuestion)
+      .map((summary) => summary.sessionId);
+    return ids.length > 0 ? new Set(ids) : EMPTY_SET;
+  }, [summaries]);
 
   useEffect(() => {
     return subscribeSessionLifecycle((event) => {
@@ -51,5 +57,11 @@ export function useCronHandler(activeSessionId?: string) {
     });
   }, []);
 
-  return { activeStreamingSessions, pendingApprovalSessionIds, completedSessions, markSessionRead };
+  return {
+    activeStreamingSessions,
+    pendingApprovalSessionIds,
+    pendingQuestionSessionIds,
+    completedSessions,
+    markSessionRead,
+  };
 }

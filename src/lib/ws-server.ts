@@ -193,13 +193,18 @@ export function handleWebSocketMessage(
       return;
     }
     if (!state.control) {
-      if (message.type !== 'stream.control-subscribe') return;
+      if (message.type !== 'stream.control-subscribe' && message.type !== 'stream.summary-subscribe') return;
       if (state.subscriptions.size) return;
       const delivery = new ControlDelivery(ws, () => {
         cleanupClient(ws);
         ws.terminate();
       });
-      const control = new StreamControlSession(new StreamGenerationStore(getDb()), payload => delivery.send(payload), getStreamRegistry());
+      const control = new StreamControlSession(
+        new StreamGenerationStore(getDb()),
+        payload => delivery.send(payload),
+        getStreamRegistry(),
+        sessionId => delivery.clearSessionSignals(sessionId),
+      );
       state.controlDelivery = delivery;
       state.control = control;
       state.streamRole = 'control';

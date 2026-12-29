@@ -8,7 +8,7 @@ import { markBlocksComplete } from './stream-session-manager/stream-blocks';
 import { assembleFinalContent } from './stream-session-manager/final-content';
 import type { StreamGenerationStore, ChatInput } from './db/stream-generations';
 import { RegistrySignals } from './live-stream/registry-signals';
-import type { StreamGenerationInventory, StreamSignal } from './live-stream/protocol';
+import type { StreamGenerationInventory, StreamSignal, StreamSummarySnapshot } from './live-stream/protocol';
 import { encodeRuntimeEvent } from './live-stream/event-codec';
 
 const GLOBAL_KEY = '__streamRegistry__' as const;
@@ -40,6 +40,7 @@ interface RegisteredStreamState extends ServerStreamState {
  */
 export class StreamRegistry {
   private signalListeners = new Map<string, Set<(signal: StreamSignal) => void>>();
+  private globalSignalListeners = new Set<(signal: StreamSignal) => void>();
   // The session index selects the active/latest generation; retained generations have independent ownership.
   private states = new Map<string, RegisteredStreamState>();
   private generations = new Map<string, Map<string, RegisteredStreamState>>();
@@ -164,6 +165,9 @@ export class StreamRegistry {
     const signal = state.signals.observe(state.sessionId, runtimeEvent, state.snapshot, terminal);
     if (signal) {
       for (const listener of this.signalListeners.get(state.sessionId) ?? []) {
+        try { listener(structuredClone(signal)); } catch { /* Transport failure must not stop collection. */ }
+      }
+      for (const listener of this.globalSignalListeners) {
         try { listener(structuredClone(signal)); } catch { /* Transport failure must not stop collection. */ }
       }
     }
@@ -379,6 +383,7 @@ export class StreamRegistry {
    */
   dispose(): void {
     this.signalListeners.clear();
+    this.globalSignalListeners.clear();
     if (this.idleTimer) {
       clearInterval(this.idleTimer);
       this.idleTimer = null;
@@ -463,6 +468,29 @@ export class StreamRegistry {
       listeners.delete(listener);
       if (!listeners.size) this.signalListeners.delete(sessionId);
     };
+  }
+
+  subscribeAllSignals(listener: (signal: StreamSignal) => void): () => void {
+    this.globalSignalListeners.add(listener);
+    return () => { this.globalSignalListeners.delete(listener); };
+  }
+
+  getAllSummarySnapshots(): StreamSummarySnapshot[] {
+    const result: StreamSummarySnapshot[] = [];
+    for (const state of this.states.values()) {
+      const phase = state.snapshot.phase === 'reconnecting' ? 'active' : state.snapshot.phase;
+      result.push({
+        type: 'stream.summary-snapshot',
+        sessionId: state.sessionId,
+        generationId: state.generationId,
+        summary: {
+          phase,
+          pendingPermission: phase === 'active' && !!state.snapshot.pendingPermission && !state.snapshot.permissionResolved,
+          pendingQuestions: phase === 'active' ? state.snapshot.pendingQuestions.length : 0,
+        },
+      });
+    }
+    return result;
   }
 
   getSignals(sessionId: string, generationId: string): StreamSignal[] {

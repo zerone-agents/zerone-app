@@ -3,6 +3,7 @@
 import { AppLink } from './AppLink';
 import { useCallback, useState } from "react";
 import {
+  Alarm,
   Archive,
   Bell,
   Folder,
@@ -26,6 +27,8 @@ interface SessionListItemProps {
   isArchiving: boolean;
   isSessionStreaming: boolean;
   needsApproval: boolean;
+  hasPendingApproval?: boolean;
+  hasPendingQuestion?: boolean;
   hasCompletedResponse: boolean;
   formatRelativeTime: (dateStr: string, t: (key: TranslationKey, params?: Record<string, string | number>) => string) => string;
   t: (key: TranslationKey, params?: Record<string, string | number>) => string;
@@ -40,6 +43,8 @@ export function SessionListItem({
   isArchiving,
   isSessionStreaming,
   needsApproval,
+  hasPendingApproval,
+  hasPendingQuestion = false,
   hasCompletedResponse,
   formatRelativeTime,
   t,
@@ -48,6 +53,13 @@ export function SessionListItem({
   onNavigate,
 }: SessionListItemProps) {
   const isPinned = !!session.pinned;
+  const pendingApproval = hasPendingApproval ?? needsApproval;
+  const showPendingAlarm = pendingApproval || hasPendingQuestion;
+  const pendingAlarmLabel = pendingApproval && hasPendingQuestion
+    ? t('sessions.pendingApprovalAndQuestion')
+    : hasPendingQuestion
+      ? t('sessions.pendingQuestion')
+      : t('sessions.pendingApproval');
   const workspaceName = session.working_directory?.split(/[\\/]/).filter(Boolean).pop();
   const [branch, setBranch] = useState<string | null>(null);
   const [branchLoaded, setBranchLoaded] = useState(false);
@@ -109,6 +121,18 @@ export function SessionListItem({
                 {session.title}
               </span>
             </div>
+
+        {/* Right: alarm indicator for pending question or tool approval */}
+        {showPendingAlarm && (
+          <span
+            role="status"
+            aria-label={pendingAlarmLabel}
+            title={pendingAlarmLabel}
+            className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-status-warning-muted text-status-warning-foreground transition-opacity group-hover:opacity-0 group-focus-within:opacity-0"
+          >
+            <Alarm size={12} weight="fill" aria-hidden="true" />
+          </span>
+        )}
 
         {/* Right: pin + archive */}
         <div

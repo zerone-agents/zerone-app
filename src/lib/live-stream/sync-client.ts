@@ -2,8 +2,8 @@ import type { SessionStreamSnapshot } from '@/types';
 import type { CanonicalRuntimeEvent } from '../stream-registry/types';
 import { StreamDocument } from './delta-reducer';
 import { SnapshotAssembly } from './snapshot-codec';
-import { inventoryFingerprint, isGenerationInventory, isPersistedProof, isRecord, isStreamSignal } from './control-validation';
-import type { GenerationDescriptor, PersistedProof, StreamGenerationInventory, StreamIdentity, StreamSignal } from './protocol';
+import { inventoryFingerprint, isGenerationInventory, isPersistedProof, isRecord, isStreamSignal, isSummarySnapshot, isSummarySync } from './control-validation';
+import type { GenerationDescriptor, PersistedProof, StreamGenerationInventory, StreamIdentity, StreamSignal, StreamSummarySnapshot } from './protocol';
 import { validateDeltaBatch } from './protocol';
 
 interface Entry {
@@ -27,6 +27,8 @@ export interface LiveStreamSyncOptions {
   sendData: (message: object) => void;
   onView: (identity: StreamIdentity, snapshot: SessionStreamSnapshot, appliedSeq: number) => void;
   onSummary: (signal: StreamSignal) => void;
+  onSummarySnapshot?: (snapshot: StreamSummarySnapshot) => void;
+  onSummarySync?: (snapshots: StreamSummarySnapshot[]) => void;
   onInventory?: (inventory: StreamGenerationInventory) => void;
   onNotification: (signal: StreamSignal) => void;
   onEvents?: (identity: StreamIdentity, events: CanonicalRuntimeEvent[]) => void;
@@ -45,18 +47,55 @@ export class LiveStreamSync {
   private inventories = new Map<string, { revision: number; fingerprint: string }>();
   private active = new Map<string, string>();
   private sessions = new Set<string>();
+  private summarySubscribed = false;
+  private summarySyncAssembly: {
+    syncId: string;
+    totalChunks: number;
+    chunks: Map<number, StreamSummarySnapshot[]>;
+    newerSnapshots: Map<string, StreamSummarySnapshot>;
+  } | null = null;
   private foreground: string | null = null;
   private controlConnected = false;
   private dataConnected = false;
   private disposed = false;
   constructor(private readonly options: LiveStreamSyncOptions) {}
 
+  private sendControlSubscribe(): void {
+    this.options.sendControl({
+      type: 'stream.control-subscribe',
+      protocolVersion: 2,
+      sessionIds: [...this.sessions],
+    });
+  }
+  private sendSummarySubscribe(): void {
+    this.options.sendControl({
+      type: 'stream.summary-subscribe',
+      protocolVersion: 2,
+    });
+  }
+
   setSessions(sessionIds: string[]): void {
     if (this.disposed) return;
+    const hadSessions = this.sessions.size > 0;
     this.sessions = new Set(sessionIds);
     for (const [key, entry] of this.entries) if (!this.sessions.has(entry.document.identity.sessionId)) this.remove(key, entry);
-    for (const sessionId of this.inventories.keys()) if (!this.sessions.has(sessionId)) { this.inventories.delete(sessionId); this.active.delete(sessionId); }
-    if (this.controlConnected) this.options.sendControl({ type: 'stream.control-subscribe', protocolVersion: 2, sessionIds: [...this.sessions] });
+    for (const sessionId of this.inventories.keys()) {
+      if (!this.sessions.has(sessionId)) {
+        this.inventories.delete(sessionId);
+        this.active.delete(sessionId);
+      }
+    }
+    if (this.controlConnected && (this.sessions.size > 0 || (hadSessions && this.summarySubscribed))) {
+      this.sendControlSubscribe();
+    }
+  }
+
+  setSummarySubscribed(enabled: boolean): void {
+    if (this.disposed) return;
+    if (this.summarySubscribed === enabled) return;
+    this.summarySubscribed = enabled;
+    if (!enabled) this.summarySyncAssembly = null;
+    if (this.controlConnected && enabled) this.sendSummarySubscribe();
   }
 
   setForeground(sessionId: string | null): void {
@@ -73,10 +112,15 @@ export class LiveStreamSync {
   controlOpened(): void {
     if (this.disposed) return;
     this.controlConnected = true;
-    this.options.sendControl({ type: 'stream.control-subscribe', protocolVersion: 2, sessionIds: [...this.sessions] });
+    for (const entry of this.entries.values()) entry.summarySeq = -1;
+    if (this.sessions.size > 0) this.sendControlSubscribe();
+    if (this.summarySubscribed) this.sendSummarySubscribe();
     for (const entry of this.entries.values()) if (entry.awaitingAck) this.sendReconciled(entry);
   }
-  controlClosed(): void { this.controlConnected = false; }
+  controlClosed(): void {
+    this.controlConnected = false;
+    this.summarySyncAssembly = null;
+  }
   dataOpened(): void {
     if (this.disposed) return;
     this.dataConnected = true;
@@ -141,10 +185,62 @@ export class LiveStreamSync {
       if (active) this.publish(active);
       return true;
     }
+    if (value.type === 'stream.summary-sync') {
+      if (!isSummarySync(value) || !this.summarySubscribed) return false;
+      if (!this.summarySyncAssembly || this.summarySyncAssembly.syncId !== value.syncId) {
+        this.summarySyncAssembly = {
+          syncId: value.syncId,
+          totalChunks: value.totalChunks,
+          chunks: new Map(),
+          newerSnapshots: new Map(),
+        };
+      } else if (this.summarySyncAssembly.totalChunks !== value.totalChunks) {
+        return false;
+      }
+      this.summarySyncAssembly.chunks.set(value.chunkIndex, value.snapshots);
+      if (this.summarySyncAssembly.chunks.size === this.summarySyncAssembly.totalChunks) {
+        const mergedBySession = new Map<string, StreamSummarySnapshot>();
+        for (let i = 0; i < this.summarySyncAssembly.totalChunks; i += 1) {
+          for (const snapshot of this.summarySyncAssembly.chunks.get(i) ?? []) {
+            mergedBySession.set(snapshot.sessionId, snapshot);
+          }
+        }
+        // Preserve any newer incremental snapshots received while this sync batch was in flight.
+        for (const [sessionId, snapshot] of this.summarySyncAssembly.newerSnapshots) {
+          mergedBySession.set(sessionId, snapshot);
+        }
+        this.summarySyncAssembly = null;
+        this.options.onSummarySync?.([...mergedBySession.values()]);
+      }
+      return true;
+    }
+    if (value.type === 'stream.summary-snapshot') {
+      if (!isSummarySnapshot(value)) return false;
+      if (this.summarySubscribed || this.active.get(value.sessionId) === value.generationId) {
+        if (this.summarySyncAssembly) {
+          this.summarySyncAssembly.newerSnapshots.set(value.sessionId, value);
+        }
+        this.options.onSummarySnapshot?.(value);
+      }
+      return true;
+    }
     if (value.type === 'stream.signal') {
       if (!isStreamSignal(value)) return false;
       const entry = this.entries.get(keyOf(value));
-      if (!entry) return false;
+      if (!entry) {
+        if (!this.sessions.has(value.sessionId)) {
+          // Late in-flight signal for an already-unsubscribed session:
+          // ACK to avoid tripping ControlDelivery's 250ms timeout, without updating state.
+          this.options.sendControl({
+            type: 'stream.signal-ack',
+            sessionId: value.sessionId,
+            generationId: value.generationId,
+            eventId: value.eventId,
+          });
+          return true;
+        }
+        return false;
+      }
       const interruption = value.reason === 'server-restart' && entry.descriptor.state === 'interrupted';
       if (entry.descriptor.state === 'interrupted' && !interruption) {
         this.options.sendControl({ type: 'stream.signal-ack', sessionId: value.sessionId, generationId: value.generationId, eventId: value.eventId });

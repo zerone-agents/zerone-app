@@ -55,6 +55,24 @@ export interface StreamGenerationInventory {
   unreconciledGenerations: GenerationDescriptor[];
 }
 
+export interface StreamSummarySnapshot extends StreamIdentity {
+  type: 'stream.summary-snapshot';
+  summary: SessionStreamSummary;
+}
+
+export interface StreamSummarySync {
+  type: 'stream.summary-sync';
+  syncId: string;
+  chunkIndex: number;
+  totalChunks: number;
+  snapshots: StreamSummarySnapshot[];
+}
+
+export interface StreamSummarySubscribe {
+  type: 'stream.summary-subscribe';
+  protocolVersion: 2;
+}
+
 export interface StreamControlSubscribe {
   type: 'stream.control-subscribe';
   protocolVersion: 2;

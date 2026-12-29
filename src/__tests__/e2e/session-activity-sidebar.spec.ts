@@ -24,7 +24,7 @@ test.beforeAll(async () => {
               : args.path === '@/hooks/useScopedAsyncRequest'
                 ? `export const useScopedAsyncRequest = () => () => null;`
                 : `const empty = new Set(); export const usePanel = () => ({ streamingSessionId: '', pendingApprovalSessionId: '' });
-                export const useStreaming = () => ({ activeStreamingSessions: empty, pendingApprovalSessionIds: empty, completedSessions: empty, markSessionRead() {} });`,
+                export const useStreaming = () => ({ activeStreamingSessions: empty, pendingApprovalSessionIds: empty, pendingQuestionSessionIds: empty, completedSessions: empty, markSessionRead() {} });`,
       }));
     } }],
   });

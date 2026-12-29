@@ -184,7 +184,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const effectiveSessionId = isSpecificChatPage ? sessionId : "";
 
-  const { activeStreamingSessions, pendingApprovalSessionIds, completedSessions, markSessionRead } = useCronHandler(effectiveSessionId);
+  const {
+    activeStreamingSessions,
+    pendingApprovalSessionIds,
+    pendingQuestionSessionIds,
+    completedSessions,
+    markSessionRead,
+  } = useCronHandler(effectiveSessionId);
   const effectiveStreamingSessionId = streamingSessionId && activeStreamingSessions.has(streamingSessionId)
     ? streamingSessionId
     : '';
@@ -236,10 +242,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     () => ({
       activeStreamingSessions,
       pendingApprovalSessionIds,
+      pendingQuestionSessionIds,
       completedSessions,
       markSessionRead,
     }),
-    [activeStreamingSessions, pendingApprovalSessionIds, completedSessions, markSessionRead]
+    [activeStreamingSessions, pendingApprovalSessionIds, pendingQuestionSessionIds, completedSessions, markSessionRead]
   );
 
   const isPreviewPage = pathname === '/preview';

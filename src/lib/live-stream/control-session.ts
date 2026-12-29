@@ -1,30 +1,89 @@
 import type { StreamGenerationStore } from '../db/stream-generations';
-import type { StreamGenerationInventory, StreamReconciledAck, StreamSignal, StreamPersisted } from './protocol';
+import { encodedFrameBytes, MAX_DATA_FRAME_BYTES, type StreamGenerationInventory, type StreamReconciledAck, type StreamSignal, type StreamPersisted, type StreamSummarySnapshot, type StreamSummarySync } from './protocol';
 import type { StreamRegistry } from '../stream-registry';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
-type ControlMessage = StreamGenerationInventory | StreamReconciledAck | StreamSignal | StreamPersisted;
+type ControlMessage = StreamGenerationInventory | StreamReconciledAck | StreamSignal | StreamPersisted | StreamSummarySnapshot | StreamSummarySync;
+
+function chunkSummarySync(snapshots: StreamSummarySnapshot[], syncId = randomUUID()): StreamSummarySync[] {
+  if (snapshots.length === 0) {
+    return [{ type: 'stream.summary-sync', syncId, chunkIndex: 0, totalChunks: 1, snapshots: [] }];
+  }
+  const chunks: StreamSummarySnapshot[][] = [];
+  let current: StreamSummarySnapshot[] = [];
+  for (const snapshot of snapshots) {
+    const candidate: StreamSummarySync = {
+      type: 'stream.summary-sync',
+      syncId,
+      chunkIndex: chunks.length,
+      totalChunks: 999_999,
+      snapshots: [...current, snapshot],
+    };
+    if (current.length > 0 && encodedFrameBytes(candidate) > MAX_DATA_FRAME_BYTES) {
+      chunks.push(current);
+      current = [snapshot];
+    } else {
+      current.push(snapshot);
+    }
+  }
+  if (current.length > 0) chunks.push(current);
+  const totalChunks = chunks.length;
+  return chunks.map((items, chunkIndex) => ({
+    type: 'stream.summary-sync',
+    syncId,
+    chunkIndex,
+    totalChunks,
+    snapshots: items,
+  }));
+}
 
 /** One control connection. SQLite is authoritative, including after renderer restart. */
 export class StreamControlSession {
   private subscriptions = new Map<string, () => void>();
+  private summaryUnsubscribe: (() => void) | null = null;
   private disposed = false;
 
   constructor(
     private readonly store: StreamGenerationStore,
     private readonly send: (message: ControlMessage) => void,
-    private readonly registry?: Pick<StreamRegistry, 'subscribeSignals' | 'getSignals'>,
+    private readonly registry?: Pick<StreamRegistry, 'subscribeSignals' | 'getSignals'>
+      & Partial<Pick<StreamRegistry, 'getSnapshot' | 'subscribeAllSignals' | 'getAllSummarySnapshots'>>,
+    private readonly onSessionUnsubscribed?: (sessionId: string) => void,
   ) {}
 
   handle(value: Record<string, unknown>): boolean {
     if (this.disposed) return false;
+    if (value.type === 'stream.summary-subscribe') {
+      if (value.protocolVersion !== 2) return false;
+      if (!this.summaryUnsubscribe && this.registry?.subscribeAllSignals) {
+        this.summaryUnsubscribe = this.registry.subscribeAllSignals(signal => {
+          if (this.disposed) return;
+          this.send({
+            type: 'stream.summary-snapshot',
+            sessionId: signal.sessionId,
+            generationId: signal.generationId,
+            summary: signal.summary,
+          });
+        });
+      }
+      const snapshots = this.registry?.getAllSummarySnapshots?.() ?? [];
+      for (const frame of chunkSummarySync(snapshots)) {
+        if (this.disposed) return true;
+        this.send(frame);
+      }
+      return true;
+    }
     if (value.type === 'stream.control-subscribe') {
       if (value.protocolVersion !== 2 || !Array.isArray(value.sessionIds)
         || value.sessionIds.length > 1024
         || !value.sessionIds.every(id => typeof id === 'string' && id.length > 0 && id.length <= 1024)) return false;
       const ids = new Set(value.sessionIds as string[]);
       for (const [id, stop] of this.subscriptions) {
-        if (!ids.has(id)) { stop(); this.subscriptions.delete(id); }
+        if (!ids.has(id)) {
+          stop();
+          this.subscriptions.delete(id);
+          this.onSessionUnsubscribed?.(id);
+        }
       }
       for (const id of ids) {
         if (this.disposed) return true;
@@ -70,6 +129,20 @@ export class StreamControlSession {
         continue;
       }
       if (reconstruct) {
+        const snapshot = this.registry?.getSnapshot?.(inventory.sessionId, generation.generationId);
+        if (snapshot) {
+          const phase = snapshot.phase === 'reconnecting' ? 'active' : snapshot.phase;
+          this.send({
+            type: 'stream.summary-snapshot',
+            sessionId: inventory.sessionId,
+            generationId: generation.generationId,
+            summary: {
+              phase,
+              pendingPermission: phase === 'active' && !!snapshot.pendingPermission && !snapshot.permissionResolved,
+              pendingQuestions: phase === 'active' ? snapshot.pendingQuestions.length : 0,
+            },
+          });
+        }
         for (const signal of this.registry?.getSignals(inventory.sessionId, generation.generationId) ?? []) this.send(signal);
       }
       if (generation.persistedProof) this.send({
@@ -81,6 +154,8 @@ export class StreamControlSession {
 
   dispose(): void {
     this.disposed = true;
+    this.summaryUnsubscribe?.();
+    this.summaryUnsubscribe = null;
     for (const stop of this.subscriptions.values()) stop();
     this.subscriptions.clear();
   }

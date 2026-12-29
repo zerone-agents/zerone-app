@@ -1,5 +1,5 @@
 import type { SessionStreamSnapshot } from '@/types';
-import type { StreamGenerationInventory, StreamIdentity, StreamSignal } from './live-stream/protocol';
+import type { StreamGenerationInventory, StreamIdentity, StreamSignal, StreamSummarySnapshot } from './live-stream/protocol';
 import { emptyStreamSnapshot } from './live-stream/delta-reducer';
 
 export interface SessionStreamSummary {
@@ -30,6 +30,7 @@ const lifecycleListeners = new Set<(event: SessionStreamLifecycleEvent) => void>
 const viewListeners = new Map<string, Set<() => void>>();
 const liveGenerations = new Map<string, string>();
 const liveStarts = new Map<string, number>();
+const summarySyncedSessions = new Set<string>();
 const reconciledListeners = new Set<(identity: StreamIdentity) => void>();
 
 function emitView(sessionId: string): void { for (const listener of viewListeners.get(sessionId) ?? []) listener(); }
@@ -40,7 +41,26 @@ function setSummary(summary: SessionStreamSummary): void {
 }
 export function acceptSessionInventory(inventory: StreamGenerationInventory): void {
   const generation = inventory.activeGeneration;
-  if (!generation) return;
+  if (!generation) {
+    // Only clear an already-registered generation's active/pending summary.
+    // Keep liveGenerations/liveStarts intact so the following stream.reconciled-ack
+    // can match and release the old snapshot & subscriptions.
+    // Also do not mark a newly started local request (no liveGeneration yet)
+    // as completed when an empty rev-0 inventory arrives before POST registers it.
+    if (!liveGenerations.has(inventory.sessionId)) return;
+    const existing = summaries.get(inventory.sessionId);
+    if (existing && (existing.active || existing.needsApproval || existing.hasPendingQuestion)) {
+      setSummary({
+        sessionId: inventory.sessionId,
+        phase: 'completed',
+        active: false,
+        needsApproval: false,
+        hasPendingQuestion: false,
+        completedAt: existing.completedAt,
+      });
+    }
+    return;
+  }
   const changed = liveGenerations.get(inventory.sessionId) !== generation.generationId;
   liveGenerations.set(inventory.sessionId, generation.generationId);
   liveStarts.set(inventory.sessionId, generation.startedAt);
@@ -52,6 +72,43 @@ export function acceptSessionInventory(inventory: StreamGenerationInventory): vo
   // Preserve an exact terminal outcome already supplied by a signal on reconnect.
   else if (generation.state !== 'running' && (changed || summaries.get(inventory.sessionId)?.active)) setSummary({ sessionId: inventory.sessionId, phase: 'completed', active: false,
     needsApproval: false, hasPendingQuestion: false, completedAt: null });
+}
+export function acceptSessionSummarySnapshot(snapshot: StreamSummarySnapshot): void {
+  const existing = summaries.get(snapshot.sessionId);
+  const active = snapshot.summary.phase === 'active';
+  if (active) summarySyncedSessions.add(snapshot.sessionId);
+  else summarySyncedSessions.delete(snapshot.sessionId);
+  setSummary({
+    sessionId: snapshot.sessionId,
+    phase: snapshot.summary.phase,
+    active,
+    needsApproval: snapshot.summary.pendingPermission,
+    hasPendingQuestion: snapshot.summary.pendingQuestions > 0,
+    completedAt: active ? null : (existing?.completedAt ?? null),
+  });
+}
+export function acceptSessionSummarySync(snapshots: StreamSummarySnapshot[]): void {
+  const present = new Set<string>();
+  for (const snapshot of snapshots) {
+    present.add(snapshot.sessionId);
+    acceptSessionSummarySnapshot(snapshot);
+  }
+  for (const sessionId of [...summarySyncedSessions]) {
+    if (present.has(sessionId)) continue;
+    summarySyncedSessions.delete(sessionId);
+    if (liveGenerations.has(sessionId)) continue;
+    const existing = summaries.get(sessionId);
+    if (existing && (existing.active || existing.needsApproval || existing.hasPendingQuestion)) {
+      setSummary({
+        sessionId,
+        phase: 'completed',
+        active: false,
+        needsApproval: false,
+        hasPendingQuestion: false,
+        completedAt: existing.completedAt,
+      });
+    }
+  }
 }
 export function acceptSessionSignal(signal: StreamSignal): void {
   setSummary({ sessionId: signal.sessionId, phase: signal.summary.phase, active: signal.summary.phase === 'active',
@@ -200,6 +257,7 @@ export function removeSessionSnapshot(sessionId: string): void {
 export function discardSessionStream(sessionId: string): void {
   liveGenerations.delete(sessionId);
   liveStarts.delete(sessionId);
+  summarySyncedSessions.delete(sessionId);
   removeSessionSnapshot(sessionId);
 }
 
@@ -208,4 +266,5 @@ export function clearSessionStreamStore(): void {
   summaries = new Map();
   liveGenerations.clear();
   liveStarts.clear();
+  summarySyncedSessions.clear();
 }
