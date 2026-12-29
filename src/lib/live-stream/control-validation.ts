@@ -1,4 +1,4 @@
-import type { GenerationDescriptor, PersistedProof, StreamGenerationInventory, StreamSignal, StreamSummarySnapshot } from './protocol';
+import type { GenerationDescriptor, PersistedProof, StreamGenerationInventory, StreamSignal, StreamSummarySnapshot, StreamSummarySync } from './protocol';
 import { isStreamSignalFailure } from './signal-error';
 
 export const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -44,6 +44,11 @@ export function isSummarySnapshot(value: unknown): value is StreamSummarySnapsho
     && id(value.sessionId) && id(value.generationId)
     && isRecord(value.summary) && ['active', 'completed', 'error', 'stopped'].includes(String(value.summary.phase))
     && typeof value.summary.pendingPermission === 'boolean' && seq(value.summary.pendingQuestions);
+}
+
+export function isSummarySync(value: unknown): value is StreamSummarySync {
+  return isRecord(value) && value.type === 'stream.summary-sync'
+    && Array.isArray(value.snapshots) && value.snapshots.every(isSummarySnapshot);
 }
 
 /** Ignore property insertion order and unused fields when comparing equal revisions. */

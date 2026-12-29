@@ -3,7 +3,8 @@ import { LiveStreamSync } from './sync-client';
 import { reconcileGenerationCache, refreshInterruptedInput } from './reconcile-cache';
 import { getPendingUserMessages } from '../session-cache';
 import {
-  acceptSessionInventory, acceptSessionSignal, acceptSessionSummarySnapshot, getSessionGenerationId, getSessionSequence, getSessionSnapshot,
+  acceptSessionInventory, acceptSessionSignal, acceptSessionSummarySnapshot, acceptSessionSummarySync,
+  getSessionGenerationId, getSessionSequence, getSessionSnapshot,
   notifySessionSignal, notifySessionReconciled, setSessionLiveView,
 } from '../session-stream-store';
 import type { StreamGenerationInventory, StreamIdentity } from './protocol';
@@ -23,20 +24,14 @@ interface Connection {
 const delays = [0, 100, 300, 1000, 2000, 4000, 8000];
 const handlers = new Map<string, Set<Handler>>();
 const tracked = new Set<string>();
-const summaryObservers = new Map<symbol, Set<string>>();
+const summaryObservers = new Set<symbol>();
 const minimumStarts = new Map<string, number>();
 const listeners = new Set<() => void>();
 let runtime: BrowserRuntime | null = null;
 let selected: string | null = null;
 
-function allSummarySessions(): string[] {
-  const merged = new Set<string>();
-  for (const ids of summaryObservers.values()) for (const id of ids) merged.add(id);
-  return [...merged];
-}
 function hasSummarySessions(): boolean {
-  for (const ids of summaryObservers.values()) if (ids.size > 0) return true;
-  return false;
+  return summaryObservers.size > 0;
 }
 
 class BrowserRuntime {
@@ -51,6 +46,7 @@ class BrowserRuntime {
     onInventory: inventory => this.acceptInventory(inventory),
     onSummary: signal => { acceptSessionSignal(signal); if (signal.action === 'terminal') this.emit({ ...signal, type: 'terminal' }); },
     onSummarySnapshot: snapshot => acceptSessionSummarySnapshot(snapshot),
+    onSummarySync: snapshots => acceptSessionSummarySync(snapshots),
     onNotification: signal => notifySessionSignal(signal),
     onView: (identity, snapshot, seq) => this.publishView(identity, snapshot, seq),
     onEvents: (identity, events) => {
@@ -114,7 +110,7 @@ class BrowserRuntime {
   }
   refresh(): void {
     this.sync.setSessions([...tracked]);
-    this.sync.setSummarySessions(allSummarySessions());
+    this.sync.setSummarySubscribed(hasSummarySessions());
     this.foreground();
     if (tracked.size || hasSummarySessions()) void this.connect('control');
     if (tracked.size) void this.connect('data');
@@ -184,7 +180,7 @@ class BrowserRuntime {
     tracked.delete(sessionId); minimumStarts.delete(sessionId);
     if (tracked.size || hasSummarySessions()) {
       this.sync.setSessions([...tracked]);
-      this.sync.setSummarySessions(allSummarySessions());
+      this.sync.setSummarySubscribed(hasSummarySessions());
     } else { this.dispose(); if (runtime === this) runtime = null; }
   }
   dispose(): void {
@@ -200,14 +196,11 @@ class BrowserRuntime {
   }
 }
 
-export function observeSessionSummaries(sessionIds: string[]): () => void {
+export function observeSessionSummaries(): () => void {
   const token = Symbol('summary-observer');
-  const next = new Set(sessionIds.filter(Boolean));
-  if (next.size) {
-    summaryObservers.set(token, next);
-    runtime ??= new BrowserRuntime();
-    runtime.refresh();
-  }
+  summaryObservers.add(token);
+  runtime ??= new BrowserRuntime();
+  runtime.refresh();
   let active = true;
   return () => {
     if (!active) return;

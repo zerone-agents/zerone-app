@@ -1,23 +1,44 @@
 import type { StreamGenerationStore } from '../db/stream-generations';
-import type { StreamGenerationInventory, StreamReconciledAck, StreamSignal, StreamPersisted, StreamSummarySnapshot } from './protocol';
+import type { StreamGenerationInventory, StreamReconciledAck, StreamSignal, StreamPersisted, StreamSummarySnapshot, StreamSummarySync } from './protocol';
 import type { StreamRegistry } from '../stream-registry';
 import { createHash } from 'node:crypto';
 
-type ControlMessage = StreamGenerationInventory | StreamReconciledAck | StreamSignal | StreamPersisted | StreamSummarySnapshot;
+type ControlMessage = StreamGenerationInventory | StreamReconciledAck | StreamSignal | StreamPersisted | StreamSummarySnapshot | StreamSummarySync;
 
 /** One control connection. SQLite is authoritative, including after renderer restart. */
 export class StreamControlSession {
   private subscriptions = new Map<string, () => void>();
+  private summaryUnsubscribe: (() => void) | null = null;
   private disposed = false;
 
   constructor(
     private readonly store: StreamGenerationStore,
     private readonly send: (message: ControlMessage) => void,
-    private readonly registry?: Pick<StreamRegistry, 'subscribeSignals' | 'getSignals'> & Partial<Pick<StreamRegistry, 'getSnapshot'>>,
+    private readonly registry?: Pick<StreamRegistry, 'subscribeSignals' | 'getSignals'>
+      & Partial<Pick<StreamRegistry, 'getSnapshot' | 'subscribeAllSignals' | 'getAllSummarySnapshots'>>,
   ) {}
 
   handle(value: Record<string, unknown>): boolean {
     if (this.disposed) return false;
+    if (value.type === 'stream.summary-subscribe') {
+      if (value.protocolVersion !== 2) return false;
+      if (!this.summaryUnsubscribe && this.registry?.subscribeAllSignals) {
+        this.summaryUnsubscribe = this.registry.subscribeAllSignals(signal => {
+          if (this.disposed) return;
+          this.send({
+            type: 'stream.summary-snapshot',
+            sessionId: signal.sessionId,
+            generationId: signal.generationId,
+            summary: signal.summary,
+          });
+        });
+      }
+      this.send({
+        type: 'stream.summary-sync',
+        snapshots: this.registry?.getAllSummarySnapshots?.() ?? [],
+      });
+      return true;
+    }
     if (value.type === 'stream.control-subscribe') {
       if (value.protocolVersion !== 2 || !Array.isArray(value.sessionIds)
         || value.sessionIds.length > 1024
@@ -95,6 +116,8 @@ export class StreamControlSession {
 
   dispose(): void {
     this.disposed = true;
+    this.summaryUnsubscribe?.();
+    this.summaryUnsubscribe = null;
     for (const stop of this.subscriptions.values()) stop();
     this.subscriptions.clear();
   }

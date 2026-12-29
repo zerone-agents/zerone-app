@@ -193,7 +193,7 @@ export function handleWebSocketMessage(
       return;
     }
     if (!state.control) {
-      if (message.type !== 'stream.control-subscribe') return;
+      if (message.type !== 'stream.control-subscribe' && message.type !== 'stream.summary-subscribe') return;
       if (state.subscriptions.size) return;
       const delivery = new ControlDelivery(ws, () => {
         cleanupClient(ws);

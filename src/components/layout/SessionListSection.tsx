@@ -282,11 +282,8 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
     };
   }, [fetchSessions, debouncedFetchSessions, expandProject]);
 
-  // Subscribe background list sessions on the control channel only (no data/content streams).
-  useEffect(() => {
-    if (!sessionOrder) return;
-    return observeSessionSummaries(sessionOrder.split('\0'));
-  }, [sessionOrder]);
+  // Subscribe background pending-alarm summaries on the control channel only (no data/content streams, no session cap).
+  useEffect(() => observeSessionSummaries(), []);
 
   // Refresh on stream state transitions, including background completion,
   // without polling once for every streamed token.

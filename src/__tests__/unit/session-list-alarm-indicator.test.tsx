@@ -13,14 +13,20 @@ import {
   acceptSessionInventory,
   acceptSessionSignal,
   acceptSessionSummarySnapshot,
+  acceptSessionSummarySync,
   clearSessionStreamStore,
+  getSessionGenerationId,
+  getSessionSnapshot,
   getSessionStreamSummaries,
+  notifySessionReconciled,
+  setSessionLiveView,
+  setSessionSnapshot,
 } from '../../lib/session-stream-store';
 import { LiveStreamSync } from '../../lib/live-stream/sync-client';
 import { StreamControlSession } from '../../lib/live-stream/control-session';
 import { emptyStreamSnapshot } from '../../lib/live-stream/delta-reducer';
 import type { StreamGenerationStore } from '../../lib/db/stream-generations';
-import type { StreamGenerationInventory, StreamSignal } from '../../lib/live-stream/protocol';
+import type { StreamGenerationInventory, StreamSignal, StreamSummarySnapshot } from '../../lib/live-stream/protocol';
 import type { ChatSession, SessionStreamSnapshot } from '../../types';
 
 const originalActEnvironment = Object.getOwnPropertyDescriptor(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
@@ -183,12 +189,18 @@ test('SessionListItem right-side alarm ignores stale needsApproval when hasPendi
   assert.match(html, /bg-status-warning-muted/);
 });
 
-test('summary-only control sync reports background A pending state, C new approval, and clears on reconnect without subscribing data channel', () => {
+test('summary-only control sync reports background A pending state, C new approval, 1025+ sessions, and clears on reconnect without subscribing data channel or fetching history', () => {
   const inventories = new Map<string, StreamGenerationInventory>();
   const inventoryListeners = new Map<string, Set<(inventory: StreamGenerationInventory) => void>>();
   const signalListeners = new Map<string, Set<(signal: StreamSignal) => void>>();
-  const snapshots = new Map<string, SessionStreamSnapshot>();
-  const retainedSignals = new Map<string, StreamSignal[]>();
+  const globalSignalListeners = new Set<(signal: StreamSignal) => void>();
+  const snapshots = new Map<string, { generationId: string; snapshot: SessionStreamSnapshot }>();
+  const originalFetch = globalThis.fetch;
+  let historyGetCount = 0;
+  globalThis.fetch = async () => {
+    historyGetCount += 1;
+    return new Response('unavailable', { status: 503 });
+  };
 
   const makeInv = (sessionId: string, revision: number, genId: string | null): StreamGenerationInventory => ({
     type: 'stream.generation-inventory',
@@ -220,6 +232,27 @@ test('summary-only control sync reports background A pending state, C new approv
     })),
   });
 
+  const toSummarySnapshot = (sessionId: string): StreamSummarySnapshot | null => {
+    const entry = snapshots.get(sessionId);
+    if (!entry) return null;
+    const phase = entry.snapshot.phase === 'reconnecting' ? 'active' : entry.snapshot.phase;
+    return {
+      type: 'stream.summary-snapshot',
+      sessionId,
+      generationId: entry.generationId,
+      summary: {
+        phase,
+        pendingPermission: phase === 'active' && !!entry.snapshot.pendingPermission && !entry.snapshot.permissionResolved,
+        pendingQuestions: phase === 'active' ? entry.snapshot.pendingQuestions.length : 0,
+      },
+    };
+  };
+
+  const emitSignal = (signal: StreamSignal) => {
+    for (const listener of signalListeners.get(signal.sessionId) ?? []) listener(signal);
+    for (const listener of globalSignalListeners) listener(signal);
+  };
+
   const fakeStore = {
     subscribeInventory(sessionId: string, listener: (inventory: StreamGenerationInventory) => void) {
       let set = inventoryListeners.get(sessionId);
@@ -250,6 +283,7 @@ test('summary-only control sync reports background A pending state, C new approv
     onInventory: acceptSessionInventory,
     onSummary: acceptSessionSignal,
     onSummarySnapshot: acceptSessionSummarySnapshot,
+    onSummarySync: acceptSessionSummarySync,
     onNotification() {},
     onView() {},
     reconcile: async (proof) => proof,
@@ -265,97 +299,189 @@ test('summary-only control sync reports background A pending state, C new approv
         set.add(listener);
         return () => set!.delete(listener);
       },
-      getSignals(sessionId, generationId) {
-        return retainedSignals.get(`${sessionId}:${generationId}`) ?? [];
+      subscribeAllSignals(listener) {
+        globalSignalListeners.add(listener);
+        return () => globalSignalListeners.delete(listener);
       },
-      getSnapshot(sessionId) {
-        return snapshots.get(sessionId) ?? null;
+      getAllSummarySnapshots() {
+        return [...snapshots.keys()].map(toSummarySnapshot).filter((item): item is StreamSummarySnapshot => item !== null);
       },
+      getSignals() { return []; },
+      getSnapshot(sessionId) { return snapshots.get(sessionId)?.snapshot ?? null; },
     },
   );
   serverRef.current = serverControl;
 
-  // Initial server state:
-  // - A already has both pending approval and pending question
-  // - B is foreground idle (cold open B)
-  // - C is idle in the session list
-  // - D has a pending approval that will reconcile while disconnected
-  inventories.set('session-a', makeInv('session-a', 1, 'gen-a'));
-  snapshots.set('session-a', makeSnap('session-a', true, 1));
-  retainedSignals.set('session-a:gen-a', [
-    { ...makeSignal('session-a', { eventSeq: 1, kind: 'permission', action: 'requested', pendingPermission: true, pendingQuestions: 1 }), generationId: 'gen-a' },
-    { ...makeSignal('session-a', { eventSeq: 2, kind: 'question', action: 'requested', pendingPermission: true, pendingQuestions: 1 }), generationId: 'gen-a' },
-  ]);
-  inventories.set('session-b', makeInv('session-b', 1, null));
-  inventories.set('session-c', makeInv('session-c', 1, null));
-  inventories.set('session-d', makeInv('session-d', 1, 'gen-d'));
-  snapshots.set('session-d', makeSnap('session-d', true, 0));
-  retainedSignals.set('session-d:gen-d', [
-    { ...makeSignal('session-d', { eventSeq: 1, kind: 'permission', action: 'requested', pendingPermission: true }), generationId: 'gen-d' },
-  ]);
+  try {
+    // Initial server state:
+    // - A already has both pending approval and pending question
+    // - B is foreground idle (cold open B)
+    // - C is idle
+    // - D has pending approval that will finish & disappear while disconnected
+    // - s-1024 and s-1025 verify zero truncation beyond 1024 sessions
+    inventories.set('session-a', makeInv('session-a', 1, 'gen-a'));
+    snapshots.set('session-a', { generationId: 'gen-a', snapshot: makeSnap('session-a', true, 1) });
+    inventories.set('session-b', makeInv('session-b', 1, null));
+    inventories.set('session-c', makeInv('session-c', 1, null));
+    inventories.set('session-d', makeInv('session-d', 1, 'gen-d'));
+    snapshots.set('session-d', { generationId: 'gen-d', snapshot: makeSnap('session-d', true, 0) });
 
-  // Cold-open B; list observes A, B, C, D on control channel only
-  sync.setSessions(['session-b']);
-  sync.setSummarySessions(['session-a', 'session-b', 'session-c', 'session-d']);
-  sync.controlOpened();
-  sync.dataOpened();
+    // Cold-open B; list enables unbounded summary subscription (no data channel for A, C, D)
+    sync.setSessions(['session-b']);
+    sync.setSummarySubscribed(true);
+    sync.controlOpened();
+    sync.dataOpened();
 
-  // Zero data/content channel subscriptions for background sessions A, C, D
-  assert.equal(sentData.length, 0);
+    // Zero data/content channel subscriptions and zero history GETs
+    assert.equal(sentData.length, 0);
+    assert.equal(historyGetCount, 0);
 
-  // A and D alarms are immediately visible on cold open of B
-  assert.equal(getSessionStreamSummaries().get('session-a')?.needsApproval, true);
-  assert.equal(getSessionStreamSummaries().get('session-a')?.hasPendingQuestion, true);
-  assert.equal(getSessionStreamSummaries().get('session-d')?.needsApproval, true);
-  assert.equal(getSessionStreamSummaries().get('session-c')?.needsApproval ?? false, false);
+    // A and D alarms are immediately visible on cold open of B
+    assert.equal(getSessionStreamSummaries().get('session-a')?.needsApproval, true);
+    assert.equal(getSessionStreamSummaries().get('session-a')?.hasPendingQuestion, true);
+    assert.equal(getSessionStreamSummaries().get('session-d')?.needsApproval, true);
+    assert.equal(getSessionStreamSummaries().get('session-c')?.needsApproval ?? false, false);
 
-  // C later starts a new running generation and triggers approval
-  const invC = makeInv('session-c', 2, 'gen-c');
-  inventories.set('session-c', invC);
-  snapshots.set('session-c', makeSnap('session-c', true, 0));
-  for (const listener of inventoryListeners.get('session-c') ?? []) listener(invC);
-  const sigC: StreamSignal = {
-    ...makeSignal('session-c', { eventSeq: 1, kind: 'permission', action: 'requested', pendingPermission: true }),
-    generationId: 'gen-c',
-  };
-  retainedSignals.set('session-c:gen-c', [sigC]);
-  for (const listener of signalListeners.get('session-c') ?? []) listener(sigC);
+    // C, s-1024, and s-1025 later trigger approvals (beyond any 1024 list cap)
+    for (const sid of ['session-c', 's-1024', 's-1025']) {
+      const genId = `gen-${sid}`;
+      snapshots.set(sid, { generationId: genId, snapshot: makeSnap(sid, true, 0) });
+      emitSignal({
+        ...makeSignal(sid, { eventSeq: 1, kind: 'permission', action: 'requested', pendingPermission: true }),
+        generationId: genId,
+      });
+    }
+    assert.equal(getSessionStreamSummaries().get('session-c')?.needsApproval, true);
+    assert.equal(getSessionStreamSummaries().get('s-1024')?.needsApproval, true);
+    assert.equal(getSessionStreamSummaries().get('s-1025')?.needsApproval, true);
+    assert.equal(sentData.length, 0);
 
-  assert.equal(getSessionStreamSummaries().get('session-c')?.needsApproval, true);
-  assert.equal(sentData.length, 0);
+    // Simulate an interrupted summary-only session with recoveredInputId: must NOT trigger history GET
+    snapshots.set('session-interrupted', {
+      generationId: 'gen-int',
+      snapshot: { ...emptyStreamSnapshot('session-interrupted', 1000), phase: 'error' },
+    });
+    emitSignal({
+      ...makeSignal('session-interrupted', {
+        eventSeq: 1,
+        kind: 'failed',
+        action: 'terminal',
+        phase: 'error',
+        pendingPermission: false,
+        pendingQuestions: 0,
+      }),
+      generationId: 'gen-int',
+      reason: 'server-restart',
+    });
+    assert.equal(historyGetCount, 0);
 
-  // Simulate control WS disconnect:
-  // - A resolves ONLY question (approval remains pending, same gen-a)
-  // - C resolves its ONLY approval (0 retained signals left, same gen-c)
-  // - D finishes and reconciles (activeGeneration: null)
-  sync.controlClosed();
+    // Simulate control WS disconnect:
+    // - A resolves ONLY question (approval remains pending, same gen-a)
+    // - C and s-1025 resolve their ONLY approval (same generationId)
+    // - s-1024 keeps approval pending
+    // - D finishes and is evicted from registry
+    sync.controlClosed();
 
-  snapshots.set('session-a', makeSnap('session-a', true, 0));
-  retainedSignals.set('session-a:gen-a', [
-    { ...makeSignal('session-a', { eventSeq: 1, kind: 'permission', action: 'requested', pendingPermission: true, pendingQuestions: 0 }), generationId: 'gen-a' },
-  ]);
-  snapshots.set('session-c', makeSnap('session-c', false, 0));
-  retainedSignals.set('session-c:gen-c', []);
-  inventories.set('session-d', makeInv('session-d', 2, null));
-  snapshots.delete('session-d');
-  retainedSignals.delete('session-d:gen-d');
+    snapshots.set('session-a', { generationId: 'gen-a', snapshot: makeSnap('session-a', true, 0) });
+    snapshots.set('session-c', { generationId: 'gen-c', snapshot: makeSnap('session-c', false, 0) });
+    snapshots.set('s-1025', { generationId: 'gen-s-1025', snapshot: makeSnap('s-1025', false, 0) });
+    snapshots.delete('session-d');
 
-  // Reconnect control WS
-  sync.controlOpened();
+    // Reconnect control WS -> authoritative summary-sync reconciles all sessions
+    sync.controlOpened();
 
-  // A keeps approval, clears question (same generationId)
-  assert.equal(getSessionStreamSummaries().get('session-a')?.needsApproval, true);
-  assert.equal(getSessionStreamSummaries().get('session-a')?.hasPendingQuestion, false);
-  // C clears approval even with 0 remaining signals (same generationId)
-  assert.equal(getSessionStreamSummaries().get('session-c')?.needsApproval, false);
-  assert.equal(getSessionStreamSummaries().get('session-c')?.hasPendingQuestion, false);
-  // D clears stale approval after reconciling while disconnected
-  assert.equal(getSessionStreamSummaries().get('session-d')?.needsApproval, false);
-  assert.equal(getSessionStreamSummaries().get('session-d')?.active, false);
+    assert.equal(getSessionStreamSummaries().get('session-a')?.needsApproval, true);
+    assert.equal(getSessionStreamSummaries().get('session-a')?.hasPendingQuestion, false);
+    assert.equal(getSessionStreamSummaries().get('session-c')?.needsApproval, false);
+    assert.equal(getSessionStreamSummaries().get('session-c')?.hasPendingQuestion, false);
+    assert.equal(getSessionStreamSummaries().get('s-1024')?.needsApproval, true);
+    assert.equal(getSessionStreamSummaries().get('s-1025')?.needsApproval, false);
+    assert.equal(getSessionStreamSummaries().get('session-d')?.needsApproval, false);
+    assert.equal(getSessionStreamSummaries().get('session-d')?.active, false);
+    assert.equal(historyGetCount, 0);
+    assert.ok(sentControl.length > 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+    sync.dispose();
+    serverControl.dispose();
+  }
+});
 
-  sync.dispose();
-  serverControl.dispose();
-  assert.ok(sentControl.length > 0);
+test('acceptSessionInventory keeps generation id for reconciled ACK cleanup (#330) and protects startup window (#331)', () => {
+  // #330: B foreground pending approval -> inventory activeGeneration: null arrives BEFORE ACK -> ACK clears snapshot
+  acceptSessionInventory({
+    type: 'stream.generation-inventory',
+    sessionId: 'session-b',
+    inventoryRevision: 1,
+    unreconciledGenerations: [],
+    activeGeneration: {
+      generationId: 'gen-b',
+      state: 'running',
+      startedAt: 2000,
+      headSeq: null,
+      persistedProof: null,
+    },
+  });
+  setSessionLiveView(
+    { sessionId: 'session-b', generationId: 'gen-b' },
+    1,
+    {
+      ...emptyStreamSnapshot('session-b', 2000),
+      phase: 'active',
+      pendingPermission: {
+        permissionRequestId: 'perm-b',
+        toolUseId: 'tool-b',
+        toolName: 'Bash',
+        toolInput: {},
+      },
+    },
+  );
+  acceptSessionSummarySnapshot({
+    type: 'stream.summary-snapshot',
+    sessionId: 'session-b',
+    generationId: 'gen-b',
+    summary: { phase: 'active', pendingPermission: true, pendingQuestions: 0 },
+  });
+  assert.equal(getSessionStreamSummaries().get('session-b')?.needsApproval, true);
+
+  // Inventory switches to activeGeneration: null before stream.reconciled-ack arrives
+  acceptSessionInventory({
+    type: 'stream.generation-inventory',
+    sessionId: 'session-b',
+    inventoryRevision: 2,
+    unreconciledGenerations: [],
+    activeGeneration: null,
+  });
+  // Right-side alarm & active summary cleared immediately
+  assert.equal(getSessionStreamSummaries().get('session-b')?.needsApproval, false);
+  assert.equal(getSessionStreamSummaries().get('session-b')?.active, false);
+  // Generation id MUST still be retained so stream.reconciled-ack matches and releases old snapshot
+  assert.equal(getSessionGenerationId('session-b'), 'gen-b');
+
+  notifySessionReconciled({ sessionId: 'session-b', generationId: 'gen-b' });
+  assert.equal(getSessionGenerationId('session-b'), undefined);
+  assert.equal(getSessionSnapshot('session-b'), null);
+
+  // #331 startup window: startStream sets local active snapshot before POST registers generation
+  setSessionSnapshot('session-new', 0, {
+    ...emptyStreamSnapshot('session-new', 3000),
+    phase: 'active',
+  });
+  assert.equal(getSessionStreamSummaries().get('session-new')?.active, true);
+
+  // Empty rev-0 inventory arrives while POST is still in flight -> must NOT mark completed
+  acceptSessionInventory({
+    type: 'stream.generation-inventory',
+    sessionId: 'session-new',
+    inventoryRevision: 0,
+    unreconciledGenerations: [],
+    activeGeneration: null,
+  });
+  assert.equal(getSessionStreamSummaries().get('session-new')?.active, true);
+
+  // Empty summary-sync must NOT clear a locally started session not yet synced from server
+  acceptSessionSummarySync([]);
+  assert.equal(getSessionStreamSummaries().get('session-new')?.active, true);
 });
 
 test('useCronHandler tracks background approval and question states independently across multiple sessions', async () => {

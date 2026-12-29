@@ -60,6 +60,16 @@ export interface StreamSummarySnapshot extends StreamIdentity {
   summary: SessionStreamSummary;
 }
 
+export interface StreamSummarySync {
+  type: 'stream.summary-sync';
+  snapshots: StreamSummarySnapshot[];
+}
+
+export interface StreamSummarySubscribe {
+  type: 'stream.summary-subscribe';
+  protocolVersion: 2;
+}
+
 export interface StreamControlSubscribe {
   type: 'stream.control-subscribe';
   protocolVersion: 2;

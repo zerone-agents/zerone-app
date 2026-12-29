@@ -4,13 +4,13 @@ import Database from 'better-sqlite3';
 import { initDb } from '../../lib/db/migrations';
 import { StreamGenerationStore } from '../../lib/db/stream-generations';
 import { StreamControlSession } from '../../lib/live-stream/control-session';
-import type { StreamGenerationInventory, StreamReconciledAck, StreamSignal, StreamPersisted, StreamSummarySnapshot } from '../../lib/live-stream/protocol';
+import type { StreamGenerationInventory, StreamReconciledAck, StreamSignal, StreamPersisted, StreamSummarySnapshot, StreamSummarySync } from '../../lib/live-stream/protocol';
 
 describe('live stream control session', () => {
   let db: Database.Database;
   let store: StreamGenerationStore;
   let control: StreamControlSession;
-  let messages: Array<StreamGenerationInventory | StreamReconciledAck | StreamSignal | StreamPersisted | StreamSummarySnapshot>;
+  let messages: Array<StreamGenerationInventory | StreamReconciledAck | StreamSignal | StreamPersisted | StreamSummarySnapshot | StreamSummarySync>;
   beforeEach(() => {
     db = new Database(':memory:');
     initDb(db);
