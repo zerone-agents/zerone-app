@@ -259,6 +259,8 @@ function readWithTimeout(reader: ReadableStreamDefaultReader<AgentRuntimeEvent>,
 async function persistGenerationWithRetry(sessionId: string, state: CollectorState, generationId: string, terminalSeq: number) {
   const db = getDb();
   let delay = 1000;
+  let activeProducerDelay = 200;
+  let activeProducerRetries = 0;
   while (true) {
     // A closed/replaced database ends this database lifecycle. Never write a
     // retained answer into a different database, or resurrect a deleted session.
@@ -272,6 +274,23 @@ async function persistGenerationWithRetry(sessionId: string, state: CollectorSta
       await settleStreamGeneration(sessionId,{generationId,terminalObserved:Promise.resolve(terminalSeq)},state.hasError?state.errorMessage:undefined);
       return;
     } catch (error) {
+      // A started continuation can reach terminal while its SDK runtime is
+      // still draining/closing. Wait for the late seal instead of forging
+      // interrupted_at; the producer ends and a later handoff can commit it.
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.includes('generation has active producer') && activeProducerRetries < 150) {
+        const row = db.prepare('SELECT origin_kind FROM stream_generations WHERE session_id=? AND generation_id=?')
+          .get(sessionId, generationId) as { origin_kind?: string | null } | undefined;
+        if (row?.origin_kind === 'continuation') {
+          activeProducerRetries++;
+          await new Promise<void>(resolve => {
+            const timer = setTimeout(resolve, activeProducerDelay);
+            timer.unref?.();
+          });
+          activeProducerDelay = Math.min(activeProducerDelay * 2, 1000);
+          continue;
+        }
+      }
       // Invalid/missing SDK proof requires recovery, not an endless local retry.
       if (!(error instanceof Error) || !('code' in error) ||
           !/^SQLITE_(BUSY|LOCKED|IOERR|FULL)/.test(String(error.code))) {

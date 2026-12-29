@@ -732,6 +732,13 @@ function runMigrations(db: Database.Database): void {
   addColumnIfMissing(db, 'stream_generations', 'task_seq INTEGER');
   addColumnIfMissing(db, 'stream_generations', 'input_version INTEGER NOT NULL DEFAULT 0');
   addColumnIfMissing(db, 'stream_generations', 'last_activity_at INTEGER');
+  // Immutable binding snapshot used to preserve expert/provider/model/cwd on
+  // manual continuation and reject silent fallback after configuration drift.
+  addColumnIfMissing(db, 'stream_generations', 'bound_provider_id TEXT');
+  addColumnIfMissing(db, 'stream_generations', 'bound_model TEXT');
+  addColumnIfMissing(db, 'stream_generations', 'bound_model_selection_id TEXT');
+  addColumnIfMissing(db, 'stream_generations', 'bound_cwd TEXT');
+  addColumnIfMissing(db, 'stream_generations', 'bound_agent_id TEXT');
   db.exec(`
     CREATE TABLE IF NOT EXISTS session_continue_claims (
       session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,

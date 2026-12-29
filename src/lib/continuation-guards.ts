@@ -1,0 +1,457 @@
+import type Database from 'better-sqlite3';
+import type { NormalizedMessageParam } from '@zerone-agent/agent-sdk';
+import { readSessionOrigin } from './session-store/origins';
+import { getProvider } from './provider-service';
+import { resolveProvider } from './provider-resolver';
+import { isExistingDirectory } from './working-directory';
+import { getAgentConfig } from './db/agents';
+import type { ApiProvider } from '@/types';
+
+export interface ContinueGenerationRow {
+  session_id: string;
+  generation_id: string;
+  state: string;
+  started_at: number;
+  terminal_seq: number | null;
+  terminal_at: number | null;
+  commit_token: string | null;
+  committed_through_seq: number | null;
+  reconciled_at: number | null;
+  interrupted_at: number | null;
+  origin_kind: string | null;
+  stop_intent: string;
+  business_outcome: string;
+  continuable: number;
+  chain_id: string | null;
+  auto_continue_used: number;
+  task_seq: number | null;
+  input_version: number;
+  bound_provider_id: string | null;
+  bound_model: string | null;
+  bound_model_selection_id: string | null;
+  bound_cwd: string | null;
+  bound_agent_id: string | null;
+}
+
+export interface OwnerPromptProof {
+  ownerPromptId: string;
+  recordId: string;
+  messageId: string;
+}
+
+export function readGenerationRow(
+  db: Database.Database,
+  sessionId: string,
+  generationId: string,
+): ContinueGenerationRow | undefined {
+  return db.prepare('SELECT * FROM stream_generations WHERE session_id=? AND generation_id=?')
+    .get(sessionId, generationId) as ContinueGenerationRow | undefined;
+}
+
+export function getLatestGenerationId(db: Database.Database, sessionId: string): string | undefined {
+  return db.prepare('SELECT generation_id FROM stream_generations WHERE session_id=? ORDER BY started_at DESC, rowid DESC LIMIT 1')
+    .pluck().get(sessionId) as string | undefined;
+}
+
+/**
+ * Resolve the original accepted user-input receipt on the current effective
+ * branch. Display history and session_input_recovery are deliberately not
+ * proof of acceptance. Continuation generations inherit their owner prompt id
+ * from the claim row that created them.
+ */
+export function resolveOwnerPromptProof(
+  db: Database.Database,
+  sessionId: string,
+  generationId: string,
+): OwnerPromptProof | null {
+  const effectiveReceipt = (where: string, params: unknown[]): OwnerPromptProof | null => {
+    const row = db.prepare(`
+      SELECT r.client_message_id AS ownerPromptId, r.record_id AS recordId, r.message_id AS messageId
+      FROM session_input_receipts r
+      JOIN chat_sessions c ON c.id = r.app_session_id
+      JOIN sdk_sessions s ON s.session_id = c.sdk_session_id
+      JOIN sdk_branch_effective e ON e.session_id = s.session_id
+        AND e.branch_id = s.current_branch_id AND e.record_id = r.record_id
+      JOIN sdk_message_records m ON m.record_id = r.record_id
+      WHERE r.app_session_id = ? AND r.${where} = ?
+        AND m.kind = 'message'
+        AND json_extract(m.message_json, '$.role') = 'user'
+      LIMIT 1`).get(...params as [string, string]) as OwnerPromptProof | undefined;
+    return row ?? null;
+  };
+
+  const direct = effectiveReceipt('generation_id', [sessionId, generationId]);
+  if (direct) return direct;
+
+  const incomingClaim = db.prepare(`SELECT owner_prompt_id FROM session_continue_claims
+    WHERE session_id=? AND child_generation_id=? LIMIT 1`).get(sessionId, generationId) as
+    { owner_prompt_id: string | null } | undefined;
+  if (incomingClaim?.owner_prompt_id) {
+    const inherited = effectiveReceipt('client_message_id', [sessionId, incomingClaim.owner_prompt_id]);
+    if (inherited) return { ...inherited, ownerPromptId: incomingClaim.owner_prompt_id };
+  }
+  return null;
+}
+
+export function hasRecoveryDraft(db: Database.Database, sessionId: string, generationId: string): boolean {
+  return !!db.prepare('SELECT 1 FROM session_input_recovery WHERE app_session_id=? AND generation_id=?')
+    .get(sessionId, generationId);
+}
+
+/** Exact SDK effective model context (context segments/refs), never display history. */
+export function readEffectiveContextMessages(
+  db: Database.Database,
+  sessionId: string,
+): NormalizedMessageParam[] {
+  const rows = db.prepare(`
+    SELECT r.message_json AS messageJson
+    FROM chat_sessions c
+    JOIN sdk_sessions s ON s.session_id = c.sdk_session_id
+    JOIN sdk_context_segments seg ON seg.session_id = s.session_id AND seg.branch_id = s.current_branch_id
+    LEFT JOIN sdk_context_refs ref ON ref.session_id = seg.session_id
+      AND ref.branch_id = seg.branch_id AND ref.segment_ordinal = seg.ordinal
+    JOIN sdk_message_records r ON r.record_id = CASE
+      WHEN seg.kind = 'records' THEN ref.record_id
+      ELSE seg.summary_record_id
+    END
+    WHERE c.id = ? AND r.kind = 'message'
+    ORDER BY seg.ordinal, CASE WHEN seg.kind = 'records' THEN ref.ordinal ELSE -1 END
+  `).all(sessionId) as { messageJson: string }[];
+  const messages: NormalizedMessageParam[] = [];
+  for (const row of rows) {
+    const parsed = JSON.parse(row.messageJson) as NormalizedMessageParam;
+    if (parsed.role === 'user' || parsed.role === 'assistant') messages.push(parsed);
+  }
+  return messages;
+}
+
+export function isGenerationStopRequested(
+  db: Database.Database,
+  sessionId: string,
+  generationId: string,
+): boolean {
+  const row = db.prepare('SELECT stop_intent FROM stream_generations WHERE session_id=? AND generation_id=?')
+    .get(sessionId, generationId) as { stop_intent: string } | undefined;
+  if (row?.stop_intent === 'user_cancel') return true;
+  return !!db.prepare(`SELECT 1 FROM session_continue_claims
+    WHERE session_id=? AND status='rejected' AND reject_reason IN ('user_cancel','stop_intent_persist_failed')
+      AND (child_generation_id=? OR parent_generation_id=?) LIMIT 1`)
+    .get(sessionId, generationId, generationId);
+}
+
+export function hasDurableHandoff(
+  db: Database.Database,
+  sessionId: string,
+  generationId: string,
+): boolean {
+  const row = db.prepare(`SELECT commit_token, state FROM stream_generations
+    WHERE session_id=? AND generation_id=?`).get(sessionId, generationId) as
+    { commit_token: string | null; state: string } | undefined;
+  if (!row?.commit_token) return false;
+  if (row.state !== 'persisted-awaiting-reconciliation' && row.state !== 'reconciled') return false;
+  // Proof is complete only when the committed generation handed off durable
+  // records. Pure legacy generations without SDK operations are still valid
+  // once commit_token was issued by the stream settlement path.
+  return true;
+}
+
+export interface ParentEligibilityInput {
+  sessionId: string;
+  parentGenerationId: string;
+  now?: number;
+  requireLatest?: boolean;
+  requireReceipt?: boolean;
+}
+
+export type ParentEligibilityResult =
+  | { ok: true; parent: ContinueGenerationRow; owner: OwnerPromptProof }
+  | { ok: false; code: string; message: string; details?: Record<string, unknown> };
+
+export function validateParentEligibility(
+  db: Database.Database,
+  input: ParentEligibilityInput,
+): ParentEligibilityResult {
+  const now = input.now ?? Date.now();
+  const session = db.prepare('SELECT status FROM chat_sessions WHERE id=?').get(input.sessionId) as
+    { status: string } | undefined;
+  if (!session) return { ok: false, code: 'SESSION_NOT_FOUND', message: 'Session not found' };
+  if (session.status !== 'active' || readSessionOrigin(db, input.sessionId)?.deleted) {
+    return { ok: false, code: 'SESSION_FORBIDDEN', message: 'Session is archived, deleted or not permitted' };
+  }
+  const parent = readGenerationRow(db, input.sessionId, input.parentGenerationId);
+  if (!parent) return { ok: false, code: 'PARENT_NOT_FOUND', message: 'Expected generation not found' };
+
+  if (input.requireLatest !== false) {
+    const latestId = getLatestGenerationId(db, input.sessionId);
+    if (latestId !== input.parentGenerationId) {
+      return {
+        ok: false,
+        code: 'STALE_EXPECTED_GENERATION',
+        message: 'expectedGenerationId is not the latest generation',
+        details: { latestGenerationId: latestId ?? null },
+      };
+    }
+  }
+  if (parent.stop_intent === 'user_cancel') {
+    return { ok: false, code: 'PARENT_USER_CANCELLED', message: 'Parent task was cancelled by the user' };
+  }
+  if (!parent.origin_kind || !['interactive', 'continuation'].includes(parent.origin_kind)) {
+    return {
+      ok: false,
+      code: 'PARENT_ORIGIN_INELIGIBLE',
+      message: `Cannot continue ${parent.origin_kind ?? 'legacy'} generation from chat`,
+    };
+  }
+  if (parent.business_outcome === 'completed') {
+    return { ok: false, code: 'ALREADY_COMPLETED', message: 'Parent task already completed' };
+  }
+  if (parent.business_outcome === 'failed') {
+    return {
+      ok: false,
+      code: 'PARENT_FAILED_MANUAL_REQUIRED',
+      message: 'Parent generation failed; manual verification required',
+      details: { manualVerificationRequired: true },
+    };
+  }
+  if (db.prepare('SELECT 1 FROM sdk_generation_producers WHERE app_session_id=? AND generation_id=? AND ended=0 LIMIT 1')
+    .get(input.sessionId, input.parentGenerationId)) {
+    return { ok: false, code: 'PARENT_STILL_ACTIVE', message: 'Parent generation still has an active producer' };
+  }
+  if (db.prepare(`SELECT 1 FROM sdk_session_bindings b JOIN sdk_root_leases l ON l.root_session_id=b.root_session_id
+    WHERE b.app_session_id=? AND l.expires_at_ms>? LIMIT 1`).get(input.sessionId, now)) {
+    return { ok: false, code: 'PARENT_STILL_ACTIVE', message: 'Session still holds an active SDK root lease' };
+  }
+  const control = db.prepare('SELECT sealed FROM sdk_generation_control WHERE app_session_id=? AND generation_id=?')
+    .get(input.sessionId, input.parentGenerationId) as { sealed: number } | undefined;
+  if (control?.sealed !== 1) {
+    return {
+      ok: false,
+      code: 'PARENT_UNSEALED_MANUAL_REQUIRED',
+      message: 'Parent generation ended without a durable seal; side effects may be unknown, manual verification required',
+      details: { manualVerificationRequired: true },
+    };
+  }
+  const pendingTail = db.prepare(`SELECT 1 FROM sdk_operation_journal j
+    LEFT JOIN sdk_operation_receipts r ON r.session_id=j.session_id AND r.operation_id=j.operation_id
+    WHERE j.app_session_id=? AND j.generation_id=?
+      AND (j.state='prepared' OR r.commit_seq IS NULL) LIMIT 1`)
+    .get(input.sessionId, input.parentGenerationId);
+  if (pendingTail) {
+    return {
+      ok: false,
+      code: 'PARENT_TAIL_WRITE_UNRESOLVED_MANUAL_REQUIRED',
+      message: 'Parent tail operation is unresolved; side effects may be unknown, manual verification required',
+      details: { manualVerificationRequired: true },
+    };
+  }
+  if (parent.continuable !== 1) {
+    return { ok: false, code: 'PARENT_NOT_CONTINUABLE', message: 'Parent generation is not marked continuable' };
+  }
+  if (parent.state !== 'running' || parent.commit_token !== null || parent.terminal_seq !== null) {
+    return { ok: false, code: 'PARENT_NOT_CONTINUABLE', message: 'Parent generation is not in an interrupted-active state' };
+  }
+  if (parent.interrupted_at === null) {
+    return { ok: false, code: 'PARENT_NOT_INTERRUPTED', message: 'Parent generation was not durably interrupted' };
+  }
+  if (input.requireReceipt !== false) {
+    const owner = resolveOwnerPromptProof(db, input.sessionId, input.parentGenerationId);
+    if (!owner) {
+      return {
+        ok: false,
+        code: 'ORIGINAL_INPUT_RECEIPT_MISSING',
+        message: 'Original user input receipt is missing on the current effective branch; recover the draft instead of continuing',
+        details: {
+          draftRecovered: hasRecoveryDraft(db, input.sessionId, input.parentGenerationId),
+          manualVerificationRequired: true,
+        },
+      };
+    }
+    return { ok: true, parent, owner };
+  }
+  const owner = resolveOwnerPromptProof(db, input.sessionId, input.parentGenerationId) ?? {
+    ownerPromptId: input.parentGenerationId,
+    recordId: '',
+    messageId: '',
+  };
+  return { ok: true, parent, owner };
+}
+
+export interface BoundContinuationConfig {
+  provider: ApiProvider | undefined;
+  resolved: ReturnType<typeof resolveProvider>;
+  providerId: string;
+  model: string | undefined;
+  modelSelectionId: string | undefined;
+  cwd: string;
+  agentId: string | undefined;
+}
+
+export interface SessionBindingRow {
+  provider_id: string;
+  model: string;
+  model_selection_id: string;
+  sdk_cwd: string;
+  working_directory: string;
+  workspace_directory: string;
+  agent_id: string;
+}
+
+export function readSessionBinding(db: Database.Database, sessionId: string): SessionBindingRow | undefined {
+  return db.prepare(`SELECT provider_id, model, model_selection_id, sdk_cwd, working_directory,
+    workspace_directory, agent_id FROM chat_sessions WHERE id=?`).get(sessionId) as SessionBindingRow | undefined;
+}
+
+/**
+ * Strictly resolve and validate the parent's frozen expert/provider/model/cwd
+ * binding. No silent provider/model/directory fallback is allowed for manual
+ * continuation.
+ */
+export function resolveBoundContinuationConfig(
+  db: Database.Database,
+  sessionId: string,
+  parent: ContinueGenerationRow,
+): { ok: true; config: BoundContinuationConfig } | { ok: false; code: string; message: string; details?: Record<string, unknown> } {
+  const session = readSessionBinding(db, sessionId);
+  if (!session) return { ok: false, code: 'SESSION_NOT_FOUND', message: 'Session not found' };
+  const currentProviderId = session.provider_id || '';
+  const normalizedBoundProvider = parent.bound_provider_id ?? '';
+  const boundProviderId = normalizedBoundProvider || currentProviderId;
+  if (normalizedBoundProvider !== currentProviderId) {
+    return {
+      ok: false,
+      code: 'BOUND_PROVIDER_CHANGED',
+      message: 'Session provider changed after the original turn; continuation refused',
+      details: { boundProviderId: parent.bound_provider_id, currentProviderId },
+    };
+  }
+  let provider: ApiProvider | undefined;
+  if (boundProviderId) {
+    provider = getProvider(boundProviderId);
+    if (!provider) {
+      return {
+        ok: false,
+        code: 'BOUND_PROVIDER_UNAVAILABLE',
+        message: 'Original provider is no longer available; continuation refused',
+        details: { boundProviderId },
+      };
+    }
+  }
+  const currentModel = session.model || '';
+  const boundModel = parent.bound_model ?? currentModel;
+  if ((parent.bound_model ?? '') !== currentModel) {
+    return {
+      ok: false,
+      code: 'BOUND_MODEL_CHANGED',
+      message: 'Session model changed after the original turn; continuation refused',
+      details: { boundModel: parent.bound_model, currentModel },
+    };
+  }
+  const currentSelection = session.model_selection_id || '';
+  if ((parent.bound_model_selection_id ?? '') !== currentSelection) {
+    return {
+      ok: false,
+      code: 'BOUND_MODEL_SELECTION_CHANGED',
+      message: 'Session model selection changed after the original turn; continuation refused',
+    };
+  }
+  const resolved = resolveProvider({
+    providerId: boundProviderId || undefined,
+    sessionProviderId: boundProviderId || undefined,
+    model: boundModel || undefined,
+    sessionModel: boundModel || undefined,
+    skipFallback: true,
+  });
+  if (boundProviderId && resolved.provider?.id !== boundProviderId) {
+    return {
+      ok: false,
+      code: 'BOUND_PROVIDER_UNAVAILABLE',
+      message: 'Bound provider could not be resolved without fallback; continuation refused',
+      details: { boundProviderId, resolvedProviderId: resolved.provider?.id ?? null },
+    };
+  }
+  if (boundModel) {
+    if (resolved.model !== boundModel) {
+      return {
+        ok: false,
+        code: 'BOUND_MODEL_UNAVAILABLE',
+        message: 'Original model is unavailable for the bound provider; continuation refused',
+        details: { boundModel, resolvedModel: resolved.model ?? null },
+      };
+    }
+    if (resolved.availableModels.length > 0 && !resolved.availableModels.some(model => model.modelId === boundModel)) {
+      return {
+        ok: false,
+        code: 'BOUND_MODEL_UNAVAILABLE',
+        message: 'Original model is not in the bound provider catalog; continuation refused',
+        details: { boundModel },
+      };
+    }
+    const boundSelection = parent.bound_model_selection_id ?? '';
+    if (boundSelection && resolved.availableModels.length > 0
+      && !resolved.availableModels.some(model => (
+        ((model.selectionId || model.modelId) === boundSelection) && model.modelId === boundModel
+      ))) {
+      return {
+        ok: false,
+        code: 'BOUND_MODEL_UNAVAILABLE',
+        message: 'Original model selection is not in the bound provider catalog; continuation refused',
+        details: { boundModel, boundSelection },
+      };
+    }
+  }
+  const currentCwd = session.sdk_cwd || session.working_directory || session.workspace_directory || '';
+  const boundCwd = parent.bound_cwd ?? currentCwd;
+  if ((parent.bound_cwd ?? '') !== currentCwd) {
+    return {
+      ok: false,
+      code: 'BOUND_CWD_CHANGED',
+      message: 'Session working directory changed after the original turn; continuation refused',
+      details: { boundCwd: parent.bound_cwd, currentCwd },
+    };
+  }
+  if (!boundCwd || !isExistingDirectory(boundCwd)) {
+    return {
+      ok: false,
+      code: 'BOUND_CWD_INVALID',
+      message: 'Original working directory is missing or invalid; continuation refused',
+      details: { boundCwd: boundCwd || null },
+    };
+  }
+  const currentAgentId = session.agent_id || '';
+  const boundAgentId = parent.bound_agent_id ?? currentAgentId;
+  if ((parent.bound_agent_id ?? '') !== currentAgentId) {
+    return {
+      ok: false,
+      code: 'BOUND_AGENT_CHANGED',
+      message: 'Session expert changed after the original turn; continuation refused',
+      details: { boundAgentId: parent.bound_agent_id, currentAgentId },
+    };
+  }
+  if (boundAgentId) {
+    const agentConfig = getAgentConfig(boundAgentId);
+    if (!agentConfig?.config) {
+      return {
+        ok: false,
+        code: 'BOUND_AGENT_UNAVAILABLE',
+        message: 'Original expert configuration is no longer available; continuation refused',
+        details: { boundAgentId },
+      };
+    }
+  }
+  return {
+    ok: true,
+    config: {
+      provider: resolved.provider,
+      resolved,
+      providerId: boundProviderId,
+      model: resolved.model || boundModel || undefined,
+      modelSelectionId: session.model_selection_id || undefined,
+      cwd: boundCwd,
+      agentId: boundAgentId || undefined,
+    },
+  };
+}
+
+export function generationDidFail(businessOutcome: string): boolean {
+  return businessOutcome === 'failed';
+}

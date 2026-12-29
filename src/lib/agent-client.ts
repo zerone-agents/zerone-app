@@ -10,9 +10,9 @@ import { getMemoryService, memoryEvents, restrictMemoryService, promoteWorkspace
 import type { AgentRuntimeEvent, AgentStreamOptions } from '@/types';
 import { isImageFile } from '@/types';
 import { getSdkCronService } from './cron/cron-service';
-import { registerConversation, unregisterConversation, wasSessionInterrupted, clearSessionInterrupted, getInterruptedTimestamp } from './conversation-registry';
+import { registerConversation, unregisterConversation, markSessionInterrupted, wasSessionInterrupted, clearSessionInterrupted, getInterruptedTimestamp } from './conversation-registry';
 import { setCachedMcpStatus } from './agent-sdk-capabilities';
-import { getAllSessions } from './db';
+import { getAllSessions, getDb } from './db';
 import { createCanUseToolHandler, SessionApprovedRegistry } from './permission-policy';
 import { rejectPendingQuestionsForSession } from './question-registry';
 import { resolveForAgentRuntime } from './provider-resolver';
@@ -24,7 +24,8 @@ import type { PreparedSkillQuery } from './skill-resolver';
 import { resolveAgentStreamConfig } from './agent-client/resolve-config';
 import { buildFinalPrompt } from './agent-client/build-prompt';
 import { createAgentToolServices, createAskUserHandler } from './agent-client/tool-services';
-import { installToolResultProjection } from './agent-client/tool-result-projection';
+import { installToolResultProjection, ToolResultProjectionBlockedError } from './agent-client/tool-result-projection';
+import { isGenerationStopRequested } from './continuation-guards';
 import { installDevLlmRequestTrace, traceLlmRequestSession } from './agent-client/llm-request-trace';
 import {
   assistantHandler,
@@ -228,6 +229,7 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
       let conversationRegistered = false;
       let forceClosed = false;
       let interruptCheckInterval: ReturnType<typeof setInterval> | undefined;
+      let stopIntentPollInterval: ReturnType<typeof setInterval> | undefined;
       let sessionStartedAt: number | null = null;
       let sessionOutcome: 'completed' | 'aborted' | 'interrupted' | 'error' = 'completed';
 
@@ -313,7 +315,22 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
           workingDirectory: resolvedWorkingDirectory.path,
         });
         sdkAgent = createAgent(agentOptions);
-        if (isContinuation) installToolResultProjection(sdkAgent);
+        if (isContinuation) {
+          const installed = installToolResultProjection(sdkAgent, {
+            beforeRequest: () => {
+              if (isGenerationStopRequested(getDb(), sessionId, options.generationId!)) {
+                throw Object.assign(new Error('CONTINUE_STOPPED: stop intent persisted before model request'), {
+                  code: 'CONTINUE_STOPPED',
+                });
+              }
+            },
+          });
+          if (!installed) {
+            throw Object.assign(new Error('CONTINUATION_PROJECTION_UNAVAILABLE: tool-result projection could not be installed'), {
+              code: 'CONTINUATION_PROJECTION_UNAVAILABLE',
+            });
+          }
+        }
         sessionRuntime.attach(sdkAgent);
         const activeAgent = sdkAgent;
         const pendingMcpStatus = Object.keys(agentOptions.mcpServers || {}).map((name) => ({
@@ -335,6 +352,26 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
         if (abortController?.signal.aborted) {
           sessionOutcome = 'aborted';
           return;
+        }
+        if (isContinuation && isGenerationStopRequested(getDb(), sessionId, options.generationId!)) {
+          sessionOutcome = 'aborted';
+          abortController?.abort(new Error('Stopped by persisted user stop intent'));
+          return;
+        }
+        if (isContinuation) {
+          stopIntentPollInterval = setInterval(() => {
+            try {
+              if (!isGenerationStopRequested(getDb(), sessionId, options.generationId!)) return;
+              markSessionInterrupted(sessionId);
+              if (!abortController?.signal.aborted) {
+                abortController?.abort(new Error('Stopped by persisted user stop intent'));
+              }
+              // Cross-process stop: the holder must really interrupt its SDK
+              // agent, not merely flip a local flag.
+              void sdkAgent?.interrupt().catch(() => {});
+            } catch { /* retry on next poll */ }
+          }, 250);
+          stopIntentPollInterval.unref?.();
         }
         const conversation = traceLlmRequestSession(
           sessionId,
@@ -462,6 +499,11 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
         }
 
       } catch (error) {
+        if (error instanceof ToolResultProjectionBlockedError || (error instanceof Error && (error as {code?:string}).code === 'CONTINUE_STOPPED')) {
+          sessionOutcome = 'aborted';
+          abortController?.abort();
+          return;
+        }
         if (error instanceof DOMException && error.name === 'AbortError') {
           sessionOutcome = 'aborted';
           console.info('[agent-client] Stream aborted by client (stop button)');
@@ -532,6 +574,7 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
           });
         }
         if (interruptCheckInterval) clearInterval(interruptCheckInterval);
+        if (stopIntentPollInterval) clearInterval(stopIntentPollInterval);
         if (sessionId) {
           clearSessionInterrupted(sessionId);
           rejectPendingQuestionsForSession(sessionId);

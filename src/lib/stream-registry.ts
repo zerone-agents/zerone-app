@@ -82,6 +82,11 @@ export class StreamRegistry {
       startedAt?: number;
       originKind?: import('./db/stream-generations').GenerationOriginKind;
       chainId?: string;
+      boundProviderId?: string | null;
+      boundModel?: string | null;
+      boundModelSelectionId?: string | null;
+      boundCwd?: string | null;
+      boundAgentId?: string | null;
       /** False when claim registration already persisted the generation row atomically. */
       registerGeneration?: boolean;
     },
@@ -132,6 +137,11 @@ export class StreamRegistry {
       opts.lifecycle?.registerStreamGeneration(sessionId, generationId, state.startedAt, opts.input, {
         originKind: opts.originKind,
         chainId: opts.chainId,
+        boundProviderId: opts.boundProviderId,
+        boundModel: opts.boundModel,
+        boundModelSelectionId: opts.boundModelSelectionId,
+        boundCwd: opts.boundCwd,
+        boundAgentId: opts.boundAgentId,
       });
     }
     this.states.set(sessionId, state);

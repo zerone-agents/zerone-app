@@ -1,368 +1,740 @@
-import { randomBytes } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
+import { randomUUID } from 'node:crypto';
 import {
-  ContinueClaimError,
   ContinueClaimStore,
+  ContinueClaimError,
   getDb,
-  getSession,
-  getSetting,
-  acquireSessionLock,
-  releaseSessionLock,
-  renewSessionLock,
-  setSessionRuntimeStatus,
   StreamGenerationStore,
+  getSession,
+  renewSessionLock,
+  releaseSessionLock,
+  setSessionRuntimeStatus,
+  isSessionStopUnresolved,
+  type ContinueClaimRow,
 } from '@/lib/db';
-import { getPendingQuestions } from '@/lib/question-registry';
-import { getStreamRegistry } from '@/lib/stream-registry';
-import { streamChat } from '@/lib/agent-client';
-import { resolveProvider as resolveProviderUnified } from '@/lib/provider-resolver';
-import { finalizeGeneration } from '@/lib/session-store/generation';
+import { acquireSessionLock } from '@/lib/db/locks';
 import { readSessionOrigin } from '@/lib/session-store/origins';
-import { projectMissingToolResults } from '@/lib/agent-client/tool-result-projection';
-import type { NormalizedMessageParam } from '@zerone-agent/agent-sdk';
+import { finalizeGeneration, verifyGenerationHandoff } from '@/lib/session-store/generation';
+import {
+  hasDurableHandoff,
+  readEffectiveContextMessages,
+  readGenerationRow,
+  resolveBoundContinuationConfig,
+  resolveOwnerPromptProof,
+  validateParentEligibility,
+  getLatestGenerationId,
+  type ContinueGenerationRow,
+} from '@/lib/continuation-guards';
+import { assertToolResultProjectionSafe, canInstallToolResultProjection } from '@/lib/agent-client/tool-result-projection';
+import { streamChat } from '@/lib/agent-client';
+import { getStreamRegistry } from '@/lib/stream-registry';
+import { getPendingQuestions } from '@/lib/question-registry';
 import { collectStreamResponse } from '../_stream-collector';
 import { createRuntimeCallbacks } from '../_runtime-callbacks';
+import type { AgentRuntimeEvent } from '@/types';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-type ClaimStore = ContinueClaimStore;
-
-function errorResponse(status: number, body: Record<string, unknown>): NextResponse {
-  return NextResponse.json(body, { status });
+const CONTINUABLE_ORIGINS = new Set(['interactive', 'continuation']);
+function jsonError(status: number, code: string, error: string, details?: Record<string, unknown>) {
+  return NextResponse.json({ error, code, ...details }, { status });
 }
 
-function existingClaimResponse(sessionId: string, claim: ReturnType<ClaimStore['getClaim']>) {
-  if (!claim) return errorResponse(404, { code: 'CONTINUE_CLAIM_NOT_FOUND', error: 'Continuation claim not found' });
-  const base = {
-    sessionId,
-    generationId: claim.child_generation_id,
-    childGenerationId: claim.child_generation_id,
-    parentGenerationId: claim.parent_generation_id,
-    chainId: claim.chain_id,
-    status: claim.status,
-  };
-  if (claim.status === 'dispatched' || claim.status === 'completed') {
-    return NextResponse.json({ ...base, started: false });
-  }
-  const code = claim.reject_reason === 'user_cancel'
-    ? 'CONTINUE_REVOKED_BY_STOP'
-    : claim.status === 'expired'
-      ? 'CONTINUE_CLAIM_EXPIRED'
-      : 'CONTINUE_CLAIM_UNAVAILABLE';
-  return errorResponse(409, {
-    ...base,
-    started: false,
-    code,
-    error: `Continuation claim is ${claim.status}${claim.reject_reason ? ` (${claim.reject_reason})` : ''}`,
-  });
-}
-
-function pendingBlockCode(sessionId: string, db: ReturnType<typeof getDb>): string | null {
-  if (db.prepare("SELECT 1 FROM permission_requests WHERE session_id=? AND status='pending' LIMIT 1").get(sessionId)) {
-    return 'PENDING_PERMISSION';
-  }
+function pendingBlockCode(db: ReturnType<typeof getDb>, sessionId: string): string | null {
+  const pendingPerm = db.prepare(`SELECT 1 FROM permission_requests
+    WHERE session_id=? AND status='pending' AND (expires_at IS NULL OR expires_at > ?) LIMIT 1`)
+    .get(sessionId, new Date().toISOString());
+  if (pendingPerm) return 'PENDING_PERMISSION';
   if (getPendingQuestions(sessionId).length > 0) return 'PENDING_QUESTIONS';
-  const snapshot = getStreamRegistry().getSnapshot(sessionId);
-  if (snapshot?.phase === 'active' && snapshot.pendingPermission) return 'PENDING_PERMISSION';
-  if (snapshot?.phase === 'active' && snapshot.pendingQuestions.length > 0) return 'PENDING_QUESTIONS';
   return null;
 }
 
-/** Current effective branch only: never borrow tool results across branches. */
-function readEffectiveContextMessages(db: ReturnType<typeof getDb>, sessionId: string): NormalizedMessageParam[] {
-  const rows = db.prepare(`
-    SELECT r.message_json AS messageJson
-    FROM chat_sessions c
-    JOIN sdk_sessions s ON s.session_id = c.sdk_session_id
-    JOIN sdk_branch_effective e ON e.session_id = s.session_id AND e.branch_id = s.current_branch_id
-    JOIN sdk_message_records r ON r.record_id = e.record_id
-    WHERE c.id = ? AND r.kind = 'message'
-    ORDER BY e.ordinal
-  `).all(sessionId) as { messageJson: string }[];
-  const messages: NormalizedMessageParam[] = [];
-  for (const row of rows) {
-    const parsed = JSON.parse(row.messageJson) as NormalizedMessageParam;
-    if (parsed.role === 'user' || parsed.role === 'assistant') messages.push(parsed);
-  }
-  return messages;
+function hasGenerationErrorEvent(db: ReturnType<typeof getDb>, sessionId: string, generationId: string): boolean {
+  return !!db.prepare(`SELECT 1 FROM session_runtime_events
+    WHERE app_session_id=? AND generation_id=? AND kind='error' LIMIT 1`).get(sessionId, generationId);
 }
 
-/**
- * P0 manual continuation entry. Automatic callers (P1/P2) are intentionally not
- * wired here; every claim created here is reason='manual' regardless of body.
- */
+function tryFinalizeDurableGeneration(
+  db: ReturnType<typeof getDb>,
+  sessionId: string,
+  generationId: string,
+  options: { allowTerminalFromRunningProof?: boolean } = {},
+): { finalized: boolean; row: ContinueGenerationRow | undefined; verify: ReturnType<typeof verifyGenerationHandoff> } {
+  const row = readGenerationRow(db, sessionId, generationId);
+  if (!row) return { finalized: false, row, verify: { ready: false, reason: 'generation missing', hasAssistantAnswer: false } };
+  if (hasDurableHandoff(db, sessionId, generationId)) {
+    return { finalized: true, row, verify: verifyGenerationHandoff(db, { appSessionId: sessionId, generationId }) };
+  }
+  const verify = verifyGenerationHandoff(db, { appSessionId: sessionId, generationId });
+  if (!verify.ready) return { finalized: false, row, verify };
+  if (row.stop_intent === 'user_cancel' && !row.commit_token) {
+    // A cancelled generation may still seal/handoff partial committed work;
+    // only do so when it already has a real terminal sequence.
+    if (row.terminal_seq === null) return { finalized: false, row, verify };
+  }
+  if (row.terminal_seq === null) {
+    if (!options.allowTerminalFromRunningProof) return { finalized: false, row, verify };
+    if (!verify.hasAssistantAnswer || row.stop_intent === 'user_cancel') return { finalized: false, row, verify };
+    // Complete answer was durably committed before a pre-terminal exit.
+    // Clear stale restart/interruption markers before terminalizing/handoff.
+    if (row.interrupted_at !== null) {
+      db.prepare('UPDATE stream_generations SET interrupted_at=NULL WHERE session_id=? AND generation_id=?')
+        .run(sessionId, generationId);
+    }
+    try {
+      new StreamGenerationStore(db).markGenerationTerminal(sessionId, generationId, 0);
+    } catch {
+      return { finalized: false, row: readGenerationRow(db, sessionId, generationId), verify };
+    }
+  }
+  try {
+    const latest = readGenerationRow(db, sessionId, generationId);
+    if (!latest || latest.terminal_seq === null) return { finalized: false, row: latest, verify };
+    if (latest.interrupted_at !== null && latest.stop_intent === 'none'
+      && latest.business_outcome !== 'failed' && verify.ready && verify.hasAssistantAnswer) {
+      // Startup reconciliation may have marked a normally terminal generation
+      // interrupted. Durable complete receipts prove real terminal success.
+      db.prepare('UPDATE stream_generations SET interrupted_at=NULL WHERE session_id=? AND generation_id=?')
+        .run(sessionId, generationId);
+    }
+    const failed = latest.business_outcome === 'failed' || (hasGenerationErrorEvent(db, sessionId, generationId)
+      && !(verify.hasAssistantAnswer && latest.stop_intent === 'none'));
+    finalizeGeneration(
+      db,
+      { appSessionId: sessionId, generationId },
+      undefined,
+      failed ? 'failed' : 'completed',
+    );
+  } catch {
+    // Active producer / unsealed / receipt mismatch must stay pending, not
+    // forge a handoff or mark a business success.
+    return { finalized: false, row: readGenerationRow(db, sessionId, generationId), verify };
+  }
+  const latest = readGenerationRow(db, sessionId, generationId);
+  return { finalized: hasDurableHandoff(db, sessionId, generationId), row: latest, verify };
+}
+
+function existingClaimResponse(
+  db: ReturnType<typeof getDb>,
+  sessionId: string,
+  initialClaim: ContinueClaimRow,
+): { response: NextResponse; claim: ContinueClaimRow } {
+  let claim = initialClaim;
+  const base = () => ({
+    sessionId,
+    parentGenerationId: claim.parent_generation_id,
+    generationId: claim.child_generation_id,
+    childGenerationId: claim.child_generation_id,
+    ownerPromptId: claim.owner_prompt_id,
+    reason: 'manual',
+    chainId: claim.chain_id,
+    claim: {
+      status: claim.status,
+      dispatchAttempts: claim.dispatch_attempts,
+      updatedAt: claim.updated_at,
+      rejectReason: claim.reject_reason,
+    },
+  });
+  if (claim.status === 'claimed') {
+    const child = claim.child_generation_id
+      ? readGenerationRow(db, sessionId, claim.child_generation_id)
+      : undefined;
+    if (child?.interrupted_at !== null && child?.interrupted_at !== undefined) {
+      new ContinueClaimStore(db).setClaimStatus(sessionId, claim.parent_generation_id, 'rejected', 'child_interrupted');
+      claim = new ContinueClaimStore(db).getClaim(sessionId, claim.parent_generation_id) ?? claim;
+      return {
+        response: NextResponse.json({
+          ...base(),
+          error: 'Continuation child was interrupted on restart before it started; no auto-resume',
+          code: 'CONTINUE_CHILD_INTERRUPTED_BEFORE_START',
+          started: false,
+          handedOff: false,
+          manualVerificationRequired: true,
+        }, { status: 409 }),
+        claim,
+      };
+    }
+    const parent = readGenerationRow(db, sessionId, claim.parent_generation_id);
+    if (parent && (parent.stop_intent === 'user_cancel' || parent.terminal_seq !== null
+      || parent.business_outcome === 'completed' || parent.business_outcome === 'failed'
+      || hasDurableHandoff(db, sessionId, parent.generation_id))) {
+      const reason = parent.stop_intent === 'user_cancel' ? 'user_cancel'
+        : parent.business_outcome === 'failed' ? 'parent_failed'
+          : 'parent_completed';
+      new ContinueClaimStore(db).setClaimStatus(sessionId, claim.parent_generation_id, 'rejected', reason);
+      claim = new ContinueClaimStore(db).getClaim(sessionId, claim.parent_generation_id) ?? claim;
+      const code = reason === 'user_cancel' ? 'CONTINUE_REVOKED_BY_STOP'
+        : reason === 'parent_failed' ? 'PARENT_FAILED_MANUAL_REQUIRED' : 'ALREADY_COMPLETED';
+      return {
+        response: NextResponse.json({
+          ...base(),
+          error: 'Parent state changed after the claim was prepared; no dispatch occurred',
+          code,
+          started: false,
+          handedOff: false,
+          manualVerificationRequired: true,
+        }, { status: 409 }),
+        claim,
+      };
+    }
+    return {
+      response: NextResponse.json({ ...base(), started: false, inProgress: true }, { status: 200 }),
+      claim,
+    };
+  }
+  if (claim.status === 'dispatched') {
+    let child = claim.child_generation_id
+      ? readGenerationRow(db, sessionId, claim.child_generation_id)
+      : undefined;
+    let finalized = false;
+    if (claim.child_generation_id && child && (child.terminal_seq !== null || child.commit_token !== null)) {
+      const result = tryFinalizeDurableGeneration(db, sessionId, claim.child_generation_id);
+      finalized = result.finalized;
+      child = result.row ?? child;
+      if (finalized) {
+        new ContinueClaimStore(db).setClaimStatus(sessionId, claim.parent_generation_id, 'completed', undefined);
+        claim = new ContinueClaimStore(db).getClaim(sessionId, claim.parent_generation_id) ?? claim;
+      }
+    }
+    return {
+      response: NextResponse.json({
+        ...base(),
+        started: false,
+        inProgress: !finalized,
+        handedOff: finalized,
+        childState: child?.state ?? null,
+        childBusinessOutcome: child?.business_outcome ?? null,
+        childCommitToken: child?.commit_token ?? null,
+        pendingDrain: !!child && child.terminal_seq !== null && !finalized,
+      }, { status: 200 }),
+      claim,
+    };
+  }
+  if (claim.status === 'completed') {
+    let child = claim.child_generation_id
+      ? readGenerationRow(db, sessionId, claim.child_generation_id)
+      : undefined;
+    let handedOff = !!child && hasDurableHandoff(db, sessionId, claim.child_generation_id!);
+    if (claim.child_generation_id && !handedOff) {
+      const result = tryFinalizeDurableGeneration(db, sessionId, claim.child_generation_id);
+      handedOff = result.finalized;
+      child = result.row ?? child;
+    }
+    return {
+      response: NextResponse.json({
+        ...base(),
+        started: false,
+        handedOff,
+        childState: child?.state ?? null,
+        childBusinessOutcome: child?.business_outcome ?? null,
+        childCommitToken: child?.commit_token ?? null,
+      }, { status: 200 }),
+      claim,
+    };
+  }
+  let code = 'CONTINUE_CLAIM_REJECTED';
+  let message = 'Continuation claim was revoked';
+  if (claim.reject_reason === 'user_cancel') {
+    code = 'CONTINUE_REVOKED_BY_STOP';
+    message = 'Continuation was revoked by a durable user stop';
+  } else if (claim.reject_reason === 'stop_intent_persist_failed') {
+    code = 'CONTINUE_STOP_UNRESOLVED';
+    message = 'Stop intent was not durably recorded; resolve the stop before retrying';
+  } else if (claim.reject_reason === 'child_interrupted') {
+    code = 'CONTINUE_CHILD_INTERRUPTED_BEFORE_START';
+    message = 'Continuation child was interrupted on restart before it started';
+  } else if (claim.reject_reason === 'pending_permission') {
+    code = 'PENDING_PERMISSION';
+    message = 'Permission request is pending';
+  } else if (claim.reject_reason === 'pending_question') {
+    code = 'PENDING_QUESTIONS';
+    message = 'Questions are pending';
+  } else if (claim.reject_reason === 'expired') {
+    code = 'CLAIM_EXPIRED';
+    message = 'Continuation claim expired';
+  } else if (claim.reject_reason === 'parent_completed') {
+    code = 'ALREADY_COMPLETED';
+    message = 'Parent task already completed';
+  } else if (claim.reject_reason === 'parent_failed') {
+    code = 'PARENT_FAILED_MANUAL_REQUIRED';
+    message = 'Parent generation failed; manual verification required';
+  }
+  return {
+    response: NextResponse.json({
+      ...base(),
+      error: message,
+      code,
+      started: false,
+      handedOff: false,
+      status: 'failed',
+      manualVerificationRequired: true,
+    }, { status: 409 }),
+    claim,
+  };
+}
+
 export async function POST(request: NextRequest) {
-  let sessionId = '';
-  let lockId: string | undefined;
-  let lockHeld = false;
-  let dispatchedClaim: { parentGenerationId: string; childGenerationId: string } | undefined;
+  let body: {
+    sessionId?: string;
+    expectedGenerationId?: string;
+    source?: string;
+    inputVersion?: number;
+    taskSeq?: number;
+  };
+  try {
+    body = await request.json();
+  } catch {
+    return jsonError(400, 'INVALID_BODY', 'Invalid JSON body');
+  }
+  const { sessionId, expectedGenerationId } = body;
+  if (!sessionId || typeof sessionId !== 'string') {
+    return jsonError(400, 'INVALID_SESSION_ID', 'sessionId is required');
+  }
+  if (!expectedGenerationId || typeof expectedGenerationId !== 'string') {
+    return jsonError(400, 'EXPECTED_GENERATION_REQUIRED', 'expectedGenerationId is required');
+  }
+
+  const db = getDb();
+  const sessions = db.prepare('SELECT id, title, sdk_session_id, status, provider_id, model, model_selection_id, sdk_cwd, working_directory, workspace_directory, effort, agent_id FROM chat_sessions WHERE id=?')
+    .all(sessionId) as Array<Record<string, unknown>>;
+  const session = sessions[0] as {
+    id: string; title: string | null; sdk_session_id: string | null;
+    status: string; provider_id: string | null; model: string | null; model_selection_id: string | null;
+    sdk_cwd: string | null; working_directory: string | null; workspace_directory: string | null;
+    effort: string | null; agent_id: string | null;
+  } | undefined;
+  if (!session) return jsonError(404, 'SESSION_NOT_FOUND', 'Session not found', { sessionId });
+  if (session.status !== 'active' || readSessionOrigin(db, sessionId)?.deleted) {
+    return jsonError(403, 'SESSION_FORBIDDEN', 'Session is archived, deleted or not permitted', { sessionId });
+  }
+
+  const claims = new ContinueClaimStore(db);
+  const existingBeforeLock = claims.getClaim(sessionId, expectedGenerationId);
+  if (existingBeforeLock && existingBeforeLock.status !== 'claimed') {
+    return existingClaimResponse(db, sessionId, existingBeforeLock).response;
+  }
+
+  const parentBeforeLock = readGenerationRow(db, sessionId, expectedGenerationId);
+  if (!parentBeforeLock) return jsonError(404, 'PARENT_NOT_FOUND', 'Expected generation not found');
+
+  const latestBeforeLock = getLatestGenerationId(db, sessionId);
+  if (!existingBeforeLock && latestBeforeLock !== expectedGenerationId) {
+    return jsonError(409, 'STALE_EXPECTED_GENERATION', 'expectedGenerationId is not the latest generation', {
+      latestGenerationId: latestBeforeLock ?? null,
+    });
+  }
+
+  // Legacy guard: non-continuable origins are rejected before lock/claim.
+  if (!parentBeforeLock.origin_kind || !CONTINUABLE_ORIGINS.has(parentBeforeLock.origin_kind)) {
+    return jsonError(409, 'PARENT_ORIGIN_INELIGIBLE', `Cannot continue ${parentBeforeLock.origin_kind ?? 'legacy'} generation from chat`, {
+      parentOrigin: parentBeforeLock.origin_kind ?? null,
+    });
+  }
+
+  // In-process active stream must not race continuation.
+  if (getStreamRegistry().getSnapshot(sessionId)?.phase === 'active') {
+    return jsonError(409, 'SESSION_BUSY', 'Session has an active stream');
+  }
+
+  // Acquire normal session lock BEFORE any claim/child insert or active
+  // generation update. A busy lock has zero DB side effects.
+  const lockId = `continue-${randomUUID()}`;
+  const acquired = acquireSessionLock(sessionId, lockId, 'continue');
+  if (!acquired) {
+    // A concurrent caller for the SAME parent may be between lock acquisition
+    // and claim registration. Wait briefly for its durable claim so dedup
+    // returns the same C; an unrelated lock holder still returns conflict with
+    // zero side effects.
+    const deadline = Date.now() + 2000;
+    while (Date.now() < deadline) {
+      const concurrentClaim = claims.getClaim(sessionId, expectedGenerationId);
+      if (concurrentClaim) return existingClaimResponse(db, sessionId, concurrentClaim).response;
+      await new Promise<void>(resolve => setTimeout(resolve, 10));
+    }
+    const concurrentClaim = claims.getClaim(sessionId, expectedGenerationId);
+    if (concurrentClaim) return existingClaimResponse(db, sessionId, concurrentClaim).response;
+    return jsonError(409, 'SESSION_BUSY', 'Session is busy processing another request');
+  }
+
+  let lockHeld = true;
+  const releaseLock = () => {
+    if (lockHeld) { releaseSessionLock(sessionId, lockId); lockHeld = false; }
+  };
 
   try {
-    const body = await request.json().catch(() => null) as Record<string, unknown> | null;
-    if (!body || typeof body !== 'object') {
-      return errorResponse(400, { code: 'INVALID_BODY', error: 'JSON body is required' });
+    // Build expensive/system prompt context while holding the session lock so
+    // claim preparation + dispatch + stream registration remain race-free.
+    let finalSystemPrompt = '';
+    try {
+      const { buildCliToolsContext } = await import('@/lib/cli-tools-context');
+      finalSystemPrompt = (await buildCliToolsContext()) ?? '';
+    } catch (error) {
+      console.warn('[continue] Failed to build CLI tools context:', error);
     }
-    const rawSessionId = body.sessionId ?? body.session_id;
-    const expectedGenerationId = body.expectedGenerationId;
-    if (typeof rawSessionId !== 'string' || !rawSessionId) {
-      return errorResponse(400, { code: 'SESSION_REQUIRED', error: 'sessionId is required' });
-    }
-    if (typeof expectedGenerationId !== 'string' || !expectedGenerationId) {
-      return errorResponse(400, { code: 'EXPECTED_GENERATION_REQUIRED', error: 'expectedGenerationId is required' });
-    }
-    sessionId = rawSessionId;
-
-    const db = getDb();
-    const session = getSession(sessionId);
-    if (!session) return errorResponse(404, { code: 'SESSION_NOT_FOUND', error: 'Session not found' });
-    if (session.status !== 'active' || readSessionOrigin(db, sessionId)?.deleted) {
-      return errorResponse(403, { code: 'SESSION_FORBIDDEN', error: 'Archived or deleted sessions cannot be continued' });
-    }
-
-    const claims = new ContinueClaimStore(db);
-    const parentId = expectedGenerationId;
-
-    // Retry/dedup path precedes staleness and latest-generation checks: an
-    // already-claimed A returns its same C status even after newer work exists.
-    const existingClaim = claims.getClaim(sessionId, parentId);
-    if (existingClaim && existingClaim.status !== 'claimed') {
-      return existingClaimResponse(sessionId, existingClaim);
-    }
-
-    if (!existingClaim) {
-      const activeSnapshot = getStreamRegistry().getSnapshot(sessionId);
-      if (activeSnapshot?.phase === 'active') {
-        return errorResponse(409, { code: 'SESSION_BUSY', error: 'Session already has an active stream' });
-      }
-      const latestId = claims.getLatestGenerationId(sessionId);
-      if (latestId !== parentId) {
-        return errorResponse(409, {
-          code: 'STALE_EXPECTED_GENERATION',
-          error: 'expectedGenerationId is not the latest generation',
-          latestGenerationId: latestId ?? null,
-        });
-      }
-
-      const parent = claims.getGeneration(sessionId, parentId)!;
-      if (parent.stop_intent === 'user_cancel') {
-        return errorResponse(409, { code: 'PARENT_USER_CANCELLED', error: 'Parent task was cancelled by the user' });
-      }
-
-      const control = db.prepare('SELECT sealed FROM sdk_generation_control WHERE app_session_id=? AND generation_id=?')
-        .get(sessionId, parentId) as { sealed: number } | undefined;
-      const alreadyPersisted = parent.business_outcome === 'completed' || parent.commit_token !== null
-        || parent.state === 'persisted-awaiting-reconciliation' || parent.state === 'reconciled';
-      const completedProof = parent.terminal_seq !== null && control?.sealed === 1;
-
-      // A finished parent never reruns: perform missing durable handoff only.
-      if (alreadyPersisted || completedProof) {
-        let handedOff = false;
-        if (!alreadyPersisted && parent.commit_token === null && parent.terminal_seq !== null && parent.interrupted_at === null) {
-          const activeProducers = db.prepare('SELECT 1 FROM sdk_generation_producers WHERE app_session_id=? AND generation_id=? AND ended=0 LIMIT 1')
-            .get(sessionId, parentId);
-          const activeLease = db.prepare(`SELECT 1 FROM sdk_session_bindings b JOIN sdk_root_leases l ON l.root_session_id=b.root_session_id
-            WHERE b.app_session_id=? AND l.expires_at_ms>? LIMIT 1`).get(sessionId, Date.now());
-          if (!activeProducers && !activeLease) {
-            try {
-              finalizeGeneration(db, { appSessionId: sessionId, generationId: parentId });
-              handedOff = true;
-            } catch (error) {
-              console.warn('[chat/continue] Completed parent handoff deferred:', error);
-            }
-          }
-        }
-        claims.markCompletedOutcome(sessionId, parentId);
-        return errorResponse(409, {
-          code: 'ALREADY_COMPLETED',
-          error: 'Parent generation already completed; no continuation model call started',
-          generationId: parentId,
-          handedOff: handedOff || alreadyPersisted,
-        });
-      }
-
-      if (parent.origin_kind && ['cron', 'bridge', 'compact'].includes(parent.origin_kind)) {
-        return errorResponse(409, { code: 'PARENT_ORIGIN_INELIGIBLE', error: `Cannot continue ${parent.origin_kind} generation` });
-      }
-
-      const block = pendingBlockCode(sessionId, db);
-      if (block) {
-        return errorResponse(409, { code: block, error: 'Resolve pending permissions or questions before continuing' });
-      }
-
-      // Unknown result of an externally side-effecting tool -> manual verification,
-      // never a model turn that could silently repeat the external write.
-      const projection = projectMissingToolResults(readEffectiveContextMessages(db, sessionId));
-      const sideEffects = projection.missing.filter(item => item.sideEffect);
-      if (sideEffects.length > 0) {
-        return errorResponse(409, {
-          code: 'SIDE_EFFECT_RESULT_UNKNOWN',
-          error: 'Tool results are unknown for potentially side-effecting tools; manual verification required',
+    if (!canInstallToolResultProjection()) {
+      releaseLock();
+      return jsonError(503, 'TOOL_RESULT_PROJECTION_UNAVAILABLE',
+        'Tool-result projection could not be installed; refusing unprojected continuation', {
           manualVerificationRequired: true,
-          tools: sideEffects.map(({ id, name }) => ({ id, name })),
+        });
+    }
+
+    // Re-read after lock: another process may have created the claim.
+    const existing = claims.getClaim(sessionId, expectedGenerationId);
+    if (existing) {
+      const existingResp = existingClaimResponse(db, sessionId, existing).response;
+      releaseLock();
+      return existingResp;
+    }
+
+    const parent = readGenerationRow(db, sessionId, expectedGenerationId);
+    if (!parent) {
+      releaseLock();
+      return jsonError(404, 'PARENT_NOT_FOUND', 'Expected generation not found');
+    }
+
+    // Pending questions/permissions block manual continuation regardless of
+    // parent interruption state; preserve P0 specific blocking codes.
+    const pendingCode = pendingBlockCode(db, sessionId);
+    if (pendingCode) {
+      releaseLock();
+      return jsonError(409, pendingCode, pendingCode === 'PENDING_PERMISSION'
+        ? 'Permission request is pending' : 'Questions are pending', { manualVerificationRequired: true });
+    }
+
+    if (isSessionStopUnresolved(sessionId)) {
+      releaseLock();
+      return jsonError(409, 'CONTINUE_STOP_UNRESOLVED', 'A previous stop request was not durably recorded; retry stop before continuing', {
+        manualVerificationRequired: true,
+      });
+    }
+    if (parent.stop_intent === 'user_cancel') {
+      releaseLock();
+      return jsonError(409, 'PARENT_USER_CANCELLED', 'Parent task was cancelled by the user', {
+        manualVerificationRequired: true,
+      });
+    }
+
+    // P0 manual continuation does not auto-resume failed/uncertain parents.
+    if (parent.business_outcome === 'failed') {
+      releaseLock();
+      return jsonError(409, 'PARENT_FAILED_MANUAL_REQUIRED', 'Parent generation failed; manual verification required', {
+        manualVerificationRequired: true,
+      });
+    }
+
+    // A real durable handoff is the only proof of completion. Never treat a
+    // pre-written completed marker without commit_token as success.
+    const durableHandoffNow = hasDurableHandoff(db, sessionId, expectedGenerationId);
+    if (durableHandoffNow) {
+      if (parent.business_outcome === 'failed') {
+        releaseLock();
+        return jsonError(409, 'PARENT_FAILED_MANUAL_REQUIRED', 'Parent generation failed; manual verification required', {
+          handedOff: true, manualVerificationRequired: true,
+        });
+      }
+      releaseLock();
+      return jsonError(409, 'ALREADY_COMPLETED', 'Parent task already completed', {
+        handedOff: true,
+      });
+    }
+    if (parent.state === 'persisted-awaiting-reconciliation' || parent.state === 'reconciled') {
+      releaseLock();
+      return jsonError(409, 'PARENT_HANDOFF_PENDING', 'Parent state has no durable handoff proof; manual verification required', {
+        handedOff: false, manualVerificationRequired: true,
+      });
+    }
+
+    // Same-generation real answer + durable receipts: only complete the real
+    // handoff; never rerun the model or create a continuation child.
+    const verifyBefore = verifyGenerationHandoff(db, { appSessionId: sessionId, generationId: expectedGenerationId });
+    const completeAnswerProof = verifyBefore.ready && verifyBefore.hasAssistantAnswer
+      && parent.stop_intent === 'none';
+    if (completeAnswerProof || (parent.terminal_seq !== null && verifyBefore.ready)) {
+      const candidate = parent.terminal_seq !== null || completeAnswerProof;
+      if (candidate) {
+        const result = tryFinalizeDurableGeneration(db, sessionId, expectedGenerationId, {
+          allowTerminalFromRunningProof: parent.terminal_seq === null,
+        });
+        if (result.finalized) {
+          releaseLock();
+          if (result.row?.business_outcome === 'failed') {
+            return jsonError(409, 'PARENT_FAILED_MANUAL_REQUIRED', 'Parent generation failed; manual verification required', {
+              handedOff: true, manualVerificationRequired: true,
+            });
+          }
+          return jsonError(409, 'ALREADY_COMPLETED', 'Parent task already completed', {
+            handedOff: true,
+          });
+        }
+        // Terminal/sealed receipts exist but handoff cannot complete yet
+        // (active producer/late seal/uncertain). Do not start a model.
+        releaseLock();
+        return jsonError(409, 'PARENT_HANDOFF_PENDING', 'Parent handoff is not durably complete yet; retry after drain or verify manually', {
+          handedOff: false,
+          retryable: true,
+          manualVerificationRequired: true,
+          reason: result.verify.reason ?? 'handoff not durable',
         });
       }
     }
 
-    // Prepare (or reuse) the durable claim + child generation C.
-    const prepared = existingClaim
-      ? { claim: existingClaim, childStartedAt: claims.getGeneration(sessionId, existingClaim.child_generation_id!)?.started_at ?? existingClaim.armed_at, reused: true }
-      : claims.prepareManualClaim({ sessionId, parentGenerationId: parentId });
-
-    if (prepared.claim.status !== 'claimed' || !prepared.claim.child_generation_id) {
-      return existingClaimResponse(sessionId, prepared.claim);
+    if (parent.business_outcome === 'completed') {
+      releaseLock();
+      return jsonError(409, 'PARENT_HANDOFF_PENDING', 'Parent is marked completed without durable handoff proof; manual verification required', {
+        handedOff: false, manualVerificationRequired: true,
+      });
     }
-    const childGenerationId = prepared.claim.child_generation_id;
 
-    // A second concurrent HTTP caller must not fail with a different C or cause
-    // a second SDK dispatch. Only the lock holder proceeds to the dispatch CAS.
-    const candidateLockId = randomBytes(8).toString('hex');
-    if (!acquireSessionLock(sessionId, candidateLockId, `continue-${process.pid}`, 600)) {
-      const current = claims.getClaim(sessionId, parentId);
-      if (current?.status === 'dispatched' || current?.status === 'completed') {
-        return existingClaimResponse(sessionId, current);
-      }
-      return NextResponse.json({
+    if (parent.terminal_seq !== null) {
+      releaseLock();
+      return jsonError(409, 'PARENT_HANDOFF_PENDING', 'Parent generation ended without durable handoff proof', {
+        handedOff: false, manualVerificationRequired: true,
+        reason: verifyBefore.reason ?? 'receipt proof unavailable',
+      });
+    }
+
+    // Strict parent eligibility inside transaction-adjacent checks; includes
+    // origin, sealed/journal proof, strict expected generation, continuation
+    // flag, no active producer/lease, and original receipt on effective branch.
+    const eligibility = validateParentEligibility(db, {
+      sessionId,
+      parentGenerationId: expectedGenerationId,
+      requireLatest: true,
+      requireReceipt: true,
+    });
+    if (!eligibility.ok) {
+      releaseLock();
+      return jsonError(409, eligibility.code, eligibility.message, {
+        ...(eligibility.details ?? {}),
+        manualVerificationRequired: true,
+      });
+    }
+    const owner = eligibility.owner;
+
+    // Tool safety preflight on the exact SDK effective model context. Catches
+    // contextAppend=false results that never enter model context, ambiguous
+    // pairing, synthetic abort errors, and unknown side-effect outcomes before
+    // any claim/child/model call.
+    const effectiveContext = readEffectiveContextMessages(db, sessionId);
+    try {
+      assertToolResultProjectionSafe(effectiveContext);
+    } catch (error) {
+      releaseLock();
+      const code = (error as { code?: string }).code ?? 'CONTINUE_TOOL_RESULT_UNSAFE';
+      return jsonError(409, code, error instanceof Error ? error.message : String(error), {
+        manualVerificationRequired: true,
+        ...((error as { details?: Record<string, unknown> }).details ?? {}),
+      });
+    }
+
+    // Strict bound expert/provider/model/cwd validation BEFORE claim/child.
+    const boundBefore = resolveBoundContinuationConfig(db, sessionId, parent);
+    if (!boundBefore.ok) {
+      releaseLock();
+      return jsonError(409, boundBefore.code, boundBefore.message, {
+        ...(boundBefore.details ?? {}), manualVerificationRequired: true,
+      });
+    }
+
+    // Final dispatch-time block decisions evaluated inside the CAS transaction.
+    const extraBlock = (): string | null => {
+      const pending = pendingBlockCode(db, sessionId);
+      if (pending) return pending;
+      const freshParent = readGenerationRow(db, sessionId, expectedGenerationId);
+      if (!freshParent) return 'PARENT_NOT_FOUND';
+      if (freshParent.stop_intent === 'user_cancel') return 'PARENT_USER_CANCELLED';
+      if (freshParent.terminal_seq !== null || freshParent.business_outcome === 'completed') return 'ALREADY_COMPLETED';
+      if (freshParent.business_outcome === 'failed') return 'PARENT_FAILED_MANUAL_REQUIRED';
+      const freshEligibility = validateParentEligibility(db, {
         sessionId,
-        started: false,
-        status: current?.status ?? 'claimed',
-        code: 'CONTINUE_DISPATCH_IN_PROGRESS',
-        generationId: childGenerationId,
-        childGenerationId,
-        parentGenerationId: parentId,
-        chainId: prepared.claim.chain_id,
-      }, { status: 202 });
+        parentGenerationId: expectedGenerationId,
+        requireLatest: false,
+        requireReceipt: true,
+      });
+      if (!freshEligibility.ok) return freshEligibility.code;
+      try {
+        assertToolResultProjectionSafe(readEffectiveContextMessages(db, sessionId));
+      } catch (error) {
+        return (error as { code?: string }).code ?? 'CONTINUE_TOOL_RESULT_UNSAFE';
+      }
+      const freshBound = resolveBoundContinuationConfig(db, sessionId, freshParent);
+      if (!freshBound.ok) return freshBound.code;
+      return null;
+    };
+
+    let prepared: { claim: ContinueClaimRow };
+    try {
+      prepared = claims.prepareManualClaim({
+        sessionId,
+        parentGenerationId: expectedGenerationId,
+      });
+    } catch (error) {
+      releaseLock();
+      if (error instanceof ContinueClaimError) {
+        return jsonError(error.httpStatus, error.code, error.message, {
+          ...(error.details ?? {}), manualVerificationRequired: true,
+        });
+      }
+      throw error;
     }
-    lockId = candidateLockId;
-    lockHeld = true;
+
+    const childGenerationId = prepared.claim.child_generation_id!;
+    const chainId = prepared.claim.chain_id;
 
     const dispatch = claims.dispatchClaim({
       sessionId,
-      parentGenerationId: parentId,
-      extraBlock: () => pendingBlockCode(sessionId, db),
+      parentGenerationId: expectedGenerationId,
+      extraBlock,
     });
     if (!dispatch.dispatched) {
-      releaseSessionLock(sessionId, lockId);
-      lockHeld = false;
-      const claim = dispatch.claim ?? claims.getClaim(sessionId, parentId);
-      if (claim?.status === 'dispatched' || claim?.status === 'completed') {
-        return existingClaimResponse(sessionId, claim);
+      releaseLock();
+      if (dispatch.claim && dispatch.claim.status !== 'dispatched') {
+        return existingClaimResponse(db, sessionId, dispatch.claim).response;
       }
-      if (claim?.status === 'rejected' || claim?.status === 'expired') {
-        return existingClaimResponse(sessionId, claim);
+      if (dispatch.claim) {
+        return jsonError(409, dispatch.blockCode ?? 'CONTINUE_NOT_DISPATCHABLE',
+          'Continuation could not be dispatched', {
+            inProgress: true,
+            started: false,
+            generationId: dispatch.claim.child_generation_id,
+          });
       }
-      return errorResponse(409, {
-        code: dispatch.blockCode ?? 'CONTINUE_NOT_DISPATCHABLE',
-        error: 'Continuation claim could not be dispatched under current preconditions',
-        started: false,
-        generationId: childGenerationId,
-        childGenerationId,
+      return jsonError(409, dispatch.blockCode ?? 'CONTINUE_NOT_DISPATCHABLE',
+        'Continuation could not be dispatched', { started: false });
+    }
+
+    // Strict post-dispatch revalidation before touching the model. If the
+    // binding drifted between claim and send, fail closed and never dispatch.
+    const childRow = readGenerationRow(db, sessionId, childGenerationId);
+    if (!childRow) {
+      releaseLock();
+      return jsonError(500, 'CONTINUE_CHILD_MISSING', 'Continuation child disappeared before dispatch');
+    }
+    const boundAfter = resolveBoundContinuationConfig(db, sessionId, childRow);
+    if (!boundAfter.ok) {
+      claims.setClaimStatus(sessionId, expectedGenerationId, 'rejected', boundAfter.code.toLowerCase());
+      releaseLock();
+      return jsonError(409, boundAfter.code, boundAfter.message, {
+        ...(boundAfter.details ?? {}), manualVerificationRequired: true,
       });
     }
-    dispatchedClaim = { parentGenerationId: parentId, childGenerationId };
+    const bound = boundAfter.config;
 
-    const workingDirectory = session.sdk_cwd || session.working_directory || session.workspace_directory || undefined;
-    const effectiveModel = session.model || getSetting('default_model') || undefined;
-    const effectiveProviderId = session.provider_id || '';
-    const resolved = resolveProviderUnified({
-      providerId: effectiveProviderId || undefined,
-      sessionProviderId: session.provider_id || undefined,
-      model: session.model || undefined,
-      sessionModel: session.model || undefined,
-    });
-    const resolvedProvider = resolved.provider;
-    const claim = dispatch.claim!;
-    const reminder = [
-      `Internal continuation of interrupted task (owner_prompt_id=${claim.owner_prompt_id ?? parentId}; parent_generation_id=${parentId}; continuation_generation_id=${childGenerationId}).`,
+    const ownerAfter = resolveOwnerPromptProof(db, sessionId, expectedGenerationId) ?? owner;
+    const ownerPromptId = ownerAfter.ownerPromptId ?? expectedGenerationId;
+    const finalReminder = [
+      `Internal continuation of interrupted task (owner_prompt_id=${ownerPromptId}; parent_generation_id=${expectedGenerationId}; continuation_generation_id=${childGenerationId}).`,
       'Resume the original task from durable conversation history without treating this instruction as a new user message.',
       'Missing tool results in the request context are interrupted/unknown: never assume they succeeded.',
       'Never repeat or replay a potentially side-effecting external tool whose result is unknown; ask the user to verify manually.',
     ].join(' ');
+    const effectivePrompt = ownerAfter.ownerPromptId
+      ? `Continue the interrupted task using owner prompt ${ownerAfter.ownerPromptId} on the current effective branch. Do not repeat already committed tool side effects.`
+      : `Continue the interrupted task ${expectedGenerationId} on the current effective branch. Do not repeat already committed tool side effects.`;
 
-    setSessionRuntimeStatus(sessionId, 'running');
     const registry = getStreamRegistry();
-    const { collectorStream, generation } = registry.register(
-      sessionId,
-      (abortController, generationId) => streamChat({
-        prompt: '',
+    const store = new StreamGenerationStore(db);
+    let collectorStream: ReadableStream<AgentRuntimeEvent>;
+    let generation: { generationId: string; terminalObserved: Promise<number> };
+    try {
+      const registered = registry.register(
         sessionId,
-        generationId,
-        sdkSessionId: session.sdk_session_id || undefined,
-        model: resolved.model || effectiveModel,
-        modelSelectionId: session.model_selection_id || undefined,
-        workingDirectory,
-        abortController,
-        permissionMode: 'acceptEdits',
-        provider: resolvedProvider,
-        providerId: effectiveProviderId || undefined,
-        sessionProviderId: session.provider_id || undefined,
-        getPermissionProfile: () => (getSession(sessionId)?.permission_profile as 'default' | 'relaxed' | 'full_access') || 'default',
-        enableFileCheckpointing: false,
-        autoTrigger: true,
-        continuationReminder: reminder,
-        ...createRuntimeCallbacks(sessionId),
-      }),
-      {
-        sdkSessionId: session.sdk_session_id || '',
-        lifecycle: new StreamGenerationStore(db),
-        generationId: childGenerationId,
-        startedAt: prepared.childStartedAt,
-        originKind: 'continuation',
-        chainId: claim.chain_id,
-        registerGeneration: false,
-      },
-    );
+        (abortController, generationId) => streamChat({
+          prompt: effectivePrompt,
+          sessionId,
+          generationId,
+          sdkSessionId: session.sdk_session_id || undefined,
+          model: bound.model,
+          modelSelectionId: bound.modelSelectionId,
+          appendSystemPrompt: finalSystemPrompt || undefined,
+          workingDirectory: bound.cwd,
+          abortController,
+          permissionMode: 'acceptEdits',
+          toolTimeoutSeconds: 300,
+          provider: bound.provider,
+          providerId: bound.providerId || undefined,
+          sessionProviderId: session.provider_id || undefined,
+          getPermissionProfile: () => (getSession(sessionId)?.permission_profile as 'default' | 'relaxed' | 'full_access') || 'default',
+          thinking: { type: 'adaptive' },
+          effort: (session.effort ?? undefined) as 'low' | 'medium' | 'high' | 'max' | undefined,
+          enableFileCheckpointing: false,
+          autoTrigger: true,
+          agentId: bound.agentId,
+          continuationReminder: finalReminder,
+          ...createRuntimeCallbacks(sessionId),
+        }),
+        {
+          sdkSessionId: session.sdk_session_id || '',
+          lifecycle: store,
+          generationId: childGenerationId,
+          originKind: 'continuation',
+          chainId: chainId ?? undefined,
+          boundProviderId: bound.providerId || null,
+          boundModel: bound.model ?? null,
+          boundModelSelectionId: bound.modelSelectionId ?? null,
+          boundCwd: bound.cwd,
+          boundAgentId: bound.agentId ?? null,
+          registerGeneration: false,
+        },
+      );
+      collectorStream = registered.collectorStream;
+      generation = registered.generation;
+    } catch (error) {
+      claims.setClaimStatus(sessionId, expectedGenerationId, 'rejected', 'start_failed');
+      releaseLock();
+      return jsonError(409, 'CONTINUE_START_FAILED', error instanceof Error ? error.message : String(error), {
+        manualVerificationRequired: true,
+      });
+    }
 
-    const renewalInterval = setInterval(() => {
-      try { renewSessionLock(sessionId, lockId!, 600); } catch { /* best effort */ }
+    const lockRenewalInterval = setInterval(() => {
+      try { renewSessionLock(sessionId, lockId, 600); } catch { /* best effort */ }
     }, 60_000);
-    const onCollectorComplete = () => {
-      clearInterval(renewalInterval);
-      try {
-        releaseSessionLock(sessionId, lockId!);
-        setSessionRuntimeStatus(sessionId, 'idle');
-      } catch { /* best effort */ }
-    };
     const telegramNotifyOpts = {
       sessionId,
-      sessionTitle: session.title !== 'New Chat' ? session.title : undefined,
-      workingDirectory: session.working_directory,
+      sessionTitle: session.title && session.title !== 'New Chat' ? session.title : '继续任务',
+      workingDirectory: bound.cwd,
     };
-    void collectStreamResponse(collectorStream, sessionId, telegramNotifyOpts, onCollectorComplete, generation);
+    collectStreamResponse(
+      collectorStream,
+      sessionId,
+      telegramNotifyOpts,
+      () => {
+        clearInterval(lockRenewalInterval);
+        releaseLock();
+        try { setSessionRuntimeStatus(sessionId, 'idle'); } catch { /* best effort */ }
+      },
+      generation,
+    );
 
     return NextResponse.json({
       sessionId,
       started: true,
       status: 'dispatched',
+      parentGenerationId: expectedGenerationId,
       generationId: childGenerationId,
       childGenerationId,
-      parentGenerationId: parentId,
-      chainId: claim.chain_id,
-    });
-  } catch (error) {
-    if (sessionId && lockId && lockHeld) {
-      try {
-        releaseSessionLock(sessionId, lockId);
-        setSessionRuntimeStatus(sessionId, 'idle', error instanceof Error ? error.message : String(error));
-      } catch { /* best effort */ }
+      ownerPromptId: ownerAfter.ownerPromptId,
+      reason: 'manual',
+      chainId,
+      handedOff: false,
+      taskSeq: childRow.task_seq,
+      inputVersion: childRow.input_version,
+      claim: {
+        status: 'dispatched',
+        dispatchAttempts: dispatch.claim?.dispatch_attempts ?? 1,
+        updatedAt: dispatch.claim?.updated_at ?? Date.now(),
+        rejectReason: null,
+      },
+    }, { status: 200, headers: { 'content-type': 'application/json' } });
+  } finally {
+    // On the successful path the stream registry/collector owns lock release.
+    if (lockHeld) {
+      const registry = getStreamRegistry();
+      const active = registry.getSnapshot(sessionId)?.phase === 'active';
+      if (!active) releaseLock();
     }
-    if (error instanceof ContinueClaimError) {
-      return errorResponse(error.httpStatus, { code: error.code, error: error.message, ...error.details });
-    }
-    if (dispatchedClaim) {
-      // Never blindly redispatch an attempt that failed after winning CAS.
-      try {
-        new ContinueClaimStore(getDb()).setClaimStatus(
-          sessionId, dispatchedClaim.parentGenerationId, 'uncertain', 'start_failed',
-        );
-      } catch { /* best effort */ }
-      return errorResponse(500, {
-        code: 'CONTINUE_START_UNCERTAIN',
-        status: 'uncertain',
-        error: error instanceof Error ? error.message : 'Continuation start failed',
-        generationId: dispatchedClaim.childGenerationId,
-      });
-    }
-    return errorResponse(500, { error: error instanceof Error ? error.message : 'Internal server error' });
   }
 }
