@@ -641,21 +641,30 @@ export async function POST(request: NextRequest) {
   // Acquire normal session lock BEFORE any claim/child insert or active
   // generation update. A busy lock has zero DB side effects.
   const lockId = `continue-${randomUUID()}`;
-  const acquired = acquireSessionLock(sessionId, lockId, 'continue');
+  let acquired = acquireSessionLock(sessionId, lockId, 'continue');
   if (!acquired) {
-    // A concurrent caller for the SAME parent may be between lock acquisition
-    // and claim registration. Wait briefly for its durable claim so dedup
-    // returns the same C; an unrelated lock holder still returns conflict with
-    // zero side effects.
-    const deadline = Date.now() + 2000;
+    // Another continuation may still be preparing claim + child before the
+    // lock is released (context building can exceed 2s under full-suite load).
+    // Keep waiting while the conflicting lock belongs to a continuation, and
+    // return its durable C as soon as the claim appears. Unrelated lock owners
+    // still fail fast with zero DB side effects.
+    const deadline = Date.now() + 15_000;
     while (Date.now() < deadline) {
       const concurrentClaim = claims.getClaim(sessionId, expectedGenerationId);
       if (concurrentClaim) return existingClaimResponse(db, sessionId, concurrentClaim, { allowFinalize: false }).response;
-      await new Promise<void>(resolve => setTimeout(resolve, 10));
+      const lockRow = db.prepare('SELECT lock_id FROM session_runtime_locks WHERE session_id=?')
+        .get(sessionId) as { lock_id: string } | undefined;
+      if (!lockRow) {
+        acquired = acquireSessionLock(sessionId, lockId, 'continue');
+        if (acquired) break;
+      } else if (!lockRow.lock_id.startsWith('continue-')) {
+        break;
+      }
+      await new Promise<void>(resolve => setTimeout(resolve, 20));
     }
     const concurrentClaim = claims.getClaim(sessionId, expectedGenerationId);
     if (concurrentClaim) return existingClaimResponse(db, sessionId, concurrentClaim, { allowFinalize: false }).response;
-    return jsonError(409, 'SESSION_BUSY', 'Session is busy processing another request');
+    if (!acquired) return jsonError(409, 'SESSION_BUSY', 'Session is busy processing another request');
   }
 
   let lockHeld = true;
