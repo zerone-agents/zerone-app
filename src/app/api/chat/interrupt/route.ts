@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getConversation, markSessionInterrupted } from '@/lib/conversation-registry';
 import { getStreamRegistry } from '@/lib/stream-registry';
+import { ContinueClaimStore, getDb } from '@/lib/db';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -11,6 +12,14 @@ export async function POST(request: NextRequest) {
 
     if (!sessionId) {
       return NextResponse.json({ error: 'sessionId is required' }, { status: 400 });
+    }
+
+    // Stop-first: persist stop intent and revoke pre-start continuation claims
+    // synchronously before any asynchronous interrupt / agent teardown.
+    try {
+      new ContinueClaimStore(getDb()).recordUserStopIntent(sessionId);
+    } catch (error) {
+      console.error('[interrupt] Failed to persist stop intent:', error);
     }
 
     let interrupted = false;

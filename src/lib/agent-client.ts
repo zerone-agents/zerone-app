@@ -24,6 +24,7 @@ import type { PreparedSkillQuery } from './skill-resolver';
 import { resolveAgentStreamConfig } from './agent-client/resolve-config';
 import { buildFinalPrompt } from './agent-client/build-prompt';
 import { createAgentToolServices, createAskUserHandler } from './agent-client/tool-services';
+import { installToolResultProjection } from './agent-client/tool-result-projection';
 import { installDevLlmRequestTrace, traceLlmRequestSession } from './agent-client/llm-request-trace';
 import {
   assistantHandler,
@@ -303,7 +304,8 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
         }
 
         // ── Step 3: Build prompt ──
-        const finalPrompt = await buildFinalPrompt({
+        const isContinuation = options.continuationReminder !== undefined;
+        const finalPrompt = isContinuation ? '' : await buildFinalPrompt({
           prompt,
           files,
           imageAgentMode: options.imageAgentMode,
@@ -311,6 +313,7 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
           workingDirectory: resolvedWorkingDirectory.path,
         });
         sdkAgent = createAgent(agentOptions);
+        if (isContinuation) installToolResultProjection(sdkAgent);
         sessionRuntime.attach(sdkAgent);
         const activeAgent = sdkAgent;
         const pendingMcpStatus = Object.keys(agentOptions.mcpServers || {}).map((name) => ({
@@ -328,7 +331,17 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
           sessionId,
           sdkVersion: process.env.AGENT_SDK_VERSION || 'unknown',
         });
-        const conversation = traceLlmRequestSession(sessionId, activeAgent.query(finalPrompt));
+        // A stop that landed before SDK startup must produce zero model calls.
+        if (abortController?.signal.aborted) {
+          sessionOutcome = 'aborted';
+          return;
+        }
+        const conversation = traceLlmRequestSession(
+          sessionId,
+          isContinuation
+            ? activeAgent.continueQuery({ reminder: options.continuationReminder })
+            : activeAgent.query(finalPrompt),
+        );
 
         let pendingToolUseCounts = new Map<string, number>();
 

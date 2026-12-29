@@ -76,7 +76,7 @@ for (const scenario of ['normal', 'interrupted', 'stale lock', 'busy']) {
         db.close();
         db = new Database(file);
         initDb(db);
-        assert.equal(db.pragma('user_version', { simple: true }), 1009);
+        assert.equal(db.pragma('user_version', { simple: true }), 1010);
         assert.equal(db.prepare('SELECT locked FROM _migration_lock').pluck().get(), 0);
         checkLocalOnly(db);
         assert.equal(readSessionOrigin(db, 'app')?.origin, 'native');

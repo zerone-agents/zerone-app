@@ -123,7 +123,12 @@ export async function POST(request: NextRequest) {
         agentId: session.agent_id || undefined,
         ...createRuntimeCallbacks(sessionId),
       }, prepared),
-      { sdkSessionId: session.sdk_session_id || '', lifecycle: new StreamGenerationStore(getDb()), input },
+      {
+        sdkSessionId: session.sdk_session_id || '',
+        lifecycle: new StreamGenerationStore(getDb()),
+        input,
+        originKind: autoTrigger ? 'cron' : 'interactive',
+      },
     );
 
     // DB collector consumes independently — agent keeps running even if the

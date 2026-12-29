@@ -1259,6 +1259,8 @@ export interface AgentStreamOptions {
   enableFileCheckpointing?: boolean;
   /** When true, this is an auto-trigger turn (invisible to user) — skip rewind point emission */
   autoTrigger?: boolean;
+  /** Internal continuation reminder (SDK continueQuery): never submitted as a user prompt. */
+  continuationReminder?: string;
   /** Enable generative UI widget guidelines MCP server (default: true) */
   generativeUI?: boolean;
 }

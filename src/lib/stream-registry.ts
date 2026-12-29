@@ -73,7 +73,18 @@ export class StreamRegistry {
   register(
     sessionId: string,
     createStream: (abortController: AbortController, generationId: string) => ReadableStream<AgentRuntimeEvent>,
-    opts: { sdkSessionId: string; lifecycle?: StreamGenerationStore; input?: ChatInput },
+    opts: {
+      sdkSessionId: string;
+      lifecycle?: StreamGenerationStore;
+      input?: ChatInput;
+      /** Preallocated continuation generation support. */
+      generationId?: string;
+      startedAt?: number;
+      originKind?: import('./db/stream-generations').GenerationOriginKind;
+      chainId?: string;
+      /** False when claim registration already persisted the generation row atomically. */
+      registerGeneration?: boolean;
+    },
   ): { collectorStream: ReadableStream<AgentRuntimeEvent>; generation: StreamGenerationHandle } {
     if (this.states.get(sessionId)?.snapshot.phase === 'active') {
       this.interrupt(sessionId);
@@ -83,7 +94,8 @@ export class StreamRegistry {
     const interruptBeforeStart = this.pendingInterruptions.has(sessionId);
     const pendingInterruptReason = this.pendingInterruptions.get(sessionId);
     this.pendingInterruptions.delete(sessionId);
-    const generationId = crypto.randomUUID();
+    const generationId = opts.generationId ?? crypto.randomUUID();
+    const startedAt = opts.startedAt ?? Date.now();
     let resolveTerminal!: (sequence: number) => void;
     let rejectTerminal!: (error: unknown) => void;
     const terminalObserved = new Promise<number>((resolve, reject) => { resolveTerminal = resolve; rejectTerminal = reject; });
@@ -101,7 +113,7 @@ export class StreamRegistry {
       snapshot: this.freshSnapshot(sessionId),
       abortController,
       lastEventTime: Date.now(),
-      startedAt: Date.now(),
+      startedAt,
       accumulatedText: '',
       accumulatedReasoning: '',
       streamingBlocksArray: [],
@@ -116,7 +128,12 @@ export class StreamRegistry {
       eventLog: [],
       runtimeListeners: new Set(),
     };
-    opts.lifecycle?.registerStreamGeneration(sessionId, generationId, state.startedAt, opts.input);
+    if (opts.registerGeneration !== false) {
+      opts.lifecycle?.registerStreamGeneration(sessionId, generationId, state.startedAt, opts.input, {
+        originKind: opts.originKind,
+        chainId: opts.chainId,
+      });
+    }
     this.states.set(sessionId, state);
     let generations = this.generations.get(sessionId);
     if (!generations) this.generations.set(sessionId, generations = new Map());

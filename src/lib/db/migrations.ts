@@ -719,6 +719,41 @@ function runMigrations(db: Database.Database): void {
   addColumnIfMissing(db, 'stream_generations', 'interrupted_at INTEGER');
   addColumnIfMissing(db, 'stream_generations', 'terminal_at INTEGER');
 
+  // Continuation metadata is deliberately separate from the four-state
+  // persistence/reconciliation machine. Legacy rows keep NULL origin_kind and
+  // continuable=0 so they never become auto-resume candidates by default.
+  addColumnIfMissing(db, 'stream_generations', 'origin_kind TEXT');
+  addColumnIfMissing(db, 'stream_generations', "stop_intent TEXT NOT NULL DEFAULT 'none'");
+  addColumnIfMissing(db, 'stream_generations', "business_outcome TEXT NOT NULL DEFAULT 'running'");
+  addColumnIfMissing(db, 'stream_generations', 'continuable INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing(db, 'stream_generations', 'chain_id TEXT');
+  // Reserved for P2 crash-recovery budgeting; P0 never triggers automatic resume.
+  addColumnIfMissing(db, 'stream_generations', 'auto_continue_used INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing(db, 'stream_generations', 'task_seq INTEGER');
+  addColumnIfMissing(db, 'stream_generations', 'input_version INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing(db, 'stream_generations', 'last_activity_at INTEGER');
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS session_continue_claims (
+      session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+      parent_generation_id TEXT NOT NULL,
+      chain_id TEXT NOT NULL,
+      owner_prompt_id TEXT,
+      reason TEXT NOT NULL CHECK(reason IN ('manual','update_restart','graceful_restart','crash_recovery')),
+      from_version TEXT,
+      armed_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
+      status TEXT NOT NULL CHECK(status IN ('pending','claimed','dispatched','completed','expired','rejected','uncertain')),
+      child_generation_id TEXT,
+      reject_reason TEXT,
+      dispatched_at INTEGER,
+      updated_at INTEGER,
+      PRIMARY KEY(session_id, parent_generation_id),
+      FOREIGN KEY(session_id, parent_generation_id) REFERENCES stream_generations(session_id, generation_id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_continue_claims_status ON session_continue_claims(status, expires_at);
+    CREATE INDEX IF NOT EXISTS idx_continue_claims_session_status ON session_continue_claims(session_id, status);
+  `);
+
   addColumnIfMissing(db, 'cron_tasks', 'validation_error TEXT');
   addColumnIfMissing(db, 'cron_tasks', 'next_run_at INTEGER');
   addColumnIfMissing(db, 'memory_audit_events', "scope TEXT NOT NULL DEFAULT 'global'");
