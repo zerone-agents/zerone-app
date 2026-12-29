@@ -87,6 +87,8 @@ export class StreamRegistry {
       boundModelSelectionId?: string | null;
       boundCwd?: string | null;
       boundAgentId?: string | null;
+      boundProviderDigest?: string | null;
+      boundAgentDigest?: string | null;
       /** False when claim registration already persisted the generation row atomically. */
       registerGeneration?: boolean;
     },
@@ -142,6 +144,8 @@ export class StreamRegistry {
         boundModelSelectionId: opts.boundModelSelectionId,
         boundCwd: opts.boundCwd,
         boundAgentId: opts.boundAgentId,
+        boundProviderDigest: opts.boundProviderDigest,
+        boundAgentDigest: opts.boundAgentDigest,
       });
     }
     this.states.set(sessionId, state);

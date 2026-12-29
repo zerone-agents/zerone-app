@@ -66,9 +66,17 @@ export async function closeAllConversations(): Promise<void> {
   if (failures.length) throw new AggregateError(failures.map(result => result.reason), 'session settlement failed');
 }
 
-export function markSessionInterrupted(sessionId: string): void {
-  getInterruptedSet().add(sessionId);
-  getInterruptedTimestamps().set(sessionId, Date.now());
+export function markSessionInterrupted(sessionId: string, options: { refresh?: boolean } = {}): void {
+  const set = getInterruptedSet();
+  const timestamps = getInterruptedTimestamps();
+  const alreadyMarked = set.has(sessionId);
+  set.add(sessionId);
+  // Polling/cross-process observation must not slide the 1.5s force-close
+  // deadline forward forever. Only the first mark (or an explicit foreground
+  // refresh) records the stop time.
+  if (!alreadyMarked || options.refresh || !timestamps.has(sessionId)) {
+    timestamps.set(sessionId, Date.now());
+  }
 }
 
 export function wasSessionInterrupted(sessionId: string): boolean {

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getConversation, markSessionInterrupted } from '@/lib/conversation-registry';
 import { getStreamRegistry } from '@/lib/stream-registry';
-import { ContinueClaimStore, getDb, markSessionStopUnresolved, clearSessionStopUnresolved } from '@/lib/db';
+import { ContinueClaimStore, getDb, markSessionStopUnresolved } from '@/lib/db';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -29,7 +29,9 @@ export async function POST(request: NextRequest) {
       markSessionStopUnresolved(sessionId);
       let revokedClaims = 0;
       try {
-        revokedClaims = new ContinueClaimStore(getDb()).revokeClaimsAfterStopFailure(sessionId);
+        const store = new ContinueClaimStore(getDb());
+        store.markStopUnresolved(sessionId);
+        revokedClaims = store.revokeClaimsAfterStopFailure(sessionId);
       } catch (fallbackError) {
         console.error('[interrupt] Failed to revoke claims after stop-intent failure:', fallbackError);
       }
@@ -53,7 +55,7 @@ export async function POST(request: NextRequest) {
       }, { status: 500 });
     }
 
-    clearSessionStopUnresolved(sessionId);
+    new ContinueClaimStore(getDb()).clearStopUnresolved(sessionId);
     let localSignalSent = false;
 
     // 1. Try the in-memory conversation (fast path for current renderer session).

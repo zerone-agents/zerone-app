@@ -7,6 +7,8 @@ import { StreamGenerationStore } from '../db/stream-generations';
 import { lookupReceipt } from './receipts';
 import { readState, reachableRecord } from './reads';
 import type { GenerationKey } from './types';
+import { projectMissingToolResults } from '../agent-client/tool-result-projection';
+import type { NormalizedMessageParam } from '@zerone-agent/agent-sdk';
 
 export function recordProducerStart(db:Database.Database,key:GenerationKey,id:string):void {
   db.transaction(()=>{
@@ -34,16 +36,134 @@ export function sealGeneration(db:Database.Database,key:GenerationKey):void {
   }).immediate();
 }
 
+export type GenerationOutcome = 'completed' | 'failed' | 'interrupted';
+
+interface TranscriptRecord {
+  recordId: string;
+  kind?: string;
+  message?: { role?: string; content?: unknown };
+}
+
+function parseTranscriptRow(row: { record_id?: string; recordId?: string; kind?: string; message_json?: string; message?: { role?: string; content?: unknown } }): TranscriptRecord | null {
+  if (row.message) return { recordId: row.recordId ?? '', kind: row.kind, message: row.message };
+  if (!row.message_json) return null;
+  try {
+    const parsed = JSON.parse(row.message_json) as { role?: string; content?: unknown };
+    return { recordId: row.record_id ?? row.recordId ?? '', kind: row.kind, message: parsed };
+  } catch { return null; }
+}
+
+function readGenerationTranscript(db: Database.Database, key: GenerationKey): TranscriptRecord[] {
+  const handed = db.prepare(`SELECT g.record_id, r.kind, r.message_json
+    FROM sdk_generation_records g JOIN sdk_message_records r ON r.record_id=g.record_id
+    WHERE g.app_session_id=? AND g.generation_id=? ORDER BY g.ordinal`).all(key.appSessionId, key.generationId) as Array<{ record_id: string; kind: string; message_json: string }>;
+  if (handed.length > 0) {
+    return handed.map(row => parseTranscriptRow(row)).filter((item): item is TranscriptRecord => item !== null);
+  }
+  const ops = db.prepare(`SELECT j.* FROM sdk_generation_operations g JOIN sdk_operation_journal j ON j.operation_id=g.operation_id AND j.session_id=g.session_id
+    LEFT JOIN sdk_operation_receipts r ON r.operation_id=j.operation_id AND r.session_id=j.session_id
+    WHERE g.app_session_id=? AND g.generation_id=? ORDER BY r.commit_seq,j.rowid`).all(key.appSessionId, key.generationId) as Array<{ prepared_json: string | null }>;
+  const seen = new Set<string>();
+  const records: TranscriptRecord[] = [];
+  for (const op of ops) {
+    if (!op.prepared_json) continue;
+    try {
+      const prepared = JSON.parse(op.prepared_json) as PreparedOperation;
+      const payload = prepared.payload as { newRecords?: Array<{ recordId?: string; kind?: string; message?: { role?: string; content?: unknown } }>; newRecord?: { recordId?: string; kind?: string; message?: { role?: string; content?: unknown } } };
+      const list = payload.newRecords ?? (payload.newRecord ? [payload.newRecord] : []);
+      for (const record of list) {
+        const id = record.recordId ?? '';
+        if (id && seen.has(id)) continue;
+        if (id) seen.add(id);
+        records.push({ recordId: id, kind: record.kind, message: record.message });
+      }
+    } catch { /* malformed prepared payload is rejected by verify readiness */ }
+  }
+  return records;
+}
+
+function hasMessageText(message: NormalizedMessageParam | undefined): boolean {
+  if (!message) return false;
+  const content = (message as { content?: unknown }).content;
+  if (typeof content === 'string') return content.trim().length > 0;
+  if (!Array.isArray(content)) return false;
+  return content.some((block) => block && typeof block === 'object'
+    && (block as { type?: unknown }).type === 'text'
+    && typeof (block as { text?: unknown }).text === 'string'
+    && (block as { text: string }).text.trim().length > 0);
+}
+
+function hasMessageToolUse(message: NormalizedMessageParam | undefined): boolean {
+  if (!message) return false;
+  const content = (message as { content?: unknown }).content;
+  return Array.isArray(content) && content.some((block) => block && typeof block === 'object'
+    && (block as { type?: unknown }).type === 'tool_use');
+}
+
+/**
+ * Completion is a business outcome over the durable transcript, not a synonym
+ * for handoff/commit_token. Intermediate progress text next to tool_use is
+ * never a final answer; unresolved side-effecting calls block completion.
+ */
+export function inspectGenerationTranscript(db: Database.Database, key: GenerationKey): {
+  hasFinalAnswer: boolean;
+  hasAssistantText: boolean;
+  blockingToolCode?: string;
+  hasFailureEvidence: boolean;
+} {
+  const transcript = readGenerationTranscript(db, key);
+  const messages = transcript
+    .filter(record => record.kind !== 'summary' && (record.message?.role === 'user' || record.message?.role === 'assistant'))
+    .map(record => record.message as NormalizedMessageParam);
+  const projection = projectMissingToolResults(messages);
+  const blocking = projection.missing.filter(item => item.sideEffect || item.requiresConfirmation);
+  const blockingToolCode = blocking.some(item => item.requiresConfirmation)
+    ? 'ASK_USER_CONFIRMATION_REQUIRED'
+    : blocking.length > 0 ? 'SIDE_EFFECT_RESULT_UNKNOWN' : undefined;
+  const last = messages[messages.length - 1];
+  const lastIsFinalAssistant = last?.role === 'assistant'
+    && hasMessageText(last) && !hasMessageToolUse(last);
+  const hasAssistantText = messages.some(message => message.role === 'assistant' && hasMessageText(message));
+  // Restart reconciliation records a generic responseInterrupted marker for
+  // every uncommitted generation; that is not business failure/truncation.
+  const hasFailureEvidence = !!db.prepare(`SELECT 1 FROM session_runtime_events
+    WHERE app_session_id=? AND generation_id=? AND kind='error'
+      AND content NOT LIKE '%chat.error.responseInterrupted%' LIMIT 1`).get(key.appSessionId, key.generationId);
+  return {
+    hasFinalAnswer: lastIsFinalAssistant && !blockingToolCode && !hasFailureEvidence,
+    hasAssistantText,
+    blockingToolCode,
+    hasFailureEvidence,
+  };
+}
+
+function resolveGenerationOutcome(db: Database.Database, key: GenerationKey, requested?: GenerationOutcome): GenerationOutcome {
+  if (requested === 'failed') return 'failed';
+  const row = db.prepare('SELECT stop_intent, business_outcome FROM stream_generations WHERE session_id=? AND generation_id=?')
+    .get(key.appSessionId, key.generationId) as { stop_intent: string; business_outcome: string } | undefined;
+  const transcript = inspectGenerationTranscript(db, key);
+  if (row?.business_outcome === 'failed' || transcript.hasFailureEvidence) return 'failed';
+  if (requested === 'interrupted' || row?.stop_intent === 'user_cancel') return 'interrupted';
+  if (transcript.blockingToolCode || !transcript.hasFinalAnswer) return 'interrupted';
+  return 'completed';
+}
+
 export function finalizeGeneration(
   db:Database.Database,
   key:GenerationKey,
   usage?:TokenUsage,
-  outcome: 'completed' | 'failed' = 'completed',
+  requestedOutcome?: GenerationOutcome,
 ):void {
   const row=db.prepare('SELECT terminal_seq,commit_token FROM stream_generations WHERE session_id=? AND generation_id=?').get(key.appSessionId,key.generationId) as {terminal_seq:number|null;commit_token:string|null}|undefined;
   if(!row||row.terminal_seq===null) throw new Error('generation not terminal');
+  const outcome = resolveGenerationOutcome(db, key, requestedOutcome);
   new StreamGenerationStore(db).commitGenerationReferences({sessionId:key.appSessionId,generationId:key.generationId,committedThroughSeq:row.terminal_seq,commitToken:row.commit_token??randomUUID()},()=>{
     handoffGeneration(db,key);
+    // A handed-off continuation claim is no longer in flight; later stops for a
+    // different active turn must never touch or drain it.
+    db.prepare(`UPDATE session_continue_claims SET status='completed', updated_at=?
+      WHERE session_id=? AND child_generation_id=? AND status='dispatched'`)
+      .run(Date.now(), key.appSessionId, key.generationId);
     const timing = db.prepare('SELECT started_at,terminal_at FROM stream_generations WHERE session_id=? AND generation_id=?').get(key.appSessionId,key.generationId) as {started_at:number;terminal_at:number|null};
     if (timing.terminal_at !== null) {
       // Compact splits display groups: attach the whole turn to its final assistant.
@@ -61,39 +181,32 @@ export function finalizeGeneration(
 export function verifyGenerationHandoff(
   db:Database.Database,
   key:GenerationKey,
-): { ready:boolean; reason?:string; hasAssistantAnswer:boolean } {
+): { ready:boolean; reason?:string; hasAssistantAnswer:boolean; hasFinalAnswer:boolean; blockingToolCode?:string; hasFailureEvidence:boolean } {
   if (db.prepare('SELECT 1 FROM sdk_generation_producers WHERE app_session_id=? AND generation_id=? AND ended=0').get(key.appSessionId,key.generationId)) {
-    return { ready:false, reason:'generation has active producer', hasAssistantAnswer:false };
+    return { ready:false, reason:'generation has active producer', hasAssistantAnswer:false, hasFinalAnswer:false, hasFailureEvidence:false };
   }
   if (db.prepare('SELECT sealed FROM sdk_generation_control WHERE app_session_id=? AND generation_id=?').pluck().get(key.appSessionId,key.generationId)!==1) {
-    return { ready:false, reason:'generation not sealed', hasAssistantAnswer:false };
+    return { ready:false, reason:'generation not sealed', hasAssistantAnswer:false, hasFinalAnswer:false, hasFailureEvidence:false };
   }
   const ops=db.prepare(`SELECT j.* FROM sdk_generation_operations g JOIN sdk_operation_journal j ON j.operation_id=g.operation_id AND j.session_id=g.session_id
     LEFT JOIN sdk_operation_receipts r ON r.operation_id=j.operation_id AND r.session_id=j.session_id
     WHERE g.app_session_id=? AND g.generation_id=? ORDER BY r.commit_seq,j.rowid`).all(key.appSessionId,key.generationId) as {operation_id:string;session_id:string;fingerprint:string;prepared_json:string|null}[];
   const count=db.prepare('SELECT count(*) FROM sdk_generation_operations WHERE app_session_id=? AND generation_id=?').pluck().get(key.appSessionId,key.generationId);
-  if(count!==ops.length) return { ready:false, reason:'generation journal missing', hasAssistantAnswer:false };
-  let hasAssistantAnswer=false;
+  if(count!==ops.length) return { ready:false, reason:'generation journal missing', hasAssistantAnswer:false, hasFinalAnswer:false, hasFailureEvidence:false };
   for(const op of ops){
     const result=lookupReceipt(db,op.session_id,op.operation_id);
-    if(result.status!=='committed'||result.receipt.fingerprint!==op.fingerprint) return { ready:false, reason:'generation receipt missing or mismatched', hasAssistantAnswer:false };
-    if(!op.prepared_json) return { ready:false, reason:'generation prepared payload missing before handoff', hasAssistantAnswer:false };
-    const p=JSON.parse(op.prepared_json) as PreparedOperation;
-    const payload=p.payload as {newRecords?: Array<{kind?:string;message?:{role?:string;content?:unknown}}>;newRecord?:{kind?:string;message?:{role?:string;content?:unknown}}};
-    const records=payload.newRecords ?? (payload.newRecord?[payload.newRecord]:[]);
-    for (const record of records) {
-      if (record.kind === 'summary' || record.message?.role !== 'assistant') continue;
-      const content = record.message.content;
-      const text = typeof content === 'string' ? content
-        : Array.isArray(content) ? content.map((block: unknown) => (
-          block && typeof block === 'object' && (block as {type?:unknown}).type === 'text'
-            && typeof (block as {text?:unknown}).text === 'string'
-            ? (block as {text:string}).text : ''
-        )).join('') : '';
-      if (text.trim().length > 0) { hasAssistantAnswer=true; break; }
-    }
+    if(result.status!=='committed'||result.receipt.fingerprint!==op.fingerprint) return { ready:false, reason:'generation receipt missing or mismatched', hasAssistantAnswer:false, hasFinalAnswer:false, hasFailureEvidence:false };
+    if(!op.prepared_json) return { ready:false, reason:'generation prepared payload missing before handoff', hasAssistantAnswer:false, hasFinalAnswer:false, hasFailureEvidence:false };
   }
-  return { ready:true, hasAssistantAnswer };
+  const transcript=inspectGenerationTranscript(db,key);
+  const complete=transcript.hasFinalAnswer && !transcript.blockingToolCode && !transcript.hasFailureEvidence;
+  return {
+    ready:true,
+    hasAssistantAnswer:complete,
+    hasFinalAnswer:transcript.hasFinalAnswer,
+    blockingToolCode:transcript.blockingToolCode,
+    hasFailureEvidence:transcript.hasFailureEvidence,
+  };
 }
 
 /** Background runs have no UI stream terminal, but require the same receipt proof. */

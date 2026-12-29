@@ -739,6 +739,9 @@ function runMigrations(db: Database.Database): void {
   addColumnIfMissing(db, 'stream_generations', 'bound_model_selection_id TEXT');
   addColumnIfMissing(db, 'stream_generations', 'bound_cwd TEXT');
   addColumnIfMissing(db, 'stream_generations', 'bound_agent_id TEXT');
+  // Non-sensitive canonical configuration digests; credentials are excluded.
+  addColumnIfMissing(db, 'stream_generations', 'bound_provider_digest TEXT');
+  addColumnIfMissing(db, 'stream_generations', 'bound_agent_digest TEXT');
   db.exec(`
     CREATE TABLE IF NOT EXISTS session_continue_claims (
       session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
@@ -753,13 +756,19 @@ function runMigrations(db: Database.Database): void {
       child_generation_id TEXT,
       reject_reason TEXT,
       dispatched_at INTEGER,
+      dispatch_attempts INTEGER NOT NULL DEFAULT 0,
       updated_at INTEGER,
       PRIMARY KEY(session_id, parent_generation_id),
       FOREIGN KEY(session_id, parent_generation_id) REFERENCES stream_generations(session_id, generation_id) ON DELETE CASCADE
     );
     CREATE INDEX IF NOT EXISTS idx_continue_claims_status ON session_continue_claims(status, expires_at);
     CREATE INDEX IF NOT EXISTS idx_continue_claims_session_status ON session_continue_claims(session_id, status);
+    CREATE TABLE IF NOT EXISTS session_continue_stop_failures (
+      session_id TEXT PRIMARY KEY,
+      unresolved_at INTEGER NOT NULL
+    );
   `);
+  addColumnIfMissing(db, 'session_continue_claims', 'dispatch_attempts INTEGER NOT NULL DEFAULT 0');
 
   addColumnIfMissing(db, 'cron_tasks', 'validation_error TEXT');
   addColumnIfMissing(db, 'cron_tasks', 'next_run_at INTEGER');

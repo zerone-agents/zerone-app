@@ -15,6 +15,8 @@ import { getSdkResultErrorContent, isSdkResultError } from '../error-classifier'
 import { formatChatError } from '../chat-error-display';
 import type { TelegramNotifyOptions } from '../telegram-bot';
 import { logPromptDate } from './diagnostics';
+import { getDb } from '../db';
+import { recordSessionError } from '../session-store/events';
 
 // SDK 0.8 includes this member in SDKSubagentMessage.event, but does not yet
 // re-export its named interface from the package root.
@@ -392,8 +394,18 @@ export function resultHandler(msg: SDKResultMessage, ctx: StreamContext): void {
     }),
   });
   if (isSdkResultError(msg)) {
+    const rawError = getSdkResultErrorContent(msg);
+    // Persist failure/truncation evidence immediately when the SDK result
+    // arrives, before terminal write or normal stream settlement. A crash
+    // between terminal write and collector settlement must still route manual.
+    try {
+      if (ctx.sessionId && ctx.generationId) {
+        const detail = msg.truncated ? `truncated: ${rawError}` : rawError;
+        recordSessionError(getDb(), ctx.sessionId, ctx.generationId, detail || `SDK result ${msg.subtype}`);
+      }
+    } catch { /* best effort durable failure evidence */ }
     const errTitle = 'Conversation error';
-    const errMsg = formatChatError(getSdkResultErrorContent(msg));
+    const errMsg = formatChatError(rawError);
     ctx.enqueue({
       type: 'status',
       data: JSON.stringify({ notification: true, title: errTitle, message: errMsg }),

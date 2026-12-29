@@ -26,6 +26,7 @@ import { buildFinalPrompt } from './agent-client/build-prompt';
 import { createAgentToolServices, createAskUserHandler } from './agent-client/tool-services';
 import { installToolResultProjection, ToolResultProjectionBlockedError } from './agent-client/tool-result-projection';
 import { isGenerationStopRequested } from './continuation-guards';
+import { recordSessionError } from './session-store/events';
 import { installDevLlmRequestTrace, traceLlmRequestSession } from './agent-client/llm-request-trace';
 import {
   assistantHandler,
@@ -314,6 +315,35 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
           useHistory: false,
           workingDirectory: resolvedWorkingDirectory.path,
         });
+        if (isContinuation) {
+          const existingHooks = agentOptions.hooks;
+          agentOptions.hooks = {
+            ...(existingHooks ?? {}),
+            PreToolUse: [
+              ...(existingHooks?.PreToolUse ?? []),
+              {
+                hooks: [async () => {
+                  // Cross-process stop can land while the first model packet is
+                  // already in flight. Check durable stop state synchronously
+                  // immediately before any tool execution (including Write/Edit).
+                  try {
+                    if (isGenerationStopRequested(getDb(), sessionId, options.generationId!)) {
+                      markSessionInterrupted(sessionId);
+                      if (!abortController?.signal.aborted) {
+                        abortController?.abort(new Error('Stopped by persisted user stop intent'));
+                      }
+                      void sdkAgent?.interrupt().catch(() => {});
+                      return { block: true, message: 'CONTINUE_STOPPED: user stop intent persisted before tool execution' };
+                    }
+                  } catch {
+                    return { block: true, message: 'CONTINUE_STOP_CHECK_FAILED: unable to verify persisted stop state before tool execution' };
+                  }
+                  return undefined;
+                }],
+              },
+            ],
+          };
+        }
         sdkAgent = createAgent(agentOptions);
         if (isContinuation) {
           const installed = installToolResultProjection(sdkAgent, {
@@ -529,6 +559,11 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
 
         const rawMessage = error instanceof Error ? error.message : 'Unknown error';
         sessionOutcome = 'error';
+        try {
+          if (sessionId && options.generationId) {
+            recordSessionError(getDb(), sessionId, options.generationId, rawMessage);
+          }
+        } catch { /* best effort durable failure evidence */ }
         const stderrContent = error instanceof Error ? (error as { stderr?: string }).stderr : undefined;
         console.error('[agent-client] Stream error:', {
           message: rawMessage,

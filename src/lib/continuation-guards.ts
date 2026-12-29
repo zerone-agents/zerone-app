@@ -6,6 +6,7 @@ import { resolveProvider } from './provider-resolver';
 import { isExistingDirectory } from './working-directory';
 import { getAgentConfig } from './db/agents';
 import type { ApiProvider } from '@/types';
+import { computeProviderBindingDigest, computeAgentBindingDigest } from './continuation-config';
 
 export interface ContinueGenerationRow {
   session_id: string;
@@ -31,6 +32,8 @@ export interface ContinueGenerationRow {
   bound_model_selection_id: string | null;
   bound_cwd: string | null;
   bound_agent_id: string | null;
+  bound_provider_digest: string | null;
+  bound_agent_digest: string | null;
 }
 
 export interface OwnerPromptProof {
@@ -335,6 +338,31 @@ export function resolveBoundContinuationConfig(
         details: { boundProviderId },
       };
     }
+    const currentDigest = computeProviderBindingDigest(db, boundProviderId);
+    const boundDigest = parent.bound_provider_digest ?? '';
+    if (!boundDigest || !currentDigest) {
+      return {
+        ok: false,
+        code: 'BOUND_PROVIDER_CONFIG_UNPROVEN',
+        message: 'Original provider configuration digest is missing or unreadable; continuation refused',
+        details: { boundProviderId, manualVerificationRequired: true },
+      };
+    }
+    if (boundDigest !== currentDigest) {
+      return {
+        ok: false,
+        code: 'BOUND_PROVIDER_CONFIG_CHANGED',
+        message: 'Provider endpoint/protocol/model catalog changed after the original turn; continuation refused',
+        details: { boundProviderId, manualVerificationRequired: true },
+      };
+    }
+  } else if (parent.bound_provider_digest) {
+    return {
+      ok: false,
+      code: 'BOUND_PROVIDER_CONFIG_CHANGED',
+      message: 'Provider binding changed after the original turn; continuation refused',
+      details: { manualVerificationRequired: true },
+    };
   }
   const currentModel = session.model || '';
   const boundModel = parent.bound_model ?? currentModel;
@@ -437,6 +465,31 @@ export function resolveBoundContinuationConfig(
         details: { boundAgentId },
       };
     }
+    const currentDigest = computeAgentBindingDigest(db, boundAgentId);
+    const boundDigest = parent.bound_agent_digest ?? '';
+    if (!boundDigest || !currentDigest) {
+      return {
+        ok: false,
+        code: 'BOUND_AGENT_CONFIG_UNPROVEN',
+        message: 'Original expert configuration digest is missing or unreadable; continuation refused',
+        details: { boundAgentId, manualVerificationRequired: true },
+      };
+    }
+    if (boundDigest !== currentDigest) {
+      return {
+        ok: false,
+        code: 'BOUND_AGENT_CONFIG_CHANGED',
+        message: 'Expert prompt/tool/permission configuration changed after the original turn; continuation refused',
+        details: { boundAgentId, manualVerificationRequired: true },
+      };
+    }
+  } else if (parent.bound_agent_digest) {
+    return {
+      ok: false,
+      code: 'BOUND_AGENT_CONFIG_CHANGED',
+      message: 'Expert binding changed after the original turn; continuation refused',
+      details: { manualVerificationRequired: true },
+    };
   }
   return {
     ok: true,

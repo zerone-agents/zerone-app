@@ -10,5 +10,5 @@ export async function settleStreamGeneration(appSessionId:string,generation:Stre
   // Error events are independently durable; they never imply a body commit.
   if(errorMessage) recordSessionError(db,appSessionId,generation.generationId,errorMessage);
   const usage = getStreamRegistry().getSnapshot(appSessionId, generation.generationId)?.lastUsage;
-  finalizeGeneration(db,{appSessionId,generationId:generation.generationId},usage ?? undefined,errorMessage?'failed':'completed');
+  finalizeGeneration(db,{appSessionId,generationId:generation.generationId},usage ?? undefined,errorMessage?'failed':undefined);
 }

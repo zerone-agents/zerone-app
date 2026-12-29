@@ -1,5 +1,6 @@
 import { withSessionWrite } from '../session-store/origins';
 import { recordSessionError } from '../session-store/events';
+import { computeProviderBindingDigest, computeAgentBindingDigest } from '../continuation-config';
 import type Database from 'better-sqlite3';
 import { realpathSync } from 'node:fs';
 import type { GenerationDescriptor, PersistedProof, StreamGenerationInventory, StreamReconciledAck } from '../live-stream/protocol';
@@ -20,6 +21,8 @@ export interface GenerationRegistrationMetadata {
   boundModelSelectionId?: string | null;
   boundCwd?: string | null;
   boundAgentId?: string | null;
+  boundProviderDigest?: string | null;
+  boundAgentDigest?: string | null;
 }
 
 interface GenerationRow {
@@ -43,6 +46,8 @@ interface GenerationRow {
   bound_model_selection_id?: string | null;
   bound_cwd?: string | null;
   bound_agent_id?: string | null;
+  bound_provider_digest?: string | null;
+  bound_agent_digest?: string | null;
 }
 
 function identifier(value: string): void {
@@ -187,11 +192,19 @@ export class StreamGenerationStore {
         ? metadata.boundModelSelectionId : (session?.model_selection_id || null);
       const boundCwd = metadata?.boundCwd !== undefined ? metadata.boundCwd : (sessionCwd || null);
       const boundAgentId = metadata?.boundAgentId !== undefined ? metadata.boundAgentId : (session?.agent_id || null);
+      const boundProviderDigest = metadata?.boundProviderDigest !== undefined
+        ? metadata.boundProviderDigest
+        : computeProviderBindingDigest(this.db, boundProviderId);
+      const boundAgentDigest = metadata?.boundAgentDigest !== undefined
+        ? metadata.boundAgentDigest
+        : computeAgentBindingDigest(this.db, boundAgentId);
       this.db.prepare(`INSERT INTO stream_generations(session_id, generation_id, state, started_at, origin_kind, chain_id,
-          last_activity_at, bound_provider_id, bound_model, bound_model_selection_id, bound_cwd, bound_agent_id)
-        VALUES (?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+          last_activity_at, bound_provider_id, bound_model, bound_model_selection_id, bound_cwd, bound_agent_id,
+          bound_provider_digest, bound_agent_digest)
+        VALUES (?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(sessionId, generationId, startedAt, metadata?.originKind ?? null, metadata?.chainId ?? generationId, startedAt,
-          boundProviderId, boundModel, boundModelSelectionId, boundCwd, boundAgentId);
+          boundProviderId, boundModel, boundModelSelectionId, boundCwd, boundAgentId,
+          boundProviderDigest, boundAgentDigest);
       if (input) {
         // Keep the input and its send boundary atomically, before the SDK starts.
         this.db.prepare(`INSERT INTO session_input_recovery
@@ -290,7 +303,7 @@ export class StreamGenerationStore {
   commitGenerationReferences(
     proof: PersistedProof,
     finalize: (db: Database.Database) => void,
-    outcome: 'completed' | 'failed' = 'completed',
+    outcome: 'completed' | 'failed' | 'interrupted' = 'completed',
   ): void {
     identifier(proof.commitToken); sequence(proof.committedThroughSeq);
     this.mutate(proof.sessionId, () => {
@@ -303,10 +316,10 @@ export class StreamGenerationStore {
       }
       finalize(this.db);
       this.db.prepare(`UPDATE stream_generations SET state='persisted-awaiting-reconciliation',commit_token=?,committed_through_seq=?,
-        business_outcome = CASE WHEN ? = 'failed' THEN 'failed' WHEN stop_intent = 'user_cancel' THEN 'interrupted' ELSE 'completed' END,
+        business_outcome = CASE WHEN ? = 'failed' THEN 'failed' WHEN ? = 'interrupted' OR stop_intent = 'user_cancel' THEN 'interrupted' ELSE 'completed' END,
         continuable = 0
         WHERE session_id=? AND generation_id=?`)
-        .run(proof.commitToken,proof.committedThroughSeq,outcome,proof.sessionId,proof.generationId);
+        .run(proof.commitToken,proof.committedThroughSeq,outcome,outcome,proof.sessionId,proof.generationId);
       this.advance(proof.sessionId);
     });
   }

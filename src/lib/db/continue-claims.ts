@@ -2,9 +2,40 @@ import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { withSessionWrite } from '../session-store/origins';
 import { StreamGenerationStore } from './stream-generations';
-import { readSessionBinding, validateParentEligibility, type ContinueGenerationRow } from '../continuation-guards';
+import { readSessionBinding, resolveBoundContinuationConfig, validateParentEligibility, type ContinueGenerationRow } from '../continuation-guards';
 
 export const CONTINUE_CLAIM_TTL_MS = 10 * 60 * 1000;
+
+/**
+ * Parse permission expiry timestamps explicitly. SQLite datetime() produces
+ * 'YYYY-MM-DD HH:MM:SS' (UTC), while API/tests may store ISO with 'T'/'Z' or an
+ * offset. Lexicographic comparison of these formats is invalid near/within the
+ * same UTC day; always compare epoch millis.
+ */
+export function parsePermissionExpiresAt(value: unknown): number | null {
+  if (typeof value !== 'string') return null;
+  const raw = value.trim();
+  if (!raw) return null;
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(raw)) {
+    return Date.parse(raw.replace(' ', 'T') + 'Z');
+  }
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(raw)) {
+    return Date.parse(raw + 'Z');
+  }
+  return Date.parse(raw);
+}
+
+export function hasPendingPermissionRequest(db: Database.Database, sessionId: string, now = Date.now()): boolean {
+  const rows = db.prepare("SELECT expires_at FROM permission_requests WHERE session_id=? AND status='pending'")
+    .all(sessionId) as Array<{ expires_at?: unknown }>;
+  for (const row of rows) {
+    if (row.expires_at === null || row.expires_at === undefined || row.expires_at === '') return true;
+    const expiry = parsePermissionExpiresAt(row.expires_at);
+    // Fail closed on unparseable expiry: still pending, not silently expired.
+    if (expiry === null || Number.isNaN(expiry) || expiry > now) return true;
+  }
+  return false;
+}
 
 const unresolvedStopSessions = new Set<string>();
 
@@ -94,6 +125,23 @@ export class ContinueClaimStore {
       .get(sessionId, generationId) as GenerationMetadataRow | undefined;
   }
 
+  markStopUnresolved(sessionId: string, now = Date.now()): void {
+    markSessionStopUnresolved(sessionId);
+    this.db.prepare(`INSERT INTO session_continue_stop_failures(session_id, unresolved_at)
+      VALUES (?, ?) ON CONFLICT(session_id) DO UPDATE SET unresolved_at=excluded.unresolved_at`)
+      .run(sessionId, now);
+  }
+
+  clearStopUnresolved(sessionId: string): void {
+    clearSessionStopUnresolved(sessionId);
+    this.db.prepare('DELETE FROM session_continue_stop_failures WHERE session_id=?').run(sessionId);
+  }
+
+  isStopUnresolved(sessionId: string): boolean {
+    return isSessionStopUnresolved(sessionId)
+      || !!this.db.prepare('SELECT 1 FROM session_continue_stop_failures WHERE session_id=? LIMIT 1').get(sessionId);
+  }
+
   /**
    * Validate a brand-new manual claim and persist claim + child generation C
    * atomically. Retries for an existing claim return its existing row (and C)
@@ -120,6 +168,13 @@ export class ContinueClaimStore {
         };
       }
 
+      if (this.isStopUnresolved(input.sessionId)) {
+        throw new ContinueClaimError('CONTINUE_STOP_UNRESOLVED', 'A previous stop request was not durably recorded; retry stop before continuing', 409, { manualVerificationRequired: true });
+      }
+      if (hasPendingPermissionRequest(this.db, input.sessionId, now)) {
+        throw new ContinueClaimError('PENDING_PERMISSION', 'A permission request is still pending for this session', 409, { manualVerificationRequired: true });
+      }
+
       const eligibility = validateParentEligibility(this.db, {
         sessionId: input.sessionId,
         parentGenerationId: input.parentGenerationId,
@@ -131,6 +186,10 @@ export class ContinueClaimStore {
         throw new ContinueClaimError(eligibility.code, eligibility.message, 409, eligibility.details);
       }
       const { parent, owner } = eligibility;
+      const bound = resolveBoundContinuationConfig(this.db, input.sessionId, parent);
+      if (!bound.ok) {
+        throw new ContinueClaimError(bound.code, bound.message, 409, bound.details);
+      }
 
       const childGenerationId = randomUUID();
       const childStartedAt = Math.max(now, parent.started_at + 1);
@@ -144,6 +203,8 @@ export class ContinueClaimStore {
       const boundModelSelectionId = parent.bound_model_selection_id ?? sessionBinding?.model_selection_id ?? null;
       const boundCwd = parent.bound_cwd ?? (sessionCwd || null);
       const boundAgentId = parent.bound_agent_id ?? sessionBinding?.agent_id ?? null;
+      const boundProviderDigest = parent.bound_provider_digest ?? null;
+      const boundAgentDigest = parent.bound_agent_digest ?? null;
 
       this.db.prepare('INSERT OR IGNORE INTO stream_session_revisions(session_id, revision) VALUES (?, 0)').run(input.sessionId);
       // Deliberately no session_input_recovery row and no legacy message row:
@@ -151,12 +212,14 @@ export class ContinueClaimStore {
       this.db.prepare(`INSERT INTO stream_generations(
           session_id, generation_id, state, started_at, origin_kind, chain_id, last_activity_at,
           stop_intent, business_outcome, continuable, auto_continue_used, task_seq, input_version,
-          bound_provider_id, bound_model, bound_model_selection_id, bound_cwd, bound_agent_id
-        ) VALUES (?, ?, 'running', ?, 'continuation', ?, ?, 'none', 'running', 0, ?, ?, ?, ?, ?, ?, ?, ?)`)
+          bound_provider_id, bound_model, bound_model_selection_id, bound_cwd, bound_agent_id,
+          bound_provider_digest, bound_agent_digest
+        ) VALUES (?, ?, 'running', ?, 'continuation', ?, ?, 'none', 'running', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(
           input.sessionId, childGenerationId, childStartedAt, chainId, childStartedAt,
           parent.auto_continue_used, parent.task_seq ?? 1, parent.input_version,
           boundProviderId, boundModel, boundModelSelectionId, boundCwd, boundAgentId,
+          boundProviderDigest, boundAgentDigest,
         );
       this.db.prepare('UPDATE stream_session_revisions SET active_generation_id=? WHERE session_id=?')
         .run(childGenerationId, input.sessionId);
@@ -203,6 +266,9 @@ export class ContinueClaimStore {
         this.advanceRevision(claim.session_id);
         return { dispatched: false, claim: this.getClaim(claim.session_id, claim.parent_generation_id) };
       }
+      if (this.isStopUnresolved(claim.session_id)) {
+        return { dispatched: false, claim, blockCode: 'CONTINUE_STOP_UNRESOLVED' };
+      }
       const child = this.getGeneration(claim.session_id, claim.child_generation_id);
       if (!child) {
         this.updateClaimStatus(claim.session_id, claim.parent_generation_id, 'rejected', 'child_missing', now);
@@ -247,6 +313,16 @@ export class ContinueClaimStore {
           blockCode: parentEligibility.code,
         };
       }
+      const bound = resolveBoundContinuationConfig(this.db, claim.session_id, child);
+      if (!bound.ok) {
+        this.updateClaimStatus(claim.session_id, claim.parent_generation_id, 'rejected', bound.code.toLowerCase(), now);
+        this.advanceRevision(claim.session_id);
+        return {
+          dispatched: false,
+          claim: this.getClaim(claim.session_id, claim.parent_generation_id),
+          blockCode: bound.code,
+        };
+      }
       // Any generation inserted after C is a newer user task / competing turn.
       const childRowid = this.db.prepare('SELECT rowid FROM stream_generations WHERE session_id=? AND generation_id=?')
         .pluck().get(claim.session_id, claim.child_generation_id) as number;
@@ -257,8 +333,7 @@ export class ContinueClaimStore {
         this.advanceRevision(claim.session_id);
         return { dispatched: false, claim: this.getClaim(claim.session_id, claim.parent_generation_id), blockCode: 'STALE_EXPECTED_GENERATION' };
       }
-      const pendingPermission = this.db.prepare("SELECT 1 FROM permission_requests WHERE session_id=? AND status='pending' LIMIT 1")
-        .get(claim.session_id);
+      const pendingPermission = hasPendingPermissionRequest(this.db, claim.session_id, now);
       const extraBlock = input.extraBlock?.() ?? null;
       if (pendingPermission || extraBlock) {
         return {
@@ -270,7 +345,7 @@ export class ContinueClaimStore {
 
       // Atomic compare-and-swap: concurrent callers cannot both win this UPDATE.
       const updated = this.db.prepare(`UPDATE session_continue_claims
-        SET status='dispatched', dispatched_at=?, updated_at=?
+        SET status='dispatched', dispatched_at=?, dispatch_attempts=dispatch_attempts+1, updated_at=?
         WHERE session_id=? AND parent_generation_id=? AND status='claimed'`)
         .run(now, now, claim.session_id, claim.parent_generation_id);
       return {
@@ -302,12 +377,28 @@ export class ContinueClaimStore {
           WHERE session_id=? AND generation_id=?`).run(sessionId, targetGenerationId);
       }
 
+      // Only revoke unstarted claimed children and the dispatched child that is
+      // the actual stop target. A completed/handed-off C from an earlier parent
+      // must never be rewritten by stopping a later normal turn B.
       const activeClaims = this.db.prepare(`SELECT * FROM session_continue_claims
-        WHERE session_id=? AND status IN ('claimed','dispatched')`).all(sessionId) as ContinueClaimRow[];
+        WHERE session_id=? AND (status='claimed' OR (status='dispatched' AND child_generation_id=?))`)
+        .all(sessionId, targetGenerationId ?? null) as ContinueClaimRow[];
       const revokedChildGenerationIds: string[] = [];
       const pendingChildGenerationIds: string[] = [];
       for (const claim of activeClaims) {
         const child = claim.child_generation_id ? this.getGeneration(sessionId, claim.child_generation_id) : undefined;
+        if (claim.status === 'dispatched' && (!child || child.commit_token !== null || child.business_outcome === 'completed')) {
+          this.updateClaimStatus(sessionId, claim.parent_generation_id, 'completed', null, stoppedAt);
+          continue;
+        }
+        if (child && child.business_outcome === 'completed' && claim.status !== 'claimed') {
+          this.updateClaimStatus(sessionId, claim.parent_generation_id, 'completed', null, stoppedAt);
+          continue;
+        }
+        if (child && child.business_outcome === 'completed' && claim.status === 'claimed') {
+          this.updateClaimStatus(sessionId, claim.parent_generation_id, 'completed', null, stoppedAt);
+          continue;
+        }
         const started = claim.status === 'dispatched' || !!child && (
           this.db.prepare('SELECT 1 FROM sdk_generation_producers WHERE app_session_id=? AND generation_id=? LIMIT 1')
             .get(sessionId, claim.child_generation_id)
@@ -343,7 +434,7 @@ export class ContinueClaimStore {
 
   /** Stop-intent persistence failed; fail closed so a retry cannot start C. */
   revokeClaimsAfterStopFailure(sessionId: string, now = Date.now()): number {
-    markSessionStopUnresolved(sessionId);
+    this.markStopUnresolved(sessionId, now);
     return withSessionWrite(this.db, () => {
       const result = this.db.prepare(`UPDATE session_continue_claims
         SET status='rejected', reject_reason='stop_intent_persist_failed', updated_at=?
