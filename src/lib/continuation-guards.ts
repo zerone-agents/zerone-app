@@ -37,6 +37,7 @@ export interface ContinueGenerationRow {
   bound_agent_digest: string | null;
   bound_branch_id: string | null;
   holder_lock_id: string | null;
+  pending_steer?: number;
 }
 
 export interface OwnerPromptProof {
@@ -278,6 +279,14 @@ export function validateParentEligibility(
   }
   const parent = readGenerationRow(db, input.sessionId, input.parentGenerationId);
   if (!parent) return { ok: false, code: 'PARENT_NOT_FOUND', message: 'Expected generation not found' };
+  if (Number(parent.pending_steer ?? 0) > 0) {
+    return {
+      ok: false,
+      code: 'PARENT_STEER_PENDING_MANUAL_REQUIRED',
+      message: 'An accepted steering instruction is still pending delivery or explicit withdrawal; manual continuation refused',
+      details: { manualVerificationRequired: true },
+    };
+  }
 
   if (input.requireLatest !== false) {
     const latestId = getLatestGenerationId(db, input.sessionId);
@@ -419,6 +428,7 @@ export interface BoundContinuationConfig {
 }
 
 export interface SessionBindingRow {
+  status: string;
   provider_id: string;
   model: string;
   model_selection_id: string;
@@ -429,7 +439,7 @@ export interface SessionBindingRow {
 }
 
 export function readSessionBinding(db: Database.Database, sessionId: string): SessionBindingRow | undefined {
-  return db.prepare(`SELECT provider_id, model, model_selection_id, sdk_cwd, working_directory,
+  return db.prepare(`SELECT status, provider_id, model, model_selection_id, sdk_cwd, working_directory,
     workspace_directory, agent_id FROM chat_sessions WHERE id=?`).get(sessionId) as SessionBindingRow | undefined;
 }
 
@@ -460,6 +470,51 @@ export function providerCredentialReady(provider: ApiProvider): boolean {
   return isLoopbackBaseUrl(provider.base_url);
 }
 
+/**
+ * Ordinary G outbound guard: re-check session lifecycle/branch and the bound
+ * provider/preset digest plus credential readiness without imposing C-only
+ * continuation identity (parent model/handoff/origin) rules on ordinary turns.
+ */
+export function resolveBoundOrdinaryConfig(
+  db: Database.Database,
+  sessionId: string,
+  generationId: string,
+): { ok: true } | { ok: false; code: string; message: string } {
+  const row = readGenerationRow(db, sessionId, generationId);
+  if (!row) {
+    // Direct streamChat callers/tests may supply generation IDs without a
+    // registered stream generation; ordinary route turns always have one.
+    return { ok: true };
+  }
+  const session = readSessionBinding(db, sessionId);
+  if (!session) return { ok: false, code: 'SESSION_NOT_FOUND', message: 'Session not found' };
+  if (session.status !== 'active' || readSessionOrigin(db, sessionId)?.deleted) {
+    return { ok: false, code: 'SESSION_FORBIDDEN', message: 'Session is archived, deleted or not permitted' };
+  }
+  if (!isGenerationBranchStillCurrent(db, sessionId, generationId)) {
+    return { ok: false, code: 'PARENT_BRANCH_CHANGED_MANUAL_REQUIRED', message: 'Effective branch changed after input' };
+  }
+  if (row.bound_provider_id) {
+    if ((session.provider_id || '') !== row.bound_provider_id) {
+      return { ok: false, code: 'BOUND_PROVIDER_CHANGED', message: 'Session provider changed after send acceptance' };
+    }
+    const provider = getProvider(row.bound_provider_id);
+    if (!provider) return { ok: false, code: 'BOUND_PROVIDER_UNAVAILABLE', message: 'Bound provider unavailable' };
+    const currentDigest = computeProviderBindingDigestForProvider(db, provider);
+    if (!row.bound_provider_digest || !currentDigest || row.bound_provider_digest !== currentDigest) {
+      return {
+        ok: false,
+        code: currentDigest ? 'BOUND_PROVIDER_CONFIG_CHANGED' : 'BOUND_PROVIDER_CONFIG_UNPROVEN',
+        message: 'Provider endpoint/protocol/model preset changed after send acceptance',
+      };
+    }
+    if (!providerCredentialReady(provider)) {
+      return { ok: false, code: 'BOUND_PROVIDER_CREDENTIAL_REQUIRED', message: 'Provider credentials are not ready' };
+    }
+  }
+  return { ok: true };
+}
+
 export function resolveBoundContinuationConfig(
   db: Database.Database,
   sessionId: string,
@@ -467,6 +522,14 @@ export function resolveBoundContinuationConfig(
 ): { ok: true; config: BoundContinuationConfig } | { ok: false; code: string; message: string; details?: Record<string, unknown> } {
   const session = readSessionBinding(db, sessionId);
   if (!session) return { ok: false, code: 'SESSION_NOT_FOUND', message: 'Session not found' };
+  if (session.status !== 'active' || readSessionOrigin(db, sessionId)?.deleted) {
+    return {
+      ok: false,
+      code: 'SESSION_FORBIDDEN',
+      message: 'Session is archived, deleted or not permitted',
+      details: { manualVerificationRequired: true },
+    };
+  }
   if (!isGenerationBranchStillCurrent(db, sessionId, parent.generation_id)) {
     return {
       ok: false,

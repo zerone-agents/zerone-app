@@ -748,6 +748,9 @@ function runMigrations(db: Database.Database): void {
   addColumnIfMissing(db, 'stream_generations', 'holder_lock_id TEXT');
   // Original trusted-input branch; rollback/branch-switch changes this pointer.
   addColumnIfMissing(db, 'stream_generations', 'bound_branch_id TEXT');
+  // Durable pending-steer handoff marker: blocks old-generation manual resume
+  // until the queued steering instruction is delivered or withdrawn.
+  addColumnIfMissing(db, 'stream_generations', 'pending_steer INTEGER NOT NULL DEFAULT 0');
   db.exec(`
     CREATE TABLE IF NOT EXISTS session_continue_claims (
       session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
@@ -778,6 +781,9 @@ function runMigrations(db: Database.Database): void {
   // Process-local claim owner identity lets stale reconciliation distinguish a
   // just-approved pre-start child awaiting dispatch from an orphaned claim.
   addColumnIfMissing(db, 'session_continue_claims', 'owner TEXT');
+  // Process identity that actually won dispatch CAS and owns child settlement.
+  // Distinct from the process that originally prepared/claimed the continuation.
+  addColumnIfMissing(db, 'session_continue_claims', 'dispatcher TEXT');
   db.exec(`
     CREATE TABLE IF NOT EXISTS session_continue_preparations (
       preparation_id TEXT PRIMARY KEY,

@@ -89,15 +89,19 @@ function canMutateDispatchedChild(
   const holderLockId = child?.holder_lock_id ?? null;
   if (!holderLockId) return true; // legacy/manual rows created before atomic holder identity
   if (callerLockId && callerLockId === holderLockId) return true;
-  if (claim.owner && isRuntimeOwnerDead(claim.owner)) return true;
-  if (!claim.owner) return false;
+  // Dispatch records the process that actually won the CAS; the original
+  // claimant may already be a different process. Fall back to owner only for
+  // legacy dispatched rows written before dispatcher existed.
+  const authority = claim.dispatcher ?? claim.owner;
+  if (authority && isRuntimeOwnerDead(authority)) return true;
+  if (!authority) return false;
   const nowUtc = new Date().toISOString().replace('T', ' ').slice(0, 19);
   const lockActive = !!db.prepare('SELECT 1 FROM session_runtime_locks WHERE session_id=? AND lock_id=? AND expires_at>? LIMIT 1')
     .get(sessionId, holderLockId, nowUtc);
-  // Same process/different lock is allowed only after the original holder lock
-  // is gone and the caller currently holds its own session lock. A different
-  // live owner never loses C's settlement rights merely because its lock expired.
-  return !lockActive && !!callerLockId && claim.owner === currentContinueClaimOwner();
+  // Same actual dispatcher process may reconcile its own child after the old
+  // holder lock is gone; another live process never gains rights merely
+  // because that lock expired.
+  return !lockActive && !!callerLockId && authority === currentContinueClaimOwner();
 }
 
 function blockedClaimResponse(
@@ -320,7 +324,9 @@ function existingClaimResponse(
       const sealedReady = !!verifyNow?.ready && !lacksCompletionEvidence(inspectGenerationTranscript(db, {
         appSessionId: sessionId, generationId: claim.child_generation_id!,
       }));
-      if (!sealedReady && (!claim.child_generation_id || !hasLiveChildHolder(db, sessionId, claim.child_generation_id))) {
+      const liveHolder = !!claim.child_generation_id
+        && hasLiveChildHolder(db, sessionId, claim.child_generation_id);
+      if (!sealedReady && !liveHolder) {
         const canMutate = !!claim.child_generation_id
           && canMutateDispatchedChild(db, sessionId, claim, child, options.callerLockId);
         if (!canMutate) {
@@ -340,12 +346,45 @@ function existingClaimResponse(
             claim,
           };
         }
-        // Caller either holds the exact recorded lock or the claim owner is
-        // provably dead; only then may read-only retry paths settle C.
+        // Caller either holds the exact recorded lock or the actual dispatcher
+        // is provably dead; only then may read-only retry paths settle C.
         allowFinalize = true;
       }
     }
     if (!allowFinalize) {
+      const retryVerify = claim.child_generation_id
+        ? verifyGenerationHandoff(db, { appSessionId: sessionId, generationId: claim.child_generation_id })
+        : null;
+      const retryInterrupted = !!retryVerify?.ready && (
+        !!child?.interrupted_at
+        || (!!child?.stop_intent && child.stop_intent !== 'none')
+        || !!retryVerify?.hasInterruptionEvidence
+        || lacksCompletionEvidence(inspectGenerationTranscript(db, {
+          appSessionId: sessionId, generationId: claim.child_generation_id!,
+        }))
+      );
+      if (claim.child_generation_id && child && retryVerify
+        && retryInterrupted
+        && !hasLiveChildHolder(db, sessionId, claim.child_generation_id)) {
+        // Sealed interrupted C awaiting durable handoff, with no live holder:
+        // return an explicit manual/handoff state, never inProgress:true.
+        return {
+          response: NextResponse.json({
+            ...base(),
+            error: 'Continuation child is sealed and awaiting durable handoff; manual verification required',
+            code: 'CONTINUE_CHILD_HANDOFF_PENDING',
+            started: false,
+            inProgress: false,
+            handedOff: false,
+            childState: child.state,
+            childBusinessOutcome: child.business_outcome ?? null,
+            childCommitToken: child.commit_token ?? null,
+            retryable: false,
+            manualVerificationRequired: true,
+          }, { status: 409 }),
+          claim,
+        };
+      }
       return {
         response: NextResponse.json({
           ...base(),
@@ -694,6 +733,12 @@ function existingClaimResponse(
   } else if (claim.reject_reason === 'parent_branch_changed_manual_required') {
     code = 'PARENT_BRANCH_CHANGED_MANUAL_REQUIRED';
     message = 'The SDK effective branch changed after the original input; continuation refused';
+  } else if (claim.reject_reason === 'session_forbidden') {
+    code = 'SESSION_FORBIDDEN';
+    message = 'Session is archived, deleted or not permitted';
+  } else if (claim.reject_reason === 'parent_steer_pending_manual_required') {
+    code = 'PARENT_STEER_PENDING_MANUAL_REQUIRED';
+    message = 'An accepted steering instruction is still pending delivery or explicit withdrawal; continuation refused';
   }
   return {
     response: NextResponse.json({
@@ -750,6 +795,12 @@ export async function POST(request: NextRequest) {
 
   const parentBeforeLock = readGenerationRow(db, sessionId, expectedGenerationId);
   if (!parentBeforeLock) return jsonError(404, 'PARENT_NOT_FOUND', 'Expected generation not found');
+  if (Number(parentBeforeLock.pending_steer ?? 0) > 0) {
+    return jsonError(409, 'PARENT_STEER_PENDING_MANUAL_REQUIRED',
+      'An accepted steering instruction is still pending delivery or explicit withdrawal; manual continuation refused', {
+        manualVerificationRequired: true,
+      });
+  }
 
   const latestBeforeLock = getLatestGenerationId(db, sessionId);
   if (!existingBeforeLock && latestBeforeLock !== expectedGenerationId) {

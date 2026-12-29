@@ -39,10 +39,20 @@ export interface ProviderBindingInput {
   api_key?: string | null;
 }
 
+export interface MountedSubagentBinding {
+  id: string;
+  description: string;
+  prompt: string;
+  allowedTools: string[];
+  permissionMode: string;
+  maxTurns: number | null;
+}
+
 export interface AgentBindingInput {
   id: string;
   config: unknown;
   skills?: Array<{ skillName: string; enabled: number }>;
+  subagents?: MountedSubagentBinding[];
 }
 
 export interface ProviderBindingSnapshot {
@@ -150,7 +160,65 @@ export function readAgentSkillsSnapshot(db: Database.Database, agentId: string):
 }
 
 export function computeAgentBindingDigestFromSnapshot(input: AgentBindingInput): string {
-  return digest({ version: 1, agentId: input.id, config: input.config, skills: input.skills ?? [] });
+  return digest({
+    version: 1,
+    agentId: input.id,
+    config: input.config,
+    skills: input.skills ?? [],
+    // Effective definitions actually mounted by resolveAgentConfig: direct
+    // referenced experts are only mounted when the main expert may delegate.
+    subagents: input.subagents ?? [],
+  });
+}
+
+function canMountSubagents(config: Record<string, unknown>): boolean {
+  const allowed = Array.isArray(config.allowedTools) ? config.allowedTools as string[] : [];
+  return allowed.some(tool => tool === '*' || ['Task', 'MultiTask'].some(
+    name => tool === name || (tool.endsWith('*') && name.startsWith(tool.slice(0, -1))),
+  ));
+}
+
+function readMountedSubagentBindings(
+  db: Database.Database,
+  subagentIds: unknown,
+  visited: Set<string> = new Set(),
+): MountedSubagentBinding[] {
+  if (!Array.isArray(subagentIds)) return [];
+  const result: MountedSubagentBinding[] = [];
+  for (const rawId of subagentIds) {
+    if (typeof rawId !== 'string' || !rawId || visited.has(rawId)) continue;
+    visited.add(rawId);
+    const row = db.prepare('SELECT config_json FROM agent_configs WHERE agent_id=?').get(rawId) as
+      { config_json: string } | undefined;
+    if (!row) continue;
+    let stored: { id?: unknown; config?: unknown; subagents?: unknown };
+    try { stored = JSON.parse(row.config_json) as typeof stored; } catch { continue; }
+    if (!stored?.config || typeof stored.config !== 'object') continue;
+    const cfg = stored.config as Record<string, unknown>;
+    const desc = cfg.description as Record<string, unknown> | string | undefined;
+    const description = typeof desc === 'string'
+      ? desc
+      : (desc && typeof desc === 'object'
+        ? String((desc as Record<string, unknown>).en || (desc as Record<string, unknown>).zh || stored.id || rawId)
+        : String(stored.id || rawId));
+    const allowedTools = Array.isArray(cfg.allowedTools)
+      ? (cfg.allowedTools as unknown[]).filter((item): item is string => typeof item === 'string')
+      : [];
+    result.push({
+      id: typeof stored.id === 'string' ? stored.id : rawId,
+      description,
+      prompt: String(cfg.systemPrompt ?? ''),
+      allowedTools,
+      permissionMode: String(cfg.permissionMode ?? 'auto'),
+      maxTurns: cfg.maxTurns !== undefined && cfg.maxTurns !== null && Number.isFinite(Number(cfg.maxTurns))
+        ? Number(cfg.maxTurns) : null,
+    });
+    // Include recursively referenced subexperts in stable order as part of the
+    // effective configuration tree. Cycles are ignored deterministically.
+    const nested = readMountedSubagentBindings(db, stored.subagents, visited);
+    if (nested.length) result.push(...nested);
+  }
+  return result.sort((a, b) => a.id.localeCompare(b.id));
 }
 
 /** Capture expert config + skill rows from the exact resolved snapshot. */
@@ -162,18 +230,29 @@ export function captureAgentBindingSnapshot(
   const id = agentId || '';
   if (!id) return null;
   let config = configSnapshot;
-  if (config === undefined) {
-    const row = db.prepare('SELECT config_json FROM agent_configs WHERE agent_id=?').get(id) as { config_json: string } | undefined;
-    if (!row) return null;
-    try { config = JSON.parse(row.config_json); } catch { return null; }
+  let storedSubagents: unknown;
+  const row = db.prepare('SELECT config_json FROM agent_configs WHERE agent_id=?').get(id) as { config_json: string } | undefined;
+  if (!row && config === undefined) return null;
+  if (row) {
+    try {
+      const stored = JSON.parse(row.config_json) as { config?: unknown; subagents?: unknown };
+      storedSubagents = stored.subagents;
+      if (config === undefined) config = stored.config;
+    } catch {
+      if (config === undefined) return null;
+    }
   }
   if (!config || typeof config !== 'object') return null;
+  const mountedSubagents = canMountSubagents(config as Record<string, unknown>)
+    ? readMountedSubagentBindings(db, storedSubagents)
+    : [];
   return {
     agentId: id,
     digest: computeAgentBindingDigestFromSnapshot({
       id,
       config,
       skills: readAgentSkillsSnapshot(db, id),
+      subagents: mountedSubagents,
     }),
   };
 }

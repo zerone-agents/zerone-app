@@ -44,6 +44,7 @@ export interface ContinueClaimRow {
   dispatch_attempts: number;
   updated_at: number | null;
   owner?: string | null;
+  dispatcher?: string | null;
 }
 
 export class ContinueClaimError extends Error {
@@ -368,10 +369,12 @@ export class ContinueClaimStore {
       }
 
       // Atomic compare-and-swap: concurrent callers cannot both win this UPDATE.
+      const dispatcher = currentContinueClaimOwner();
       const updated = this.db.prepare(`UPDATE session_continue_claims
-        SET status='dispatched', dispatched_at=?, dispatch_attempts=dispatch_attempts+1, updated_at=?
+        SET status='dispatched', dispatched_at=?, dispatch_attempts=dispatch_attempts+1, updated_at=?,
+          dispatcher=?
         WHERE session_id=? AND parent_generation_id=? AND status='claimed'`)
-        .run(now, now, claim.session_id, claim.parent_generation_id);
+        .run(now, now, dispatcher, claim.session_id, claim.parent_generation_id);
       if (updated.changes === 1 && input.holderLockId) {
         // Same transaction as the dispatch CAS: no window where C is dispatched
         // without the holder lock identity visible to cross-process retries.
@@ -491,6 +494,78 @@ export class ContinueClaimStore {
           .run(sessionId, Number.MAX_SAFE_INTEGER);
       }
       return result.changes;
+    });
+  }
+
+
+  /** Mark the currently active generation as having an accepted, undelivered steer. */
+  markPendingSteer(sessionId: string, generationId: string | null | undefined): boolean {
+    if (!generationId) return false;
+    return withSessionWrite(this.db, () => {
+      const result = this.db.prepare(`UPDATE stream_generations
+        SET pending_steer=pending_steer+1
+        WHERE session_id=? AND generation_id=? AND commit_token IS NULL`)
+        .run(sessionId, generationId);
+      return result.changes > 0;
+    });
+  }
+
+  /** Explicit withdrawal: release one accepted pending steer intent. */
+  clearPendingSteer(sessionId: string): void {
+    withSessionWrite(this.db, () => {
+      const row = this.db.prepare(`SELECT generation_id, pending_steer FROM stream_generations
+        WHERE session_id=? AND pending_steer>0 ORDER BY started_at DESC, rowid DESC LIMIT 1`)
+        .get(sessionId) as { generation_id: string; pending_steer: number } | undefined;
+      if (!row) return;
+      this.db.prepare('UPDATE stream_generations SET pending_steer=MAX(pending_steer-1,0) WHERE session_id=? AND generation_id=?')
+        .run(sessionId, row.generation_id);
+    });
+  }
+
+  /** Delivery of a new accepted input supersedes all pending steer intents. */
+  clearAllPendingSteer(sessionId: string): void {
+    withSessionWrite(this.db, () => {
+      this.db.prepare('UPDATE stream_generations SET pending_steer=0 WHERE session_id=? AND pending_steer>0')
+        .run(sessionId);
+    });
+  }
+
+  /**
+   * A continuation refused after its root lease/producer was created (for
+   * example the session was archived or deleted before the first outbound
+   * request) must not leave C looking like a running active generation.
+   * This is deliberately narrower than started-operation rollback: only an
+   * uncommitted, operation-free C is finalized here.
+   */
+  finalizeRefusedContinuation(sessionId: string, childGenerationId: string, reason: string, now = Date.now()): boolean {
+    return withSessionWrite(this.db, () => {
+      let changed = false;
+      const claim = this.db.prepare('SELECT * FROM session_continue_claims WHERE session_id=? AND child_generation_id=?')
+        .get(sessionId, childGenerationId) as ContinueClaimRow | undefined;
+      if (claim && (claim.status === 'claimed' || claim.status === 'dispatched')) {
+        const updated = this.db.prepare(`UPDATE session_continue_claims
+          SET status='rejected', reject_reason=?, updated_at=?
+          WHERE session_id=? AND parent_generation_id=? AND status IN ('claimed','dispatched')`)
+          .run(reason, now, sessionId, claim.parent_generation_id);
+        changed = updated.changes > 0 || changed;
+      }
+      const child = this.getGeneration(sessionId, childGenerationId);
+      if (!child) return changed;
+      // Runs from settlement after the stream's terminal observation: never
+      // commit/handoff a refused continuation, and clear active inventory even
+      // though terminal_seq was already recorded by the stream lifecycle.
+      const finalized = this.db.prepare(`UPDATE stream_generations SET interrupted_at=COALESCE(interrupted_at, ?),
+          state='reconciled', reconciled_at=COALESCE(reconciled_at, ?),
+          business_outcome='interrupted', continuable=0
+        WHERE session_id=? AND generation_id=? AND commit_token IS NULL`)
+        .run(now, now, sessionId, childGenerationId);
+      if (finalized.changes) {
+        changed = true;
+        this.db.prepare(`UPDATE stream_session_revisions SET active_generation_id=NULL
+          WHERE session_id=? AND active_generation_id=?`).run(sessionId, childGenerationId);
+      }
+      if (changed) this.advanceRevision(sessionId);
+      return changed;
     });
   }
 

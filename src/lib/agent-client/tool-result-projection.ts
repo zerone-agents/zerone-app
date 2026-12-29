@@ -1,4 +1,5 @@
 import { createAgent, type Agent, type CreateMessageParams, type LLMProvider, type NormalizedContentBlock, type NormalizedMessageParam } from '@zerone-agent/agent-sdk';
+import { withGuardedOutboundFetch, withGuardedOutboundFetchStream } from './outbound-fetch-guard';
 
 export const TOOL_RESULT_UNKNOWN_PLACEHOLDER = '执行中断、结果未知、勿假设成功';
 
@@ -237,11 +238,23 @@ export function wrapProviderWithToolResultProjection(
   return new Proxy(provider, {
     get(target, prop, receiver) {
       if (prop === 'createMessage') {
-        return (params: CreateMessageParams) => target.createMessage(project(params));
+        return (params: CreateMessageParams) => {
+          const projected = project(params);
+          return withGuardedOutboundFetch(
+            () => options.beforeRequest?.(),
+            () => target.createMessage(projected),
+          );
+        };
       }
       if (prop === 'createMessageStream') {
         if (!target.createMessageStream) return undefined;
-        return (params: CreateMessageParams) => target.createMessageStream!(project(params));
+        return (params: CreateMessageParams) => {
+          const projected = project(params);
+          return withGuardedOutboundFetchStream(
+            () => options.beforeRequest?.(),
+            () => target.createMessageStream!(projected),
+          );
+        };
       }
       const value = Reflect.get(target, prop, receiver);
       return typeof value === 'function' ? value.bind(target) : value;
@@ -259,14 +272,20 @@ export function wrapProviderWithRequestGuard(
       if (prop === 'createMessage') {
         return (params: CreateMessageParams) => {
           beforeRequest?.();
-          return target.createMessage(params);
+          return withGuardedOutboundFetch(
+            () => beforeRequest?.(),
+            () => target.createMessage(params),
+          );
         };
       }
       if (prop === 'createMessageStream') {
         if (!target.createMessageStream) return undefined;
         return (params: CreateMessageParams) => {
           beforeRequest?.();
-          return target.createMessageStream!(params);
+          return withGuardedOutboundFetchStream(
+            () => beforeRequest?.(),
+            () => target.createMessageStream!(params),
+          );
         };
       }
       const value = Reflect.get(target, prop, receiver);

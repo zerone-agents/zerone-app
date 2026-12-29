@@ -25,7 +25,7 @@ import { resolveAgentStreamConfig } from './agent-client/resolve-config';
 import { buildFinalPrompt } from './agent-client/build-prompt';
 import { createAgentToolServices, createAskUserHandler } from './agent-client/tool-services';
 import { installRequestGuard, installToolResultProjection, ToolResultProjectionBlockedError } from './agent-client/tool-result-projection';
-import { isGenerationStopRequested, isOwnerInstructionStillCurrent, readGenerationRow, resolveBoundContinuationConfig } from './continuation-guards';
+import { isGenerationStopRequested, isOwnerInstructionStillCurrent, readGenerationRow, resolveBoundContinuationConfig, resolveBoundOrdinaryConfig } from './continuation-guards';
 import { recordSessionError } from './session-store/events';
 import { installDevLlmRequestTrace, traceLlmRequestSession } from './agent-client/llm-request-trace';
 import {
@@ -290,26 +290,37 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
           }
         };
         const assertBoundContinuationCurrent = () => {
-          if (!isContinuation) return;
           const db = getDb();
           const row = readGenerationRow(db, sessionId, generationId);
           if (!row) {
             rejectContinuationClaim('PARENT_NOT_FOUND');
             throw Object.assign(new Error('CONTINUATION_GENERATION_MISSING'), { code: 'PARENT_NOT_FOUND' });
           }
-          // Re-resolve the effective provider/model/cwd/agent/branch binding from
-          // SQLite-fresh state at the root lease and before every outbound call.
+          // Re-resolve continuation provider/model/cwd/agent/branch/session
+          // lifecycle binding from SQLite-fresh state at the root lease and
+          // before every outbound call. The outbound fetch guard also runs
+          // this before SDK-internal image-retry HTTP requests.
           const bound = resolveBoundContinuationConfig(db, sessionId, row);
           if (!bound.ok) {
             rejectContinuationClaim(bound.code);
             throw Object.assign(new Error(`${bound.code}: ${bound.message}`), { code: bound.code });
           }
         };
+        const assertBoundGenerationCurrent = () => {
+          if (isContinuation) {
+            assertBoundContinuationCurrent();
+            return;
+          }
+          const ordinary = resolveBoundOrdinaryConfig(getDb(), sessionId, generationId);
+          if (!ordinary.ok) {
+            throw Object.assign(new Error(`${ordinary.code}: ${ordinary.message}`), { code: ordinary.code });
+          }
+        };
         sessionRuntime = await createAppSessionRuntime(sessionId, generationId);
-        // Root lease is now held: re-verify that B/config/branch drift between
-        // CAS and lease acquisition is blocked before any model request.
-        assertOwnerInstruction();
-        assertBoundContinuationCurrent();
+        // Root lease is now held: re-verify that B/config/branch/session drift
+        // between CAS and lease acquisition is blocked before any model request.
+        if (isContinuation) assertOwnerInstruction();
+        assertBoundGenerationCurrent();
         Object.assign(agentOptions, sessionRuntime.agentOptions);
         resolved = config.resolved;
         agentOptions.toolServices = createAgentToolServices(
@@ -412,18 +423,22 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
             });
           }
         } else {
-          // Ordinary turns must also observe durable cross-process stops before
-          // every actual outbound model request (including later tool rounds).
+          // Ordinary turns must also observe durable cross-process stops and
+          // re-verify their frozen provider/preset/session binding
+          // before every actual outbound request (including later tool rounds
+          // and SDK-internal image fallback retries).
           const installed = installRequestGuard(sdkAgent, () => {
-            if (!isStopRequested()) return;
-            markSessionInterrupted(sessionId);
-            if (!abortController?.signal.aborted) {
-              abortController?.abort(new Error('Stopped by persisted user stop intent'));
+            if (isStopRequested()) {
+              markSessionInterrupted(sessionId);
+              if (!abortController?.signal.aborted) {
+                abortController?.abort(new Error('Stopped by persisted user stop intent'));
+              }
+              void sdkAgent?.interrupt().catch(() => {});
+              throw Object.assign(new Error('CHAT_STOPPED: stop intent persisted before model request'), {
+                code: 'CHAT_STOPPED_BEFORE_REQUEST',
+              });
             }
-            void sdkAgent?.interrupt().catch(() => {});
-            throw Object.assign(new Error('CHAT_STOPPED: stop intent persisted before model request'), {
-              code: 'CHAT_STOPPED_BEFORE_REQUEST',
-            });
+            assertBoundGenerationCurrent();
           });
           if (!installed) {
             throw Object.assign(new Error('CHAT_REQUEST_GUARD_UNAVAILABLE: pre-request stop guard could not be installed'), {
@@ -610,28 +625,34 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
 
       } catch (error) {
         const errorCode = (error as { code?: string } | null)?.code;
+        const finalizeRefusedGeneration = async (reasonCode: string) => {
+          // Release the root lease/producer and persist the refusal so stream
+          // settlement closes C locally without commit/handoff (never leaving
+          // C active/running after the terminal observation).
+          try { await sessionRuntime?.close(); } catch { /* best effort */ }
+          if (options.continuationReminder === undefined || !options.generationId) return;
+          try {
+            // settleStreamGeneration observes this rejected refusal and closes
+            // C without commit/handoff after the stream terminal is recorded.
+            getDb().prepare(`UPDATE session_continue_claims SET status='rejected', reject_reason=?, updated_at=?
+              WHERE session_id=? AND child_generation_id=? AND status IN ('claimed','dispatched')`)
+              .run(reasonCode.toLowerCase(), Date.now(), sessionId, options.generationId);
+          } catch { /* collector/claim retry still fails closed on C evidence */ }
+        };
         if (errorCode === 'NEWER_USER_INSTRUCTION_MANUAL_REQUIRED') {
           sessionOutcome = 'aborted';
-          try {
-            getDb().prepare(`UPDATE session_continue_claims
-              SET status='rejected', reject_reason='newer_user_instruction_manual_required', updated_at=?
-              WHERE session_id=? AND child_generation_id=? AND status IN ('claimed','dispatched')`)
-              .run(Date.now(), sessionId, options.generationId!);
-          } catch { /* collector/claim retry still fails closed on C evidence */ }
+          await finalizeRefusedGeneration('newer_user_instruction_manual_required');
           if (!abortController?.signal.aborted) abortController?.abort(error);
           return;
         }
-        if (errorCode && (errorCode.startsWith('BOUND_') || errorCode === 'PARENT_BRANCH_CHANGED_MANUAL_REQUIRED' || errorCode === 'PARENT_NOT_FOUND')) {
-          // Configuration or branch drift detected after dispatch/before first
-          // request (or mid-stream): reject the claim explicitly for manual
-          // verification and abort without an outbound call to the stale config.
+        if (errorCode && (errorCode.startsWith('BOUND_') || errorCode === 'PARENT_BRANCH_CHANGED_MANUAL_REQUIRED'
+          || errorCode === 'PARENT_NOT_FOUND' || errorCode === 'SESSION_FORBIDDEN'
+          || errorCode === 'SESSION_NOT_FOUND' || errorCode === 'PARENT_STEER_PENDING_MANUAL_REQUIRED')) {
+          // Lifecycle/config/branch drift detected after acceptance, at the root
+          // lease, or mid-stream/before a retry: refuse without outbound calls
+          // and finalize C locally at settlement (no commit/handoff).
           sessionOutcome = 'aborted';
-          try {
-            getDb().prepare(`UPDATE session_continue_claims
-              SET status='rejected', reject_reason=?, updated_at=?
-              WHERE session_id=? AND child_generation_id=? AND status IN ('claimed','dispatched')`)
-              .run(errorCode.toLowerCase(), Date.now(), sessionId, options.generationId!);
-          } catch { /* collector/claim retry still fails closed on C evidence */ }
+          await finalizeRefusedGeneration(errorCode);
           if (!abortController?.signal.aborted) abortController?.abort(error);
           return;
         }

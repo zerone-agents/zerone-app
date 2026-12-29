@@ -188,6 +188,9 @@ export async function POST(request: NextRequest) {
       );
       collectorStream = registered.collectorStream;
       generation = registered.generation;
+      // A new accepted ordinary input is the delivery point for any queued
+      // steering message; clear old-generation pending-steer handoff blocks.
+      prepClaims.clearAllPendingSteer(sessionId);
     } catch (error) {
       releaseResources(sessionId, lockId, error instanceof Error ? error.message : 'Registration failed');
       const code = (error as { code?: string }).code;
