@@ -161,8 +161,7 @@ export function AgentSkillDialog({
 
       setSkills(mergedSkills);
 
-      if (data.incomplete) setError(t('agents.skills.incomplete'));
-      else if (cloudError) setError(t('agents.skills.cloudUnavailable'));
+      if (cloudError) setError(t('agents.skills.cloudUnavailable'));
     } catch {
       setSkills([]);
       setRestorable([]);

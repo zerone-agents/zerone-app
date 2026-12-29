@@ -109,7 +109,6 @@ const en = {
   'agents.skills.missing': 'Unavailable',
   'agents.skills.unconfirmed': 'Confirm the legacy package first',
   'agents.skills.restricted': 'Restricted',
-  'agents.skills.incomplete': 'Some skills could not be read. Reopen this dialog to retry.',
   'agents.skills.cloudUnavailable': 'Cloud descriptions unavailable. Showing local information.',
   'agents.skills.updateFailed': 'Failed to update skill',
   'agents.init.title': 'Initializing Assistant',

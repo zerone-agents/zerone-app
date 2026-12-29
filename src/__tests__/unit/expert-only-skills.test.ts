@@ -552,17 +552,26 @@ test('missing SKILL.md scan errors are ignored while real read errors keep incom
     code: 'EACCES',
     path: '/tmp/foo/SKILL.md',
   });
-  const yamlErr = new Error('Invalid YAML frontmatter');
+  const yamlErr = new Error('Invalid YAML frontmatter: Nested mappings are not allowed in compact mappings');
+  const missingFrontmatterErr = new Error('Invalid SKILL.md format: missing frontmatter (expected --- at start)');
+  const missingDescErr = new Error('SKILL.md must have a description field');
+  const ioErr = Object.assign(new Error('EIO: input/output error'), { code: 'EIO', path: '/tmp/foo/SKILL.md' });
 
   assert.equal(isIgnorableSkillScanError(missingSkillMd, roots), true);
   assert.equal(isIgnorableSkillScanError(missingRoot, roots), true);
+  assert.equal(isIgnorableSkillScanError(yamlErr, roots), true);
+  assert.equal(isIgnorableSkillScanError(missingFrontmatterErr, roots), true);
+  assert.equal(isIgnorableSkillScanError(missingDescErr, roots), true);
   assert.equal(isIgnorableSkillScanError(permissionErr, roots), false);
-  assert.equal(isIgnorableSkillScanError(yamlErr, roots), false);
+  assert.equal(isIgnorableSkillScanError(ioErr, roots), false);
 
-  // A directory without SKILL.md does not mark snapshot incomplete.
+  // A directory without SKILL.md or with invalid YAML frontmatter does not mark snapshot incomplete.
   const emptySkillDir = path.join(os.homedir(), '.zerone', 'skills', 'no-skill-md-dir');
   fs.mkdirSync(emptySkillDir, { recursive: true });
   fs.writeFileSync(path.join(emptySkillDir, 'README.md'), 'not a skill');
+  const badYamlDir = path.join(os.homedir(), '.zerone', 'skills', 'bad-yaml-skill');
+  fs.mkdirSync(badYamlDir, { recursive: true });
+  fs.writeFileSync(path.join(badYamlDir, 'SKILL.md'), '---\ndescription: a: b: c\n---\nBody\n');
   const snapshot = await resolveSkillSnapshot({ agentIds: ['scan-err-agent'], purpose: 'settings' });
   assert.equal(snapshot.incomplete, false);
 });

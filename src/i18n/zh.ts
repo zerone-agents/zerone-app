@@ -106,7 +106,6 @@ const zh: Record<TranslationKey, string> = {
   'agents.skills.missing': '暂不可用',
   'agents.skills.unconfirmed': '旧包待确认',
   'agents.skills.restricted': '受限',
-  'agents.skills.incomplete': '部分技能无法读取，重新打开此窗口可重试。',
   'agents.skills.cloudUnavailable': '暂时无法获取云端描述，已显示本地信息。',
   'agents.skills.updateFailed': '更新技能失败',
   'agents.init.title': '正在初始化智能助手',

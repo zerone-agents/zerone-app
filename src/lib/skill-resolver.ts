@@ -125,6 +125,14 @@ export function isIgnorableSkillScanError(error: NodeJS.ErrnoException, roots: R
     }
     if (/SKILL\.md/i.test(error.message)) return true;
   }
+  if (!error.code && (
+    error.name === 'YAMLParseError'
+    || /^Invalid YAML frontmatter:/i.test(error.message)
+    || /^Invalid SKILL\.md format:/i.test(error.message)
+    || /^SKILL\.md must have a description field/i.test(error.message)
+  )) {
+    return true;
+  }
   return false;
 }
 
