@@ -117,6 +117,17 @@ export interface ResolveSkillsOptions {
   extraUserSkillDirs?: string[];
 }
 
+export function isIgnorableSkillScanError(error: NodeJS.ErrnoException, roots: ReadonlySet<string>): boolean {
+  if (error.code === 'ENOENT') {
+    if (error.path) {
+      if (roots.has(path.resolve(error.path))) return true;
+      if (path.basename(error.path).toLowerCase() === 'skill.md') return true;
+    }
+    if (/SKILL\.md/i.test(error.message)) return true;
+  }
+  return false;
+}
+
 // One operation owns one inventory. No process-wide cache and no default
 // rows, package registrations or legacy migrations during discovery.
 export async function discoverSkills({ cwd, extraUserSkillDirs = [getZeroneSkillsDir()] }: ResolveSkillsOptions = {}) {
@@ -141,9 +152,8 @@ export async function discoverSkills({ cwd, extraUserSkillDirs = [getZeroneSkill
   });
   const { errors: scanErrors } = await loadSkillsFromFilesystem(cwd || process.cwd(), project ? ['user', 'project'] : ['user'],
     { extraUserSkillDirs: [...dirs, ...managedRoots.map(entry => entry.root)] }, registry);
-  // An optional root that has never been created is an empty source.
-  const errors = scanErrors.filter((error: NodeJS.ErrnoException) =>
-    error.code !== 'ENOENT' || !error.path || !roots.has(path.resolve(error.path)));
+  // An optional root that has never been created or a missing SKILL.md is skipped silently.
+  const errors = scanErrors.filter((error: NodeJS.ErrnoException) => !isIgnorableSkillScanError(error, roots));
   const records = getAllCloudSkills();
   const cloud = new Map(records.map(row => [row.skillName, row]));
   const managedByName = new Map(managedActive.map(entry => [entry.record.skillName, entry]));

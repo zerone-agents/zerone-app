@@ -535,3 +535,34 @@ test('pending backfill archives survive a second uninstall before expert reinsta
   assert.equal(rowA?.enabled, 0);
   assert.equal(rowB?.enabled, 1);
 });
+
+test('missing SKILL.md scan errors are ignored while real read errors keep incomplete true', async () => {
+  const { isIgnorableSkillScanError } = await import('../../lib/skill-resolver');
+  const roots = new Set([path.resolve('/opt/skills')]);
+
+  const missingSkillMd = Object.assign(new Error('ENOENT: no such file or directory, open \'/tmp/foo/SKILL.md\''), {
+    code: 'ENOENT',
+    path: '/tmp/foo/SKILL.md',
+  });
+  const missingRoot = Object.assign(new Error('ENOENT: no such file or directory, scandir \'/opt/skills\''), {
+    code: 'ENOENT',
+    path: '/opt/skills',
+  });
+  const permissionErr = Object.assign(new Error('EACCES: permission denied'), {
+    code: 'EACCES',
+    path: '/tmp/foo/SKILL.md',
+  });
+  const yamlErr = new Error('Invalid YAML frontmatter');
+
+  assert.equal(isIgnorableSkillScanError(missingSkillMd, roots), true);
+  assert.equal(isIgnorableSkillScanError(missingRoot, roots), true);
+  assert.equal(isIgnorableSkillScanError(permissionErr, roots), false);
+  assert.equal(isIgnorableSkillScanError(yamlErr, roots), false);
+
+  // A directory without SKILL.md does not mark snapshot incomplete.
+  const emptySkillDir = path.join(os.homedir(), '.zerone', 'skills', 'no-skill-md-dir');
+  fs.mkdirSync(emptySkillDir, { recursive: true });
+  fs.writeFileSync(path.join(emptySkillDir, 'README.md'), 'not a skill');
+  const snapshot = await resolveSkillSnapshot({ agentIds: ['scan-err-agent'], purpose: 'settings' });
+  assert.equal(snapshot.incomplete, false);
+});
