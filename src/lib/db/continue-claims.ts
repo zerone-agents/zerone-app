@@ -54,6 +54,7 @@ export interface ContinueClaimRow {
   updated_at: number | null;
   owner?: string | null;
   dispatcher?: string | null;
+  preparation_id?: string | null;
 }
 
 export class ContinueClaimError extends Error {
@@ -165,6 +166,7 @@ export class ContinueClaimStore {
   prepareManualClaim(input: {
     sessionId: string;
     parentGenerationId: string;
+    preparationId?: string;
     now?: number;
     ttlMs?: number;
   }): PrepareManualClaimResult {
@@ -174,6 +176,21 @@ export class ContinueClaimStore {
     return this.streams.mutateMetadata(input.sessionId, () => {
       const existing = this.getClaim(input.sessionId, input.parentGenerationId);
       if (existing) {
+        // A newer preparation taking over an unexpired claimed row owns future
+        // stop revocation; never transfer ownership from completed/dispatched rows.
+        if (existing.status === 'claimed' && input.preparationId && existing.expires_at > now) {
+          this.db.prepare(`UPDATE session_continue_claims
+            SET preparation_id=?, owner=?, updated_at=?
+            WHERE session_id=? AND parent_generation_id=? AND status='claimed'`)
+            .run(input.preparationId, currentContinueClaimOwner(), now, input.sessionId, input.parentGenerationId);
+          return {
+            claim: this.getClaim(input.sessionId, input.parentGenerationId)!,
+            childStartedAt: existing.child_generation_id
+              ? (this.getGeneration(input.sessionId, existing.child_generation_id)?.started_at ?? existing.armed_at)
+              : existing.armed_at,
+            reused: true,
+          };
+        }
         return {
           claim: existing,
           childStartedAt: existing.child_generation_id
@@ -233,13 +250,13 @@ export class ContinueClaimStore {
           session_id, generation_id, state, started_at, origin_kind, chain_id, last_activity_at,
           stop_intent, business_outcome, continuable, auto_continue_used, task_seq, input_version,
           bound_provider_id, bound_model, bound_model_selection_id, bound_cwd, bound_agent_id,
-          bound_provider_digest, bound_agent_digest, bound_branch_id
-        ) VALUES (?, ?, 'running', ?, 'continuation', ?, ?, 'none', 'running', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+          bound_provider_digest, bound_agent_digest, bound_skill_digest, bound_branch_id
+        ) VALUES (?, ?, 'running', ?, 'continuation', ?, ?, 'none', 'running', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(
           input.sessionId, childGenerationId, childStartedAt, chainId, childStartedAt,
           parent.auto_continue_used, parent.task_seq ?? 1, parent.input_version,
           boundProviderId, boundModel, boundModelSelectionId, boundCwd, boundAgentId,
-          boundProviderDigest, boundAgentDigest, boundBranchId,
+          boundProviderDigest, boundAgentDigest, (parent as { bound_skill_digest?: string | null }).bound_skill_digest ?? null, boundBranchId,
         );
       this.db.prepare('UPDATE stream_session_revisions SET active_generation_id=? WHERE session_id=?')
         .run(childGenerationId, input.sessionId);
@@ -249,13 +266,13 @@ export class ContinueClaimStore {
 
       this.db.prepare(`INSERT INTO session_continue_claims(
           session_id, parent_generation_id, chain_id, owner_prompt_id, reason, from_version,
-          armed_at, expires_at, status, child_generation_id, updated_at, owner
-        ) VALUES (?, ?, ?, ?, 'manual', NULL, ?, ?, 'claimed', ?, ?, ?)`)
+          armed_at, expires_at, status, child_generation_id, updated_at, owner, preparation_id
+        ) VALUES (?, ?, ?, ?, 'manual', NULL, ?, ?, 'claimed', ?, ?, ?, ?)`)
         .run(
           input.sessionId, input.parentGenerationId, chainId,
           owner.ownerPromptId,
           now, now + ttlMs, childGenerationId, now,
-          currentContinueClaimOwner(),
+          currentContinueClaimOwner(), input.preparationId ?? null,
         );
       this.advanceRevision(input.sessionId);
 
@@ -264,6 +281,58 @@ export class ContinueClaimStore {
         childStartedAt,
         reused: false,
       };
+    });
+  }
+
+  /**
+   * A new preparation holding the session lock takes over an unexpired claimed
+   * row. Stop revocation from the previous preparation then cannot match it.
+   */
+  adoptClaimPreparation(sessionId: string, parentGenerationId: string, preparationId: string, now = Date.now()): ContinueClaimRow | undefined {
+    return withSessionWrite(this.db, () => {
+      this.db.prepare(`UPDATE session_continue_claims
+        SET preparation_id=?, owner=?, updated_at=?
+        WHERE session_id=? AND parent_generation_id=? AND status='claimed' AND expires_at > ?`)
+        .run(preparationId, currentContinueClaimOwner(), now, sessionId, parentGenerationId, now);
+      return this.getClaim(sessionId, parentGenerationId);
+    });
+  }
+
+  /**
+   * Revoke only the claim still owned by this exact preparation request and
+   * still unexpired/untaken. A stale request resuming after lock expiry must
+   * never rewrite a child that was handed off or completed by another request.
+   */
+  rejectClaimForStoppedPreparation(
+    sessionId: string,
+    parentGenerationId: string,
+    preparationId: string,
+    options: { includeDispatched?: boolean; now?: number } = {},
+  ): { rejected: boolean; claim: ContinueClaimRow | undefined } {
+    const now = options.now ?? Date.now();
+    return withSessionWrite(this.db, () => {
+      const prep = this.db.prepare(`SELECT stop_requested_at FROM session_continue_preparations
+        WHERE session_id=? AND preparation_id=?`).get(sessionId, preparationId) as
+        { stop_requested_at: number | null } | undefined;
+      if (!prep || prep.stop_requested_at === null) {
+        return { rejected: false, claim: this.getClaim(sessionId, parentGenerationId) };
+      }
+      const owner = currentContinueClaimOwner();
+      const result = options.includeDispatched
+        ? this.db.prepare(`UPDATE session_continue_claims
+            SET status='rejected', reject_reason='stop_requested', updated_at=?
+            WHERE session_id=? AND parent_generation_id=? AND status='dispatched'
+              AND owner IS ? AND dispatcher IS ? AND preparation_id=? AND expires_at > ?`)
+          .run(now, sessionId, parentGenerationId, owner, owner, preparationId, now)
+        : this.db.prepare(`UPDATE session_continue_claims
+            SET status='rejected', reject_reason='stop_requested', updated_at=?
+            WHERE session_id=? AND parent_generation_id=? AND status='claimed'
+              AND owner IS ? AND preparation_id=? AND expires_at > ?`)
+          .run(now, sessionId, parentGenerationId, owner, preparationId, now);
+      if (result.changes === 1) {
+        this.finalizeUnstartedChild(sessionId, parentGenerationId, 'stop_requested', now);
+      }
+      return { rejected: result.changes === 1, claim: this.getClaim(sessionId, parentGenerationId) };
     });
   }
 

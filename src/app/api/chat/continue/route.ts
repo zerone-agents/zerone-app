@@ -30,6 +30,9 @@ import {
 } from '@/lib/continuation-guards';
 import { assertToolResultProjectionSafe, canInstallToolResultProjection } from '@/lib/agent-client/tool-result-projection';
 import { streamChat } from '@/lib/agent-client';
+import { resolveSessionSkills } from '@/lib/agent-client/skill-adapter';
+import { computeResolvedSkillsDigest, resolveSkillSubagentIds } from '@/lib/agent-client/skill-binding-digest';
+import { resolveAgentRuntimeSnapshot } from '@/lib/agent-runtime-snapshot';
 import { getStreamRegistry } from '@/lib/stream-registry';
 import { getPendingQuestions } from '@/lib/question-registry';
 import { collectStreamResponse } from '../_stream-collector';
@@ -298,10 +301,10 @@ function existingClaimResponse(
       const rejected = rejectSnapshot('child_interrupted');
       const latest = rejected.claim ?? store.getClaim(sessionId, claim.parent_generation_id);
       if (!latest) return { response: jsonError(404, 'PARENT_NOT_FOUND', 'Expected generation not found'), claim };
-      if (!rejected.rejected) return recheckLatest(latest, true);
+      if (!rejected.rejected) return recheckLatest(latest, allowFinalize);
       claim = latest;
       return existingClaimResponse(db, sessionId, claim, {
-        allowFinalize: true,
+        allowFinalize,
         callerLockId: options.callerLockId,
         claimRecheckDepth: (options.claimRecheckDepth ?? 0) + 1,
       });
@@ -888,6 +891,24 @@ export async function POST(request: NextRequest) {
     preparationClosed = true;
     try { claims.endPreparation(sessionId, preparationId); } catch { /* best effort */ }
   };
+  // Preparation stop only revokes the claim still owned by this exact request
+  // (owner + preparation + unexpired + untaken). A stale request resuming
+  // after lock expiry must never rewrite a child handed off/completed by
+  // another request; it re-reads and returns the current durable state instead.
+  const stopPreparedClaimResponse = (callerLockId?: string, includeDispatched = false) => {
+    const stopped = claims.rejectClaimForStoppedPreparation(
+      sessionId, expectedGenerationId, preparationId, { includeDispatched },
+    );
+    if (stopped.rejected) return stopPreparationResponse();
+    const latest = stopped.claim ?? claims.getClaim(sessionId, expectedGenerationId);
+    if (latest && ['claimed', 'dispatched', 'completed'].includes(latest.status)) {
+      return existingClaimResponse(db, sessionId, latest, {
+        allowFinalize: false,
+        callerLockId,
+      }).response;
+    }
+    return stopPreparationResponse();
+  };
 
   try {
 
@@ -907,7 +928,14 @@ export async function POST(request: NextRequest) {
   // Acquire normal session lock BEFORE any claim/child insert or active
   // generation update. A busy lock has zero DB side effects.
   const lockId = `continue-${randomUUID()}`;
-  let acquired = acquireSessionLock(sessionId, lockId, 'continue');
+  // A live continuation accepts steering from the moment it owns the session
+  // lock, exactly like /api/chat's validator (lock + running in one transaction).
+  const acquireContinueLock = () => db.transaction(() => {
+    const ok = acquireSessionLock(sessionId, lockId, 'continue');
+    if (ok) setSessionRuntimeStatus(sessionId, 'running');
+    return ok;
+  })();
+  let acquired = acquireContinueLock();
   if (!acquired) {
     // Another continuation may still be preparing claim + child before the
     // lock is released (context building can exceed 2s under full-suite load).
@@ -931,7 +959,7 @@ export async function POST(request: NextRequest) {
       const nowUtc = new Date().toISOString().replace('T', ' ').slice(0, 19);
       if (!lockRow || lockRow.expires_at <= nowUtc) {
         // Missing or expired lock: acquireSessionLock also removes expired rows.
-        acquired = acquireSessionLock(sessionId, lockId, 'continue');
+        acquired = acquireContinueLock();
         if (acquired) break;
       } else if (!lockRow.lock_id.startsWith('continue-')) {
         break;
@@ -952,7 +980,10 @@ export async function POST(request: NextRequest) {
         keepLock = true;
       } finally {
         if (!keepLock) {
-          try { releaseSessionLock(sessionId, lockId); } catch { /* best effort */ }
+          try {
+            const released = releaseSessionLock(sessionId, lockId);
+            if (released) setSessionRuntimeStatus(sessionId, 'idle');
+          } catch { /* best effort */ }
           acquired = false;
         }
       }
@@ -972,8 +1003,31 @@ export async function POST(request: NextRequest) {
   }
 
   let lockHeld = true;
+  let streamStarted = false;
   const releaseLock = () => {
-    if (lockHeld) { releaseSessionLock(sessionId, lockId); lockHeld = false; }
+    if (!lockHeld) return;
+    let released = false;
+    try { released = releaseSessionLock(sessionId, lockId); } catch { /* best effort */ }
+    lockHeld = false;
+    if (released && !streamStarted) {
+      try { setSessionRuntimeStatus(sessionId, 'idle'); } catch { /* best effort */ }
+    }
+  };
+  const stillHoldsSessionLock = () => {
+    try { return renewSessionLock(sessionId, lockId, 300); } catch { return false; }
+  };
+  const currentClaimReadOnlyResponse = () => {
+    const latest = claims.getClaim(sessionId, expectedGenerationId);
+    if (latest) {
+      return existingClaimResponse(db, sessionId, latest, {
+        allowFinalize: false,
+        callerLockId: lockId,
+      }).response;
+    }
+    return NextResponse.json({
+      sessionId, expectedGenerationId, status: 'claim_lost', started: false,
+      inProgress: false, retryable: true,
+    }, { status: 409 });
   };
 
   try {
@@ -1068,6 +1122,33 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    // Verify the currently effective skill set (source, active version,
+    // commands and content) against A's registered skill digest before reusing
+    // or creating a claim. This catches uninstall/version-command drift that
+    // does not change agent_skills preference rows.
+    const parentSkillDigest = parent.bound_skill_digest ?? null;
+    if (parentSkillDigest) {
+      const boundAgentId = parent.bound_agent_id || session.agent_id || undefined;
+      const runtimeConfig = resolveAgentRuntimeSnapshot(db, boundAgentId).runtimeConfig;
+      const subagentIds = resolveSkillSubagentIds(runtimeConfig, boundAgentId);
+      const currentSkills = await resolveSessionSkills({
+        cwd: parent.bound_cwd || session.sdk_cwd || session.working_directory || session.workspace_directory || process.cwd(),
+        mainAgentId: boundAgentId,
+        subagentIds,
+      });
+      const currentSkillDigest = computeResolvedSkillsDigest({
+        mainSkills: currentSkills.mainSkills,
+        skillsForSubagent: id => currentSkills.skillsForSubagent(id),
+        subagentIds,
+      });
+      if (currentSkillDigest !== parentSkillDigest) {
+        releaseLock();
+        return jsonError(409, 'BOUND_AGENT_CONFIG_CHANGED', 'Effective mounted skills changed after the original turn; continuation refused', {
+          manualVerificationRequired: true,
+        });
+      }
+    }
+
     // Final dispatch-time block decisions evaluated inside the CAS transaction.
     const extraBlock = (): string | null => {
       if (claims.isPreparationStopped(sessionId, preparationId)) return 'CONTINUE_STOPPED_BEFORE_START';
@@ -1118,6 +1199,12 @@ export async function POST(request: NextRequest) {
         releaseLock();
         return resp;
       }
+      if (!stillHoldsSessionLock()) {
+        const resp = currentClaimReadOnlyResponse();
+        releaseLock();
+        return resp;
+      }
+      claims.adoptClaimPreparation(sessionId, expectedGenerationId, preparationId);
       // A pre-start claimed child (e.g. waiting on approval) can still start
       // once preconditions clear, but never after parent completion/binding drift.
       const cleanInterruptedParent = isCleanInterruptedManualResume(db, sessionId, expectedGenerationId);
@@ -1140,9 +1227,14 @@ export async function POST(request: NextRequest) {
         });
       }
       if (claims.isPreparationStopped(sessionId, preparationId)) {
-        claims.setClaimStatus(sessionId, expectedGenerationId, 'rejected', 'stop_requested');
+        const resp = stopPreparedClaimResponse(lockId);
         releaseLock();
-        return stopPreparationResponse();
+        return resp;
+      }
+      if (!stillHoldsSessionLock()) {
+        const resp = currentClaimReadOnlyResponse();
+        releaseLock();
+        return resp;
       }
       dispatch = claims.dispatchClaim({
         sessionId,
@@ -1320,10 +1412,16 @@ export async function POST(request: NextRequest) {
         releaseLock();
         return stopPreparationResponse();
       }
+      if (!stillHoldsSessionLock()) {
+        const resp = currentClaimReadOnlyResponse();
+        releaseLock();
+        return resp;
+      }
       try {
         prepared = claims.prepareManualClaim({
           sessionId,
           parentGenerationId: expectedGenerationId,
+          preparationId,
         });
       } catch (error) {
         releaseLock();
@@ -1336,9 +1434,9 @@ export async function POST(request: NextRequest) {
       }
 
       if (claims.isPreparationStopped(sessionId, preparationId)) {
-        claims.setClaimStatus(sessionId, expectedGenerationId, 'rejected', 'stop_requested');
+        const resp = stopPreparedClaimResponse(lockId);
         releaseLock();
-        return stopPreparationResponse();
+        return resp;
       }
       dispatch = claims.dispatchClaim({
         sessionId,
@@ -1408,9 +1506,9 @@ export async function POST(request: NextRequest) {
       : `Continue the interrupted task ${expectedGenerationId} on the current effective branch. Do not repeat already committed tool side effects.`;
 
     if (claims.isPreparationStopped(sessionId, preparationId)) {
-      claims.setClaimStatus(sessionId, expectedGenerationId, 'rejected', 'stop_requested');
+      const resp = stopPreparedClaimResponse(lockId, true);
       releaseLock();
-      return stopPreparationResponse();
+      return resp;
     }
     // Record C's own session-lock lease as its durable holder identity so
     // cross-process retries can distinguish a live C from stale producer rows.
@@ -1471,6 +1569,7 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    streamStarted = true;
     const lockRenewalInterval = setInterval(() => {
       try { renewSessionLock(sessionId, lockId, 600); } catch { /* best effort */ }
     }, 60_000);

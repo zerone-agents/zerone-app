@@ -106,6 +106,28 @@ export function steerMessage(sessionId: string, id: string): boolean {
   return true;
 }
 
+/**
+ * Return one promoted item to the ordinary retryable FIFO tail/order after the
+ * runtime refused to accept its steer request. Never pretend an unpersisted
+ * steer is still armed.
+ */
+export function unsteerMessage(sessionId: string, id: string): boolean {
+  const queue = queues.get(sessionId);
+  if (!queue) return false;
+  const index = queue.findIndex((message) => message.id === id);
+  if (index === -1 || queue[index].steerOrder === undefined) return false;
+  const updated = queue.map((message) => (
+    message.id === id ? { ...message, steerOrder: undefined } : message
+  ));
+  const steered = updated.filter((message) => message.steerOrder !== undefined)
+    .sort((a, b) => (a.steerOrder ?? 0) - (b.steerOrder ?? 0));
+  const ordinary = updated.filter((message) => message.steerOrder === undefined)
+    .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+  queues.set(sessionId, [...steered, ...ordinary]);
+  notify(sessionId);
+  return true;
+}
+
 export function clearQueue(sessionId: string): void {
   const hadEdit = edits.delete(sessionId);
   if (hadEdit || queues.has(sessionId)) {

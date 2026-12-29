@@ -7,6 +7,7 @@ import type { ResolvedProvider } from '../provider-resolver';
 import { resolveWorkingDirectory } from '../working-directory';
 import type { PreparedSkillQuery } from '../skill-resolver';
 import { bindSkills, resolveSessionSkills, SDK_SKILL_DISCOVERY_OPTIONS } from './skill-adapter';
+import { computeResolvedSkillsDigest } from './skill-binding-digest';
 import { buildMcpConfigurationPromptBlock, loadMcpConfig, toSdkMcpConfig } from '../mcp-config';
 import path from 'path';
 import os from 'os';
@@ -40,6 +41,7 @@ export interface ResolvedAgentConfig {
   resolved: ResolvedProvider;
   skipPermissions: boolean;
   telegramOpts: TelegramNotifyOptions;
+  mountedSkillDigest: string;
 }
 
 export function resolveSelectedModelContextWindow(
@@ -305,6 +307,11 @@ export async function resolveAgentStreamConfig(
     resolved,
     skipPermissions,
     telegramOpts,
+    mountedSkillDigest: computeResolvedSkillsDigest({
+      mainSkills: sessionSkills.mainSkills,
+      skillsForSubagent: id => sessionSkills.skillsForSubagent(id),
+      subagentIds: Object.keys(subagentDefinitions ?? {}),
+    }),
   };
 }
 

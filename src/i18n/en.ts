@@ -1184,6 +1184,9 @@ const en = {
   'streamError.connectionFailed': 'Network connection failed. Check your connection and try again.\n\nOriginal error: {message}',
   'streamError.generationStopped': 'Generation stopped.',
   'streamError.sessionBusy': 'Session is busy processing another request. Please try again in a moment.',
+  'streamError.boundAgentConfigChanged': 'Expert configuration changed before the request started. Please retry.',
+  'streamError.boundProviderConfigChanged': 'Provider configuration changed before the request started. Please retry.',
+  'streamError.chatStoppedBeforeStart': 'The message was stopped before it started. No model request was sent.',
   'streamError.reconnecting': 'Connection interrupted, reconnecting...',
   'streamError.reconnectFailed': 'Reconnect failed, please retry.',
 

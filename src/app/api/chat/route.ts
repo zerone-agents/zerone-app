@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { prepareSkillQuery } from '@/lib/skill-resolver';
+import { prepareSkillQuery, resolveSkillSnapshot, type PreparedSkillQuery } from '@/lib/skill-resolver';
+import { computePreparedSkillDigest, resolveSkillSubagentIds } from '@/lib/agent-client/skill-binding-digest';
+import { resolveWorkingDirectory } from '@/lib/working-directory';
 import { streamChat } from '@/lib/agent-client';
 import { expireTerminalSdkTasks, getSession, updateSessionModel, updateSessionProvider, updateSessionProviderId, getSetting, renewSessionLock, releaseSessionLock, setSessionRuntimeStatus } from '@/lib/db';
 import { createRuntimeCallbacks } from './_runtime-callbacks';
@@ -54,7 +56,7 @@ export async function POST(request: NextRequest) {
     }
 
     const workingDirectory = session.sdk_cwd || session.working_directory || session.workspace_directory || undefined;
-    const prepared = body.skillName && body.skillSourceId
+    let prepared: PreparedSkillQuery | undefined = body.skillName && body.skillSourceId
       ? await prepareSkillQuery(workingDirectory, session.agent_id || undefined, body.skillName, body.skillSourceId)
       : undefined;
     if ((body.skillName || body.skillSourceId) && !prepared) {
@@ -117,6 +119,25 @@ export async function POST(request: NextRequest) {
       : { runtimeConfig: undefined, bindingSnapshot: null };
     const frozenAgentConfig = agentSnapshot.runtimeConfig;
     const agentBindingSnapshot = agentSnapshot.bindingSnapshot;
+    const agentId = session.agent_id || undefined;
+    const skillSubagentIds = resolveSkillSubagentIds(frozenAgentConfig, agentId);
+    if (!prepared) {
+      const directory = resolveWorkingDirectory([{ path: workingDirectory, source: 'requested' }]);
+      const skillSnapshot = await resolveSkillSnapshot({
+        cwd: directory.path,
+        agentIds: [agentId, ...skillSubagentIds],
+        purpose: 'query',
+      });
+      prepared = {
+        directory,
+        inventory: skillSnapshot.inventory,
+        main: skillSnapshot.resolveAgent(agentId),
+        resolveAgent: skillSnapshot.resolveAgent,
+      };
+    }
+    // Freeze the exact skill resolution snapshot before registration so A's
+    // digest, SDK binding and first outbound all observe the same skill set.
+    const boundSkillDigest = computePreparedSkillDigest(prepared, agentId, skillSubagentIds);
 
     const fileAttachments = resolveStreamFiles(files, fileMeta);
 
@@ -186,6 +207,7 @@ export async function POST(request: NextRequest) {
           boundAgentId: session.agent_id || null,
           boundProviderDigest: providerBindingSnapshot?.digest ?? null,
           boundAgentDigest: agentBindingSnapshot?.digest ?? null,
+          boundSkillDigest,
           preparationId,
           queueItemId,
         },
@@ -193,10 +215,35 @@ export async function POST(request: NextRequest) {
       collectorStream = registered.collectorStream;
       generation = registered.generation;
     } catch (error) {
-      releaseResources(sessionId, lockId, error instanceof Error ? error.message : 'Registration failed');
       const code = (error as { code?: string }).code;
+      if (code === 'STEER_ALREADY_DELIVERED') {
+        // Lost 200 response retry: the original delivery already owns the one
+        // generation/execution. Return the original delivery identity without
+        // starting another model/tool turn or writing input rows.
+        releaseResources(sessionId, lockId);
+        const deliveredGenerationId = (error as { deliveredGenerationId?: string | null }).deliveredGenerationId ?? null;
+        return NextResponse.json({
+          sessionId,
+          started: true,
+          duplicate: true,
+          alreadyDelivered: true,
+          queueItemId,
+          generationId: deliveredGenerationId,
+          deliveredGenerationId,
+        }, { status: 200 });
+      }
+      releaseResources(sessionId, lockId, error instanceof Error ? error.message : 'Registration failed');
       if (code === 'CHAT_STOPPED_BEFORE_START') {
         return stopPreparationResponse();
+      }
+      if (code === 'STEER_WITHDRAWN') {
+        return NextResponse.json({
+          error: 'Queued message was withdrawn before delivery; no model call or tool execution occurred',
+          code,
+          started: false,
+          withdrawn: true,
+          retryable: false,
+        }, { status: 409 });
       }
       if (code === 'BOUND_PROVIDER_CONFIG_CHANGED' || code === 'BOUND_AGENT_CONFIG_CHANGED') {
         return NextResponse.json({

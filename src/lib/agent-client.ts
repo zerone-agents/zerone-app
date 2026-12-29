@@ -25,6 +25,7 @@ import { resolveAgentStreamConfig } from './agent-client/resolve-config';
 import { buildFinalPrompt } from './agent-client/build-prompt';
 import { createAgentToolServices, createAskUserHandler } from './agent-client/tool-services';
 import { installRequestGuard, installToolResultProjection, ToolResultProjectionBlockedError } from './agent-client/tool-result-projection';
+import { installSubagentToolGuards } from './agent-client/subagent-tool-guard';
 import { isGenerationStopRequested, isOwnerInstructionStillCurrent, readGenerationRow, resolveBoundContinuationConfig, resolveBoundOrdinaryConfig } from './continuation-guards';
 import { recordSessionError } from './session-store/events';
 import { hasCommittedModelOrToolOutput } from './session-store/generation';
@@ -261,6 +262,7 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
       };
 
       let resolved: (Awaited<ReturnType<typeof resolveAgentStreamConfig>>)['resolved'] | undefined;
+      let resolvedSkillDigest: string | null = null;
       try {
         // ── Step 1: Resolve config ──
         const requestMemoryProvider = new FileMemoryProvider(undefined, {
@@ -270,6 +272,7 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
         });
         const config = await resolveAgentStreamConfig(options, requestMemoryProvider, enqueue, prepared);
         const { agentOptions, resolvedWorkingDirectory, skipPermissions, telegramOpts } = config;
+        resolvedSkillDigest = config.mountedSkillDigest;
         if (!options.generationId) throw new Error('Agent generation identity is required');
         const generationId = options.generationId;
         const isContinuation = options.continuationReminder !== undefined;
@@ -317,6 +320,16 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
           }
         };
         const assertBoundGenerationCurrent = () => {
+          if (resolvedSkillDigest) {
+            const currentRow = readGenerationRow(getDb(), sessionId, generationId);
+            if (currentRow?.bound_skill_digest && currentRow.bound_skill_digest !== resolvedSkillDigest) {
+              if (isContinuation) rejectContinuationClaim('BOUND_AGENT_CONFIG_CHANGED');
+              throw Object.assign(
+                new Error('BOUND_AGENT_CONFIG_CHANGED: resolved skill set differs from the registered binding digest'),
+                { code: 'BOUND_AGENT_CONFIG_CHANGED' },
+              );
+            }
+          }
           if (isContinuation) {
             assertBoundContinuationCurrent();
             return;
@@ -378,52 +391,56 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
         // Apply durable stop-intent checks to ordinary turns and continuations
         // alike. Cross-process /interrupt may not reach our local registry, so
         // G's persisted stop_intent must block tool execution (Write/Edit/etc.).
+        const guardToolExecution = async (): Promise<{ block: true; message: string } | undefined> => {
+          try {
+            if (isStopRequested()) {
+              markSessionInterrupted(sessionId);
+              if (!abortController?.signal.aborted) {
+                abortController?.abort(new Error('Stopped by persisted user stop intent'));
+              }
+              void sdkAgent?.interrupt().catch(() => {});
+              return { block: true, message: 'USER_STOPPED: user stop intent persisted before tool execution' };
+            }
+            assertOwnerInstruction();
+            // Tool execution is an outbound side effect too: archive/delete,
+            // provider/endpoint or expert binding drift after the in-flight
+            // model response must block the tool synchronously with zero writes.
+            assertBoundGenerationCurrent();
+          } catch (error) {
+            const code = (error as { code?: string })?.code;
+            if (code === 'NEWER_USER_INSTRUCTION_MANUAL_REQUIRED') {
+              if (!abortController?.signal.aborted) abortController?.abort(error);
+              return { block: true, message: 'NEWER_USER_INSTRUCTION_MANUAL_REQUIRED' };
+            }
+            if (code && (code === 'SESSION_FORBIDDEN' || code === 'SESSION_NOT_FOUND'
+              || code === 'PARENT_NOT_FOUND' || code === 'PARENT_BRANCH_CHANGED_MANUAL_REQUIRED'
+              || code.startsWith('BOUND_'))) {
+              // Let the SDK record the blocked tool_result pair (keeping the
+              // transcript valid) without executing the tool. The very next
+              // outbound request guard still refuses network access for this
+              // lifecycle/binding refusal, so zero further requests go out.
+              return {
+                block: true,
+                message: error instanceof Error ? error.message : `TOOL_GUARD_BLOCKED: ${code}`,
+              };
+            }
+            return { block: true, message: 'STOP_CHECK_FAILED: unable to verify persisted stop state before tool execution' };
+          }
+          return undefined;
+        };
         const existingHooks = agentOptions.hooks;
         agentOptions.hooks = {
           ...(existingHooks ?? {}),
           PreToolUse: [
             ...(existingHooks?.PreToolUse ?? []),
             {
-              hooks: [async () => {
-                try {
-                  if (isStopRequested()) {
-                    markSessionInterrupted(sessionId);
-                    if (!abortController?.signal.aborted) {
-                      abortController?.abort(new Error('Stopped by persisted user stop intent'));
-                    }
-                    void sdkAgent?.interrupt().catch(() => {});
-                    return { block: true, message: 'USER_STOPPED: user stop intent persisted before tool execution' };
-                  }
-                  assertOwnerInstruction();
-                  // Tool execution is an outbound side effect too: archive/delete,
-                  // provider/endpoint or expert binding drift after the in-flight
-                  // model response must block the tool synchronously with zero writes.
-                  assertBoundGenerationCurrent();
-                } catch (error) {
-                  const code = (error as { code?: string })?.code;
-                  if (code === 'NEWER_USER_INSTRUCTION_MANUAL_REQUIRED') {
-                    if (!abortController?.signal.aborted) abortController?.abort(error);
-                    return { block: true, message: 'NEWER_USER_INSTRUCTION_MANUAL_REQUIRED' };
-                  }
-                  if (code && (code === 'SESSION_FORBIDDEN' || code === 'SESSION_NOT_FOUND'
-                    || code === 'PARENT_NOT_FOUND' || code === 'PARENT_BRANCH_CHANGED_MANUAL_REQUIRED'
-                    || code.startsWith('BOUND_'))) {
-                    // Let the SDK record the blocked tool_result pair (keeping the
-                    // transcript valid) without executing the tool. The very next
-                    // outbound request guard still refuses network access for this
-                    // lifecycle/binding refusal, so zero further requests go out.
-                    return {
-                      block: true,
-                      message: error instanceof Error ? error.message : `TOOL_GUARD_BLOCKED: ${code}`,
-                    };
-                  }
-                  return { block: true, message: 'STOP_CHECK_FAILED: unable to verify persisted stop state before tool execution' };
-                }
-                return undefined;
-              }],
+              hooks: [guardToolExecution],
             },
           ],
         };
+        // Subagents re-check the same lifecycle/stop/binding guard before each
+        // delegated tool call (Task/MultiTask child engines do not inherit hooks).
+        installSubagentToolGuards(agentOptions, () => guardToolExecution());
         sdkAgent = createAgent(agentOptions);
         if (isContinuation) {
           const installed = installToolResultProjection(sdkAgent, {

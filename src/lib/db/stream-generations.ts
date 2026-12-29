@@ -2,7 +2,7 @@ import { withSessionWrite } from '../session-store/origins';
 import { recordSessionError } from '../session-store/events';
 import { computeProviderBindingDigest, computeAgentBindingDigest } from '../continuation-config';
 import { isRuntimeOwnerDead } from './runtime-owner';
-import { bindUnboundPendingSteersInTransaction, deliverPendingSteerInTransaction } from './pending-steers';
+import { bindUnboundPendingSteersInTransaction, deliverPendingSteerInTransaction, getPendingSteerInTransaction } from './pending-steers';
 import type Database from 'better-sqlite3';
 import { realpathSync } from 'node:fs';
 import type { GenerationDescriptor, PersistedProof, StreamGenerationInventory, StreamReconciledAck } from '../live-stream/protocol';
@@ -25,6 +25,7 @@ export interface GenerationRegistrationMetadata {
   boundAgentId?: string | null;
   boundProviderDigest?: string | null;
   boundAgentDigest?: string | null;
+  boundSkillDigest?: string | null;
   boundBranchId?: string | null;
   /** Chat preparation row checked atomically with G insertion/registration. */
   preparationId?: string;
@@ -199,6 +200,26 @@ export class StreamGenerationStore {
         if (existing.started_at !== startedAt) throw new Error('Generation identity conflict');
         return;
       }
+      // A queued item with a durable steer row must be delivered exactly once.
+      // Ordinary FIFO items have no row and start normally. Already-delivered
+      // or withdrawn items must never start a second generation or execute
+      // their content late; this check shares the registration transaction.
+      const queuedSteer = metadata?.queueItemId
+        ? getPendingSteerInTransaction(this.db, sessionId, metadata.queueItemId)
+        : undefined;
+      if (queuedSteer?.state === 'delivered') {
+        throw Object.assign(new Error('Queued message was already delivered'), {
+          code: 'STEER_ALREADY_DELIVERED',
+          queueItemId: metadata?.queueItemId,
+          deliveredGenerationId: queuedSteer.delivered_generation_id,
+        });
+      }
+      if (queuedSteer?.state === 'withdrawn') {
+        throw Object.assign(new Error('Queued message was withdrawn before delivery'), {
+          code: 'STEER_WITHDRAWN',
+          queueItemId: metadata?.queueItemId,
+        });
+      }
       this.db.prepare('INSERT OR IGNORE INTO stream_session_revisions(session_id, revision) VALUES (?, 0)').run(sessionId);
       const session = this.db.prepare(`SELECT provider_id, model, model_selection_id, sdk_cwd, working_directory,
           workspace_directory, agent_id FROM chat_sessions WHERE id=?`).get(sessionId) as {
@@ -244,11 +265,11 @@ export class StreamGenerationStore {
       }
       this.db.prepare(`INSERT INTO stream_generations(session_id, generation_id, state, started_at, origin_kind, chain_id,
           last_activity_at, bound_provider_id, bound_model, bound_model_selection_id, bound_cwd, bound_agent_id,
-          bound_provider_digest, bound_agent_digest, bound_branch_id)
-        VALUES (?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+          bound_provider_digest, bound_agent_digest, bound_skill_digest, bound_branch_id)
+        VALUES (?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(sessionId, generationId, startedAt, metadata?.originKind ?? null, metadata?.chainId ?? generationId, startedAt,
           boundProviderId, boundModel, boundModelSelectionId, boundCwd, boundAgentId,
-          boundProviderDigest, boundAgentDigest, boundBranchId);
+          boundProviderDigest, boundAgentDigest, metadata?.boundSkillDigest ?? null, boundBranchId);
       if (input) {
         // Keep the input and its send boundary atomically, before the SDK starts.
         this.db.prepare(`INSERT INTO session_input_recovery
@@ -263,8 +284,13 @@ export class StreamGenerationStore {
       // Delivery/clear and preparation-time binding share this registration
       // transaction. If clearing a pending marker fails, the generation row,
       // active pointer, and in-memory stream registration all roll back.
-      if (metadata?.queueItemId) {
-        deliverPendingSteerInTransaction(this.db, sessionId, metadata.queueItemId, generationId, startedAt);
+      if (metadata?.queueItemId && queuedSteer?.state === 'pending') {
+        const delivered = deliverPendingSteerInTransaction(this.db, sessionId, metadata.queueItemId, generationId, startedAt);
+        if (!delivered) {
+          throw Object.assign(new Error('Queued message could not be delivered atomically'), {
+            code: 'STEER_DELIVERY_FAILED',
+          });
+        }
       }
       bindUnboundPendingSteersInTransaction(this.db, sessionId, generationId, startedAt);
       this.recordActivity(sessionId, startedAt);

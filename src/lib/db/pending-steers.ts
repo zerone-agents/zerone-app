@@ -81,6 +81,16 @@ export function withdrawPendingSteerInTransaction(
   return row;
 }
 
+export function getPendingSteerInTransaction(
+  db: Database.Database,
+  sessionId: string,
+  itemId: string,
+): PendingSteerRow | undefined {
+  if (!validItemId(itemId)) return undefined;
+  return db.prepare(`SELECT * FROM session_pending_steers
+    WHERE session_id=? AND item_id=?`).get(sessionId, itemId) as PendingSteerRow | undefined;
+}
+
 export function deliverPendingSteerInTransaction(
   db: Database.Database,
   sessionId: string,

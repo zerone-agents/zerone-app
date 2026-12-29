@@ -92,6 +92,7 @@ export class StreamRegistry {
       boundAgentId?: string | null;
       boundProviderDigest?: string | null;
       boundAgentDigest?: string | null;
+      boundSkillDigest?: string | null;
       preparationId?: string;
       queueItemId?: string;
       /** False when claim registration already persisted the generation row atomically. */
@@ -153,6 +154,7 @@ export class StreamRegistry {
         boundAgentId: opts.boundAgentId,
         boundProviderDigest: opts.boundProviderDigest,
         boundAgentDigest: opts.boundAgentDigest,
+        boundSkillDigest: opts.boundSkillDigest,
         preparationId: opts.preparationId,
         queueItemId: opts.queueItemId,
       });

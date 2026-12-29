@@ -7,6 +7,7 @@ import {
   enqueueMessage,
   removeMessage,
   steerMessage,
+  unsteerMessage,
   clearQueue,
   getQueue,
   subscribeQueue,
@@ -48,15 +49,25 @@ export function useMessageQueue(sessionId: string | null) {
   const editMessage = useCallback((id: string) => withdraw(id, beginQueueEdit), [withdraw]);
 
   const steerQueuedMessage = useCallback(
-    (id: string) => {
+    async (id: string) => {
       if (!sessionId || !steerMessage(sessionId, id)) return;
-      // Best effort: a missing/inactive runtime simply lets the promoted item
-      // drain normally when the current stream completes.
-      void fetch('/api/chat/steer', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionId, itemId: id }),
-      });
+      try {
+        const response = await fetch('/api/chat/steer', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sessionId, itemId: id }),
+        });
+        if (!response.ok) {
+          unsteerMessage(sessionId, id);
+          return;
+        }
+        const result = await response.json().catch(() => ({} as { pending?: unknown }));
+        if ((result as { pending?: unknown }).pending === false) {
+          unsteerMessage(sessionId, id);
+        }
+      } catch {
+        unsteerMessage(sessionId, id);
+      }
     },
     [sessionId],
   );

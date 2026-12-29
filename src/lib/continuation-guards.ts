@@ -35,6 +35,7 @@ export interface ContinueGenerationRow {
   bound_agent_id: string | null;
   bound_provider_digest: string | null;
   bound_agent_digest: string | null;
+  bound_skill_digest?: string | null;
   bound_branch_id: string | null;
   holder_lock_id: string | null;
   pending_steer?: number;

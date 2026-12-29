@@ -742,6 +742,7 @@ function runMigrations(db: Database.Database): void {
   // Non-sensitive canonical configuration digests; credentials are excluded.
   addColumnIfMissing(db, 'stream_generations', 'bound_provider_digest TEXT');
   addColumnIfMissing(db, 'stream_generations', 'bound_agent_digest TEXT');
+  addColumnIfMissing(db, 'stream_generations', 'bound_skill_digest TEXT');
   // Durable end-of-stream evidence persisted before the terminal write so a
   // crash or rejected terminal write cannot later infer completion from last text.
   addColumnIfMissing(db, 'stream_generations', 'stream_end_evidence TEXT');
@@ -784,6 +785,10 @@ function runMigrations(db: Database.Database): void {
   // Process identity that actually won dispatch CAS and owns child settlement.
   // Distinct from the process that originally prepared/claimed the continuation.
   addColumnIfMissing(db, 'session_continue_claims', 'dispatcher TEXT');
+  // Preparation request that currently owns an unstarted claimed row. Stop
+  // revocation is CAS-scoped to this preparation so a stale expired request
+  // can never overwrite a handed-off/completed child owned by another request.
+  addColumnIfMissing(db, 'session_continue_claims', 'preparation_id TEXT');
   db.exec(`
     CREATE TABLE IF NOT EXISTS session_continue_preparations (
       preparation_id TEXT PRIMARY KEY,

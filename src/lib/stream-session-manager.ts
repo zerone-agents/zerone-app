@@ -244,22 +244,27 @@ function attachWebSocketStream(stream: ActiveStream, params?: StartStreamParams)
   websocketSubscriptions.set(stream.sessionId, unsubscribe);
 }
 
+const START_ERROR_I18N_KEYS: Record<string, string> = {
+  SKILL_CHANGED: 'agents.skills.reselect',
+  SESSION_BUSY: 'streamError.sessionBusy',
+  BOUND_AGENT_CONFIG_CHANGED: 'streamError.boundAgentConfigChanged',
+  BOUND_PROVIDER_CONFIG_CHANGED: 'streamError.boundProviderConfigChanged',
+  CHAT_STOPPED_BEFORE_START: 'streamError.chatStoppedBeforeStart',
+  'compact.noHistory': 'compact.noHistory',
+};
+
 function failToStart(stream: ActiveStream, error: unknown): void {
   const message = error instanceof Error ? error.message : 'Unknown error';
   const code = (error as { code?: string })?.code;
-  const isSessionBusy = code === 'SESSION_BUSY';
-  const errorCode = code === 'SKILL_CHANGED' ? 'agents.skills.reselect' : code === 'compact.noHistory'
-    ? code
-    : isSessionBusy
-      ? 'streamError.sessionBusy'
-      : 'streamError.general';
+  const mapped = code ? START_ERROR_I18N_KEYS[code] : undefined;
+  const errorCode = mapped ?? 'streamError.general';
   stream.snapshot = {
     ...buildSnapshot(stream),
     phase: 'error',
     completedAt: Date.now(),
     error: message,
     errorCode,
-    errorParams: isSessionBusy || code === 'SKILL_CHANGED' || code === 'compact.noHistory' ? null : { message },
+    errorParams: mapped ? null : { message },
     finalMessageContent: null,
     statusText: undefined,
   };
@@ -298,7 +303,7 @@ async function startBackendStream(stream: ActiveStream, params: StartStreamParam
     if (!response.ok) {
       const body = await response.json().catch(() => ({ error: response.statusText }));
       const error = new Error(body.error || `Failed to send message (${response.status})`);
-      if (body.code === 'SESSION_BUSY' || body.code === 'SKILL_CHANGED') Object.assign(error, { code: body.code });
+      if (body.code) Object.assign(error, { code: body.code });
       throw error;
     }
     refreshLiveSession();
