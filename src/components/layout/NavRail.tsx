@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, useEffect, memo } from "react";
+import { useState, useEffect, useRef, memo } from "react";
 import { usePathname } from "next/navigation";
 import { useAppRouter } from '@/hooks/useAppRouter';
 import { AppLink } from './AppLink';
-import { BatteryWarning, CaretDown, NotePencil, SpinnerGap } from "@/components/ui/icon";
+import { BatteryWarning, CaretDown, NotePencil, SpinnerGap, Warning } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 import { cn } from "@/lib/utils";
 import { navigateToNewChat } from "@/lib/new-chat-navigation";
@@ -28,6 +29,7 @@ import { SessionListSection } from "@/components/layout/SessionListSection";
 import { UpdateButton } from "@/components/layout/UpdateButton";
 import type { TranslationKey } from "@/i18n";
 import { useAppActivityKeepaliveBatteryWarning } from "@/hooks/useAppActivityKeepaliveBatteryWarning";
+import { refreshAutoApproveWarning, useAutoApproveWarningState } from "@/hooks/useAutoApproveWarning";
 
 const NAV_BTN = "flex w-full justify-start cursor-pointer items-center rounded-md py-2 transition-colors";
 const NAV_ICON_WRAP = "flex w-[20px] shrink-0 justify-center";
@@ -71,6 +73,8 @@ export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelec
   const { taskIds: unreadCronTaskIds } = useCronUnread();
   const { hasUnread: hasUnreadMemoryFootprints } = useMemoryFootprintsUnread();
   const showBatteryWarning = useAppActivityKeepaliveBatteryWarning();
+  const autoApproveState = useAutoApproveWarningState();
+  const autoApproveEnabled = autoApproveState.enabled;
   const hasUnreadCron = unreadCronTaskIds.size > 0;
   const hasUnreadTools = hasUnreadCron || hasUnreadMemoryFootprints;
   const userName = userInfo?.display_name?.trim() || userInfo?.username?.trim() || '';
@@ -88,6 +92,16 @@ export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelec
 
   const [toolsExpanded, setToolsExpanded] = useState(isActiveToolsRoute);
 
+  const prevPathnameRef = useRef(pathname);
+  useEffect(() => {
+    if (prevPathnameRef.current !== pathname) {
+      prevPathnameRef.current = pathname;
+      if (!autoApproveState.loaded) {
+        void refreshAutoApproveWarning();
+      }
+    }
+  }, [pathname, autoApproveState.loaded]);
+
   useEffect(() => {
     if (pathname === "/tools") {
       router.replace("/memory");
@@ -99,8 +113,10 @@ export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelec
 
   return (
     <aside
+      data-auto-approve-warning={autoApproveEnabled ? "true" : undefined}
       className={cn(
-        "relative flex shrink-0 flex-col overflow-hidden bg-sidebar transition-[width] duration-200",
+        "relative flex shrink-0 flex-col overflow-hidden bg-sidebar transition-[width,background-color,border-color] duration-200",
+        autoApproveEnabled && "border-r border-status-error-border",
       )}
       style={{ width: open ? width : 0 }}
     >
@@ -266,30 +282,78 @@ export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelec
               </span>
             </Button>
 
-            <Button
-              variant="ghost"
-              className={cn(
-                NAV_BTN,
-                isSettingsActive
-                  ? NAV_BTN_ACTIVATED
-                  : NAV_BTN_DEFAULT,
+            <div className="relative flex w-full items-center">
+              <Button
+                variant="ghost"
+                className={cn(
+                  NAV_BTN,
+                  isSettingsActive
+                    ? NAV_BTN_ACTIVATED
+                    : NAV_BTN_DEFAULT,
+                  autoApproveEnabled && "pr-9",
+                )}
+                onClick={() => {
+                  setToolsExpanded(false);
+                  if (router.push("/settings")) window.dispatchEvent(new Event('sidebar-item-clicked'));
+                }}
+              >
+                <div className={NAV_ICON_WRAP}>
+                  <SettingsIcon
+                    size={20}
+                    weight={isSettingsActive ? "fill" : "regular"}
+                  />
+                </div>
+                <span className={NAV_LABEL}>
+                  {t("nav.settings")}
+                </span>
+                {showBatteryWarning && (
+                  <BatteryWarning
+                    size={14}
+                    className={cn(
+                      "shrink-0 text-status-warning-foreground",
+                      autoApproveEnabled ? "mr-1" : "mr-2",
+                    )}
+                  />
+                )}
+              </Button>
+              {autoApproveEnabled && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      data-testid="auto-approve-warning-icon"
+                      aria-label={t("settings.autoApproveGlobalWarning")}
+                      className="absolute right-2 h-6 w-6 shrink-0 cursor-pointer rounded-md p-0 text-status-error transition-colors hover:bg-status-error-muted hover:text-status-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-status-error"
+                      onClick={() => {
+                        setToolsExpanded(false);
+                        if (router.push("/settings#general")) {
+                          window.dispatchEvent(new Event('sidebar-item-clicked'));
+                          if (isSettingsActive && typeof window !== 'undefined') {
+                            if (window.location.hash !== '#general') {
+                              window.history.replaceState(null, '', '/settings#general');
+                            }
+                            window.dispatchEvent(new Event('hashchange'));
+                            requestAnimationFrame(() => {
+                              document.getElementById('auto-approve-setting')?.scrollIntoView({
+                                behavior: 'smooth',
+                                block: 'start',
+                              });
+                            });
+                          }
+                        }
+                      }}
+                    >
+                      <Warning size={16} weight="fill" aria-hidden="true" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="right" className="max-w-60">
+                    {t("settings.autoApproveGlobalWarningTooltip")}
+                  </TooltipContent>
+                </Tooltip>
               )}
-              onClick={() => {
-                setToolsExpanded(false);
-                if (router.push("/settings")) window.dispatchEvent(new Event('sidebar-item-clicked'));
-              }}
-            >
-              <div className={NAV_ICON_WRAP}>
-                <SettingsIcon
-                  size={20}
-                  weight={isSettingsActive ? "fill" : "regular"}
-                />
-              </div>
-              <span className={NAV_LABEL}>
-                {t("nav.settings")}
-              </span>
-              {showBatteryWarning && <BatteryWarning size={14} className="mr-2 shrink-0 text-status-warning-foreground" />}
-            </Button>
+            </div>
           </div>
         </>
       )}

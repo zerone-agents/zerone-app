@@ -24,6 +24,7 @@ import { persistNavigationSettings } from '@/lib/navigation-state-client';
 import { useRightWorkspace } from '@/hooks/useRightWorkspace';
 import { useWorkspaceNavigationGuard } from '@/hooks/useWorkspaceNavigationGuard';
 import { AppRouterProvider, useWorkspaceRouter } from '@/hooks/useAppRouter';
+import { useAutoApproveWarning } from '@/hooks/useAutoApproveWarning';
 
 function SessionNotificationBridge({
   activeSessionId,
@@ -45,6 +46,7 @@ function SessionNotificationBridge({
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { t } = useTranslation();
+  const autoApproveEnabled = useAutoApproveWarning();
   const [sessionId, setSessionId] = useState("");
   const rightWorkspace = useRightWorkspace(sessionId);
   const { toggleWorkspace, confirmNavigation } = rightWorkspace;
@@ -324,6 +326,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           ) : null}
           {!chatListOpen && (
             <>
+              {autoApproveEnabled && (
+                <div
+                  data-auto-approve-collapsed-warning
+                  aria-hidden="true"
+                  className="pointer-events-none fixed left-0 top-0 bottom-0 z-[50] w-[3px] bg-status-error"
+                />
+              )}
               <div
                 data-sidebar-fixed-controls
                 className="pointer-events-none fixed top-[6px] z-[52] flex items-center"

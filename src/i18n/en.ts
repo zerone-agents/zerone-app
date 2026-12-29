@@ -352,6 +352,8 @@ const en = {
   'settings.autoApproveTitle': 'Auto-approve All Actions',
   'settings.autoApproveDesc': 'Skip all permission checks and auto-approve every tool action. This is dangerous and should only be used for trusted tasks.',
   'settings.autoApproveWarning': 'All tool actions will be auto-approved without confirmation. Use with caution.',
+  'settings.autoApproveGlobalWarning': 'Auto-approve All Actions is enabled — click to open Settings',
+  'settings.autoApproveGlobalWarningTooltip': 'High risk: Auto-approve All Actions is enabled. Click to manage in Settings.',
   'settings.autoApproveDialogTitle': 'Enable Auto-approve All Actions?',
   'settings.autoApproveDialogDesc': 'This will bypass all permission checks. The Agent will be able to execute any tool action without asking for your confirmation, including:',
   'settings.autoApproveShellCommands': 'Running arbitrary shell commands',
