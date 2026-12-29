@@ -47,7 +47,13 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
   const startNavigationRequest = useScopedNavigationRequest(pathname);
   const reduceMotion = useReducedMotion();
   const { streamingSessionId, pendingApprovalSessionId } = usePanel();
-  const { activeStreamingSessions, pendingApprovalSessionIds, completedSessions, markSessionRead } = useStreaming();
+  const {
+    activeStreamingSessions,
+    pendingApprovalSessionIds,
+    pendingQuestionSessionIds,
+    completedSessions,
+    markSessionRead,
+  } = useStreaming();
   const { t } = useTranslation();
   const {
     config: lastConfig,
@@ -415,6 +421,7 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
           isArchiving={archivingRequest !== null}
           isSessionStreaming={activeStreamingSessions.has(session.id) || streamingSessionId === session.id}
           needsApproval={pendingApprovalSessionIds.has(session.id) || pendingApprovalSessionId === session.id}
+          hasPendingQuestion={pendingQuestionSessionIds.has(session.id)}
           hasCompletedResponse={completedSessions.has(session.id)}
           formatRelativeTime={formatRelativeTime}
           t={t}

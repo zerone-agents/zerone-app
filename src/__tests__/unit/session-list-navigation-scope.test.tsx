@@ -125,6 +125,7 @@ function listElement(router: AppRouter, pathname: string) {
   const streaming = {
     activeStreamingSessions: new Set<string>(),
     pendingApprovalSessionIds: new Set<string>(),
+    pendingQuestionSessionIds: new Set<string>(),
     completedSessions: new Set<string>(),
     markSessionRead: noop,
   };

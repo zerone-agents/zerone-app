@@ -11,6 +11,7 @@ export {
   ArrowsCounterClockwise,
   Rewind,
   ArrowSquareOut,
+  Alarm,
   Archive,
   At,
   BatteryWarning,
