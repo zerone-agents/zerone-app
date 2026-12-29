@@ -248,7 +248,7 @@ export class StreamGenerationStore {
         WHERE session_id=? AND generation_id=? AND commit_token IS NULL AND interrupted_at IS NULL
           AND (EXISTS (SELECT 1 FROM session_input_recovery WHERE app_session_id=? AND generation_id=?)
             OR EXISTS (SELECT 1 FROM session_input_receipts WHERE app_session_id=? AND generation_id=?)
-            OR stream_generations.origin_kind = 'continuation'))`)
+            OR stream_generations.origin_kind = 'continuation')`)
         .run(Date.now(), sessionId, generationId, sessionId, generationId, sessionId, generationId);
       if (result.changes) this.advance(sessionId);
     });
