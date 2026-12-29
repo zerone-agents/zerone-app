@@ -252,8 +252,21 @@ export function removeCloudSkill(
   const explicitKeysJson = JSON.stringify(explicitKeys);
   const resetSettingKey = pending?.settingKey ?? (current ? cloudSkillSettingKey(current) : null);
 
-  db.prepare('DELETE FROM uninstalled_skill_choices WHERE skill_name = ?').run(skillName);
-  db.prepare('DELETE FROM uninstalled_pending_skill_disables WHERE package_name = ?').run(skillName);
+  if (hasPendingSkillBackfill(skillName)) {
+    // Keep unconsumed archives across a second uninstall before backfill;
+    // only drop stale grants/resets for agents with a newer explicit disable.
+    db.prepare(`
+      DELETE FROM uninstalled_skill_choices
+      WHERE skill_name = ? AND agent_id IN (
+        SELECT agent_id FROM agent_skills
+        WHERE skill_name IN (SELECT value FROM json_each(?))
+          AND preference_locked = 1 AND enabled = 0
+      )
+    `).run(skillName, explicitKeysJson);
+  } else {
+    db.prepare('DELETE FROM uninstalled_skill_choices WHERE skill_name = ?').run(skillName);
+    db.prepare('DELETE FROM uninstalled_pending_skill_disables WHERE package_name = ?').run(skillName);
+  }
 
   // Preserve explicit cloud grants and active legacy resets before clearing switches.
   db.prepare(`

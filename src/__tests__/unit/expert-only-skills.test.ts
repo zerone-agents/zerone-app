@@ -489,3 +489,49 @@ test('manual update does not report community package name when metadata lacks f
   const failures = await updateAgentSkills(agent, () => false);
   assert.deepEqual(failures, []);
 });
+
+test('pending backfill archives survive a second uninstall before expert reinstall', async () => {
+  const {
+    getCloudSkill,
+    hasPendingSkillBackfill,
+    removeCloudSkill,
+    restoreCloudSkillPreferences,
+    wasCloudSkillUninstalled,
+  } = await import('../../lib/db');
+
+  const name = 'pending-two-uninstalls';
+  const agentA = 'pending-a';
+  const agentB = 'pending-b';
+  saveAgentConfigs([
+    { id: agentA, config: { defaultSkills: [name] } },
+    { id: agentB, config: {} },
+  ]);
+
+  // Round 1: legacy package with no recorded type; A bound disabled, B unbound explicitly enabled.
+  upsertCloudSkill(name, 'h1', null, 'inst-1');
+  const key = getCloudSkill(name)!.settingKey;
+  setAgentSkillEnabled(agentA, key, false);
+  setAgentSkillEnabled(agentB, key, true);
+  removeCloudSkill(name, new Set([key]));
+
+  // Reinstall without type -> pending_backfill = 1 (archive still unconsumed).
+  upsertCloudSkill(name, 'h2', null, 'inst-2');
+  getDb().prepare('UPDATE cloud_skills SET setting_key = ? WHERE skill_name = ?').run(key, name);
+  restoreCloudSkillPreferences(name, undefined, []);
+  assert.equal(wasCloudSkillUninstalled(name), false);
+  assert.equal(hasPendingSkillBackfill(name), true);
+
+  // Second uninstall before backfill finishes must preserve unconsumed A=0 / B=1 archive.
+  removeCloudSkill(name, new Set([key]));
+  assert.equal(wasCloudSkillUninstalled(name), true);
+
+  // Reinstall explicitly as expert -> A=0 and B=1 are both restored.
+  upsertCloudSkill(name, 'h3', 'expert', 'inst-3');
+  getDb().prepare('UPDATE cloud_skills SET setting_key = ? WHERE skill_name = ?').run(key, name);
+  restoreCloudSkillPreferences(name, undefined, []);
+  assert.equal(hasPendingSkillBackfill(name), false);
+  const rowA = getDb().prepare('SELECT enabled FROM agent_skills WHERE agent_id = ? AND skill_name = ?').get(agentA, key) as { enabled: number } | undefined;
+  const rowB = getDb().prepare('SELECT enabled FROM agent_skills WHERE agent_id = ? AND skill_name = ?').get(agentB, key) as { enabled: number } | undefined;
+  assert.equal(rowA?.enabled, 0);
+  assert.equal(rowB?.enabled, 1);
+});
