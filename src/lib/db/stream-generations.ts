@@ -24,6 +24,7 @@ export interface GenerationRegistrationMetadata {
   boundAgentId?: string | null;
   boundProviderDigest?: string | null;
   boundAgentDigest?: string | null;
+  boundBranchId?: string | null;
   /** Chat preparation row checked atomically with G insertion/registration. */
   preparationId?: string;
 }
@@ -51,6 +52,7 @@ interface GenerationRow {
   bound_agent_id?: string | null;
   bound_provider_digest?: string | null;
   bound_agent_digest?: string | null;
+  bound_branch_id?: string | null;
   stream_end_evidence?: 'completed' | 'failed' | 'interrupted' | null;
 }
 
@@ -213,6 +215,11 @@ export class StreamGenerationStore {
       const boundAgentDigest = metadata?.boundAgentDigest !== undefined
         ? metadata.boundAgentDigest
         : computeAgentBindingDigest(this.db, boundAgentId);
+      const currentBranchId = this.db.prepare(`SELECT s.current_branch_id FROM chat_sessions c
+        JOIN sdk_sessions s ON s.session_id=c.sdk_session_id WHERE c.id=?`).pluck().get(sessionId) as string | null | undefined;
+      const boundBranchId = metadata?.boundBranchId !== undefined
+        ? metadata.boundBranchId
+        : (currentBranchId ?? null);
       // Re-verify the frozen resolution snapshot at registration: if config
       // changed between resolving the outbound request and this write, fail
       // closed instead of registering a mismatched digest.
@@ -234,11 +241,11 @@ export class StreamGenerationStore {
       }
       this.db.prepare(`INSERT INTO stream_generations(session_id, generation_id, state, started_at, origin_kind, chain_id,
           last_activity_at, bound_provider_id, bound_model, bound_model_selection_id, bound_cwd, bound_agent_id,
-          bound_provider_digest, bound_agent_digest)
-        VALUES (?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+          bound_provider_digest, bound_agent_digest, bound_branch_id)
+        VALUES (?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(sessionId, generationId, startedAt, metadata?.originKind ?? null, metadata?.chainId ?? generationId, startedAt,
           boundProviderId, boundModel, boundModelSelectionId, boundCwd, boundAgentId,
-          boundProviderDigest, boundAgentDigest);
+          boundProviderDigest, boundAgentDigest, boundBranchId);
       if (input) {
         // Keep the input and its send boundary atomically, before the SDK starts.
         this.db.prepare(`INSERT INTO session_input_recovery

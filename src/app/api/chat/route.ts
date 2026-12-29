@@ -29,13 +29,15 @@ export async function POST(request: NextRequest) {
     const validation = await validateChatRequestAsync(request);
     if ('error' in validation) return validation.error;
 
-    const { sessionId, body, session, lockId } = validation;
+    const { sessionId, body, session, lockId, preparationId: lockedPreparationId } = validation;
     activeSessionId = sessionId;
     activeLockId = lockId;
 
     const prepClaims = new ContinueClaimStore(getDb());
     preparationSessionId = sessionId;
-    preparationId = `chat-prep-${randomUUID()}`;
+    preparationId = lockedPreparationId ?? `chat-prep-${randomUUID()}`;
+    // The real validator already inserted lock + preparation in one transaction;
+    // beginPreparation is idempotent and remains the test/legacy hook point.
     prepClaims.beginPreparation(sessionId, prepClaims.getLatestGenerationId(sessionId) ?? '', preparationId);
     const stopPreparationResponse = () => NextResponse.json({
       error: 'Chat send was stopped before start; no model call or tool execution occurred',

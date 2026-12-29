@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { getSession, acquireSessionLock, releaseSessionLock, setSessionRuntimeStatus } from '@/lib/db';
+import { getSession, acquireSessionLock, releaseSessionLock, setSessionRuntimeStatus, getDb, ContinueClaimStore } from '@/lib/db';
 import type { ChatSession } from '@/types';
 import crypto from 'crypto';
 
@@ -29,6 +29,7 @@ export interface RequestValidationResult {
   body: ChatRequestBody;
   session: ChatSession;
   lockId: string;
+  preparationId: string;
 }
 
 export async function validateChatRequestAsync(
@@ -56,7 +57,22 @@ export async function validateChatRequestAsync(
     };
   }
   const lockId = crypto.randomBytes(8).toString('hex');
-  const lockAcquired = acquireSessionLock(session_id, lockId, `chat-${process.pid}`, 600);
+  const preparationId = `chat-prep-${crypto.randomUUID()}`;
+  const db = getDb();
+  let lockAcquired = false;
+  // Session lock, running status and preparation row become visible in one
+  // transaction; /interrupt can never observe running without a stop target.
+  db.transaction(() => {
+    lockAcquired = acquireSessionLock(session_id, lockId, `chat-${process.pid}`, 600);
+    if (!lockAcquired) return;
+    setSessionRuntimeStatus(session_id, 'running');
+    const claims = new ContinueClaimStore(db);
+    claims.beginPreparationAtomic(
+      session_id,
+      claims.getLatestGenerationId(session_id) ?? '',
+      preparationId,
+    );
+  })();
   if (!lockAcquired) {
     return {
       error: new Response(
@@ -66,9 +82,7 @@ export async function validateChatRequestAsync(
     };
   }
 
-  setSessionRuntimeStatus(session_id, 'running');
-
-  return { sessionId: session_id, body, session, lockId };
+  return { sessionId: session_id, body, session, lockId, preparationId };
 }
 
 export function releaseResources(sessionId: string, lockId: string, errorMessage?: string): void {

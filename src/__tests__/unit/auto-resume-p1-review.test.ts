@@ -143,10 +143,9 @@ test('#57 original input proof, continuable flag, session lock before claim, and
   assert.equal(calls, 0);
   assert.equal(missing.db.prepare('SELECT count(*) FROM session_continue_claims WHERE session_id=?').pluck().get(missing.id), 0);
 
-  // continuable=0 while running must fail closed with zero child side effects.
+  // continuable=0 on a non-clean/non-interrupted running row still fails closed.
   const notContinuable = await makeParent();
-  markInterrupted(notContinuable.db, notContinuable.id, notContinuable.parentGenerationId);
-  notContinuable.db.prepare('UPDATE stream_generations SET continuable=0 WHERE session_id=? AND generation_id=?')
+  notContinuable.db.prepare("UPDATE stream_generations SET continuable=0, business_outcome='running' WHERE session_id=? AND generation_id=?")
     .run(notContinuable.id, notContinuable.parentGenerationId);
   const ncRes = await POST(continueReq(notContinuable.id, notContinuable.parentGenerationId));
   assert.equal(ncRes.status, 409);
@@ -742,7 +741,7 @@ test('#381 cross-process stop before continuation Write tool execution blocks si
   assert.ok(control.calls >= 2);
   try { fs.unlinkSync(marker); } catch { /* ignore */ }
 });
-test('#379 shutdown drain before first packet never marks completed; truncated error evidence routes manual', async t => {
+test('#379 #455 normal shutdown drain before first packet resumes manually once; truncated error evidence routes manual', async t => {
   const { POST: chatPOST } = await import('../../app/api/chat/route');
   const { POST: continuePOST } = await import('../../app/api/chat/continue/route');
   const db = getDb();
@@ -756,12 +755,15 @@ test('#379 shutdown drain before first packet never marks completed; truncated e
   const startedPromise = new Promise<void>(resolve => { started = resolve; });
   t.mock.method(globalThis, 'fetch', async (_url: unknown, init?: RequestInit) => {
     calls++;
-    started();
-    return new Promise<Response>((_resolve, reject) => {
-      const onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
-      if (init?.signal?.aborted) onAbort();
-      else init?.signal?.addEventListener('abort', onAbort, { once: true });
-    });
+    if (calls === 1) {
+      started();
+      return new Promise<Response>((_resolve, reject) => {
+        const onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
+        if (init?.signal?.aborted) onAbort();
+        else init?.signal?.addEventListener('abort', onAbort, { once: true });
+      });
+    }
+    return sseAnswer('正常关停后手动续跑完成');
   });
   const chat = await chatPOST(new NextRequest('http://localhost/api/chat', {
     method: 'POST', headers: { 'content-type': 'application/json' },
@@ -777,10 +779,19 @@ test('#379 shutdown drain before first packet never marks completed; truncated e
   assert.notEqual(row.business_outcome, 'completed');
   assert.equal(row.business_outcome, 'interrupted');
   const cont = await continuePOST(continueReq(id, row.generation_id));
-  const body = await cont.json() as { code: string };
-  assert.equal(cont.status, 409);
+  const body = await cont.json() as { code?: string; started?: boolean; generationId?: string; handedOff?: boolean };
+  assert.equal(cont.status, 200, JSON.stringify(body));
+  assert.equal(body.started, true);
   assert.notEqual(body.code, 'ALREADY_COMPLETED');
-  assert.equal(calls, 1);
+  assert.ok(body.generationId);
+  await waitCollect(id);
+  assert.equal(calls, 2);
+  const retry = await continuePOST(continueReq(id, row.generation_id));
+  const retryBody = await retry.json() as { generationId?: string; started?: boolean; handedOff?: boolean };
+  assert.equal(retry.status, 200, JSON.stringify(retryBody));
+  assert.equal(retryBody.generationId, body.generationId);
+  assert.notEqual(retryBody.started, true);
+  assert.equal(calls, 2);
 
   // Persisted truncation error evidence wins even with partial assistant text.
   const truncated = await makeParent({ messages: [
@@ -792,7 +803,7 @@ test('#379 shutdown drain before first packet never marks completed; truncated e
   const truncBody = await truncRes.json() as { code: string };
   assert.equal(truncRes.status, 409);
   assert.equal(truncBody.code, 'PARENT_FAILED_MANUAL_REQUIRED');
-  assert.equal(calls, 1);
+  assert.equal(calls, 2);
 });
 
 test('#387 same-parent retry reconciles sealed child evidence or gives explicit non-inProgress reason', async t => {

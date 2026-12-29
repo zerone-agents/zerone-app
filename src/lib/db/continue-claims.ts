@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { withSessionWrite } from '../session-store/origins';
 import { StreamGenerationStore } from './stream-generations';
-import { readSessionBinding, resolveBoundContinuationConfig, validateParentEligibility, type ContinueGenerationRow } from '../continuation-guards';
+import { readSessionBinding, readCurrentSdkBranchId, resolveBoundContinuationConfig, validateParentEligibility, type ContinueGenerationRow } from '../continuation-guards';
 
 import { parsePermissionExpiresAt, hasPendingPermissionRequest } from './permission-expiry';
 import { currentContinueClaimOwner, isRuntimeOwnerDead } from './runtime-owner';
@@ -90,12 +90,17 @@ export class ContinueClaimStore {
   }
 
   beginPreparation(sessionId: string, parentGenerationId: string, preparationId: string, now = Date.now()): void {
+    this.beginPreparationAtomic(sessionId, parentGenerationId, preparationId, now);
+  }
+
+  /** Idempotent preparation insert usable inside the session-lock transaction. */
+  beginPreparationAtomic(sessionId: string, parentGenerationId: string, preparationId: string, now = Date.now()): void {
     withSessionWrite(this.db, () => {
       // Stale rows from crashed processes must not accrue forever or intercept
       // unrelated later stops.
       this.db.prepare('DELETE FROM session_continue_preparations WHERE started_at < ?')
         .run(now - CONTINUE_CLAIM_TTL_MS * 2);
-      this.db.prepare(`INSERT INTO session_continue_preparations
+      this.db.prepare(`INSERT OR IGNORE INTO session_continue_preparations
         (preparation_id, session_id, parent_generation_id, started_at, stop_requested_at)
         VALUES (?, ?, ?, ?, NULL)`)
         .run(preparationId, sessionId, parentGenerationId, now);
@@ -194,6 +199,11 @@ export class ContinueClaimStore {
       const childGenerationId = randomUUID();
       const childStartedAt = Math.max(now, parent.started_at + 1);
       const chainId = parent.chain_id || parent.generation_id;
+      const boundBranchId = parent.bound_branch_id || readCurrentSdkBranchId(this.db, input.sessionId);
+      if (!parent.bound_branch_id && boundBranchId) {
+        this.db.prepare(`UPDATE stream_generations SET bound_branch_id=? WHERE session_id=? AND generation_id=? AND bound_branch_id IS NULL`)
+          .run(boundBranchId, input.sessionId, parent.generation_id);
+      }
       const sessionBinding = readSessionBinding(this.db, input.sessionId);
       const sessionCwd = sessionBinding
         ? (sessionBinding.sdk_cwd || sessionBinding.working_directory || sessionBinding.workspace_directory || '')
@@ -213,13 +223,13 @@ export class ContinueClaimStore {
           session_id, generation_id, state, started_at, origin_kind, chain_id, last_activity_at,
           stop_intent, business_outcome, continuable, auto_continue_used, task_seq, input_version,
           bound_provider_id, bound_model, bound_model_selection_id, bound_cwd, bound_agent_id,
-          bound_provider_digest, bound_agent_digest
-        ) VALUES (?, ?, 'running', ?, 'continuation', ?, ?, 'none', 'running', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+          bound_provider_digest, bound_agent_digest, bound_branch_id
+        ) VALUES (?, ?, 'running', ?, 'continuation', ?, ?, 'none', 'running', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(
           input.sessionId, childGenerationId, childStartedAt, chainId, childStartedAt,
           parent.auto_continue_used, parent.task_seq ?? 1, parent.input_version,
           boundProviderId, boundModel, boundModelSelectionId, boundCwd, boundAgentId,
-          boundProviderDigest, boundAgentDigest,
+          boundProviderDigest, boundAgentDigest, boundBranchId,
         );
       this.db.prepare('UPDATE stream_session_revisions SET active_generation_id=? WHERE session_id=?')
         .run(childGenerationId, input.sessionId);
@@ -253,6 +263,8 @@ export class ContinueClaimStore {
     sessionId: string;
     parentGenerationId: string;
     now?: number;
+    /** Session lock held by the dispatching caller; recorded atomically with CAS. */
+    holderLockId?: string;
     /** Optional synchronous in-memory check returning a block code when blocked. */
     extraBlock?: () => string | null;
   }): DispatchClaimResult {
@@ -360,6 +372,12 @@ export class ContinueClaimStore {
         SET status='dispatched', dispatched_at=?, dispatch_attempts=dispatch_attempts+1, updated_at=?
         WHERE session_id=? AND parent_generation_id=? AND status='claimed'`)
         .run(now, now, claim.session_id, claim.parent_generation_id);
+      if (updated.changes === 1 && input.holderLockId) {
+        // Same transaction as the dispatch CAS: no window where C is dispatched
+        // without the holder lock identity visible to cross-process retries.
+        this.db.prepare('UPDATE stream_generations SET holder_lock_id=? WHERE session_id=? AND generation_id=?')
+          .run(input.holderLockId, claim.session_id, claim.child_generation_id);
+      }
       return {
         dispatched: updated.changes === 1,
         claim: this.getClaim(claim.session_id, claim.parent_generation_id),

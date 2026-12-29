@@ -249,6 +249,48 @@ export function wrapProviderWithToolResultProjection(
   });
 }
 
+/** Wrap a provider with a synchronous pre-request guard only (no projection). */
+export function wrapProviderWithRequestGuard(
+  provider: LLMProvider,
+  beforeRequest?: () => void,
+): LLMProvider {
+  return new Proxy(provider, {
+    get(target, prop, receiver) {
+      if (prop === 'createMessage') {
+        return (params: CreateMessageParams) => {
+          beforeRequest?.();
+          return target.createMessage(params);
+        };
+      }
+      if (prop === 'createMessageStream') {
+        if (!target.createMessageStream) return undefined;
+        return (params: CreateMessageParams) => {
+          beforeRequest?.();
+          return target.createMessageStream!(params);
+        };
+      }
+      const value = Reflect.get(target, prop, receiver);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+}
+
+/** Install a fail-closed guard before every outbound model request on one agent. */
+export function installRequestGuard(agent: Agent, beforeRequest: () => void): boolean {
+  const holder = agent as unknown as { provider?: LLMProvider; __requestGuardInstalled?: boolean };
+  if (holder.__requestGuardInstalled) return true;
+  if (!holder.provider) return false;
+  try {
+    const original = holder.provider;
+    holder.provider = wrapProviderWithRequestGuard(original, beforeRequest);
+    if (holder.provider === original) return false;
+    holder.__requestGuardInstalled = true;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * SDK 4.3.0 keeps Agent.provider private in TypeScript but buildRuntime reads the
  * instance field for each query. Wrapping this one agent's provider leaves engine

@@ -746,6 +746,8 @@ function runMigrations(db: Database.Database): void {
   // crash or rejected terminal write cannot later infer completion from last text.
   addColumnIfMissing(db, 'stream_generations', 'stream_end_evidence TEXT');
   addColumnIfMissing(db, 'stream_generations', 'holder_lock_id TEXT');
+  // Original trusted-input branch; rollback/branch-switch changes this pointer.
+  addColumnIfMissing(db, 'stream_generations', 'bound_branch_id TEXT');
   db.exec(`
     CREATE TABLE IF NOT EXISTS session_continue_claims (
       session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,

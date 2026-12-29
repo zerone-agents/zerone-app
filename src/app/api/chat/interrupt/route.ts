@@ -21,6 +21,7 @@ export async function POST(request: NextRequest) {
       targetGenerationId: string | null;
       revokedChildGenerationIds: string[];
       pendingChildGenerationIds: string[];
+      stoppedPreparationCount?: number;
     };
     try {
       stopIntent = new ContinueClaimStore(getDb()).recordUserStopIntent(sessionId);
@@ -82,6 +83,21 @@ export async function POST(request: NextRequest) {
     // the DB) from an actual local stop signal/teardown. Never claim a remote
     // active producer has already stopped just because the intent was accepted.
     const stopped = localSignalSent;
+    const hasActualTarget = !!stopIntent.targetGenerationId
+      || stopIntent.revokedChildGenerationIds.length > 0
+      || stopIntent.pendingChildGenerationIds.length > 0
+      || (stopIntent.stoppedPreparationCount ?? 0) > 0;
+    if (!hasActualTarget) {
+      return NextResponse.json({
+        interrupted: false,
+        accepted: false,
+        stopped: false,
+        status: 'no_active_target',
+        targetGenerationId: null,
+        revokedChildGenerationIds: [],
+        pendingChildGenerationIds: [],
+      });
+    }
     return NextResponse.json({
       interrupted: stopped,
       accepted: true,

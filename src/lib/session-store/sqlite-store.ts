@@ -151,9 +151,15 @@ function createStore(db:Database.Database,options:SQLiteStoreOptions,forkAttempt
             if (send) {
               // SDK 4.2.9 checkpoints input before model execution. Keep its identity
               // even when the reply never commits, without retaining another body.
+              const acceptedBranchId = readSessionRow(db, sid)?.current_branch_id ?? null;
               db.prepare(`INSERT INTO session_input_receipts
                 (app_session_id, generation_id, client_message_id, record_id, message_id) VALUES (?, ?, ?, ?, ?)`)
                 .run(send.app_session_id, send.generation_id, send.client_message_id, accepted.recordId, accepted.message.id);
+              if (acceptedBranchId) {
+                db.prepare(`UPDATE stream_generations SET bound_branch_id=COALESCE(bound_branch_id, ?)
+                  WHERE session_id=? AND generation_id=?`)
+                  .run(acceptedBranchId, send.app_session_id, send.generation_id);
+              }
               db.prepare('DELETE FROM session_input_recovery WHERE app_session_id=? AND generation_id=?')
                 .run(send.app_session_id, send.generation_id);
             }

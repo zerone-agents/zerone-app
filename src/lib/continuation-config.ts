@@ -94,6 +94,7 @@ function readPresetBindingShape(presetKey: string | null | undefined) {
 
 /** Digest from the exact provider object frozen for outbound use. */
 export function computeProviderBindingDigestForProvider(db: Database.Database, provider: ProviderBindingInput): string {
+  const isBuiltin = Number(provider.is_builtin ?? 0) === 1;
   return digest({
     version: 1,
     providerId: provider.id,
@@ -101,7 +102,10 @@ export function computeProviderBindingDigestForProvider(db: Database.Database, p
     baseUrl: provider.base_url ?? '',
     presetKey: provider.preset_key ?? '',
     isBuiltin: Number(provider.is_builtin ?? 0),
-    preset: readPresetBindingShape(provider.preset_key),
+    // Only builtin preset rows inherit template fields at runtime. Custom
+    // services created from a preset keep their own stored endpoint/model, so
+    // unrelated template default changes must not change their binding digest.
+    preset: isBuiltin ? readPresetBindingShape(provider.preset_key) : null,
     roleModels: parseJson(provider.role_models_json),
     models: readProviderModels(db, provider.id),
     // Presence only: key rotation stays allowed without storing/hashing secret material.

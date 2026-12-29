@@ -7,6 +7,7 @@ import { isExistingDirectory } from './working-directory';
 import { getAgentConfig } from './db/agents';
 import type { ApiProvider } from '@/types';
 import { computeProviderBindingDigestForProvider, computeAgentBindingDigest } from './continuation-config';
+import { inspectGenerationTranscript } from './session-store/generation';
 
 export interface ContinueGenerationRow {
   session_id: string;
@@ -34,6 +35,8 @@ export interface ContinueGenerationRow {
   bound_agent_id: string | null;
   bound_provider_digest: string | null;
   bound_agent_digest: string | null;
+  bound_branch_id: string | null;
+  holder_lock_id: string | null;
 }
 
 export interface OwnerPromptProof {
@@ -54,6 +57,62 @@ export function readGenerationRow(
 export function getLatestGenerationId(db: Database.Database, sessionId: string): string | undefined {
   return db.prepare('SELECT generation_id FROM stream_generations WHERE session_id=? ORDER BY started_at DESC, rowid DESC LIMIT 1')
     .pluck().get(sessionId) as string | undefined;
+}
+
+export function readCurrentSdkBranchId(db: Database.Database, sessionId: string): string | null {
+  const branchId = db.prepare(`SELECT s.current_branch_id FROM chat_sessions c
+    JOIN sdk_sessions s ON s.session_id = c.sdk_session_id WHERE c.id=?`).pluck().get(sessionId) as string | null | undefined;
+  return branchId ?? null;
+}
+
+/**
+ * The original trusted-input branch must still be the SDK effective branch.
+ * Rollback creates a new branch even when ancestor A remains reachable.
+ */
+export function isGenerationBranchStillCurrent(
+  db: Database.Database,
+  sessionId: string,
+  generationId: string,
+): boolean {
+  const row = readGenerationRow(db, sessionId, generationId);
+  if (!row) return false;
+  if (!row.bound_branch_id) return true;
+  return readCurrentSdkBranchId(db, sessionId) === row.bound_branch_id;
+}
+
+export function hasGenerationFailureEvent(
+  db: Database.Database,
+  sessionId: string,
+  generationId: string,
+): boolean {
+  const restartMarker = JSON.stringify({ errorCode: 'chat.error.responseInterrupted' });
+  return !!db.prepare(`SELECT 1 FROM session_runtime_events
+    WHERE app_session_id=? AND generation_id=? AND kind='error'
+      AND content != ? LIMIT 1`).get(sessionId, generationId, restartMarker);
+}
+
+/**
+ * A clean interruption is a real accepted input with zero assistant answer,
+ * no failure/cancel/blocking tool evidence, and no unresolved tail writes. It
+ * may be resumed manually exactly once even after durable handoff or when the
+ * end-evidence/terminal write was lost.
+ */
+export function isCleanInterruptedManualResume(
+  db: Database.Database,
+  sessionId: string,
+  generationId: string,
+): boolean {
+  const row = readGenerationRow(db, sessionId, generationId);
+  if (!row) return false;
+  if (row.stop_intent === 'user_cancel' || row.business_outcome === 'completed'
+    || row.business_outcome === 'failed') return false;
+  const transcript = inspectGenerationTranscript(db, { appSessionId: sessionId, generationId });
+  if (!(transcript.hasInterruptionEvidence || row.interrupted_at !== null
+    || row.terminal_seq !== null || row.commit_token !== null)) return false;
+  if (transcript.hasAssistantText || transcript.hasFinalAnswer) return false;
+  if (transcript.hasFailureEvidence || transcript.blockingToolCode) return false;
+  if (hasGenerationFailureEvent(db, sessionId, generationId)) return false;
+  return true;
 }
 
 /**
@@ -283,14 +342,13 @@ export function validateParentEligibility(
       details: { manualVerificationRequired: true },
     };
   }
+  const cleanInterrupted = isCleanInterruptedManualResume(db, input.sessionId, input.parentGenerationId);
   if (parent.continuable !== 1) {
-    return { ok: false, code: 'PARENT_NOT_CONTINUABLE', message: 'Parent generation is not marked continuable' };
-  }
-  if (parent.state !== 'running' || parent.commit_token !== null || parent.terminal_seq !== null) {
-    return { ok: false, code: 'PARENT_NOT_CONTINUABLE', message: 'Parent generation is not in an interrupted-active state' };
-  }
-  if (parent.interrupted_at === null) {
-    return { ok: false, code: 'PARENT_NOT_INTERRUPTED', message: 'Parent generation was not durably interrupted' };
+    if (!cleanInterrupted) return { ok: false, code: 'PARENT_NOT_CONTINUABLE', message: 'Parent generation is not marked continuable' };
+  } else if (parent.state !== 'running' || parent.commit_token !== null || parent.terminal_seq !== null) {
+    if (!cleanInterrupted) return { ok: false, code: 'PARENT_NOT_CONTINUABLE', message: 'Parent generation is not in an interrupted-active state' };
+  } else if (parent.interrupted_at === null) {
+    if (!cleanInterrupted) return { ok: false, code: 'PARENT_NOT_INTERRUPTED', message: 'Parent generation was not durably interrupted' };
   }
   if (input.requireReceipt !== false) {
     const owner = resolveOwnerPromptProof(db, input.sessionId, input.parentGenerationId);
@@ -303,6 +361,14 @@ export function validateParentEligibility(
           draftRecovered: hasRecoveryDraft(db, input.sessionId, input.parentGenerationId),
           manualVerificationRequired: true,
         },
+      };
+    }
+    if (!isGenerationBranchStillCurrent(db, input.sessionId, input.parentGenerationId)) {
+      return {
+        ok: false,
+        code: 'PARENT_BRANCH_CHANGED_MANUAL_REQUIRED',
+        message: 'The SDK effective branch changed after the original input; continuation refused',
+        details: { manualVerificationRequired: true },
       };
     }
     const lastUserRecordId = readLastEffectiveUserInstructionRecordId(db, input.sessionId);
@@ -401,6 +467,14 @@ export function resolveBoundContinuationConfig(
 ): { ok: true; config: BoundContinuationConfig } | { ok: false; code: string; message: string; details?: Record<string, unknown> } {
   const session = readSessionBinding(db, sessionId);
   if (!session) return { ok: false, code: 'SESSION_NOT_FOUND', message: 'Session not found' };
+  if (!isGenerationBranchStillCurrent(db, sessionId, parent.generation_id)) {
+    return {
+      ok: false,
+      code: 'PARENT_BRANCH_CHANGED_MANUAL_REQUIRED',
+      message: 'The SDK effective branch changed after the original input; continuation refused',
+      details: { manualVerificationRequired: true },
+    };
+  }
   const currentProviderId = session.provider_id || '';
   const normalizedBoundProvider = parent.bound_provider_id ?? '';
   const boundProviderId = normalizedBoundProvider || currentProviderId;

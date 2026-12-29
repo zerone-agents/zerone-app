@@ -24,8 +24,8 @@ import type { PreparedSkillQuery } from './skill-resolver';
 import { resolveAgentStreamConfig } from './agent-client/resolve-config';
 import { buildFinalPrompt } from './agent-client/build-prompt';
 import { createAgentToolServices, createAskUserHandler } from './agent-client/tool-services';
-import { installToolResultProjection, ToolResultProjectionBlockedError } from './agent-client/tool-result-projection';
-import { isGenerationStopRequested, isOwnerInstructionStillCurrent } from './continuation-guards';
+import { installRequestGuard, installToolResultProjection, ToolResultProjectionBlockedError } from './agent-client/tool-result-projection';
+import { isGenerationStopRequested, isOwnerInstructionStillCurrent, readGenerationRow, resolveBoundContinuationConfig } from './continuation-guards';
 import { recordSessionError } from './session-store/events';
 import { installDevLlmRequestTrace, traceLlmRequestSession } from './agent-client/llm-request-trace';
 import {
@@ -272,6 +272,15 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
         const generationId = options.generationId;
         const isContinuation = options.continuationReminder !== undefined;
         const isStopRequested = () => isGenerationStopRequested(getDb(), sessionId, generationId);
+        const rejectContinuationClaim = (code: string) => {
+          if (!isContinuation) return;
+          try {
+            getDb().prepare(`UPDATE session_continue_claims
+              SET status='rejected', reject_reason=?, updated_at=?
+              WHERE session_id=? AND child_generation_id=? AND status IN ('claimed','dispatched')`)
+              .run(code.toLowerCase(), Date.now(), sessionId, generationId);
+          } catch { /* claim retry still fails closed on C evidence */ }
+        };
         const assertOwnerInstruction = () => {
           if (!isContinuation) return;
           if (!isOwnerInstructionStillCurrent(getDb(), sessionId, generationId)) {
@@ -280,10 +289,27 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
             });
           }
         };
+        const assertBoundContinuationCurrent = () => {
+          if (!isContinuation) return;
+          const db = getDb();
+          const row = readGenerationRow(db, sessionId, generationId);
+          if (!row) {
+            rejectContinuationClaim('PARENT_NOT_FOUND');
+            throw Object.assign(new Error('CONTINUATION_GENERATION_MISSING'), { code: 'PARENT_NOT_FOUND' });
+          }
+          // Re-resolve the effective provider/model/cwd/agent/branch binding from
+          // SQLite-fresh state at the root lease and before every outbound call.
+          const bound = resolveBoundContinuationConfig(db, sessionId, row);
+          if (!bound.ok) {
+            rejectContinuationClaim(bound.code);
+            throw Object.assign(new Error(`${bound.code}: ${bound.message}`), { code: bound.code });
+          }
+        };
         sessionRuntime = await createAppSessionRuntime(sessionId, generationId);
-        // Root lease is now held: re-verify that B did not land between CAS and
-        // lease acquisition, before creating any model request.
+        // Root lease is now held: re-verify that B/config/branch drift between
+        // CAS and lease acquisition is blocked before any model request.
         assertOwnerInstruction();
+        assertBoundContinuationCurrent();
         Object.assign(agentOptions, sessionRuntime.agentOptions);
         resolved = config.resolved;
         agentOptions.toolServices = createAgentToolServices(
@@ -365,18 +391,43 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
           const installed = installToolResultProjection(sdkAgent, {
             beforeRequest: () => {
               if (isStopRequested()) {
+                markSessionInterrupted(sessionId);
+                if (!abortController?.signal.aborted) {
+                  abortController?.abort(new Error('Stopped by persisted user stop intent'));
+                }
                 throw Object.assign(new Error('CONTINUE_STOPPED: stop intent persisted before model request'), {
                   code: 'CONTINUE_STOPPED',
                 });
               }
               // Executed synchronously before every outbound model request under
-              // the held SDK root lease; B after CAS/lease cannot join A's prompt.
+              // the held SDK root lease; B/config/branch drift after CAS/lease
+              // cannot join A's prompt or use the old resolved config.
               assertOwnerInstruction();
+              assertBoundContinuationCurrent();
             },
           });
           if (!installed) {
             throw Object.assign(new Error('CONTINUATION_PROJECTION_UNAVAILABLE: tool-result projection could not be installed'), {
               code: 'CONTINUATION_PROJECTION_UNAVAILABLE',
+            });
+          }
+        } else {
+          // Ordinary turns must also observe durable cross-process stops before
+          // every actual outbound model request (including later tool rounds).
+          const installed = installRequestGuard(sdkAgent, () => {
+            if (!isStopRequested()) return;
+            markSessionInterrupted(sessionId);
+            if (!abortController?.signal.aborted) {
+              abortController?.abort(new Error('Stopped by persisted user stop intent'));
+            }
+            void sdkAgent?.interrupt().catch(() => {});
+            throw Object.assign(new Error('CHAT_STOPPED: stop intent persisted before model request'), {
+              code: 'CHAT_STOPPED_BEFORE_REQUEST',
+            });
+          });
+          if (!installed) {
+            throw Object.assign(new Error('CHAT_REQUEST_GUARD_UNAVAILABLE: pre-request stop guard could not be installed'), {
+              code: 'CHAT_REQUEST_GUARD_UNAVAILABLE',
             });
           }
         }
@@ -558,7 +609,8 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
         }
 
       } catch (error) {
-        if ((error as { code?: string } | null)?.code === 'NEWER_USER_INSTRUCTION_MANUAL_REQUIRED') {
+        const errorCode = (error as { code?: string } | null)?.code;
+        if (errorCode === 'NEWER_USER_INSTRUCTION_MANUAL_REQUIRED') {
           sessionOutcome = 'aborted';
           try {
             getDb().prepare(`UPDATE session_continue_claims
@@ -569,7 +621,26 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
           if (!abortController?.signal.aborted) abortController?.abort(error);
           return;
         }
-        if (error instanceof ToolResultProjectionBlockedError || (error instanceof Error && (error as {code?:string}).code === 'CONTINUE_STOPPED')) {
+        if (errorCode && (errorCode.startsWith('BOUND_') || errorCode === 'PARENT_BRANCH_CHANGED_MANUAL_REQUIRED' || errorCode === 'PARENT_NOT_FOUND')) {
+          // Configuration or branch drift detected after dispatch/before first
+          // request (or mid-stream): reject the claim explicitly for manual
+          // verification and abort without an outbound call to the stale config.
+          sessionOutcome = 'aborted';
+          try {
+            getDb().prepare(`UPDATE session_continue_claims
+              SET status='rejected', reject_reason=?, updated_at=?
+              WHERE session_id=? AND child_generation_id=? AND status IN ('claimed','dispatched')`)
+              .run(errorCode.toLowerCase(), Date.now(), sessionId, options.generationId!);
+          } catch { /* collector/claim retry still fails closed on C evidence */ }
+          if (!abortController?.signal.aborted) abortController?.abort(error);
+          return;
+        }
+        if (errorCode === 'CHAT_STOPPED_BEFORE_REQUEST') {
+          sessionOutcome = 'aborted';
+          if (!abortController?.signal.aborted) abortController?.abort();
+          return;
+        }
+        if (error instanceof ToolResultProjectionBlockedError || errorCode === 'CONTINUE_STOPPED') {
           sessionOutcome = 'aborted';
           abortController?.abort();
           return;
