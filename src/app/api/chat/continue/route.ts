@@ -220,10 +220,31 @@ function existingClaimResponse(
   db: ReturnType<typeof getDb>,
   sessionId: string,
   initialClaim: ContinueClaimRow,
-  options: { allowFinalize?: boolean; callerLockId?: string } = {},
+  options: { allowFinalize?: boolean; callerLockId?: string; claimRecheckDepth?: number } = {},
 ): { response: NextResponse; claim: ContinueClaimRow } {
   let allowFinalize = options.allowFinalize !== false;
   let claim = initialClaim;
+  const recheckLatest = (latest: ContinueClaimRow, nextAllowFinalize: boolean) => {
+    const depth = options.claimRecheckDepth ?? 0;
+    if (depth >= 4) {
+      return {
+        response: NextResponse.json({
+          error: 'Continuation claim changed concurrently; retry to observe the current state',
+          code: 'CONTINUE_CLAIM_CONTENDED',
+          started: false,
+          inProgress: false,
+          handedOff: false,
+          manualVerificationRequired: true,
+        }, { status: 409 }),
+        claim: latest,
+      };
+    }
+    return existingClaimResponse(db, sessionId, latest, {
+      allowFinalize: nextAllowFinalize,
+      callerLockId: options.callerLockId,
+      claimRecheckDepth: depth + 1,
+    });
+  };
   const base = () => ({
     sessionId,
     parentGenerationId: claim.parent_generation_id,
@@ -243,9 +264,24 @@ function existingClaimResponse(
     const child = claim.child_generation_id
       ? readGenerationRow(db, sessionId, claim.child_generation_id)
       : undefined;
+    const store = new ContinueClaimStore(db);
+    const rejectSnapshot = (reason: string) => {
+      const snapshot = claim;
+      return store.rejectClaimIfCurrent(
+        sessionId,
+        snapshot.parent_generation_id,
+        { owner: snapshot.owner ?? null, childGenerationId: snapshot.child_generation_id ?? null },
+        reason,
+      );
+    };
     if (child?.interrupted_at !== null && child?.interrupted_at !== undefined) {
-      new ContinueClaimStore(db).setClaimStatus(sessionId, claim.parent_generation_id, 'rejected', 'child_interrupted');
-      claim = new ContinueClaimStore(db).getClaim(sessionId, claim.parent_generation_id) ?? claim;
+      const rejected = rejectSnapshot('child_interrupted');
+      if (!rejected.rejected) {
+        const latest = rejected.claim ?? store.getClaim(sessionId, claim.parent_generation_id);
+        if (!latest) return { response: jsonError(404, 'PARENT_NOT_FOUND', 'Expected generation not found'), claim };
+        return recheckLatest(latest, allowFinalize);
+      }
+      claim = rejected.claim ?? claim;
       return {
         response: NextResponse.json({
           ...base(),
@@ -259,10 +295,16 @@ function existingClaimResponse(
       };
     }
     if (claim.owner && isRuntimeOwnerDead(claim.owner)) {
-      const store = new ContinueClaimStore(db);
-      store.setClaimStatus(sessionId, claim.parent_generation_id, 'rejected', 'child_interrupted');
-      claim = store.getClaim(sessionId, claim.parent_generation_id) ?? claim;
-      return existingClaimResponse(db, sessionId, claim, { allowFinalize: true });
+      const rejected = rejectSnapshot('child_interrupted');
+      const latest = rejected.claim ?? store.getClaim(sessionId, claim.parent_generation_id);
+      if (!latest) return { response: jsonError(404, 'PARENT_NOT_FOUND', 'Expected generation not found'), claim };
+      if (!rejected.rejected) return recheckLatest(latest, true);
+      claim = latest;
+      return existingClaimResponse(db, sessionId, claim, {
+        allowFinalize: true,
+        callerLockId: options.callerLockId,
+        claimRecheckDepth: (options.claimRecheckDepth ?? 0) + 1,
+      });
     }
     if (!allowFinalize) {
       const waitingChild = child;
@@ -288,8 +330,13 @@ function existingClaimResponse(
       const reason = parent.stop_intent === 'user_cancel' ? 'user_cancel'
         : parent.business_outcome === 'failed' ? 'parent_failed'
           : 'parent_completed';
-      new ContinueClaimStore(db).setClaimStatus(sessionId, claim.parent_generation_id, 'rejected', reason);
-      claim = new ContinueClaimStore(db).getClaim(sessionId, claim.parent_generation_id) ?? claim;
+      const rejected = rejectSnapshot(reason);
+      if (!rejected.rejected) {
+        const latest = rejected.claim ?? store.getClaim(sessionId, claim.parent_generation_id);
+        if (!latest) return { response: jsonError(404, 'PARENT_NOT_FOUND', 'Expected generation not found'), claim };
+        return recheckLatest(latest, allowFinalize);
+      }
+      claim = rejected.claim ?? claim;
       const code = reason === 'user_cancel' ? 'CONTINUE_REVOKED_BY_STOP'
         : reason === 'parent_failed' ? 'PARENT_FAILED_MANUAL_REQUIRED' : 'ALREADY_COMPLETED';
       return {
@@ -795,7 +842,7 @@ export async function POST(request: NextRequest) {
 
   const parentBeforeLock = readGenerationRow(db, sessionId, expectedGenerationId);
   if (!parentBeforeLock) return jsonError(404, 'PARENT_NOT_FOUND', 'Expected generation not found');
-  if (Number(parentBeforeLock.pending_steer ?? 0) > 0) {
+  if (claims.hasPendingSteer(sessionId)) {
     return jsonError(409, 'PARENT_STEER_PENDING_MANUAL_REQUIRED',
       'An accepted steering instruction is still pending delivery or explicit withdrawal; manual continuation refused', {
         manualVerificationRequired: true,
@@ -1024,6 +1071,7 @@ export async function POST(request: NextRequest) {
     // Final dispatch-time block decisions evaluated inside the CAS transaction.
     const extraBlock = (): string | null => {
       if (claims.isPreparationStopped(sessionId, preparationId)) return 'CONTINUE_STOPPED_BEFORE_START';
+      if (claims.hasPendingSteer(sessionId)) return 'PARENT_STEER_PENDING_MANUAL_REQUIRED';
       const pending = pendingBlockCode(db, sessionId);
       if (pending) return pending;
       if (claims.isStopUnresolved(sessionId)) return 'CONTINUE_STOP_UNRESOLVED';

@@ -1,6 +1,6 @@
 import { getDb } from '../db/connection';
 import { getStreamRegistry, type StreamGenerationHandle } from '../stream-registry';
-import { finalizeGeneration, type GenerationOutcome } from './generation';
+import { finalizeGeneration, hasCommittedModelOrToolOutput, type GenerationOutcome } from './generation';
 import { recordSessionError } from './events';
 import { ContinueClaimStore } from '../db/continue-claims';
 
@@ -23,13 +23,17 @@ export async function settleStreamGeneration(
     || reason === 'session_not_found' || reason === 'parent_branch_changed_manual_required'
     || reason === 'newer_user_instruction_manual_required' || reason === 'parent_not_found'
     || reason === 'parent_steer_pending_manual_required')) {
-    // Lifecycle/config refusal before outbound (including archive after input
-    // acceptance): close C locally and clear active inventory, never commit or
-    // hand off C as a durable continuation result.
-    new ContinueClaimStore(db).finalizeRefusedContinuation(
-      appSessionId, generation.generationId, reason,
-    );
-    return;
+    // Only an operation-free refusal is closed locally without handoff. If C
+    // already committed real SDK operations (for example archive/binding drift
+    // arrived while the first model response or a tool result was in flight),
+    // preserve those journals and let normal settlement seal records/commit_token.
+    const hasCommittedOperations = hasCommittedModelOrToolOutput(db, { appSessionId, generationId: generation.generationId });
+    if (!hasCommittedOperations) {
+      new ContinueClaimStore(db).finalizeRefusedContinuation(
+        appSessionId, generation.generationId, reason,
+      );
+      return;
+    }
   }
   const usage = getStreamRegistry().getSnapshot(appSessionId, generation.generationId)?.lastUsage;
   finalizeGeneration(db,{appSessionId,generationId:generation.generationId},usage ?? undefined,errorMessage?'failed':requestedOutcome);

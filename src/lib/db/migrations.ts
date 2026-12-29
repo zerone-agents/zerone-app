@@ -793,6 +793,17 @@ function runMigrations(db: Database.Database): void {
       stop_requested_at INTEGER
     );
     CREATE INDEX IF NOT EXISTS idx_continue_preparations_session ON session_continue_preparations(session_id, started_at);
+    CREATE TABLE IF NOT EXISTS session_pending_steers (
+      session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+      item_id TEXT NOT NULL,
+      generation_id TEXT,
+      state TEXT NOT NULL CHECK(state IN ('pending','delivered','withdrawn')),
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      delivered_generation_id TEXT,
+      PRIMARY KEY(session_id, item_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_pending_steers_session_state ON session_pending_steers(session_id, state, created_at);
   `);
 
   addColumnIfMissing(db, 'cron_tasks', 'validation_error TEXT');

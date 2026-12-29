@@ -56,6 +56,7 @@ export type StreamCore = {
 export interface StartStreamParams {
   sessionId: string;
   clientMessageId?: string;
+  queueItemId?: string;
   content: string;
   mode: string;
   model: string;

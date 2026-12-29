@@ -27,6 +27,7 @@ import { createAgentToolServices, createAskUserHandler } from './agent-client/to
 import { installRequestGuard, installToolResultProjection, ToolResultProjectionBlockedError } from './agent-client/tool-result-projection';
 import { isGenerationStopRequested, isOwnerInstructionStillCurrent, readGenerationRow, resolveBoundContinuationConfig, resolveBoundOrdinaryConfig } from './continuation-guards';
 import { recordSessionError } from './session-store/events';
+import { hasCommittedModelOrToolOutput } from './session-store/generation';
 import { installDevLlmRequestTrace, traceLlmRequestSession } from './agent-client/llm-request-trace';
 import {
   assistantHandler,
@@ -227,6 +228,7 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
     async start(controller) {
       let sdkAgent: Agent | null = null;
       let sessionRuntime: SessionRuntime | undefined;
+      let receivedModelOutput = false;
       let conversationRegistered = false;
       let forceClosed = false;
       let interruptCheckInterval: ReturnType<typeof setInterval> | undefined;
@@ -273,9 +275,17 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
         const isContinuation = options.continuationReminder !== undefined;
         const isStopRequested = () => isGenerationStopRequested(getDb(), sessionId, generationId);
         const rejectContinuationClaim = (code: string) => {
-          if (!isContinuation) return;
+          if (!isContinuation || receivedModelOutput) return;
           try {
-            getDb().prepare(`UPDATE session_continue_claims
+            const db = getDb();
+            // Once C has actually committed SDK operations, a later session or
+            // binding refusal must not be settled through the lossy pre-start
+            // refusal path. Keep the claim/journals available for normal
+            // handoff (records + commit_token) instead of rewriting C to an
+            // operation-free reconciled child.
+            const hasCommittedOperations = hasCommittedModelOrToolOutput(db, { appSessionId: sessionId, generationId });
+            if (hasCommittedOperations) return;
+            db.prepare(`UPDATE session_continue_claims
               SET status='rejected', reject_reason=?, updated_at=?
               WHERE session_id=? AND child_generation_id=? AND status IN ('claimed','dispatched')`)
               .run(code.toLowerCase(), Date.now(), sessionId, generationId);
@@ -385,10 +395,27 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
                     return { block: true, message: 'USER_STOPPED: user stop intent persisted before tool execution' };
                   }
                   assertOwnerInstruction();
+                  // Tool execution is an outbound side effect too: archive/delete,
+                  // provider/endpoint or expert binding drift after the in-flight
+                  // model response must block the tool synchronously with zero writes.
+                  assertBoundGenerationCurrent();
                 } catch (error) {
-                  if ((error as { code?: string })?.code === 'NEWER_USER_INSTRUCTION_MANUAL_REQUIRED') {
+                  const code = (error as { code?: string })?.code;
+                  if (code === 'NEWER_USER_INSTRUCTION_MANUAL_REQUIRED') {
                     if (!abortController?.signal.aborted) abortController?.abort(error);
                     return { block: true, message: 'NEWER_USER_INSTRUCTION_MANUAL_REQUIRED' };
+                  }
+                  if (code && (code === 'SESSION_FORBIDDEN' || code === 'SESSION_NOT_FOUND'
+                    || code === 'PARENT_NOT_FOUND' || code === 'PARENT_BRANCH_CHANGED_MANUAL_REQUIRED'
+                    || code.startsWith('BOUND_'))) {
+                    // Let the SDK record the blocked tool_result pair (keeping the
+                    // transcript valid) without executing the tool. The very next
+                    // outbound request guard still refuses network access for this
+                    // lifecycle/binding refusal, so zero further requests go out.
+                    return {
+                      block: true,
+                      message: error instanceof Error ? error.message : `TOOL_GUARD_BLOCKED: ${code}`,
+                    };
                   }
                   return { block: true, message: 'STOP_CHECK_FAILED: unable to verify persisted stop state before tool execution' };
                 }
@@ -522,6 +549,7 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
 
         await sessionRuntime.run(async () => {
         streamLoop: for await (const message of conversation) {
+          if ((message as { type?: string }).type === 'assistant') receivedModelOutput = true;
           // Check durable stop intent before delivering the first packet and
           // subsequent model/tool packets (cross-process interrupts included).
           try {
@@ -626,18 +654,16 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
       } catch (error) {
         const errorCode = (error as { code?: string } | null)?.code;
         const finalizeRefusedGeneration = async (reasonCode: string) => {
-          // Release the root lease/producer and persist the refusal so stream
-          // settlement closes C locally without commit/handoff (never leaving
-          // C active/running after the terminal observation).
+          // Persist pre-start refusal before closing runtime; after model output
+          // exists, normal settlement/handoff handles C instead.
+          if (options.continuationReminder !== undefined && options.generationId && !receivedModelOutput) {
+            try {
+              getDb().prepare(`UPDATE session_continue_claims SET status='rejected', reject_reason=?, updated_at=?
+                WHERE session_id=? AND child_generation_id=? AND status IN ('claimed','dispatched')`)
+                .run(reasonCode.toLowerCase(), Date.now(), sessionId, options.generationId);
+            } catch { /* collector/claim retry still fails closed on C evidence */ }
+          }
           try { await sessionRuntime?.close(); } catch { /* best effort */ }
-          if (options.continuationReminder === undefined || !options.generationId) return;
-          try {
-            // settleStreamGeneration observes this rejected refusal and closes
-            // C without commit/handoff after the stream terminal is recorded.
-            getDb().prepare(`UPDATE session_continue_claims SET status='rejected', reject_reason=?, updated_at=?
-              WHERE session_id=? AND child_generation_id=? AND status IN ('claimed','dispatched')`)
-              .run(reasonCode.toLowerCase(), Date.now(), sessionId, options.generationId);
-          } catch { /* collector/claim retry still fails closed on C evidence */ }
         };
         if (errorCode === 'NEWER_USER_INSTRUCTION_MANUAL_REQUIRED') {
           sessionOutcome = 'aborted';

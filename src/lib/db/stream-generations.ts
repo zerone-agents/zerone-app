@@ -2,6 +2,7 @@ import { withSessionWrite } from '../session-store/origins';
 import { recordSessionError } from '../session-store/events';
 import { computeProviderBindingDigest, computeAgentBindingDigest } from '../continuation-config';
 import { isRuntimeOwnerDead } from './runtime-owner';
+import { bindUnboundPendingSteersInTransaction, deliverPendingSteerInTransaction } from './pending-steers';
 import type Database from 'better-sqlite3';
 import { realpathSync } from 'node:fs';
 import type { GenerationDescriptor, PersistedProof, StreamGenerationInventory, StreamReconciledAck } from '../live-stream/protocol';
@@ -27,6 +28,8 @@ export interface GenerationRegistrationMetadata {
   boundBranchId?: string | null;
   /** Chat preparation row checked atomically with G insertion/registration. */
   preparationId?: string;
+  /** Stable queued item delivered by this ordinary input; cleared in the same transaction. */
+  queueItemId?: string;
 }
 
 interface GenerationRow {
@@ -257,6 +260,13 @@ export class StreamGenerationStore {
           .run(sessionId, generationId, input.clientMessageId, input.content, Number(!!input.hasAttachments), sessionId);
       }
       this.db.prepare('UPDATE stream_session_revisions SET active_generation_id = ? WHERE session_id = ?').run(generationId, sessionId);
+      // Delivery/clear and preparation-time binding share this registration
+      // transaction. If clearing a pending marker fails, the generation row,
+      // active pointer, and in-memory stream registration all roll back.
+      if (metadata?.queueItemId) {
+        deliverPendingSteerInTransaction(this.db, sessionId, metadata.queueItemId, generationId, startedAt);
+      }
+      bindUnboundPendingSteersInTransaction(this.db, sessionId, generationId, startedAt);
       this.recordActivity(sessionId, startedAt);
       this.advance(sessionId);
     });

@@ -47,7 +47,8 @@ export class StreamRegistry {
   private states = new Map<string, RegisteredStreamState>();
   private generations = new Map<string, Map<string, RegisteredStreamState>>();
   private pendingInterruptions = new Map<string, unknown>();
-  private pendingSteers = new Map<string, number>();
+  private pendingSteers = new Map<string, Map<string, number>>();
+  private legacySteerSeq = 0;
   private idleTimer: ReturnType<typeof setInterval> | null = null;
   private gcTimers = new Set<ReturnType<typeof setTimeout>>();
 
@@ -92,6 +93,7 @@ export class StreamRegistry {
       boundProviderDigest?: string | null;
       boundAgentDigest?: string | null;
       preparationId?: string;
+      queueItemId?: string;
       /** False when claim registration already persisted the generation row atomically. */
       registerGeneration?: boolean;
     },
@@ -152,6 +154,7 @@ export class StreamRegistry {
         boundProviderDigest: opts.boundProviderDigest,
         boundAgentDigest: opts.boundAgentDigest,
         preparationId: opts.preparationId,
+        queueItemId: opts.queueItemId,
       });
     }
     this.states.set(sessionId, state);
@@ -399,7 +402,7 @@ export class StreamRegistry {
   }
 
   /** Request interruption immediately when waiting for a model response, or at the next SDK-safe boundary. */
-  requestSteer(sessionId: string): boolean {
+  requestSteer(sessionId: string, itemId?: string): boolean {
     const state = this.states.get(sessionId);
     if (!state || state.snapshot.phase !== 'active') return false;
 
@@ -409,15 +412,24 @@ export class StreamRegistry {
       return true;
     }
 
-    this.pendingSteers.set(sessionId, (this.pendingSteers.get(sessionId) ?? 0) + 1);
+    let pending = this.pendingSteers.get(sessionId);
+    if (!pending) this.pendingSteers.set(sessionId, pending = new Map());
+    const key = itemId ?? `__legacy:${++this.legacySteerSeq}`;
+    pending.set(key, 1);
     return true;
   }
 
-  /** Cancel one not-yet-consumed steering request (for a removed queue item). */
-  cancelSteer(sessionId: string): void {
-    const pending = this.pendingSteers.get(sessionId) ?? 0;
-    if (pending <= 1) this.pendingSteers.delete(sessionId);
-    else this.pendingSteers.set(sessionId, pending - 1);
+  /** Cancel one not-yet-consumed steering request (by stable item id when provided). */
+  cancelSteer(sessionId: string, itemId?: string): void {
+    const pending = this.pendingSteers.get(sessionId);
+    if (!pending || pending.size === 0) return;
+    if (itemId) {
+      pending.delete(itemId);
+    } else {
+      const last = [...pending.keys()].pop();
+      if (last) pending.delete(last);
+    }
+    if (pending.size === 0) this.pendingSteers.delete(sessionId);
   }
 
   /**
@@ -426,9 +438,11 @@ export class StreamRegistry {
    */
   interruptAtSteerBoundary(sessionId: string): boolean {
     const state = this.states.get(sessionId);
-    const pending = this.pendingSteers.get(sessionId) ?? 0;
-    if (!state || state.snapshot.phase !== 'active' || pending === 0) return false;
-    this.cancelSteer(sessionId);
+    const pending = this.pendingSteers.get(sessionId);
+    if (!state || state.snapshot.phase !== 'active' || !pending || pending.size === 0) return false;
+    const first = pending.keys().next().value;
+    if (first) pending.delete(first);
+    if (pending.size === 0) this.pendingSteers.delete(sessionId);
     state.snapshot = { ...state.snapshot, isSteered: true };
     state.abortController.abort(new Error('Steered by queued user message'));
     return true;

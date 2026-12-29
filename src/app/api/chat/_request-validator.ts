@@ -5,6 +5,7 @@ import crypto from 'crypto';
 
 type ChatRequestBody = SendMessageRequest & {
   clientMessageId?: string;
+  queueItemId?: string;
   files?: import('@/types').FileAttachment[];
   toolTimeout?: number;
   provider_id?: string;

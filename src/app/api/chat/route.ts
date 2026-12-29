@@ -13,8 +13,8 @@ import { collectStreamResponse } from './_stream-collector';
 import { getDb, StreamGenerationStore } from '@/lib/db';
 import { ContinueClaimStore } from '@/lib/db/continue-claims';
 import { randomUUID } from 'node:crypto';
-import { resolveAgentConfig } from '@/lib/agent-client/resolve-config';
-import { captureProviderBindingSnapshot, captureAgentBindingSnapshot } from '@/lib/continuation-config';
+import { resolveAgentRuntimeSnapshot } from '@/lib/agent-runtime-snapshot';
+import { captureProviderBindingSnapshot } from '@/lib/continuation-config';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -68,6 +68,8 @@ export async function POST(request: NextRequest) {
     expireTerminalSdkTasks(sessionId);
 
     const { content, model, files, toolTimeout, provider_id, userPromptAppend, autoTrigger, thinking, effort, enableFileCheckpointing, displayOverride } = body;
+    const queueItemId = typeof body.queueItemId === 'string' && body.queueItemId.trim().length > 0 && body.queueItemId.length <= 200
+      ? body.queueItemId : undefined;
     const effectiveThinking = thinking ?? { type: 'adaptive' };
 
     const telegramNotifyOpts = {
@@ -110,10 +112,11 @@ export async function POST(request: NextRequest) {
     }
     const db = getDb();
     const providerBindingSnapshot = captureProviderBindingSnapshot(db, resolvedProvider);
-    const frozenAgentConfig = session.agent_id ? resolveAgentConfig(session.agent_id) : undefined;
-    const agentBindingSnapshot = session.agent_id
-      ? captureAgentBindingSnapshot(db, session.agent_id)
-      : null;
+    const agentSnapshot = session.agent_id
+      ? resolveAgentRuntimeSnapshot(db, session.agent_id)
+      : { runtimeConfig: undefined, bindingSnapshot: null };
+    const frozenAgentConfig = agentSnapshot.runtimeConfig;
+    const agentBindingSnapshot = agentSnapshot.bindingSnapshot;
 
     const fileAttachments = resolveStreamFiles(files, fileMeta);
 
@@ -184,13 +187,11 @@ export async function POST(request: NextRequest) {
           boundProviderDigest: providerBindingSnapshot?.digest ?? null,
           boundAgentDigest: agentBindingSnapshot?.digest ?? null,
           preparationId,
+          queueItemId,
         },
       );
       collectorStream = registered.collectorStream;
       generation = registered.generation;
-      // A new accepted ordinary input is the delivery point for any queued
-      // steering message; clear old-generation pending-steer handoff blocks.
-      prepClaims.clearAllPendingSteer(sessionId);
     } catch (error) {
       releaseResources(sessionId, lockId, error instanceof Error ? error.message : 'Registration failed');
       const code = (error as { code?: string }).code;

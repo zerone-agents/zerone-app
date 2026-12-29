@@ -1175,7 +1175,7 @@ export interface SkillSelection {
 
 export type SendMessageFn<Result = Promise<boolean>> = (
   content: string, files?: FileAttachment[], userPromptAppend?: string,
-  displayOverride?: string, skill?: SkillSelection,
+  displayOverride?: string, skill?: SkillSelection, queueItemId?: string,
 ) => Result;
 
 export interface EditableDraft {

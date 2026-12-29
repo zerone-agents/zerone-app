@@ -106,6 +106,7 @@ async function drainSession(sessionId: string): Promise<void> {
       current.skillName && current.skillSourceId
         ? { skillName: current.skillName, skillSourceId: current.skillSourceId }
         : undefined,
+      current.id,
     );
     if (started) removeMessage(sessionId, current.id);
   } catch (error) {

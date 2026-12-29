@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { randomUUID } from 'node:crypto';
 import { getStreamRegistry } from '@/lib/stream-registry';
 import { getDb, getSession, setSessionRuntimeStatus } from '@/lib/db';
 import { ContinueClaimStore } from '@/lib/db/continue-claims';
@@ -6,11 +7,21 @@ import { ContinueClaimStore } from '@/lib/db/continue-claims';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+function parseItemId(value: unknown): string | undefined | null {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string' || value.trim().length === 0 || value.length > 200) return null;
+  return value;
+}
+
 /** Arm (or cancel) an interrupt that fires only at an SDK-safe turn boundary. */
 export async function POST(request: NextRequest) {
   try {
-    const { sessionId, cancel } = await request.json() as { sessionId?: string; cancel?: boolean };
+    const { sessionId, cancel, itemId: rawItemId } = await request.json() as {
+      sessionId?: string; cancel?: boolean; itemId?: unknown;
+    };
     if (!sessionId) return NextResponse.json({ error: 'sessionId is required' }, { status: 400 });
+    const parsedItemId = parseItemId(rawItemId);
+    if (parsedItemId === null) return NextResponse.json({ error: 'itemId must be a non-empty string' }, { status: 400 });
 
     const session = getSession(sessionId);
     if (!session) return NextResponse.json({ pending: false });
@@ -19,10 +30,22 @@ export async function POST(request: NextRequest) {
     const db = getDb();
     const claims = new ContinueClaimStore(db);
     if (cancel) {
-      registry.cancelSteer(sessionId);
-      // Explicit withdrawal releases the durable pending-steer handoff block
-      // even after shutdown already returned runtime_status to idle.
-      claims.clearPendingSteer(sessionId);
+      if (parsedItemId) {
+        const withdrawn = claims.withdrawPendingSteer(sessionId, parsedItemId);
+        if (withdrawn) registry.cancelSteer(sessionId, withdrawn.item_id);
+      } else {
+        const pending = claims.listPendingSteers(sessionId);
+        if (pending.length > 1) {
+          return NextResponse.json({
+            error: 'itemId is required when multiple pending steer items exist',
+            pending: false,
+          }, { status: 400 });
+        }
+        if (pending.length === 1) {
+          const withdrawn = claims.withdrawPendingSteer(sessionId, pending[0].item_id);
+          if (withdrawn) registry.cancelSteer(sessionId, withdrawn.item_id);
+        }
+      }
       if (session.runtime_status !== 'idle') setSessionRuntimeStatus(sessionId, 'running');
       return NextResponse.json({ pending: false });
     }
@@ -30,17 +53,33 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ pending: false });
     }
 
-    // The registry is process-local under Next.js. Persisting the request lets
-    // the worker which owns the Agent observe it at the next safe boundary.
-    // Record the pending handoff intent against the actual in-flight
-    // generation so its old task cannot be manually continued before the
-    // queued steering message is delivered or explicitly withdrawn.
-    setSessionRuntimeStatus(sessionId, 'steering');
+    // Stable queue item identity lets withdraw/delivery affect exactly one item.
+    // Persist and verify the accepted item BEFORE exposing steering runtime state
+    // or an in-memory boundary request.
+    const itemId = parsedItemId ?? `legacy-${randomUUID()}`;
     const activeGenerationId = registry.getActiveGenerationId(sessionId)
-      ?? (db.prepare('SELECT active_generation_id FROM stream_session_revisions WHERE session_id=?')
-        .pluck().get(sessionId) as string | null | undefined);
-    claims.markPendingSteer(sessionId, activeGenerationId);
-    registry.requestSteer(sessionId);
+      ?? (db.prepare(`SELECT r.active_generation_id
+        FROM stream_session_revisions r
+        JOIN stream_generations g ON g.session_id=r.session_id AND g.generation_id=r.active_generation_id
+        WHERE r.session_id=? AND g.state='running' AND g.interrupted_at IS NULL AND g.commit_token IS NULL`)
+        .pluck().get(sessionId) as string | null | undefined) ?? null;
+    let accepted = false;
+    try {
+      accepted = claims.acceptPendingSteer(sessionId, itemId, activeGenerationId);
+    } catch (error) {
+      return NextResponse.json({
+        error: error instanceof Error ? error.message : 'Failed to persist pending steer',
+        pending: false,
+      }, { status: 500 });
+    }
+    if (!accepted) {
+      return NextResponse.json({
+        error: 'Pending steer was not persisted',
+        pending: false,
+      }, { status: 500 });
+    }
+    setSessionRuntimeStatus(sessionId, 'steering');
+    registry.requestSteer(sessionId, itemId);
     return NextResponse.json({ pending: true });
   } catch (error) {
     return NextResponse.json({ error: String(error) }, { status: 500 });

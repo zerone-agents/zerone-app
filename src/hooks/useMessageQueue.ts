@@ -37,7 +37,7 @@ export function useMessageQueue(sessionId: string | null) {
         void fetch('/api/chat/steer', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sessionId, cancel: true }),
+          body: JSON.stringify({ sessionId, cancel: true, itemId: id }),
         });
       }
     },
@@ -55,7 +55,7 @@ export function useMessageQueue(sessionId: string | null) {
       void fetch('/api/chat/steer', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionId }),
+        body: JSON.stringify({ sessionId, itemId: id }),
       });
     },
     [sessionId],

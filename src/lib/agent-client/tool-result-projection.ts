@@ -1,5 +1,5 @@
 import { createAgent, type Agent, type CreateMessageParams, type LLMProvider, type NormalizedContentBlock, type NormalizedMessageParam } from '@zerone-agent/agent-sdk';
-import { withGuardedOutboundFetch, withGuardedOutboundFetchStream } from './outbound-fetch-guard';
+import { installProviderTransportGuard, withGuardedOutboundFetch, withGuardedOutboundFetchStream } from './outbound-fetch-guard';
 
 export const TOOL_RESULT_UNKNOWN_PLACEHOLDER = '执行中断、结果未知、勿假设成功';
 
@@ -230,6 +230,7 @@ export function wrapProviderWithToolResultProjection(
   provider: LLMProvider,
   options: ToolResultProjectionOptions = {},
 ): LLMProvider {
+  installProviderTransportGuard(provider);
   const project = (params: CreateMessageParams): CreateMessageParams => {
     options.beforeRequest?.();
     const { messages } = assertToolResultProjectionSafe(params.messages);
@@ -267,6 +268,7 @@ export function wrapProviderWithRequestGuard(
   provider: LLMProvider,
   beforeRequest?: () => void,
 ): LLMProvider {
+  installProviderTransportGuard(provider);
   return new Proxy(provider, {
     get(target, prop, receiver) {
       if (prop === 'createMessage') {

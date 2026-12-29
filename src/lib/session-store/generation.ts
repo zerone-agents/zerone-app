@@ -36,6 +36,40 @@ export function sealGeneration(db:Database.Database,key:GenerationKey):void {
   }).immediate();
 }
 
+/**
+ * True once C has committed actual model output (an assistant message, partial
+ * or complete) or tool_use/tool_result output — as opposed to the initial user
+ * prompt/context commit that precedes the very first HTTP request.
+ */
+export function hasCommittedModelOrToolOutput(
+  db: Database.Database,
+  key: GenerationKey,
+): boolean {
+  const ops = db.prepare(`SELECT j.prepared_json FROM sdk_generation_operations g
+    JOIN sdk_operation_journal j ON j.operation_id=g.operation_id AND j.session_id=g.session_id
+    WHERE g.app_session_id=? AND g.generation_id=? AND g.state='committed'`)
+    .all(key.appSessionId, key.generationId) as Array<{ prepared_json: string | null }>;
+  for (const op of ops) {
+    if (!op.prepared_json) continue;
+    try {
+      const parsed = JSON.parse(op.prepared_json) as { payload?: { newRecords?: Array<{ message?: unknown }>; newRecord?: { message?: unknown } } };
+      const records = parsed.payload?.newRecords ?? (parsed.payload?.newRecord ? [parsed.payload.newRecord] : []);
+      for (const record of records) {
+        const msg = record.message as { role?: string; content?: unknown } | undefined;
+        if (msg?.role === 'assistant') return true;
+        if (Array.isArray(msg?.content) && (msg!.content as Array<{ type?: string }>).some(
+          block => block?.type === 'tool_result' || block?.type === 'tool_use',
+        )) return true;
+      }
+    } catch { /* malformed journal cannot prove model output */ }
+  }
+  return !!db.prepare(`SELECT 1 FROM sdk_generation_records gr
+    JOIN sdk_message_records mr ON mr.record_id=gr.record_id
+    WHERE gr.app_session_id=? AND gr.generation_id=? AND mr.kind='message'
+      AND json_extract(mr.message_json,'$.role')='assistant' LIMIT 1`)
+    .get(key.appSessionId, key.generationId);
+}
+
 export type GenerationOutcome = 'completed' | 'failed' | 'interrupted';
 
 interface TranscriptRecord {

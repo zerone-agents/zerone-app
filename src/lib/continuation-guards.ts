@@ -279,7 +279,9 @@ export function validateParentEligibility(
   }
   const parent = readGenerationRow(db, input.sessionId, input.parentGenerationId);
   if (!parent) return { ok: false, code: 'PARENT_NOT_FOUND', message: 'Expected generation not found' };
-  if (Number(parent.pending_steer ?? 0) > 0) {
+  const durablePendingSteer = db.prepare(`SELECT 1 FROM session_pending_steers
+    WHERE session_id=? AND state='pending' LIMIT 1`).get(input.sessionId);
+  if (Number(parent.pending_steer ?? 0) > 0 || durablePendingSteer) {
     return {
       ok: false,
       code: 'PARENT_STEER_PENDING_MANUAL_REQUIRED',

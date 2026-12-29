@@ -6,6 +6,15 @@ import { readSessionBinding, readCurrentSdkBranchId, resolveBoundContinuationCon
 
 import { parsePermissionExpiresAt, hasPendingPermissionRequest } from './permission-expiry';
 import { currentContinueClaimOwner, isRuntimeOwnerDead } from './runtime-owner';
+import {
+  acceptPendingSteerInTransaction,
+  withdrawPendingSteerInTransaction,
+  deliverPendingSteerInTransaction,
+  bindUnboundPendingSteersInTransaction,
+  hasPendingSteerInTransaction,
+  listPendingSteersInTransaction,
+  type PendingSteerRow,
+} from './pending-steers';
 export { parsePermissionExpiresAt, hasPendingPermissionRequest };
 
 export const CONTINUE_CLAIM_TTL_MS = 10 * 60 * 1000;
@@ -234,6 +243,9 @@ export class ContinueClaimStore {
         );
       this.db.prepare('UPDATE stream_session_revisions SET active_generation_id=? WHERE session_id=?')
         .run(childGenerationId, input.sessionId);
+      // Steers accepted while the continuation was preparing had no active
+      // generation yet; bind them atomically to the newly created child.
+      bindUnboundPendingSteersInTransaction(this.db, input.sessionId, childGenerationId, now);
 
       this.db.prepare(`INSERT INTO session_continue_claims(
           session_id, parent_generation_id, chain_id, owner_prompt_id, reason, from_version,
@@ -375,11 +387,14 @@ export class ContinueClaimStore {
           dispatcher=?
         WHERE session_id=? AND parent_generation_id=? AND status='claimed'`)
         .run(now, now, dispatcher, claim.session_id, claim.parent_generation_id);
-      if (updated.changes === 1 && input.holderLockId) {
-        // Same transaction as the dispatch CAS: no window where C is dispatched
-        // without the holder lock identity visible to cross-process retries.
-        this.db.prepare('UPDATE stream_generations SET holder_lock_id=? WHERE session_id=? AND generation_id=?')
-          .run(input.holderLockId, claim.session_id, claim.child_generation_id);
+      if (updated.changes === 1) {
+        if (input.holderLockId) {
+          // Same transaction as the dispatch CAS: no window where C is dispatched
+          // without the holder lock identity visible to cross-process retries.
+          this.db.prepare('UPDATE stream_generations SET holder_lock_id=? WHERE session_id=? AND generation_id=?')
+            .run(input.holderLockId, claim.session_id, claim.child_generation_id);
+        }
+        bindUnboundPendingSteersInTransaction(this.db, claim.session_id, claim.child_generation_id, now);
       }
       return {
         dispatched: updated.changes === 1,
@@ -498,35 +513,67 @@ export class ContinueClaimStore {
   }
 
 
-  /** Mark the currently active generation as having an accepted, undelivered steer. */
-  markPendingSteer(sessionId: string, generationId: string | null | undefined): boolean {
-    if (!generationId) return false;
+  /** Accept one durable per-queue-item steer intent (idempotent by stable item id). */
+  acceptPendingSteer(sessionId: string, itemId: string, generationId: string | null | undefined, now = Date.now()): boolean {
+    return withSessionWrite(this.db, () => acceptPendingSteerInTransaction(this.db, sessionId, itemId, generationId, now));
+  }
+
+  /** Withdraw exactly one still-pending queue item; late/duplicate withdrawals are no-ops. */
+  withdrawPendingSteer(sessionId: string, itemId: string, now = Date.now()): PendingSteerRow | undefined {
+    return withSessionWrite(this.db, () => withdrawPendingSteerInTransaction(this.db, sessionId, itemId, now));
+  }
+
+  withdrawSinglePendingSteer(sessionId: string, now = Date.now()): PendingSteerRow | undefined {
+    const pending = listPendingSteersInTransaction(this.db, sessionId);
+    if (pending.length !== 1) return undefined;
+    return this.withdrawPendingSteer(sessionId, pending[0].item_id, now);
+  }
+
+  listPendingSteers(sessionId: string): PendingSteerRow[] {
+    return listPendingSteersInTransaction(this.db, sessionId);
+  }
+
+  hasPendingSteer(sessionId: string): boolean {
+    if (hasPendingSteerInTransaction(this.db, sessionId)) return true;
+    return !!this.db.prepare(`SELECT 1 FROM stream_generations
+      WHERE session_id=? AND pending_steer>0 LIMIT 1`).get(sessionId);
+  }
+
+  /** Delivery of one accepted input clears only its own pending steer marker. */
+  deliverPendingSteer(sessionId: string, itemId: string, generationId: string, now = Date.now()): boolean {
+    return withSessionWrite(this.db, () => deliverPendingSteerInTransaction(this.db, sessionId, itemId, generationId, now));
+  }
+
+  /** Bind steers accepted while a generation/session was preparing, atomically with registration. */
+  bindPreparedPendingSteers(sessionId: string, generationId: string, now = Date.now()): number {
+    return withSessionWrite(this.db, () => bindUnboundPendingSteersInTransaction(this.db, sessionId, generationId, now));
+  }
+
+  /**
+   * Reject a claim only if it is still the exact claimed snapshot we observed.
+   * A concurrent dispatcher/owner transition wins the CAS and this call leaves
+   * the live child completely untouched.
+   */
+  rejectClaimIfCurrent(
+    sessionId: string,
+    parentGenerationId: string,
+    expected: { owner: string | null; childGenerationId: string | null },
+    reason: string,
+    now = Date.now(),
+  ): { rejected: boolean; claim: ContinueClaimRow | undefined } {
     return withSessionWrite(this.db, () => {
-      const result = this.db.prepare(`UPDATE stream_generations
-        SET pending_steer=pending_steer+1
-        WHERE session_id=? AND generation_id=? AND commit_token IS NULL`)
-        .run(sessionId, generationId);
-      return result.changes > 0;
-    });
-  }
-
-  /** Explicit withdrawal: release one accepted pending steer intent. */
-  clearPendingSteer(sessionId: string): void {
-    withSessionWrite(this.db, () => {
-      const row = this.db.prepare(`SELECT generation_id, pending_steer FROM stream_generations
-        WHERE session_id=? AND pending_steer>0 ORDER BY started_at DESC, rowid DESC LIMIT 1`)
-        .get(sessionId) as { generation_id: string; pending_steer: number } | undefined;
-      if (!row) return;
-      this.db.prepare('UPDATE stream_generations SET pending_steer=MAX(pending_steer-1,0) WHERE session_id=? AND generation_id=?')
-        .run(sessionId, row.generation_id);
-    });
-  }
-
-  /** Delivery of a new accepted input supersedes all pending steer intents. */
-  clearAllPendingSteer(sessionId: string): void {
-    withSessionWrite(this.db, () => {
-      this.db.prepare('UPDATE stream_generations SET pending_steer=0 WHERE session_id=? AND pending_steer>0')
-        .run(sessionId);
+      const result = this.db.prepare(`UPDATE session_continue_claims
+        SET status='rejected', reject_reason=?, updated_at=?
+        WHERE session_id=? AND parent_generation_id=? AND status='claimed'
+          AND owner IS ? AND child_generation_id IS ?`)
+        .run(reason, now, sessionId, parentGenerationId, expected.owner, expected.childGenerationId);
+      if (result.changes === 1) {
+        this.finalizeUnstartedChild(sessionId, parentGenerationId, reason, now);
+      }
+      return {
+        rejected: result.changes === 1,
+        claim: this.getClaim(sessionId, parentGenerationId),
+      };
     });
   }
 
