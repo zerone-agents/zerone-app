@@ -75,7 +75,7 @@ async function seedWorkspace(page: Page, options: SeedOptions = {}) {
   });
 
   await page.route('**/api/settings/app', route => route.fulfill({
-    json: { settings: { locale: 'en', show_todo_capsule: 'false' } },
+    json: { settings: { locale: 'en' } },
   }));
   await page.route(`**/api/chat/sessions/${SESSION_ID}`, route => route.fulfill({
     json: {
@@ -250,7 +250,7 @@ async function enableTodoCapsule(page: Page, width = 696) {
     fileTreeWidth: 240,
   })), { key: WORKSPACE_KEY, width });
   await page.route('**/api/settings/app', route => route.fulfill({
-    json: { settings: { locale: 'en', show_todo_capsule: 'true' } },
+    json: { settings: { locale: 'en' } },
   }));
   await page.reload();
   await waitForPageReady(page);
@@ -696,7 +696,7 @@ test.describe('Right workspace @workspace', () => {
       localStorage.setItem(key, JSON.stringify({ ...snapshot, width: 696 }));
     }, { key: WORKSPACE_KEY });
     await page.route('**/api/settings/app', route => route.fulfill({
-      json: { settings: { locale: 'en', show_todo_capsule: 'true' } },
+      json: { settings: { locale: 'en' } },
     }));
     await page.reload();
     await waitForPageReady(page);
@@ -1407,47 +1407,38 @@ test('plus creates a second file Tab and keeps both mounted', async ({ page }) =
     await page.getByRole('treeitem', { name: /beta\.txt/ }).click();
     await openSourceEditor(visiblePanel(page));
     await replaceEditorText(visiblePanel(page).locator('.cm-content'), 'unsaved beta');
-    const shared = page.locator('[data-workspace-shared-panels]');
-    await expect(shared).toContainText('Fixture task');
-    await expect(shared).not.toContainText('main');
-    await expect(shared.getByRole('treeitem', { name: /alpha\.txt/ })).toHaveCount(0);
+    const capsule = page.locator('[data-todo-capsule]');
+    await expect(capsule).toContainText('In process:');
+    await expect(page.locator('[data-workspace-shared-panels]')).toHaveCount(0);
 
     await createTab(page, 'Diffs');
-    await expect(shared).toBeHidden();
     await visiblePanel(page).getByRole('treeitem', { name: /alpha\.txt/ }).click();
     await expect(visiblePanel(page).getByText('working tree line', { exact: true })).toBeVisible();
 
     await page.getByRole('tab').filter({ hasText: 'beta.txt' }).click();
     await expect(visiblePanel(page).locator('.cm-content')).toHaveText('unsaved beta');
     await expect(visiblePanel(page).getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
-    await expect(shared).toBeVisible();
-    await expect(shared).toContainText('Fixture task');
+    await expect(capsule).toContainText('In process:');
     await createTab(page, 'Diffs');
     await expect(page.getByRole('tab')).toHaveCount(2);
     await expect(page.getByRole('tab', { selected: true })).toHaveText('Diffs');
     await expect(visiblePanel(page).getByText('working tree line', { exact: true })).toBeVisible();
   });
 
-  test('keeps Todo at the workspace bottom across the full width', async ({ page }) => {
+  test('keeps Todo above the message input and out of the workspace bottom', async ({ page }) => {
     await createFileTab(page);
     await page.getByRole('treeitem', { name: /alpha\.txt/ }).click();
-    const tree = page.locator('[role="tabpanel"]:visible [data-file-tree]');
-    const preview = page.locator('[role="tabpanel"]:visible [data-workspace-preview]');
-    const shared = page.locator('[data-workspace-shared-panels]');
-    const workspace = page.locator('aside[aria-label="Right Workspace"]');
-    const [treeBox, previewBox, sharedBox, workspaceBox] = await Promise.all([
-      tree.boundingBox(),
-      preview.boundingBox(),
-      shared.boundingBox(),
-      workspace.boundingBox(),
+    const capsule = page.locator('[data-todo-capsule]');
+    const composer = page.locator('[data-chat-composer]');
+    await expect(capsule).toBeVisible();
+    await expect(page.locator('[data-workspace-shared-panels]')).toHaveCount(0);
+    const [capsuleBox, composerBox] = await Promise.all([
+      capsule.boundingBox(),
+      composer.boundingBox(),
     ]);
-    expect(treeBox).not.toBeNull();
-    expect(previewBox).not.toBeNull();
-    expect(sharedBox).not.toBeNull();
-    expect(workspaceBox).not.toBeNull();
-    expect(treeBox!.x).toBeGreaterThan(previewBox!.x);
-    expect(Math.abs(sharedBox!.x - workspaceBox!.x)).toBeLessThanOrEqual(1);
-    expect(Math.abs(sharedBox!.width - workspaceBox!.width)).toBeLessThanOrEqual(1);
+    expect(capsuleBox).not.toBeNull();
+    expect(composerBox).not.toBeNull();
+    expect(capsuleBox!.y + capsuleBox!.height).toBeLessThanOrEqual(composerBox!.y + 1);
   });
 
   test('expands the preview to the far right when the file tree is hidden', async ({ page }) => {
@@ -2045,8 +2036,7 @@ test.describe('Right workspace file Tab regressions @workspace', () => {
     await expect(page.getByRole('tab', { selected: true })).toContainText('Memory');
     await expect(page.locator('[data-preview-actions]')).toHaveCount(0);
     await expect(page.locator('[data-file-tree]')).toHaveCount(0);
-    await expect(page.locator('[data-workspace-shared-panels]')).toHaveCount(1);
-    await expect(page.locator('[data-workspace-shared-panels]')).toBeHidden();
+    await expect(page.locator('[data-workspace-shared-panels]')).toHaveCount(0);
   });
 
   test('external preview preserves the current file Tab', async ({ page }) => {

@@ -2,7 +2,6 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useSessionTodos } from '@/hooks/useSessionTodos';
-import { useTodoCapsulePreference } from '@/hooks/useTodoCapsulePreference';
 import { useTranslation } from '@/hooks/useTranslation';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Button } from '@/components/ui/button';
@@ -13,12 +12,11 @@ const HOVER_DELAY_MS = 200;
 
 export function SessionTodoCapsule({ sessionId, hidden = false }: { sessionId: string; hidden?: boolean }) {
   const { t } = useTranslation();
-  const showTodoCapsule = useTodoCapsulePreference();
-  const tasks = useSessionTodos(sessionId, showTodoCapsule);
+  const tasks = useSessionTodos(sessionId);
   const { present, interactive } = useConversationVisibility();
   const capsulePresent = present && !hidden;
   const portalAvailable = interactive && !hidden;
-  const capsuleAvailable = capsulePresent && showTodoCapsule && tasks.length > 0;
+  const capsuleAvailable = capsulePresent && tasks.length > 0;
   const [open, setOpen] = useState(false);
   const openedByHover = useRef(false);
   const closedByHover = useRef(false);

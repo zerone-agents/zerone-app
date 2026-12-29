@@ -1,16 +1,24 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
+import { NextRequest } from 'next/server';
+import { GET as getAppSettings, PUT as putAppSettings } from '@/app/api/settings/app/route';
+import { getSetting, setSetting } from '@/lib/db';
 
-test('TodoList capsule is the default and the sidebar is the exclusive fallback', () => {
-  const preference = readFileSync('src/hooks/useTodoCapsulePreference.ts', 'utf8');
+test('TodoList capsule is always shown above the message input with no toggle or sidebar fallback', () => {
   const capsule = readFileSync('src/components/chat/SessionTodoCapsule.tsx', 'utf8');
-  const sidebar = readFileSync('src/components/chat/SessionTodoPanel.tsx', 'utf8');
+  const chat = readFileSync('src/components/chat/ChatView.tsx', 'utf8');
+  const workspace = readFileSync('src/components/workspace/RightWorkspacePanel.tsx', 'utf8');
 
-  assert.match(preference, /useState\(true\)/);
-  assert.match(preference, /show_todo_capsule !== 'false'/);
+  assert.equal(existsSync('src/hooks/useTodoCapsulePreference.ts'), false);
+  assert.equal(existsSync('src/components/chat/SessionTodoPanel.tsx'), false);
+  assert.equal(existsSync('src/components/workspace/WorkspaceSharedPanels.tsx'), false);
+  assert.doesNotMatch(capsule, /useTodoCapsulePreference|showTodoCapsule|show_todo_capsule/);
+  assert.match(capsule, /useSessionTodos\(sessionId\)/);
+  assert.match(capsule, /capsuleAvailable = capsulePresent && tasks\.length > 0/);
   assert.match(capsule, /if \(!capsuleAvailable\) return null/);
-  assert.match(sidebar, /if \(showTodoCapsule \|\| tasks\.length === 0\) return null/);
+  assert.match(chat, /<SessionTodoCapsule/);
+  assert.doesNotMatch(workspace, /WorkspaceSharedPanels|SessionTodoPanel/);
 });
 
 test('TodoList capsule renders completed over total and uses delayed hover details', () => {
@@ -47,7 +55,7 @@ test('TodoList portal closes when the conversation is not interactive', () => {
   assert.match(capsule, /const \{ present, interactive \} = useConversationVisibility\(\)/);
   assert.match(capsule, /capsulePresent = present && !hidden/);
   assert.match(capsule, /portalAvailable = interactive && !hidden/);
-  assert.match(capsule, /capsuleAvailable = capsulePresent && showTodoCapsule && tasks\.length > 0/);
+  assert.match(capsule, /capsuleAvailable = capsulePresent && tasks\.length > 0/);
   assert.match(capsule, /setOpen\(nextOpen && portalAvailable\)/);
   assert.match(capsule, /if \(!capsuleAvailable\) return null/);
   assert.match(capsule, /data-todo-capsule/);
@@ -59,13 +67,41 @@ test('TodoList portal closes when the conversation is not interactive', () => {
   assert.match(shell, /interactive=\{conversationVisible\}/);
 });
 
-test('general settings persists and broadcasts the TodoList display preference', () => {
+test('general settings and i18n no longer expose the TodoList display toggle', () => {
   const settings = readFileSync('src/components/settings/GeneralSection.tsx', 'utf8');
   const route = readFileSync('src/app/api/settings/app/route.ts', 'utf8');
+  const en = readFileSync('src/i18n/en.ts', 'utf8');
+  const zh = readFileSync('src/i18n/zh.ts', 'utf8');
 
-  assert.match(settings, /show_todo_capsule: checked \? "" : "false"/);
-  assert.match(settings, /TODO_DISPLAY_PREFERENCE_CHANGED_EVENT/);
-  assert.match(route, /'show_todo_capsule'/);
+  assert.doesNotMatch(settings, /show_todo_capsule|showTodoCapsule|TODO_DISPLAY_PREFERENCE_CHANGED_EVENT/);
+  assert.doesNotMatch(route, /show_todo_capsule/);
+  assert.doesNotMatch(en, /settings\.showTodoCapsule/);
+  assert.doesNotMatch(zh, /settings\.showTodoCapsule/);
+});
+
+test('app settings API gracefully ignores legacy show_todo_capsule values', async () => {
+  const previousLocale = getSetting('locale');
+  try {
+    setSetting('show_todo_capsule', 'false');
+
+    const getRes = await getAppSettings();
+    assert.equal(getRes.status, 200);
+    const getBody = await getRes.json() as { settings: Record<string, string> };
+    assert.equal('show_todo_capsule' in getBody.settings, false);
+
+    const putRes = await putAppSettings(new NextRequest('http://localhost/api/settings/app', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ settings: { show_todo_capsule: 'false', locale: 'en' } }),
+    }));
+    assert.equal(putRes.status, 200);
+    assert.equal(getSetting('locale'), 'en');
+    // Unknown legacy keys are not written or overwritten by PUT.
+    assert.equal(getSetting('show_todo_capsule'), 'false');
+  } finally {
+    setSetting('locale', previousLocale ?? '');
+    setSetting('show_todo_capsule', '');
+  }
 });
 
 test('chat hides the TodoList capsule while a tool or AskUser request needs input', () => {

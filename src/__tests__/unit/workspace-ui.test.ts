@@ -31,7 +31,6 @@ moduleLoader._load = (request, parent, isMain) => {
     return { PreviewPanel: ({ tabId }: { tabId: string }) => createElement('div', { 'data-preview-tab': tabId }) };
   }
   if (request === '@/components/chat/SessionGitPanel') return { SessionGitPanel: () => null };
-  if (request === '@/components/chat/SessionTodoPanel') return { SessionTodoPanel: () => null };
   if (request === '@/components/project/FileTree') {
     return { FileTree: ({ instanceId }: { instanceId: string }) => createElement('div', { instanceId }) };
   }
@@ -347,7 +346,7 @@ test('workspace keeps inactive Tabs mounted but hidden and closes access to coll
   assert.equal(closed.root.root.findAll(node => node.props.role === 'tabpanel').length, 2);
 });
 
-test('empty workspace renders launcher and file Tab mounts preview and shared panels', async () => {
+test('empty workspace renders launcher and file Tab mounts preview without shared Todo panel', async () => {
   const empty = await renderPanel({ ...initialState, open: true });
   assert.match(textOf(empty.root), /选择要打开的工作区/);
 
@@ -357,24 +356,20 @@ test('empty workspace renders launcher and file Tab mounts preview and shared pa
     tabs: [fileTab()],
     activeTabId: 'file',
   });
-  assert.equal(withFile.root.root.findAll(node => node.props['data-workspace-shared-panels'] === true).length, 1);
+  assert.equal(withFile.root.root.findAll(node => node.props['data-workspace-shared-panels'] === true).length, 0);
   assert.ok(withFile.root.root.findByProps({ 'data-preview-tab': 'file' }));
   assert.ok(withFile.root.root.findByProps({ instanceId: 'file' }));
   assert.ok(withFile.root.root.findByProps({ 'data-workspace-file-tab': 'file' }));
 });
 
-test('shared Todo mounts once and hides while a Browser Tab is active', async () => {
+test('workspace omits shared Todo panel regardless of active Tab', async () => {
   const { root } = await renderPanel({
     ...initialState,
     open: true,
     tabs: [fileTab(), browserTab('browser', 'Browser 1')],
     activeTabId: 'browser',
   });
-  const shared = root.root.findAll(node => node.props['data-workspace-shared-panels'] === true);
-  assert.equal(shared.length, 1);
-  assert.equal(shared[0].props.hidden, true);
-  assert.equal(shared[0].props['aria-hidden'], true);
-  assert.equal(shared[0].props.inert, true);
+  assert.equal(root.root.findAll(node => node.props['data-workspace-shared-panels'] === true).length, 0);
 });
 
 test('diffs follows the resolved directory, ignoring late responses after navigation', async t => {
