@@ -99,19 +99,32 @@ export function SessionListItem({
             "relative shrink-0 flex items-center justify-center h-3.5 w-3.5",
           )}
         >
-          {isSessionStreaming && (
-            <span className="relative flex h-2 w-2">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-status-warning opacity-75" />
-              <span className="relative inline-flex h-2 w-2 rounded-full bg-status-warning" />
+          {showPendingAlarm ? (
+            <span
+              role="status"
+              aria-label={pendingAlarmLabel}
+              title={pendingAlarmLabel}
+              className="flex h-3.5 w-3.5 items-center justify-center rounded-full bg-status-warning-muted text-status-warning-foreground"
+            >
+              <Alarm size={12} weight="fill" className="animate-alarm-ring" aria-hidden="true" />
             </span>
-          )}
-          {!isSessionStreaming && needsApproval && (
-            <span className="flex h-3.5 w-3.5 items-center justify-center rounded-full bg-status-warning-muted">
-              <Bell size={10} className="text-status-warning-foreground" />
-            </span>
-          )}
-          {!isSessionStreaming && !needsApproval && hasCompletedResponse && !isActive && (
-            <span className="relative inline-flex h-2 w-2 rounded-full bg-status-success" />
+          ) : (
+            <>
+              {isSessionStreaming && (
+                <span className="relative flex h-2 w-2">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-status-warning opacity-75" />
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-status-warning" />
+                </span>
+              )}
+              {!isSessionStreaming && needsApproval && (
+                <span className="flex h-3.5 w-3.5 items-center justify-center rounded-full bg-status-warning-muted">
+                  <Bell size={10} className="text-status-warning-foreground" />
+                </span>
+              )}
+              {!isSessionStreaming && !needsApproval && hasCompletedResponse && !isActive && (
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-status-success" />
+              )}
+            </>
           )}
         </span>
 
@@ -121,18 +134,6 @@ export function SessionListItem({
                 {session.title}
               </span>
             </div>
-
-        {/* Right: alarm indicator for pending question or tool approval */}
-        {showPendingAlarm && (
-          <span
-            role="status"
-            aria-label={pendingAlarmLabel}
-            title={pendingAlarmLabel}
-            className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-status-warning-muted text-status-warning-foreground transition-opacity group-hover:opacity-0 group-focus-within:opacity-0"
-          >
-            <Alarm size={12} weight="fill" aria-hidden="true" />
-          </span>
-        )}
 
         {/* Right: pin + archive */}
         <div

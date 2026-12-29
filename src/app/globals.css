@@ -394,3 +394,30 @@
       transparent 100%);
   background-size: 200% 100%;
 }
+
+/* Session pending alarm ringing animation (subtle shake + pause cycle) */
+@keyframes alarm-ring {
+  0%, 55%, 100% {
+    transform: rotate(0deg);
+  }
+  10%, 30% {
+    transform: rotate(-14deg);
+  }
+  20%, 40% {
+    transform: rotate(14deg);
+  }
+  50% {
+    transform: rotate(-6deg);
+  }
+}
+
+@utility animate-alarm-ring {
+  animation: alarm-ring 2.2s ease-in-out infinite;
+  transform-origin: 50% 15%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-alarm-ring {
+    animation: none;
+  }
+}
