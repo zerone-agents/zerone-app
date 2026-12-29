@@ -5,7 +5,6 @@ import { ResizeHandle } from '@/components/layout/ResizeHandle';
 import { WorkspaceTabBar } from './WorkspaceTabBar';
 import { WorkspaceLauncher } from './WorkspaceLauncher';
 import { WorkspaceTabRenderer } from './WorkspaceTabRenderer';
-import { WorkspaceSharedPanels } from './WorkspaceSharedPanels';
 import { useTranslation } from '@/hooks/useTranslation';
 import { usePanel } from '@/hooks/usePanel';
 import { useWorkspaceGit } from '@/hooks/useWorkspaceGit';
@@ -240,8 +239,6 @@ export function RightWorkspacePanel({
           );
         })}
       </div>
-
-      <WorkspaceSharedPanels active={activeTab} />
 
       <div
         ref={separatorRef}

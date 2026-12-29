@@ -24,7 +24,6 @@ import { StatusBanner } from "@/components/patterns/StatusBanner";
 import { AppearanceSection } from "./AppearanceSection";
 import { AutoStartToggle } from "./AutoStartToggle";
 import { AppActivityKeepaliveToggle } from "./AppActivityKeepaliveToggle";
-import { TODO_DISPLAY_PREFERENCE_CHANGED_EVENT } from "@/hooks/useTodoCapsulePreference";
 import {
   AUTO_STEER_QUEUE_PREFERENCE_CHANGED_EVENT,
   setAutoSteerQueuePreferenceSnapshot,
@@ -38,7 +37,6 @@ export function GeneralSection() {
   const [isElectron, setIsElectron] = useState(false);
   const [collapseSessionList, setCollapseSessionList] = useState(false);
   const [workProcessBlocks, setWorkProcessBlocks] = useState(true);
-  const [showTodoCapsule, setShowTodoCapsule] = useState(true);
   const autoSteerQueueState = useAutoSteerQueuePreferenceState();
   const [showMemoryFootprintsBadge, setShowMemoryFootprintsBadge] = useState(false);
   const [hardwareAcceleration, setHardwareAcceleration] = useState(false);
@@ -74,7 +72,6 @@ export function GeneralSection() {
         setSkipPermissions(appSettings.dangerously_skip_permissions === "true");
         setCollapseSessionList(appSettings.collapse_session_list === "true");
         setWorkProcessBlocks(appSettings.work_process_blocks !== "false");
-        setShowTodoCapsule(appSettings.show_todo_capsule !== "false");
         setShowMemoryFootprintsBadge(appSettings.show_memory_footprints_badge === "true");
       }
     } catch {
@@ -143,22 +140,6 @@ export function GeneralSection() {
       if (res.ok) {
         setWorkProcessBlocks(checked);
         window.dispatchEvent(new CustomEvent('app-settings-changed'));
-      }
-    } catch {
-      // ignore
-    }
-  };
-
-  const handleTodoCapsuleToggle = async (checked: boolean) => {
-    try {
-      const res = await fetch("/api/settings/app", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ settings: { show_todo_capsule: checked ? "" : "false" } }),
-      });
-      if (res.ok) {
-        setShowTodoCapsule(checked);
-        window.dispatchEvent(new Event(TODO_DISPLAY_PREFERENCE_CHANGED_EVENT));
       }
     } catch {
       // ignore
@@ -282,16 +263,6 @@ export function GeneralSection() {
           />
         </FieldRow>
 
-        <FieldRow
-          label={t('settings.showTodoCapsule')}
-          description={t('settings.showTodoCapsuleDesc')}
-          separator
-        >
-          <Switch
-            checked={showTodoCapsule}
-            onCheckedChange={handleTodoCapsuleToggle}
-          />
-        </FieldRow>
         <FieldRow
           label={t('settings.autoSteerQueue')}
           description={t('settings.autoSteerQueueDesc')}

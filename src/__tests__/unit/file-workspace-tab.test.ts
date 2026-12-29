@@ -26,10 +26,10 @@ test('file Tab keeps the tree inline and compresses the preview', () => {
   assert.doesNotMatch(layout, /absolute inset-y-0|shadow-lg|setTreeVisible\(tab\.id, false\)/);
 });
 
-test('file Tab leaves shared panels to the workspace shell', () => {
+test('file Tab and workspace shell do not mount the removed sidebar Todo panel', () => {
   const shell = readFileSync('src/components/workspace/RightWorkspacePanel.tsx', 'utf8');
-  assert.doesNotMatch(file, /WorkspaceSharedPanels/);
-  assert.match(shell, /<WorkspaceSharedPanels active=\{activeTab\} \/>/);
+  assert.doesNotMatch(file, /WorkspaceSharedPanels|SessionTodoPanel/);
+  assert.doesNotMatch(shell, /WorkspaceSharedPanels|SessionTodoPanel/);
 });
 
 test('file Tab spans the preview header across the inline tree', () => {
