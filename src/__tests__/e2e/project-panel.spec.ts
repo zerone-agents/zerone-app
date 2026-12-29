@@ -37,8 +37,8 @@ test.describe('Project Panel (V3 — PanelZone)', () => {
       await expect(panel).toBeHidden();
     });
 
-    test('file tree panel is hidden on /skills route', async ({ page }) => {
-      await page.goto('/skills');
+    test('file tree panel is hidden on /memory route', async ({ page }) => {
+      await page.goto('/memory');
       await waitForPageReady(page);
       const panel = fileTreePanel(page);
       await expect(panel).toBeHidden();

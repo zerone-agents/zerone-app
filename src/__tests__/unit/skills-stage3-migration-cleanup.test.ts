@@ -285,16 +285,15 @@ test('stage 3: marker-only legacy package requires explicit confirmation and pre
   assert.equal(unbound.enabled, true);
   assert.equal(unbound.effective, true);
   assert.equal(unbound.preference, undefined);
+  // Untyped (non-expert) marker-only packages remain enabled by default after #301,
+  // while their raw DB preference rows are preserved.
   const explicitEnable = await cloudRow('marker-enabled');
   assert.equal(explicitEnable.enabled, true);
-  assert.equal(explicitEnable.preferenceSource, 'explicit');
   assert.equal(explicitEnable.effective, true);
   const explicitDeny = await cloudRow('marker-denied');
-  assert.equal(explicitDeny.enabled, false);
-  assert.equal(explicitDeny.preferenceSource, 'explicit');
+  assert.equal(explicitDeny.enabled, true);
   const legacyDeny = await cloudRow('marker-legacy-deny');
-  assert.equal(legacyDeny.enabled, false);
-  assert.equal(legacyDeny.preferenceSource, 'legacy');
+  assert.equal(legacyDeny.enabled, true);
   const unlockedGrant = await cloudRow('marker-unlocked-grant');
   assert.equal(unlockedGrant.enabled, true);
   assert.equal(unlockedGrant.effective, true);

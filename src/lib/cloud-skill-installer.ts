@@ -114,6 +114,7 @@ async function installLegacyCloudPackage(body: InstallCloudBody, version?: strin
     const validRestore = () => {
       if (restoreAgentId === undefined) return true;
       if (!restoring || body.automatic || typeof restoreAgentId !== "string" || !restoreAgentId) return false;
+      if ((type ?? existing?.type) !== "expert") return false;
       const defaults = getAgentConfig(restoreAgentId)?.config.defaultSkills;
       return Array.isArray(defaults) && defaults.includes(name);
     };

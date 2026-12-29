@@ -62,21 +62,18 @@ export async function applySkillPreference(agentId: string, key: string, enabled
   const inventory = await discoverSkills();
   return getDb().transaction(() => {
     const item = inventory.resolve(agentId).rows.find(row => row.settingKey === key);
-    if (!item || item.reason === 'unconfirmed' || (expected !== undefined && expected !== (item.preference ?? null))) return false;
-    if (item.isCloud) {
-      const record = inventory.records.find(row => inventory.packages.get(row.skillName) === key);
-      if (!record || getCloudSkill(record.skillName)?.settingKey !== record.settingKey) return false;
-      flushObservedLegacyDeclarations(getDb());
-      if (enabled === null && inventory.legacyNames.has(record.skillName)) {
-        getDb().prepare('INSERT OR IGNORE INTO legacy_skill_resets (agent_id, setting_key) VALUES (?, ?)')
-          .run(agentId, key);
-      }
-      if (record.settingKey === record.skillName) {
-        separateCloudSkillSetting(record.skillName, inventory.aliases.get(record.skillName) ?? [],
-          inventory.localNames.has(record.skillName), key);
-      }
-    } else {
-      protectLegacyPreferences(inventory, new Set([key]));
+    if (!item || !item.isExpert || !item.isCloud || item.reason === 'unconfirmed' || (expected !== undefined && expected !== (item.preference ?? null))) return false;
+    const record = inventory.records.find(row => inventory.packages.get(row.skillName) === key);
+    const stored = record ? getCloudSkill(record.skillName) : null;
+    if (!record || stored?.type !== 'expert' || stored.settingKey !== record.settingKey) return false;
+    flushObservedLegacyDeclarations(getDb());
+    if (enabled === null && inventory.legacyNames.has(record.skillName)) {
+      getDb().prepare('INSERT OR IGNORE INTO legacy_skill_resets (agent_id, setting_key) VALUES (?, ?)')
+        .run(agentId, key);
+    }
+    if (record.settingKey === record.skillName) {
+      separateCloudSkillSetting(record.skillName, inventory.aliases.get(record.skillName) ?? [],
+        inventory.localNames.has(record.skillName), key);
     }
     if (enabled === null) removeAgentSkill(agentId, key);
     else setAgentSkillEnabled(agentId, key, enabled);

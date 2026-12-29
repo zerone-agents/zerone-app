@@ -48,10 +48,11 @@ test.describe('Smoke @smoke', () => {
     expect(critical).toHaveLength(0);
   });
 
-  test('Skills page loads @smoke', async ({ page }) => {
+  test('Skills route redirects away from removed UI @smoke', async ({ page }) => {
     const errors = collectConsoleErrors(page);
     await page.goto('/skills');
     await waitForPageReady(page);
+    await expect(page).toHaveURL(/\/memory$/);
 
     const title = await page.title();
     expect(title).not.toContain('404');

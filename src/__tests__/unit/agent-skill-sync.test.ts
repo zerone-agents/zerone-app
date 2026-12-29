@@ -99,9 +99,11 @@ test('the next query discovers user skills without overriding per-agent choices'
   const again = await query();
   const prompt = await systemPrompt(again);
   assert.match(prompt, /<name>later<\/name>/);
-  assert.doesNotMatch(prompt, /<name>(fresh|expert|expert-local)<\/name>/);
+  // Non-expert local skill `fresh` stays enabled by default; expert skills stay disabled.
+  assert.match(prompt, /<name>fresh<\/name>/);
+  assert.doesNotMatch(prompt, /<name>(expert|expert-local)<\/name>/);
   assert.ok(again.agent?.availableSkills?.includes('later'));
-  assert.ok(!again.agent?.availableSkills?.includes('fresh'));
+  assert.ok(again.agent?.availableSkills?.includes('fresh'));
   assert.ok(!again.agent?.availableSkills?.includes('expert'));
   assert.ok(again.subAgents?.child.availableSkills?.includes('fresh'));
 });
@@ -126,8 +128,10 @@ test('a disabled local skill survives a cloud package shadowing its declaration'
   const result = await toggle(new NextRequest('http://localhost/api/agents/collision/skills', {
     method: 'POST', body: JSON.stringify({ skillName: name, enabled: false }),
   }), { params: Promise.resolve({ id: agentId }) });
-  assert.equal(result.status, 200);
-  assert.equal(enabled(name), false);
+  // Non-expert local skills cannot be toggled off after #301.
+  assert.equal(result.status, 409);
+  assert.equal(enabled(name), undefined);
+  setAgentSkillEnabled(agentId, name, false);
 
   writeSkill(path.join(os.homedir(), '.zerone', 'skills', pkg), 'Cloud copy');
   upsertCloudSkill(pkg, null, 'expert');
@@ -138,7 +142,8 @@ test('a disabled local skill survives a cloud package shadowing its declaration'
   assert.equal(enabled(name), false);
   assert.equal(enabled(cloudKey), true);
   const settings = await resolveSkills({ agentId });
-  assert.equal(settings.find(s => s.name === name)?.enabled, false);
+  // Non-expert local skill resolves enabled even with preserved DB disabled row.
+  assert.equal(settings.find(s => s.name === name)?.enabled, true);
   assert.equal(settings.find(s => s.name === pkg)?.enabled, true);
   assert.match(await systemPrompt(await query()), /<description>Cloud copy<\/description>/);
   assert.equal(enabled(name), false);
@@ -149,7 +154,7 @@ test('a disabled local skill survives a cloud package shadowing its declaration'
   }), { params: Promise.resolve({ name: pkg }) });
   assert.equal(removed.status, 200);
   assert.ok(fs.existsSync(path.join(local, 'SKILL.md')));
-  assert.doesNotMatch(await systemPrompt(await query()), /<name>shared-name<\/name>/);
+  assert.match(await systemPrompt(await query()), /<name>shared-name<\/name>/);
   assert.equal(enabled(name), false);
 });
 

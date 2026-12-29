@@ -4,7 +4,7 @@ import path from 'path';
 import { defaultRegistry, loadSkillsFromFilesystem, type SkillDefinition } from '@zerone-agent/agent-sdk';
 import {
   cloudSkillSettingKey, getAgentConfig, getAllActiveManagedSkills, getAllCloudSkills, getAllUninstalledCloudSkills,
-  isManagedCloudSkill, observeLegacyDeclarations, readLegacyInstallationDeclarations, readLegacySkillImports,
+  getCloudSkill, isManagedCloudSkill, observeLegacyDeclarations, readLegacyInstallationDeclarations, readLegacySkillImports,
   readLegacySkillResets, readPendingSkillDisables, readSkillPreferences, getDb, managedTargetId,
 } from '@/lib/db';
 import { discoverZeronePackages } from './skill-discovery';
@@ -29,6 +29,7 @@ export interface ResolvedSkill {
   skillSourceId?: string;
   settingKey: string;
   isCloud: boolean;
+  isExpert?: boolean;
   name: string;
   description: string;
   source: 'cloud' | 'zerone' | 'global' | 'project';
@@ -72,6 +73,7 @@ export interface CloudSkillInstallStatus {
   hash: string | null;
   version?: string;
   pinnedVersion?: string | null;
+  type?: string | null;
 }
 
 export interface InstalledCloudSkillsResolution {
@@ -286,9 +288,10 @@ export async function discoverSkills({ cwd, extraUserSkillDirs = [getZeroneSkill
     }
     function append(key: string, pkg?: string, candidate?: SkillCandidate) {
       const project = candidate?.source === 'project';
-      const decision = project ? undefined : choice(key, pkg);
+      const isExpert = !project && !!pkg && cloud.get(pkg)?.type === 'expert';
+      const decision = isExpert ? choice(key, pkg) : undefined;
       const preference = decision?.value;
-      const enabled = project || (preference ?? (cloud.get(pkg ?? '')?.type !== 'expert' || bindings.has(pkg)));
+      const enabled = !isExpert || (preference ?? bindings.has(pkg));
       const skill = candidate && definitions.get(candidate);
       const reason = !candidate ? 'missing' : candidate.source === 'zerone' && cloudPackageName(candidate.skill, pending) ? 'unconfirmed'
         : conflicts.has(candidate.skill.name) ? 'conflict' : !skill ? 'shadowed'
@@ -297,6 +300,7 @@ export async function discoverSkills({ cwd, extraUserSkillDirs = [getZeroneSkill
       if (effective && skill) skills.push(skill);
       rows.push({
         name: candidate?.skill.name ?? pkg!, settingKey: key, isCloud: !!pkg,
+        ...(isExpert ? { isExpert: true } : {}),
         description: candidate?.skill.description ?? '', source: candidate?.source ?? 'cloud',
         enabled, effective, reason, preference,
         ...(decision ? { preferenceSource: decision.source } : {}),
@@ -403,6 +407,7 @@ export async function resolveInstalledCloudSkills(): Promise<InstalledCloudSkill
             ? (activeUsable ? managed.version.version ?? record?.fileHash ?? undefined : undefined)
             : ((!record || (state === 'owned' && !record.fileHash)) && packages.has(name) ? readSkillVersion(name) : undefined),
           ...(managed ? { pinnedVersion: record?.versionChoice ?? null } : {}),
+          ...(record ? { type: record.type ?? null } : {}),
         };
       });
     },
@@ -490,9 +495,11 @@ export async function resolveSkillSnapshot(request: ResolveSnapshotRequest): Pro
       const defaults = getAgentConfig(agentId)?.config.defaultSkills;
       if (Array.isArray(defaults) && defaults.length) {
         uninstalledCache ??= getAllUninstalledCloudSkills();
-        restorable = [...new Set(defaults)].filter(
-          (name): name is string => typeof name === 'string' && uninstalledCache!.has(name),
-        );
+        restorable = [...new Set(defaults)].filter((name): name is string => {
+          if (typeof name !== 'string' || !uninstalledCache!.has(name)) return false;
+          const storedType = getCloudSkill(name)?.type;
+          return storedType === 'expert' || storedType == null;
+        });
       }
     }
     return {

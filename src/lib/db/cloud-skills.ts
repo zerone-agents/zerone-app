@@ -168,39 +168,42 @@ export function restoreCloudSkillPreferences(
       SELECT legacy_package FROM cloud_skill_uninstalls WHERE skill_name = ?
     ) WHERE skill_name = ?
   `).run(name, name);
-  const key = getCloudSkill(name)!.settingKey;
-  db.prepare(`
-    INSERT OR IGNORE INTO agent_skills (agent_id, skill_name, enabled, preference_locked)
-    SELECT agent_id, ?, 0, 1 FROM uninstalled_skill_disables
-    WHERE skill_name = ? AND agent_id IS NOT ?
-  `).run(key, name, restoreAgentId ?? null);
-  if (declarations.length) {
+  const record = getCloudSkill(name)!;
+  const key = record.settingKey;
+  if (record.type === 'expert') {
     db.prepare(`
       INSERT OR IGNORE INTO agent_skills (agent_id, skill_name, enabled, preference_locked)
-      SELECT p.agent_id, ?, 0, 1 FROM uninstalled_pending_skill_disables p
-      JOIN cloud_skill_uninstalls u ON u.skill_name = p.package_name AND u.target_id = p.target_id
-      WHERE p.package_name = ?
-        AND p.skill_name IN (SELECT value FROM json_each(?))
-        AND p.agent_id IS NOT ?
-    `).run(key, name, JSON.stringify(declarations), restoreAgentId ?? null);
-  }
-  db.prepare(`
-    INSERT INTO agent_skills (agent_id, skill_name, enabled, preference_locked)
-    SELECT agent_id, ?, 1, 1 FROM uninstalled_skill_choices
-    WHERE skill_name = ? AND choice = 'enable' AND agent_id IS NOT ?
-    ON CONFLICT(agent_id, skill_name) DO UPDATE SET enabled = 1, preference_locked = 1
-  `).run(key, name, restoreAgentId ?? null);
-  db.prepare(`
-    INSERT OR IGNORE INTO legacy_skill_resets (agent_id, setting_key)
-    SELECT agent_id, ? FROM uninstalled_skill_choices
-    WHERE skill_name = ? AND choice = 'reset' AND agent_id IS NOT ?
-  `).run(key, name, restoreAgentId ?? null);
-  if (restoreAgentId) {
+      SELECT agent_id, ?, 0, 1 FROM uninstalled_skill_disables
+      WHERE skill_name = ? AND agent_id IS NOT ?
+    `).run(key, name, restoreAgentId ?? null);
+    if (declarations.length) {
+      db.prepare(`
+        INSERT OR IGNORE INTO agent_skills (agent_id, skill_name, enabled, preference_locked)
+        SELECT p.agent_id, ?, 0, 1 FROM uninstalled_pending_skill_disables p
+        JOIN cloud_skill_uninstalls u ON u.skill_name = p.package_name AND u.target_id = p.target_id
+        WHERE p.package_name = ?
+          AND p.skill_name IN (SELECT value FROM json_each(?))
+          AND p.agent_id IS NOT ?
+      `).run(key, name, JSON.stringify(declarations), restoreAgentId ?? null);
+    }
     db.prepare(`
       INSERT INTO agent_skills (agent_id, skill_name, enabled, preference_locked)
-      VALUES (?, ?, 1, 1)
+      SELECT agent_id, ?, 1, 1 FROM uninstalled_skill_choices
+      WHERE skill_name = ? AND choice = 'enable' AND agent_id IS NOT ?
       ON CONFLICT(agent_id, skill_name) DO UPDATE SET enabled = 1, preference_locked = 1
-    `).run(restoreAgentId, key);
+    `).run(key, name, restoreAgentId ?? null);
+    db.prepare(`
+      INSERT OR IGNORE INTO legacy_skill_resets (agent_id, setting_key)
+      SELECT agent_id, ? FROM uninstalled_skill_choices
+      WHERE skill_name = ? AND choice = 'reset' AND agent_id IS NOT ?
+    `).run(key, name, restoreAgentId ?? null);
+    if (restoreAgentId) {
+      db.prepare(`
+        INSERT INTO agent_skills (agent_id, skill_name, enabled, preference_locked)
+        VALUES (?, ?, 1, 1)
+        ON CONFLICT(agent_id, skill_name) DO UPDATE SET enabled = 1, preference_locked = 1
+      `).run(restoreAgentId, key);
+    }
   }
   db.prepare('DELETE FROM uninstalled_skill_choices WHERE skill_name = ?').run(name);
   db.prepare('DELETE FROM uninstalled_pending_skill_disables WHERE package_name = ?').run(name);

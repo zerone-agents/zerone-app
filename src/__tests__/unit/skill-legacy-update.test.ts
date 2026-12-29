@@ -8,28 +8,25 @@ import { NextRequest } from 'next/server';
 import { createElement } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { POST as install } from '../../app/api/skills/install-cloud/route';
-import { GET as installed } from '../../app/api/skills/installed/route';
 import { GET as check } from '../../app/api/skills/check-installed/route';
 import { UpdateAgentSkills } from '../../components/agents/UpdateAgentSkills';
-import { MarketplacePlaceholder } from '../../components/skills/MarketplacePlaceholder';
 import { I18nContext } from '../../components/layout/I18nProvider';
 import { translate } from '../../i18n';
 import { closeDb, getCloudSkill, getDb } from '../../lib/db';
 import { checkAgentNeedsUpdate, updateAgentSkills } from '../../lib/remote-agents';
 import type { RemoteAgent } from '../../types';
 
-for (const source of ['agent', 'marketplace']) {
-  test(source + ' keeps the original legacy directory until a confirmed, successful update', async t => {
+test('agent keeps the original legacy directory until a confirmed, successful update', async t => {
     assert.equal(process.env.ZERONE_TEST_DATA_DIR_OWNER_PID, String(process.pid));
     assert.equal(os.homedir(), process.env.HOME);
-    const name = 'legacy-' + source;
+    const name = 'legacy-agent';
     const dir = path.join(os.homedir(), '.zerone', 'skills', name);
     const file = path.join(dir, 'SKILL.md');
     fs.mkdirSync(dir, { recursive: true });
     const original = '---\nname: old-declaration\ndescription: Original\n---\nBody';
     fs.writeFileSync(file, original, { flag: 'wx' });
     fs.writeFileSync(path.join(dir, 'user.txt'), 'keep me', { flag: 'wx' });
-    const meta = { name, type: source === 'agent' ? 'expert' : 'community', fileHash: 'v2',
+    const meta = { name, type: 'expert', fileHash: 'v2',
       title: name, description: name, url: 'https://example.test/pkg.zip' };
     getDb().prepare('INSERT INTO cloud_skills (skill_name, file_hash, type) VALUES (?, ?, ?)').run(name, 'v1', meta.type);
     const agent = { config: { defaultSkills: [name] } } as RemoteAgent;
@@ -65,9 +62,6 @@ for (const source of ['agent', 'marketplace']) {
         else Reflect.deleteProperty(globalThis, key);
       });
     }
-    // The marketplace fetches its inventory from an effect. Await the SDK
-    // filesystem scan before interacting with the rendered update button.
-    let inventory: Promise<Response> | undefined;
     t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
       if (url === meta.url) {
         downloads++;
@@ -75,10 +69,6 @@ for (const source of ['agent', 'marketplace']) {
       }
       const request = new NextRequest(new Request('http://localhost' + url, init));
       if (url.startsWith('/api/skills/check-installed')) return check(request);
-      if (url === '/api/skills/installed') {
-        inventory = installed();
-        return inventory;
-      }
       if (url === '/api/skills/install-cloud') {
         const response = await install(request);
         if (response.ok && !backup) backup = (await response.clone().json()).backup;
@@ -96,13 +86,8 @@ for (const source of ['agent', 'marketplace']) {
     await act(async () => {
       root = create(createElement(I18nContext.Provider, {
         value: { locale: 'zh', setLocale: () => {}, t: (key, params) => translate('zh', key, params) },
-      }, source === 'agent' ? createElement(UpdateAgentSkills, { agent, onUpdated: done })
-        : createElement(MarketplacePlaceholder, { onInstalled: done })));
+      }, createElement(UpdateAgentSkills, { agent, onUpdated: done })));
     });
-    if (source === 'marketplace') {
-      assert.ok(inventory);
-      await act(async () => { await inventory; });
-    }
     const click = () => act(async () => { await root.root.findByType('button').props.onClick(); });
     try {
       await click();
@@ -121,8 +106,7 @@ for (const source of ['agent', 'marketplace']) {
       replaceOnConfirm = false;
       await click();
       assert.ok(!updated);
-      assert.ok(JSON.stringify(root.toJSON()).includes(translate('zh',
-        source === 'agent' ? 'agents.skills.updateFailed' : 'skills.installFailed')));
+      assert.ok(JSON.stringify(root.toJSON()).includes(translate('zh', 'agents.skills.updateFailed')));
       assert.equal(fs.readFileSync(file, 'utf8'), original);
       assert.equal(getCloudSkill(name)?.fileHash, 'v1');
       failure = false;
@@ -150,4 +134,3 @@ for (const source of ['agent', 'marketplace']) {
       await act(async () => { root.unmount(); });
     }
   });
-}

@@ -137,11 +137,11 @@ test.describe('Layout', () => {
       expect(classes).toContain('bg-sidebar-accent');
     });
 
-    test('Skills nav is highlighted on /skills', async ({ page }) => {
-      await page.goto('/skills');
+    test('Memory nav is highlighted on /memory', async ({ page }) => {
+      await page.goto('/memory');
       await waitForPageReady(page);
-      const skillsNav = navLink(page, 'Skills');
-      const classes = await skillsNav.getAttribute('class');
+      const memoryNav = navLink(page, 'Memory');
+      const classes = await memoryNav.getAttribute('class');
       expect(classes).toContain('bg-sidebar-accent');
     });
 
@@ -155,14 +155,14 @@ test.describe('Layout', () => {
     test('navigating via sidebar updates highlight', async ({ page }) => {
       await goToChat(page);
 
-      // Navigate to Skills via sidebar nav
-      await page.locator('aside nav a').filter({ hasText: /^Skills$/ }).click();
+      // Navigate to Memory via sidebar nav
+      await page.locator('aside nav a').filter({ hasText: /^Memory$/ }).click();
       await waitForPageReady(page);
 
-      // Skills should have the active accent class
-      const skillsLink = page.locator('aside nav a').filter({ hasText: /^Skills$/ });
-      const skillsClasses = await skillsLink.getAttribute('class') || '';
-      expect(skillsClasses).toContain('text-sidebar-accent-foreground');
+      // Memory should have the active accent class
+      const memoryLink = page.locator('aside nav a').filter({ hasText: /^Memory$/ });
+      const memoryClasses = await memoryLink.getAttribute('class') || '';
+      expect(memoryClasses).toContain('text-sidebar-accent-foreground');
 
       // Chat should NOT have the active foreground class
       const chatLink = page.locator('aside nav a').filter({ hasText: /^Chat$/ });
@@ -177,10 +177,10 @@ test.describe('Layout', () => {
       await expect(page.locator('header h1:has-text("Chat")')).toBeVisible();
     });
 
-    test('header shows "Skills" title on /skills', async ({ page }) => {
-      await page.goto('/skills');
+    test('header shows "Memory" title on /memory', async ({ page }) => {
+      await page.goto('/memory');
       await waitForPageReady(page);
-      await expect(page.locator('header h1:has-text("Skills")')).toBeVisible();
+      await expect(page.locator('header h1:has-text("Memory")')).toBeVisible();
     });
 
     test('header shows "Settings" title on /settings', async ({ page }) => {
@@ -298,7 +298,7 @@ test.describe('Layout', () => {
       await goToSettings(page);
       await expect(rightPanel(page)).toBeHidden();
 
-      await page.goto('/skills');
+      await page.goto('/memory');
       await waitForPageReady(page);
       await expect(rightPanel(page)).toBeHidden();
     });

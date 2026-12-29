@@ -43,11 +43,11 @@ async function testLayoutAndNav(context: BrowserContext) {
   const isActiveChat = chatNavClasses.includes('active') || chatNavClasses.includes('bg-') || chatNavClasses.includes('font-medium') || chatNavClasses.includes('font-semibold');
   record('Layout', 'Chat nav highlighted on /chat', isActiveChat ? 'PASS' : 'FAIL', `Classes: ${chatNavClasses.substring(0, 100)}`);
 
-  // --- Navigate to Skills and check highlight ---
-  await page.click('text="Skills"');
+  // --- Navigate to Memory and check highlight ---
+  await page.click('text="Memory"');
   await page.waitForTimeout(500);
-  const skillsUrl = page.url();
-  record('Layout', 'Navigate to Skills via nav', skillsUrl.includes('/skills') ? 'PASS' : 'FAIL', `URL: ${skillsUrl}`);
+  const memoryUrl = page.url();
+  record('Layout', 'Navigate to Memory via nav', memoryUrl.includes('/memory') ? 'PASS' : 'FAIL', `URL: ${memoryUrl}`);
 
   // --- Navigate to Settings ---
   await page.click('text="Settings"');
@@ -343,7 +343,7 @@ async function testSettings(context: BrowserContext) {
 }
 
 async function testConsoleErrors(context: BrowserContext) {
-  const routes = ['/chat', '/skills', '/mcp', '/settings'];
+  const routes = ['/chat', '/memory', '/mcp', '/settings'];
 
   for (const route of routes) {
     const page = await context.newPage();

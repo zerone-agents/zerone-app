@@ -3,8 +3,6 @@
 import { useCallback } from 'react';
 import { At, Brain, GlobeSimple, Lightning } from '@/components/ui/icon';
 import { useTranslation } from '@/hooks/useTranslation';
-import { useAppRouter } from '@/hooks/useAppRouter';
-import type { TranslationKey } from '@/i18n';
 import type { PopoverItem, PopoverMode } from '@/types';
 import {
   CommandList,
@@ -12,8 +10,6 @@ import {
   CommandListItems,
   CommandListItem,
   CommandListGroup,
-  CommandListFooter,
-  CommandListFooterAction,
 } from '@/components/patterns';
 
 export type { PopoverItem, PopoverMode } from '@/types';
@@ -52,7 +48,6 @@ export function SkillsPopover({
   onFocusTextarea,
 }: SkillsPopoverProps) {
   const { t } = useTranslation();
-  const router = useAppRouter();
 
   const handleSearchKeyDown = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'ArrowDown') {
@@ -155,14 +150,6 @@ export function SkillsPopover({
             </CommandListGroup>
           )}
         </CommandListItems>
-        {popoverMode === 'skill' && (
-          <CommandListFooter>
-            <CommandListFooterAction onClick={() => { if (router.push('/skills')) onClosePopover(); }}>
-              <Lightning size={14} />
-              {t('composer.manageSkills' as TranslationKey)}
-            </CommandListFooterAction>
-          </CommandListFooter>
-        )}
       </CommandList>
     </div>
   );

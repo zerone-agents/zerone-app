@@ -15,11 +15,12 @@ import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from '@/comp
 import { Input } from '@/components/ui/input';
 import { MagnifyingGlass, SpinnerGap } from '@/components/ui/icon';
 import { useTranslation } from '@/hooks/useTranslation';
-import { fetchCloudSkills, resolveLocalizedField, type CloudSkillEntry } from '@/lib/skill-api';
+import { fetchCloudSkills, resolveLocalizedField } from '@/lib/skill-api';
 
 interface SkillItem {
   settingKey: string;
   isCloud: boolean;
+  isExpert?: boolean;
   name: string;
   description: string;
   enabled: boolean;
@@ -36,15 +37,6 @@ interface AgentSkillDialogProps {
   agentId: string;
   agentName: string;
   onSkillsChanged?: () => void;
-}
-
-type SkillCategory = 'expert' | 'community' | 'custom';
-
-function getSkillCategory(type: string | undefined, source?: string): SkillCategory {
-  if (type === 'expert') return 'expert';
-  if (type === 'community') return 'community';
-  if (source === 'zerone' || source === 'cloud') return 'community';
-  return 'custom';
 }
 
 function formatSkillVersion(version: string): string {
@@ -126,7 +118,6 @@ export function AgentSkillDialog({
   const { t, locale } = useTranslation();
   const [restorable, setRestorable] = useState<string[]>([]);
   const [skills, setSkills] = useState<SkillItem[]>([]);
-  const [cloudSkillsMap, setCloudSkillsMap] = useState<Map<string, CloudSkillEntry>>(new Map());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -138,7 +129,7 @@ export function AgentSkillDialog({
     try {
       const [res, cloudResult] = await Promise.all([
         fetch(`/api/agents/${encodeURIComponent(agentId)}/skills`),
-        fetchCloudSkills().catch(() => ({ skills: new Map<string, CloudSkillEntry>(), error: true })),
+        fetchCloudSkills().catch(() => ({ skills: new Map(), error: true })),
       ]);
       if (!res.ok) {
         throw new Error('Failed to fetch skills');
@@ -158,7 +149,6 @@ export function AgentSkillDialog({
         };
       });
 
-      setCloudSkillsMap(cloudMap);
       setSkills(mergedSkills);
 
       if (data.incomplete) setError(t('agents.skills.incomplete'));
@@ -206,12 +196,7 @@ export function AgentSkillDialog({
       )
     : skills;
 
-  const category = (skill: SkillItem) => getSkillCategory(
-    skill.isCloud ? cloudSkillsMap.get(skill.name)?.type : undefined, skill.source,
-  );
-  const expertSkills = filtered.filter(s => category(s) === 'expert');
-  const communitySkills = filtered.filter(s => category(s) === 'community');
-  const customSkills = filtered.filter(s => category(s) === 'custom');
+  const expertSkills = filtered.filter((s) => s.isExpert === true);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -261,18 +246,8 @@ export function AgentSkillDialog({
               skills={expertSkills}
               onToggle={toggleSkill}
             />
-            <SkillGroup
-              title={t('skills.communitySkills')}
-              skills={communitySkills}
-              onToggle={toggleSkill}
-            />
-            <SkillGroup
-              title={t('skills.customSkills')}
-              skills={customSkills}
-              onToggle={toggleSkill}
-            />
 
-            {filtered.length === 0 && removed.length === 0 && (
+            {expertSkills.length === 0 && removed.length === 0 && (
               <p className="text-sm text-muted-foreground text-center py-4">
                 {t('agents.skills.empty')}
               </p>

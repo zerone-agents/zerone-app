@@ -11,22 +11,13 @@ const originalActEnvironment = Object.getOwnPropertyDescriptor(globalThis, 'IS_R
 const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
 const roots: ReactTestRenderer[] = [];
 const noop = () => {};
-let locationAssignments: string[];
 
 beforeEach(() => {
-  locationAssignments = [];
   Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true });
   Object.defineProperty(globalThis, 'window', {
     configurable: true,
     value: {
-      location: {
-        set href(value: string) {
-          locationAssignments.push(value);
-          this._href = value;
-        },
-        get href() { return this._href; },
-        _href: 'http://localhost/chat/one',
-      },
+      location: { href: 'http://localhost/chat/one' },
     },
   });
 });
@@ -39,7 +30,7 @@ afterEach(async () => {
   else Reflect.deleteProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
 });
 
-function baseRouter(overrides: Partial<AppRouter>): AppRouter {
+function baseRouter(): AppRouter {
   return {
     back: noop,
     forward: noop,
@@ -48,11 +39,10 @@ function baseRouter(overrides: Partial<AppRouter>): AppRouter {
     replace: () => true,
     prefetch: noop,
     confirm: () => null,
-    ...overrides,
   };
 }
 
-async function renderPopover(router: AppRouter, onClosePopover: () => void): Promise<ReactTestRenderer> {
+async function renderPopover(router: AppRouter): Promise<ReactTestRenderer> {
   let root!: ReactTestRenderer;
   await act(async () => {
     root = create(createElement(AppRouterContext.Provider, { value: router },
@@ -69,7 +59,7 @@ async function renderPopover(router: AppRouter, onClosePopover: () => void): Pro
         onSetSelectedIndex: noop,
         onSetPopoverFilter: noop,
         onSetInputValue: noop,
-        onClosePopover,
+        onClosePopover: noop,
         onFocusTextarea: noop,
       })));
   });
@@ -77,26 +67,9 @@ async function renderPopover(router: AppRouter, onClosePopover: () => void): Pro
   return root;
 }
 
-test('manage skills uses the facade and closes only after accepted navigation', async () => {
-  const pushes: string[] = [];
-  let closeCalls = 0;
-  const root = await renderPopover(baseRouter({
-    push: href => { pushes.push(href); return true; },
-  }), () => { closeCalls += 1; });
+test('skills popover keeps slash commands and omits the removed manage skills footer action', async () => {
+  const root = await renderPopover(baseRouter());
 
-  await act(async () => { root.root.findByType(CommandListFooterAction).props.onClick(); });
-
-  assert.deepEqual(pushes, ['/skills']);
-  assert.equal(closeCalls, 1);
-  assert.deepEqual(locationAssignments, []);
-});
-
-test('manage skills keeps the popover open when navigation is rejected', async () => {
-  let closeCalls = 0;
-  const root = await renderPopover(baseRouter({ push: () => false }), () => { closeCalls += 1; });
-
-  await act(async () => { root.root.findByType(CommandListFooterAction).props.onClick(); });
-
-  assert.equal(closeCalls, 0);
-  assert.deepEqual(locationAssignments, []);
+  assert.equal(root.root.findAllByType(CommandListFooterAction).length, 0);
+  assert.ok(JSON.stringify(root.toJSON()).includes('compact'));
 });
