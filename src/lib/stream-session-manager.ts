@@ -366,12 +366,31 @@ export function startStream(params: StartStreamParams): Promise<boolean> {
   }
 
   const stream = createLocalStream(params.sessionId, 'active', Date.now(), params.sendMessageFn);
+  stream.queueItemId = params.queueItemId;
   getStreamsMap().set(params.sessionId, stream);
   setSessionSnapshot(params.sessionId, 0, stream.snapshot);
   startPowerBlocker(params.sessionId);
   resetLiveSession(params.sessionId, stream.snapshot.startedAt);
   attachWebSocketStream(stream, params);
   return startBackendStream(stream, params);
+}
+
+/**
+ * Abort only the local HTTP/stream connection for a queued item without
+ * interrupting any other running generation in the session.
+ */
+export function cancelQueuedStream(sessionId: string, queueItemId: string): boolean {
+  const stream = getStreamsMap().get(sessionId);
+  if (!stream || stream.queueItemId !== queueItemId) return false;
+  stream.isUserStopped = true;
+  stream.abortController.abort(new Error('Queued item withdrawn'));
+  cleanupTimers(stream);
+  stopPowerBlocker(sessionId);
+  websocketSubscriptions.get(sessionId)?.();
+  websocketSubscriptions.delete(sessionId);
+  if (getStreamsMap().get(sessionId) === stream) getStreamsMap().delete(sessionId);
+  discardSessionStream(sessionId);
+  return true;
 }
 
 export function resumeWebSocketStream(sessionId: string, startedAt?: number): boolean {

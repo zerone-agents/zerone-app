@@ -23,7 +23,7 @@ import { DreamScheduler, DEFAULT_GLOBAL_DREAM_PROMPT } from './dreaming';
 import type { PreparedSkillQuery } from './skill-resolver';
 import { resolveAgentStreamConfig } from './agent-client/resolve-config';
 import { resolveAgentRuntimeSnapshot } from './agent-runtime-snapshot';
-import { computeCurrentSkillsDigest, readSkillStateFingerprint } from './agent-client/skill-binding-digest';
+import { computeCurrentSkillsDigest } from './agent-client/skill-binding-digest';
 import { buildFinalPrompt } from './agent-client/build-prompt';
 import { createAgentToolServices, createAskUserHandler } from './agent-client/tool-services';
 import { installRequestGuard, installToolResultProjection, ToolResultProjectionBlockedError } from './agent-client/tool-result-projection';
@@ -319,7 +319,6 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
             throw Object.assign(new Error(`${bound.code}: ${bound.message}`), { code: bound.code });
           }
         };
-        let skillCheckCache: { key: string; digest: string } | null = null;
         const assertCurrentSkillBinding = async () => {
           const db = getDb();
           const currentRow = readGenerationRow(db, sessionId, generationId);
@@ -329,21 +328,15 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
           const runtimeConfig = boundAgentId
             ? resolveAgentRuntimeSnapshot(db, boundAgentId).runtimeConfig
             : undefined;
-          const fingerprint = readSkillStateFingerprint();
-          const cacheKey = fingerprint
-            ? [fingerprint, resolvedWorkingDirectory.path, boundAgentId ?? '', JSON.stringify(runtimeConfig ?? null)].join('|')
-            : '';
-          let currentDigest: string;
-          if (cacheKey && skillCheckCache?.key === cacheKey) {
-            currentDigest = skillCheckCache.digest;
-          } else {
-            currentDigest = await computeCurrentSkillsDigest({
-              cwd: resolvedWorkingDirectory.path,
-              mainAgentId: boundAgentId,
-              runtimeConfig,
-            });
-            if (cacheKey) skillCheckCache = { key: cacheKey, digest: currentDigest };
-          }
+          // Always re-resolve the live filesystem + DB snapshot. A DB-only
+          // fingerprint misses local/project skill body edits or uninstalls,
+          // while unrelated skill-preference writes could accidentally refresh
+          // a stale cached value and mask a disk change.
+          const currentDigest = await computeCurrentSkillsDigest({
+            cwd: resolvedWorkingDirectory.path,
+            mainAgentId: boundAgentId,
+            runtimeConfig,
+          });
           if (currentDigest !== boundSkillDigest) {
             if (isContinuation) rejectContinuationClaim('BOUND_AGENT_CONFIG_CHANGED');
             throw Object.assign(

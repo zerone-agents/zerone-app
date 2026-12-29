@@ -3,14 +3,14 @@ import { prepareSkillQuery, resolveSkillSnapshot, type PreparedSkillQuery } from
 import { computePreparedSkillDigest, resolveSkillSubagentIds } from '@/lib/agent-client/skill-binding-digest';
 import { resolveWorkingDirectory } from '@/lib/working-directory';
 import { streamChat } from '@/lib/agent-client';
-import { expireTerminalSdkTasks, getSession, updateSessionModel, updateSessionProvider, updateSessionProviderId, getSetting, renewSessionLock, releaseSessionLock, setSessionRuntimeStatus } from '@/lib/db';
+import { expireTerminalSdkTasks, getSession, getSetting, renewSessionLock, releaseSessionLock, setSessionRuntimeStatus } from '@/lib/db';
 import { createRuntimeCallbacks } from './_runtime-callbacks';
 import { resolveProvider as resolveProviderUnified } from '@/lib/provider-resolver';
 import { getStreamRegistry } from '@/lib/stream-registry';
 import { notifySessionStart } from '@/lib/telegram-bot';
 import type { AgentStreamOptions, AgentRuntimeEvent } from '@/types';
 import { validateChatRequestAsync, releaseResources } from './_request-validator';
-import { processFileAttachments, resolveStreamFiles } from './_file-attachments';
+import { processFileAttachments, resolveStreamFiles, commitStagedAttachments, cleanupStagedAttachments, type ProcessedFileResult } from './_file-attachments';
 import { collectStreamResponse } from './_stream-collector';
 import { getDb, StreamGenerationStore } from '@/lib/db';
 import { ContinueClaimStore } from '@/lib/db/continue-claims';
@@ -26,6 +26,7 @@ export async function POST(request: NextRequest) {
   let activeLockId: string | undefined;
   let preparationSessionId: string | undefined;
   let preparationId: string | undefined;
+  let stagedAttachments: ProcessedFileResult | undefined;
 
   try {
     const validation = await validateChatRequestAsync(request);
@@ -76,26 +77,26 @@ export async function POST(request: NextRequest) {
     // Terminal delivered/withdrawn steer replays must be answered BEFORE any
     // attachment write, title/session model/provider mutation or prompt work.
     // The registration transaction still re-verifies this atomically.
-    if (queueItemId) {
+    // A steer-prompted queue send whose durable steer row was never recorded
+    // is a late/ambiguous steer, not an ordinary FIFO item. Refuse before
+    // attachment/model/settings side effects (FIFO items have no steer prompt).
+    const looksLikeSteer = typeof body.userPromptAppend === 'string'
+      && body.userPromptAppend.includes('The following message is supplemental information from the user.');
+    const terminalSteerResponse = (): NextResponse | null => {
+      if (!queueItemId) return null;
       const existingSteer = prepClaims.getPendingSteer(sessionId, queueItemId);
       if (existingSteer?.state === 'delivered') {
         releaseResources(sessionId, lockId);
         return duplicateSteerResponse(existingSteer.delivered_generation_id ?? null);
       }
-      if (existingSteer?.state === 'withdrawn') {
+      if (existingSteer?.state === 'withdrawn' || (!existingSteer && looksLikeSteer)) {
         releaseResources(sessionId, lockId);
         return withdrawnSteerResponse();
       }
-      // A steer-prompted queue send whose durable steer row was never recorded
-      // is a late/ambiguous steer, not an ordinary FIFO item. Refuse before
-      // attachment/model/settings side effects (FIFO items have no steer prompt).
-      const looksLikeSteer = typeof body.userPromptAppend === 'string'
-        && body.userPromptAppend.includes('The following message is supplemental information from the user.');
-      if (!existingSteer && looksLikeSteer) {
-        releaseResources(sessionId, lockId);
-        return withdrawnSteerResponse();
-      }
-    }
+      return null;
+    };
+    const earlyTerminalSteer = terminalSteerResponse();
+    if (earlyTerminalSteer) return earlyTerminalSteer;
 
     const workingDirectory = session.sdk_cwd || session.working_directory || session.workspace_directory || undefined;
     let prepared: PreparedSkillQuery | undefined = body.skillName && body.skillSourceId
@@ -119,10 +120,12 @@ export async function POST(request: NextRequest) {
       sessionTitle: session.title !== 'New Chat' ? session.title : content.slice(0, 50),
       workingDirectory: session.working_directory,
     };
-    notifySessionStart(telegramNotifyOpts).catch(() => { });
 
-    const { fileMeta, promptContent, savedContent } = processFileAttachments(content, displayOverride, files, session,
-      prepared ? { skillName: body.skillName!, skillSourceId: body.skillSourceId! } : undefined);
+    const processedAttachments = processFileAttachments(content, displayOverride, files, session,
+      prepared ? { skillName: body.skillName!, skillSourceId: body.skillSourceId! } : undefined,
+      { stageUploads: true, deferTitleUpdate: true });
+    stagedAttachments = processedAttachments;
+    const { fileMeta, promptContent, savedContent } = processedAttachments;
     const { clientMessageId } = body;
     const input = !autoTrigger && typeof clientMessageId === 'string' && /^temp-[a-f0-9-]{36}$/.test(clientMessageId)
       ? { clientMessageId, content: savedContent, hasAttachments: !!fileMeta?.length } : undefined;
@@ -140,18 +143,13 @@ export async function POST(request: NextRequest) {
     // Freeze the actual model (including provider default when omitted) and
     // the non-sensitive provider/expert resolution snapshot before any await.
     const actualModel = resolved.model || effectiveModel || undefined;
-    if (actualModel && actualModel !== session.model) {
-      updateSessionModel(sessionId, actualModel);
-    }
-
     const providerName = resolvedProvider?.name || '';
-    if (providerName !== (session.provider_name || '')) {
-      updateSessionProvider(sessionId, providerName);
-    }
     const actualProviderId = resolvedProvider?.id || '';
-    if (actualProviderId && actualProviderId !== (session.provider_id || '')) {
-      updateSessionProviderId(sessionId, actualProviderId);
-    }
+    const sessionUpdates: { model?: string; providerName?: string; providerId?: string; title?: string } = {};
+    if (actualModel && actualModel !== session.model) sessionUpdates.model = actualModel;
+    if (providerName !== (session.provider_name || '')) sessionUpdates.providerName = providerName;
+    if (actualProviderId && actualProviderId !== (session.provider_id || '')) sessionUpdates.providerId = actualProviderId;
+    if (processedAttachments.pendingTitle) sessionUpdates.title = processedAttachments.pendingTitle;
     const db = getDb();
     const providerBindingSnapshot = captureProviderBindingSnapshot(db, resolvedProvider);
     const agentSnapshot = session.agent_id
@@ -179,7 +177,7 @@ export async function POST(request: NextRequest) {
     // digest, SDK binding and first outbound all observe the same skill set.
     const boundSkillDigest = computePreparedSkillDigest(prepared, agentId, frozenAgentConfig);
 
-    const fileAttachments = resolveStreamFiles(files, fileMeta);
+    let fileAttachments: ReturnType<typeof resolveStreamFiles> | undefined;
 
     let finalSystemPrompt = '';
     try {
@@ -192,6 +190,8 @@ export async function POST(request: NextRequest) {
       releaseResources(sessionId, lockId, 'Stopped before start');
       return stopPreparationResponse();
     }
+    const lateTerminalSteer = terminalSteerResponse();
+    if (lateTerminalSteer) return lateTerminalSteer;
 
     // Steering/skill guidance applies to this request; it is not authored user
     // content. Keeping it out of the transcript also preserves the pending echo.
@@ -250,6 +250,11 @@ export async function POST(request: NextRequest) {
           boundSkillDigest,
           preparationId,
           queueItemId,
+          sessionUpdates: Object.keys(sessionUpdates).length > 0 ? sessionUpdates : undefined,
+          beforeStart: () => {
+            commitStagedAttachments(processedAttachments);
+            fileAttachments = resolveStreamFiles(files, fileMeta);
+          },
         },
       );
       collectorStream = registered.collectorStream;
@@ -281,6 +286,8 @@ export async function POST(request: NextRequest) {
       throw error;
     }
 
+    notifySessionStart(telegramNotifyOpts).catch(() => { });
+
     // DB collector consumes independently — agent keeps running even if the
     // renderer disconnects mid-stream. The lock is only released when the
     // collector finishes persistence (including retries). Renderer disconnect does NOT
@@ -310,6 +317,7 @@ export async function POST(request: NextRequest) {
       headers: { 'Content-Type': 'application/json' },
     });
   } finally {
+    cleanupStagedAttachments(stagedAttachments);
     if (preparationSessionId && preparationId) {
       try { new ContinueClaimStore(getDb()).endPreparation(preparationSessionId, preparationId); } catch { /* best effort */ }
     }

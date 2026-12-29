@@ -73,8 +73,18 @@ export function withdrawPendingSteerInTransaction(
 ): PendingSteerRow | undefined {
   if (!validItemId(itemId)) return undefined;
   const row = db.prepare(`SELECT * FROM session_pending_steers
-    WHERE session_id=? AND item_id=? AND state='pending'`).get(sessionId, itemId) as PendingSteerRow | undefined;
-  if (!row) return undefined;
+    WHERE session_id=? AND item_id=?`).get(sessionId, itemId) as PendingSteerRow | undefined;
+  if (!row) {
+    // Cancellation may arrive before the original /steer acceptance commits.
+    // Persist a tombstone in the same serialized write order so a late accept
+    // or /chat delivery for this itemId cannot resurrect a pending steer.
+    if (!db.prepare('SELECT 1 FROM chat_sessions WHERE id=?').get(sessionId)) return undefined;
+    db.prepare(`INSERT INTO session_pending_steers
+      (session_id, item_id, generation_id, state, created_at, updated_at, delivered_generation_id)
+      VALUES (?, ?, NULL, 'withdrawn', ?, ?, NULL)`).run(sessionId, itemId, now, now);
+    return undefined;
+  }
+  if (row.state !== 'pending') return undefined;
   db.prepare(`UPDATE session_pending_steers SET state='withdrawn', updated_at=?
     WHERE session_id=? AND item_id=? AND state='pending'`).run(now, sessionId, itemId);
   recountPendingSteerInTransaction(db, sessionId);

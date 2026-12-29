@@ -31,6 +31,13 @@ export interface GenerationRegistrationMetadata {
   preparationId?: string;
   /** Stable queued item delivered by this ordinary input; cleared in the same transaction. */
   queueItemId?: string;
+  /** Session model/provider/title updates committed only with accepted registration. */
+  sessionUpdates?: {
+    model?: string;
+    providerName?: string;
+    providerId?: string;
+    title?: string;
+  };
 }
 
 interface GenerationRow {
@@ -262,6 +269,19 @@ export class StreamGenerationStore {
             code: 'BOUND_AGENT_CONFIG_CHANGED',
           });
         }
+      }
+      const sessionUpdates = metadata?.sessionUpdates;
+      if (sessionUpdates?.model !== undefined) {
+        this.db.prepare('UPDATE chat_sessions SET model=? WHERE id=?').run(sessionUpdates.model, sessionId);
+      }
+      if (sessionUpdates?.providerName !== undefined) {
+        this.db.prepare('UPDATE chat_sessions SET provider_name=? WHERE id=?').run(sessionUpdates.providerName, sessionId);
+      }
+      if (sessionUpdates?.providerId !== undefined) {
+        this.db.prepare('UPDATE chat_sessions SET provider_id=? WHERE id=?').run(sessionUpdates.providerId, sessionId);
+      }
+      if (sessionUpdates?.title !== undefined) {
+        this.db.prepare('UPDATE chat_sessions SET title=? WHERE id=?').run(sessionUpdates.title, sessionId);
       }
       this.db.prepare(`INSERT INTO stream_generations(session_id, generation_id, state, started_at, origin_kind, chain_id,
           last_activity_at, bound_provider_id, bound_model, bound_model_selection_id, bound_cwd, bound_agent_id,

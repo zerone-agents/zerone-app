@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AgentDefinition, SkillDefinition } from '@zerone-agent/agent-sdk';
-import { getAllActiveManagedSkills, getDb, managedTargetId } from '@/lib/db';
+import { getAllActiveManagedSkills, managedTargetId } from '@/lib/db';
 import { hashSkillTree, resolveManagedRootPath } from '../managed-skill-storage';
 import type { PreparedSkillQuery } from '../skill-resolver';
 import type { PersistedAgentRuntimeConfig } from '../agent-runtime-snapshot';
@@ -172,25 +172,4 @@ export async function computeCurrentSkillsDigest(input: {
     mainSkills: current.mainSkills,
     skillsForSubagent: id => current.skillsForSubagent(id),
   });
-}
-
-/**
- * Cheap DB-only fingerprint used to skip re-discovering/hashing skill trees
- * when no managed version, uninstall, or per-agent skill preference changed.
- */
-export function readSkillStateFingerprint(): string | null {
-  try {
-    const db = getDb();
-    const read = (table: string) => db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all();
-    return createHash('sha256').update(canonicalJson({
-      cloudSkills: read('cloud_skills'),
-      cloudVersions: read('cloud_skill_versions'),
-      uninstalls: read('cloud_skill_uninstalls'),
-      agentSkills: read('agent_skills'),
-      pendingDisables: read('pending_skill_disables'),
-      legacyResets: read('legacy_skill_resets'),
-    })).digest('hex');
-  } catch {
-    return null;
-  }
 }

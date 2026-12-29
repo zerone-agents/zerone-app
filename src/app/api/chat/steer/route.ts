@@ -30,9 +30,11 @@ export async function POST(request: NextRequest) {
     const db = getDb();
     const claims = new ContinueClaimStore(db);
     if (cancel) {
+      let itemState: string = 'withdrawn';
       if (parsedItemId) {
         const withdrawn = claims.withdrawPendingSteer(sessionId, parsedItemId);
         if (withdrawn) registry.cancelSteer(sessionId, withdrawn.item_id);
+        itemState = claims.getPendingSteer(sessionId, parsedItemId)?.state ?? 'withdrawn';
       } else {
         const pending = claims.listPendingSteers(sessionId);
         if (pending.length > 1) {
@@ -44,10 +46,13 @@ export async function POST(request: NextRequest) {
         if (pending.length === 1) {
           const withdrawn = claims.withdrawPendingSteer(sessionId, pending[0].item_id);
           if (withdrawn) registry.cancelSteer(sessionId, withdrawn.item_id);
+          itemState = claims.getPendingSteer(sessionId, pending[0].item_id)?.state ?? 'withdrawn';
         }
       }
       if (session.runtime_status !== 'idle') setSessionRuntimeStatus(sessionId, 'running');
-      return NextResponse.json({ pending: false });
+      // Preserve the legacy JSON body shape exactly; communicate per-item
+      // terminal state out-of-band in a header for withdrawal reconciliation.
+      return NextResponse.json({ pending: false }, { headers: { 'x-steer-item-state': itemState } });
     }
     if (session.runtime_status === 'idle') {
       return NextResponse.json({ pending: false });
@@ -73,6 +78,10 @@ export async function POST(request: NextRequest) {
       }, { status: 500 });
     }
     if (!accepted) {
+      const state = claims.getPendingSteer(sessionId, itemId)?.state;
+      if (state === 'withdrawn' || state === 'delivered') {
+        return NextResponse.json({ pending: false });
+      }
       return NextResponse.json({
         error: 'Pending steer was not persisted',
         pending: false,

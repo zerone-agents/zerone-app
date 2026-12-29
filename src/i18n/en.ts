@@ -262,6 +262,8 @@ const en = {
   'chat.queue.edit': 'Edit',
   'chat.queue.steer': 'Steer',
   'chat.queue.steering': 'Steering',
+  'chat.queue.withdrawDelivered': 'This message was already delivered and will continue running.',
+  'chat.queue.withdrawFailed': 'Withdrawal was not confirmed. The message remains in the queue; retry cancel or edit.',
 
   // ── Message input ───────────────────────────────────────────
   'messageInput.attachFiles': 'Attach files',

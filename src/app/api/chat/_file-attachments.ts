@@ -5,6 +5,8 @@ import { persistFileToUploadsDir, readImageBase64 } from '@/lib/file-upload';
 import { isPathInWorkspace } from '@/lib/permission-policy';
 import type { ChatSession, FileAttachment, SkillSelection } from '@/types';
 import fs from 'fs';
+import path from 'path';
+import { randomUUID } from 'node:crypto';
 
 interface FileMeta {
   id: string;
@@ -18,6 +20,18 @@ export interface ProcessedFileResult {
   savedContent: string;
   fileMeta: FileMeta[] | undefined;
   promptContent: string;
+  pendingTitle?: string;
+  stagedUploads?: {
+    stagingRoot: string;
+    files: Array<{ stagedPath: string; finalPath: string }>;
+  };
+}
+
+export interface ProcessFileAttachmentsOptions {
+  /** Write upload bytes to a private staging name; commit after delivery confirmation. */
+  stageUploads?: boolean;
+  /** Return the title update instead of writing it before delivery is confirmed. */
+  deferTitleUpdate?: boolean;
 }
 
 export function processFileAttachments(
@@ -26,11 +40,22 @@ export function processFileAttachments(
   files: FileAttachment[] | undefined,
   session: ChatSession,
   selection?: SkillSelection,
+  options: ProcessFileAttachmentsOptions = {},
 ): ProcessedFileResult {
   let fileMeta: FileMeta[] | undefined;
+  let pendingTitle: string | undefined;
+  const workDir = session.working_directory || session.workspace_directory;
+  const stagingRoot = options.stageUploads && files?.some(f => f.data)
+    ? path.join(workDir, '.zerone-upload-staging', randomUUID())
+    : undefined;
+  const stagedUploads: NonNullable<ProcessedFileResult['stagedUploads']> = {
+    stagingRoot: stagingRoot ?? '',
+    files: [],
+  };
+  const reservedPaths = new Set<string>();
 
-  if (files && files.length > 0) {
-      const workDir = session.working_directory || session.workspace_directory;
+  try {
+    if (files && files.length > 0) {
       fileMeta = files.map((f) => {
         const normalizedName = normalizeAttachmentFilename(f.name, f.type);
         if (
@@ -48,6 +73,22 @@ export function processFileAttachments(
           };
         }
         if (f.data) {
+          if (stagingRoot) {
+            const uploadDirPath = path.join(workDir, '.zerone-uploads');
+            const safeName = path.basename(normalizedName).replace(/[\\/:*?"<>|]/g, '_');
+            let finalPath = path.join(uploadDirPath, `${Date.now()}-${safeName}`);
+            let suffix = 1;
+            while (reservedPaths.has(finalPath) || fs.existsSync(finalPath)) {
+              finalPath = path.join(uploadDirPath, `${Date.now()}-${suffix++}-${safeName}`);
+            }
+            reservedPaths.add(finalPath);
+            const persisted = persistFileToUploadsDir(
+              { id: f.id, name: normalizedName, type: f.type, data: f.data },
+              stagingRoot,
+            );
+            stagedUploads.files.push({ stagedPath: persisted.filePath, finalPath });
+            return { ...persisted, name: normalizedName, filePath: finalPath };
+          }
           return persistFileToUploadsDir({ id: f.id, name: f.name, type: f.type, data: f.data }, workDir);
         }
         if (f.filePath && fs.existsSync(f.filePath)) {
@@ -56,11 +97,16 @@ export function processFileAttachments(
         }
         return { id: f.id || `file-${Date.now()}`, name: normalizedName, type: f.type, size: f.size || 0, filePath: '' };
       });
+    }
+  } catch (error) {
+    cleanupStagedUploadRecord(stagingRoot ? stagedUploads : undefined);
+    throw error;
   }
 
   if (session.title === 'New Chat') {
     const title = content.slice(0, 50) + (content.length > 50 ? '...' : '');
-    updateSessionTitle(session.id, title);
+    if (options.deferTitleUpdate) pendingTitle = title;
+    else updateSessionTitle(session.id, title);
   }
 
   // Only the SDK owns the model transcript. For local recovery rebuild the
@@ -87,7 +133,55 @@ export function processFileAttachments(
     ? { type: 'skill', name: selection.skillName, skillSourceId: selection.skillSourceId }
     : skill ? { type: 'skill', name: skill } : undefined;
   const savedContent = JSON.stringify([...(skillBlock ? [skillBlock] : []), { type: 'text', text: references + text }]);
-  return { savedContent, fileMeta, promptContent };
+  return {
+    savedContent,
+    fileMeta,
+    promptContent,
+    ...(pendingTitle ? { pendingTitle } : {}),
+    ...(options.stageUploads && stagedUploads.files.length > 0 ? { stagedUploads } : {}),
+  };
+}
+
+/** Promote staged upload bytes after the registration transaction accepted them. */
+export function commitStagedAttachments(result: ProcessedFileResult): void {
+  const staged = result.stagedUploads;
+  if (!staged) return;
+  const moved: string[] = [];
+  try {
+    for (const file of staged.files) {
+      fs.mkdirSync(path.dirname(file.finalPath), { recursive: true });
+      fs.renameSync(file.stagedPath, file.finalPath);
+      moved.push(file.finalPath);
+    }
+  } catch (error) {
+    for (const movedPath of moved) {
+      try { fs.rmSync(movedPath, { force: true }); } catch { /* best effort */ }
+    }
+    cleanupStagedAttachments(result);
+    throw error;
+  }
+  cleanupStagedUploadRecord(staged);
+  result.stagedUploads = undefined;
+}
+
+function cleanupStagedUploadRecord(staged: NonNullable<ProcessedFileResult['stagedUploads']> | undefined): void {
+  if (!staged || !staged.stagingRoot) return;
+  for (const file of staged.files) {
+    try { fs.rmSync(file.stagedPath, { force: true }); } catch { /* best effort */ }
+  }
+  try { fs.rmSync(staged.stagingRoot, { recursive: true, force: true }); } catch { /* best effort */ }
+  const parent = path.dirname(staged.stagingRoot);
+  try {
+    if (fs.existsSync(parent) && fs.readdirSync(parent).length === 0) fs.rmdirSync(parent);
+  } catch { /* best effort */ }
+}
+
+/** Remove staged upload bytes when a request ends without delivery. */
+export function cleanupStagedAttachments(result: ProcessedFileResult | undefined): void {
+  const staged = result?.stagedUploads;
+  if (!staged) return;
+  cleanupStagedUploadRecord(staged);
+  result.stagedUploads = undefined;
 }
 
 export function resolveStreamFiles(

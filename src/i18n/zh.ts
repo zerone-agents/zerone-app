@@ -259,6 +259,8 @@ const zh: Record<TranslationKey, string> = {
   'chat.queue.edit': '编辑',
   'chat.queue.steer': '插入',
   'chat.queue.steering': '待插入',
+  'chat.queue.withdrawDelivered': '该消息已交付并开始执行，将继续运行。',
+  'chat.queue.withdrawFailed': '撤回未确认，消息仍保留在队列中，可重试取消或编辑。',
 
   // ── Message input ───────────────────────────────────────────
   'messageInput.attachFiles': '附加文件',
