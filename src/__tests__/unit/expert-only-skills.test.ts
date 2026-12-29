@@ -262,6 +262,7 @@ test('AgentSkillDialog gates missing-type restorable packages on cloud expert co
               data: [
                 { name: 'legacy-comm', type: 'community', title: 'Legacy Community', description: 'Comm' },
                 { name: 'legacy-exp', type: 'expert', title: 'Legacy Expert', description: 'Exp' },
+                { name: 'confirmed-exp', type: 'expert', title: 'Confirmed Expert', description: 'Exp' },
               ],
             },
           }),
@@ -280,8 +281,8 @@ test('AgentSkillDialog gates missing-type restorable packages on cloud expert co
     if (url.includes('/api/agents/dlg-restore/skills')) {
       return Response.json({
         skills: [],
-        restorable: ['legacy-comm', 'legacy-exp'],
-        restorableTypes: { 'legacy-comm': null, 'legacy-exp': null },
+        restorable: ['legacy-comm', 'legacy-exp', 'confirmed-exp'],
+        restorableTypes: { 'legacy-comm': null, 'legacy-exp': null, 'confirmed-exp': 'expert' },
         incomplete: false,
       });
     }
@@ -335,8 +336,10 @@ test('AgentSkillDialog gates missing-type restorable packages on cloud expert co
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
   try {
     const rendered = JSON.stringify(root.toJSON());
+    // Neither missing-type package shows a Restore button that would 400 server-side.
     assert.ok(!rendered.includes('legacy-comm'));
-    assert.ok(rendered.includes('legacy-exp'));
+    assert.ok(!rendered.includes('legacy-exp'));
+    assert.ok(rendered.includes('confirmed-exp'));
     assert.ok(rendered.includes('Reinstall'));
 
     // Searching with no matching expert shows search empty copy instead of "No skills installed".

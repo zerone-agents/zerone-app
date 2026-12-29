@@ -144,8 +144,7 @@ export function AgentSkillDialog({
       const confirmedRestorable = (data.restorable ?? []).filter((name) => {
         const remoteType = cloudMap.get(name)?.type;
         if (remoteType !== undefined && remoteType !== 'expert') return false;
-        const localType = data.restorableTypes?.[name];
-        return localType === 'expert' || remoteType === 'expert';
+        return data.restorableTypes?.[name] === 'expert';
       });
       setRestorable(confirmedRestorable);
 
