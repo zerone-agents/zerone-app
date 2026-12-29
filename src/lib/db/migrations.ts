@@ -608,6 +608,8 @@ function runMigrations(db: Database.Database): void {
   addColumnIfMissing(db, 'cloud_skills', 'command_names TEXT');
   addColumnIfMissing(db, 'cloud_skill_uninstalls', 'legacy_package INTEGER NOT NULL DEFAULT 0');
   addColumnIfMissing(db, 'cloud_skill_uninstalls', 'target_id TEXT');
+  addColumnIfMissing(db, 'cloud_skill_uninstalls', 'skill_type TEXT');
+  addColumnIfMissing(db, 'cloud_skill_uninstalls', 'pending_backfill INTEGER NOT NULL DEFAULT 0');
   addColumnIfMissing(db, 'cloud_skills', 'setting_key TEXT');
   addColumnIfMissing(db, 'cloud_skills', 'legacy_package INTEGER NOT NULL DEFAULT 0');
   addColumnIfMissing(db, 'cloud_skills', 'package_id TEXT');

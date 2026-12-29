@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { getDb } from './connection';
 import {
   getCloudSkill,
+  hasPendingSkillBackfill,
   isManagedCloudSkill,
   restoreCloudSkillPreferences,
   wasCloudSkillUninstalled,
@@ -203,7 +204,9 @@ export function commitManagedSkillVersion(
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(input.versionId, input.name, input.packageId, input.version ?? null, input.fileHash ?? null,
       input.rootPath, declarationsJson, commandsJson, input.treeHash ?? null);
-    if (input.restoring) restoreCloudSkillPreferences(input.name, input.restoreAgentId, input.declarations);
+    if (input.restoring || hasPendingSkillBackfill(input.name)) {
+      restoreCloudSkillPreferences(input.name, input.restoreAgentId, input.declarations);
+    }
     return { revision };
   });
   return run.immediate();
@@ -254,9 +257,9 @@ export function uninstallManagedSkill(
     `).run(skillName, current.packageId, current.activeVersionId, current.revision);
     if (updated.changes !== 1) return false;
     db.prepare(`
-      INSERT OR REPLACE INTO cloud_skill_uninstalls (skill_name, legacy_package, target_id)
-      VALUES (?, 0, NULL)
-    `).run(skillName);
+      INSERT OR REPLACE INTO cloud_skill_uninstalls (skill_name, legacy_package, target_id, skill_type, pending_backfill)
+      VALUES (?, 0, NULL, ?, 0)
+    `).run(skillName, current.type ?? null);
     return true;
   });
   return run.immediate();

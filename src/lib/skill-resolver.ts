@@ -4,7 +4,7 @@ import path from 'path';
 import { defaultRegistry, loadSkillsFromFilesystem, type SkillDefinition } from '@zerone-agent/agent-sdk';
 import {
   cloudSkillSettingKey, getAgentConfig, getAllActiveManagedSkills, getAllCloudSkills, getAllUninstalledCloudSkills,
-  getCloudSkill, isManagedCloudSkill, observeLegacyDeclarations, readLegacyInstallationDeclarations, readLegacySkillImports,
+  getCloudSkill, getUninstalledCloudSkillType, isManagedCloudSkill, observeLegacyDeclarations, readLegacyInstallationDeclarations, readLegacySkillImports,
   readLegacySkillResets, readPendingSkillDisables, readSkillPreferences, getDb, managedTargetId,
 } from '@/lib/db';
 import { discoverZeronePackages } from './skill-discovery';
@@ -499,7 +499,7 @@ export async function resolveSkillSnapshot(request: ResolveSnapshotRequest): Pro
         uninstalledCache ??= getAllUninstalledCloudSkills();
         restorable = [...new Set(defaults)].filter((name): name is string => {
           if (typeof name !== 'string' || !uninstalledCache!.has(name)) return false;
-          const storedType = getCloudSkill(name)?.type ?? null;
+          const storedType = getCloudSkill(name)?.type ?? getUninstalledCloudSkillType(name) ?? null;
           if (storedType === 'expert' || storedType == null) {
             restorableTypes[name] = storedType;
             return true;
