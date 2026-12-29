@@ -1,5 +1,5 @@
 import type { SessionStreamSnapshot } from '@/types';
-import type { StreamGenerationInventory, StreamIdentity, StreamSignal } from './live-stream/protocol';
+import type { StreamGenerationInventory, StreamIdentity, StreamSignal, StreamSummarySnapshot } from './live-stream/protocol';
 import { emptyStreamSnapshot } from './live-stream/delta-reducer';
 
 export interface SessionStreamSummary {
@@ -40,7 +40,22 @@ function setSummary(summary: SessionStreamSummary): void {
 }
 export function acceptSessionInventory(inventory: StreamGenerationInventory): void {
   const generation = inventory.activeGeneration;
-  if (!generation) return;
+  if (!generation) {
+    liveGenerations.delete(inventory.sessionId);
+    liveStarts.delete(inventory.sessionId);
+    const existing = summaries.get(inventory.sessionId);
+    if (existing && (existing.active || existing.needsApproval || existing.hasPendingQuestion)) {
+      setSummary({
+        sessionId: inventory.sessionId,
+        phase: 'completed',
+        active: false,
+        needsApproval: false,
+        hasPendingQuestion: false,
+        completedAt: existing.completedAt,
+      });
+    }
+    return;
+  }
   const changed = liveGenerations.get(inventory.sessionId) !== generation.generationId;
   liveGenerations.set(inventory.sessionId, generation.generationId);
   liveStarts.set(inventory.sessionId, generation.startedAt);
@@ -52,6 +67,17 @@ export function acceptSessionInventory(inventory: StreamGenerationInventory): vo
   // Preserve an exact terminal outcome already supplied by a signal on reconnect.
   else if (generation.state !== 'running' && (changed || summaries.get(inventory.sessionId)?.active)) setSummary({ sessionId: inventory.sessionId, phase: 'completed', active: false,
     needsApproval: false, hasPendingQuestion: false, completedAt: null });
+}
+export function acceptSessionSummarySnapshot(snapshot: StreamSummarySnapshot): void {
+  const existing = summaries.get(snapshot.sessionId);
+  setSummary({
+    sessionId: snapshot.sessionId,
+    phase: snapshot.summary.phase,
+    active: snapshot.summary.phase === 'active',
+    needsApproval: snapshot.summary.pendingPermission,
+    hasPendingQuestion: snapshot.summary.pendingQuestions > 0,
+    completedAt: snapshot.summary.phase === 'active' ? null : (existing?.completedAt ?? null),
+  });
 }
 export function acceptSessionSignal(signal: StreamSignal): void {
   setSummary({ sessionId: signal.sessionId, phase: signal.summary.phase, active: signal.summary.phase === 'active',

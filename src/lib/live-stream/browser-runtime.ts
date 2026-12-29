@@ -3,7 +3,7 @@ import { LiveStreamSync } from './sync-client';
 import { reconcileGenerationCache, refreshInterruptedInput } from './reconcile-cache';
 import { getPendingUserMessages } from '../session-cache';
 import {
-  acceptSessionInventory, acceptSessionSignal, getSessionGenerationId, getSessionSequence, getSessionSnapshot,
+  acceptSessionInventory, acceptSessionSignal, acceptSessionSummarySnapshot, getSessionGenerationId, getSessionSequence, getSessionSnapshot,
   notifySessionSignal, notifySessionReconciled, setSessionLiveView,
 } from '../session-stream-store';
 import type { StreamGenerationInventory, StreamIdentity } from './protocol';
@@ -23,10 +23,21 @@ interface Connection {
 const delays = [0, 100, 300, 1000, 2000, 4000, 8000];
 const handlers = new Map<string, Set<Handler>>();
 const tracked = new Set<string>();
+const summaryObservers = new Map<symbol, Set<string>>();
 const minimumStarts = new Map<string, number>();
 const listeners = new Set<() => void>();
 let runtime: BrowserRuntime | null = null;
 let selected: string | null = null;
+
+function allSummarySessions(): string[] {
+  const merged = new Set<string>();
+  for (const ids of summaryObservers.values()) for (const id of ids) merged.add(id);
+  return [...merged];
+}
+function hasSummarySessions(): boolean {
+  for (const ids of summaryObservers.values()) if (ids.size > 0) return true;
+  return false;
+}
 
 class BrowserRuntime {
   readonly connections: Record<Role, Connection> = {
@@ -39,6 +50,7 @@ class BrowserRuntime {
     sendControl: message => this.send('control', message), sendData: message => this.send('data', message),
     onInventory: inventory => this.acceptInventory(inventory),
     onSummary: signal => { acceptSessionSignal(signal); if (signal.action === 'terminal') this.emit({ ...signal, type: 'terminal' }); },
+    onSummarySnapshot: snapshot => acceptSessionSummarySnapshot(snapshot),
     onNotification: signal => notifySessionSignal(signal),
     onView: (identity, snapshot, seq) => this.publishView(identity, snapshot, seq),
     onEvents: (identity, events) => {
@@ -101,8 +113,11 @@ class BrowserRuntime {
     if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
   }
   refresh(): void {
-    this.sync.setSessions([...tracked]); this.foreground();
-    void this.connect('control'); void this.connect('data');
+    this.sync.setSessions([...tracked]);
+    this.sync.setSummarySessions(allSummarySessions());
+    this.foreground();
+    if (tracked.size || hasSummarySessions()) void this.connect('control');
+    if (tracked.size) void this.connect('data');
   }
   foreground(): void { this.sync.setForeground(typeof document !== 'undefined' && document.visibilityState === 'hidden' ? null : selected); }
   private changed(): void { for (const listener of listeners) listener(); }
@@ -116,12 +131,14 @@ class BrowserRuntime {
   }
   private async connect(role: Role): Promise<void> {
     const connection = this.connections[role];
-    if (this.stopped || !tracked.size || connection.ws || connection.connecting) return;
+    const needed = role === 'control' ? (tracked.size > 0 || hasSummarySessions()) : tracked.size > 0;
+    if (this.stopped || !needed || connection.ws || connection.connecting) return;
     connection.connecting = true;
     try {
       const port = window.electronAPI?.env?.getWebSocketPort
         ? await window.electronAPI.env.getWebSocketPort() : parseInt(window.location.port || '3000', 10) + 1;
-      if (this.stopped || !tracked.size) return;
+      const stillNeeded = role === 'control' ? (tracked.size > 0 || hasSummarySessions()) : tracked.size > 0;
+      if (this.stopped || !stillNeeded) return;
       const ws = new WebSocket(`ws://127.0.0.1:${port}`);
       connection.ws = ws;
       ws.onopen = () => {
@@ -156,7 +173,8 @@ class BrowserRuntime {
   }
   private retry(role: Role): void {
     const connection = this.connections[role];
-    if (this.stopped || connection.retry || !tracked.size) return;
+    const needed = role === 'control' ? (tracked.size > 0 || hasSummarySessions()) : tracked.size > 0;
+    if (this.stopped || connection.retry || !needed) return;
     connection.retry = setTimeout(() => {
       connection.retry = undefined; void this.connect(role);
     }, delays[Math.min(connection.attempt++, delays.length - 1)]);
@@ -164,8 +182,10 @@ class BrowserRuntime {
   releaseUnused(sessionId: string): void {
     if (handlers.has(sessionId) || this.sync.hasGenerations(sessionId) || this.recoveries.has(sessionId)) return;
     tracked.delete(sessionId); minimumStarts.delete(sessionId);
-    if (tracked.size) this.sync.setSessions([...tracked]);
-    else { this.dispose(); if (runtime === this) runtime = null; }
+    if (tracked.size || hasSummarySessions()) {
+      this.sync.setSessions([...tracked]);
+      this.sync.setSummarySessions(allSummarySessions());
+    } else { this.dispose(); if (runtime === this) runtime = null; }
   }
   dispose(): void {
     this.stopped = true; this.sync.dispose();
@@ -180,6 +200,23 @@ class BrowserRuntime {
   }
 }
 
+export function observeSessionSummaries(sessionIds: string[]): () => void {
+  const token = Symbol('summary-observer');
+  const next = new Set(sessionIds.filter(Boolean));
+  if (next.size) {
+    summaryObservers.set(token, next);
+    runtime ??= new BrowserRuntime();
+    runtime.refresh();
+  }
+  let active = true;
+  return () => {
+    if (!active) return;
+    active = false;
+    if (!summaryObservers.delete(token)) return;
+    if (tracked.size || hasSummarySessions()) runtime?.refresh();
+    else { runtime?.dispose(); runtime = null; }
+  };
+}
 export function subscribeLiveSession(sessionId: string, handler: Handler): () => void {
   let group = handlers.get(sessionId);
   if (!group) handlers.set(sessionId, group = new Set());
@@ -206,5 +243,5 @@ export function hasLiveSubscriptions(): boolean { return tracked.size > 0; }
 export function getLiveConnectionState(): 'connecting' | 'connected' | 'reconnecting' { return runtime?.state() ?? 'connecting'; }
 export function subscribeLiveConnection(listener: () => void): () => void { listeners.add(listener); return () => listeners.delete(listener); }
 export function disposeLiveRuntime(): void {
-  runtime?.dispose(); runtime = null; handlers.clear(); tracked.clear(); minimumStarts.clear(); selected = null;
+  runtime?.dispose(); runtime = null; handlers.clear(); tracked.clear(); summaryObservers.clear(); minimumStarts.clear(); selected = null;
 }

@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 import { clearQueue } from "@/lib/message-queue";
 import { notifySessionArchived } from "@/lib/session-list-events";
 import { subscribeSessionSummaries } from "@/lib/session-stream-store";
+import { observeSessionSummaries } from "@/lib/live-stream/browser-runtime";
 import { SessionListItem } from "./SessionListItem";
 import { ProjectGroupHeader } from "./ProjectGroupHeader";
 import { FolderPicker } from "@/components/chat/FolderPicker";
@@ -281,6 +282,12 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
     };
   }, [fetchSessions, debouncedFetchSessions, expandProject]);
 
+  // Subscribe background list sessions on the control channel only (no data/content streams).
+  useEffect(() => {
+    if (!sessionOrder) return;
+    return observeSessionSummaries(sessionOrder.split('\0'));
+  }, [sessionOrder]);
+
   // Refresh on stream state transitions, including background completion,
   // without polling once for every streamed token.
   useEffect(() => subscribeSessionSummaries(debouncedFetchSessions), [debouncedFetchSessions]);
@@ -421,6 +428,7 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
           isArchiving={archivingRequest !== null}
           isSessionStreaming={activeStreamingSessions.has(session.id) || streamingSessionId === session.id}
           needsApproval={pendingApprovalSessionIds.has(session.id) || pendingApprovalSessionId === session.id}
+          hasPendingApproval={pendingApprovalSessionIds.has(session.id)}
           hasPendingQuestion={pendingQuestionSessionIds.has(session.id)}
           hasCompletedResponse={completedSessions.has(session.id)}
           formatRelativeTime={formatRelativeTime}

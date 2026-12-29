@@ -1,4 +1,4 @@
-import type { GenerationDescriptor, PersistedProof, StreamGenerationInventory, StreamSignal } from './protocol';
+import type { GenerationDescriptor, PersistedProof, StreamGenerationInventory, StreamSignal, StreamSummarySnapshot } from './protocol';
 import { isStreamSignalFailure } from './signal-error';
 
 export const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -37,6 +37,13 @@ export function isStreamSignal(value: unknown): value is StreamSignal {
   if (value.reason !== undefined && (value.reason !== 'server-restart' || value.kind !== 'failed' || value.summary.phase !== 'error')) return false;
   return ['failed', 'completed'].includes(String(value.kind)) ? value.action === 'terminal'
     : ['permission', 'question'].includes(String(value.kind)) && ['requested', 'resolved'].includes(String(value.action));
+}
+
+export function isSummarySnapshot(value: unknown): value is StreamSummarySnapshot {
+  return isRecord(value) && value.type === 'stream.summary-snapshot'
+    && id(value.sessionId) && id(value.generationId)
+    && isRecord(value.summary) && ['active', 'completed', 'error', 'stopped'].includes(String(value.summary.phase))
+    && typeof value.summary.pendingPermission === 'boolean' && seq(value.summary.pendingQuestions);
 }
 
 /** Ignore property insertion order and unused fields when comparing equal revisions. */

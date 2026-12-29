@@ -1,9 +1,9 @@
 import type { StreamGenerationStore } from '../db/stream-generations';
-import type { StreamGenerationInventory, StreamReconciledAck, StreamSignal, StreamPersisted } from './protocol';
+import type { StreamGenerationInventory, StreamReconciledAck, StreamSignal, StreamPersisted, StreamSummarySnapshot } from './protocol';
 import type { StreamRegistry } from '../stream-registry';
 import { createHash } from 'node:crypto';
 
-type ControlMessage = StreamGenerationInventory | StreamReconciledAck | StreamSignal | StreamPersisted;
+type ControlMessage = StreamGenerationInventory | StreamReconciledAck | StreamSignal | StreamPersisted | StreamSummarySnapshot;
 
 /** One control connection. SQLite is authoritative, including after renderer restart. */
 export class StreamControlSession {
@@ -13,7 +13,7 @@ export class StreamControlSession {
   constructor(
     private readonly store: StreamGenerationStore,
     private readonly send: (message: ControlMessage) => void,
-    private readonly registry?: Pick<StreamRegistry, 'subscribeSignals' | 'getSignals'>,
+    private readonly registry?: Pick<StreamRegistry, 'subscribeSignals' | 'getSignals'> & Partial<Pick<StreamRegistry, 'getSnapshot'>>,
   ) {}
 
   handle(value: Record<string, unknown>): boolean {
@@ -70,6 +70,20 @@ export class StreamControlSession {
         continue;
       }
       if (reconstruct) {
+        const snapshot = this.registry?.getSnapshot?.(inventory.sessionId, generation.generationId);
+        if (snapshot) {
+          const phase = snapshot.phase === 'reconnecting' ? 'active' : snapshot.phase;
+          this.send({
+            type: 'stream.summary-snapshot',
+            sessionId: inventory.sessionId,
+            generationId: generation.generationId,
+            summary: {
+              phase,
+              pendingPermission: phase === 'active' && !!snapshot.pendingPermission && !snapshot.permissionResolved,
+              pendingQuestions: phase === 'active' ? snapshot.pendingQuestions.length : 0,
+            },
+          });
+        }
         for (const signal of this.registry?.getSignals(inventory.sessionId, generation.generationId) ?? []) this.send(signal);
       }
       if (generation.persistedProof) this.send({

@@ -27,6 +27,7 @@ interface SessionListItemProps {
   isArchiving: boolean;
   isSessionStreaming: boolean;
   needsApproval: boolean;
+  hasPendingApproval?: boolean;
   hasPendingQuestion?: boolean;
   hasCompletedResponse: boolean;
   formatRelativeTime: (dateStr: string, t: (key: TranslationKey, params?: Record<string, string | number>) => string) => string;
@@ -42,6 +43,7 @@ export function SessionListItem({
   isArchiving,
   isSessionStreaming,
   needsApproval,
+  hasPendingApproval,
   hasPendingQuestion = false,
   hasCompletedResponse,
   formatRelativeTime,
@@ -51,8 +53,9 @@ export function SessionListItem({
   onNavigate,
 }: SessionListItemProps) {
   const isPinned = !!session.pinned;
-  const showPendingAlarm = needsApproval || hasPendingQuestion;
-  const pendingAlarmLabel = needsApproval && hasPendingQuestion
+  const pendingApproval = hasPendingApproval ?? needsApproval;
+  const showPendingAlarm = pendingApproval || hasPendingQuestion;
+  const pendingAlarmLabel = pendingApproval && hasPendingQuestion
     ? t('sessions.pendingApprovalAndQuestion')
     : hasPendingQuestion
       ? t('sessions.pendingQuestion')
