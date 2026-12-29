@@ -11,6 +11,9 @@ interface ControlSocket {
 /** A send callback is not delivery: only a renderer ACK clears the deadline. */
 export class ControlDelivery {
   private pending = new Map<string, { signal: StreamSignal; deadline: number; timer: ReturnType<typeof setTimeout> }>();
+  private summaryQueue: Array<{ syncId: string; message: object; bytes: number }> = [];
+  private summarySending = false;
+  private summaryRetryTimer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
 
   constructor(private readonly socket: ControlSocket, private readonly onFailure: () => void) {}
@@ -18,9 +21,19 @@ export class ControlDelivery {
   send(message: object): void {
     if (this.disposed) return;
     const bytes = encodedFrameBytes(message);
+    if (bytes > MAX_DATA_FRAME_BYTES) { this.fail(); return; }
+    if ('type' in message && message.type === 'stream.summary-sync') {
+      const syncId = 'syncId' in message && typeof message.syncId === 'string' ? message.syncId : '';
+      // A newer summary-sync batch supersedes any unsent chunks from an older batch.
+      if (syncId && this.summaryQueue.some(item => item.syncId !== syncId)) {
+        this.summaryQueue = this.summaryQueue.filter(item => item.syncId === syncId);
+      }
+      this.summaryQueue.push({ syncId, message, bytes });
+      this.pumpSummaryQueue();
+      return;
+    }
     if (this.socket.readyState !== 1 || this.socket.bufferedAmount > CONTROL_BUFFER_LIMIT
-      || this.socket.bufferedAmount + bytes > CONTROL_BUFFER_LIMIT
-      || bytes > MAX_DATA_FRAME_BYTES) { this.fail(); return; }
+      || this.socket.bufferedAmount + bytes > CONTROL_BUFFER_LIMIT) { this.fail(); return; }
     if ('type' in message && message.type === 'stream.signal') {
       const signal = message as StreamSignal;
       const remaining = Math.min(CONTROL_ACK_TIMEOUT_MS, signal.deliveryDeadlineAt - Date.now());
@@ -35,6 +48,32 @@ export class ControlDelivery {
     }
     try {
       this.socket.send(JSON.stringify(message), error => { if (error) this.fail(); });
+    } catch { this.fail(); }
+  }
+
+  private pumpSummaryQueue(): void {
+    if (this.disposed || this.summarySending || !this.summaryQueue.length) return;
+    if (this.socket.readyState !== 1) { this.fail(); return; }
+    const next = this.summaryQueue[0];
+    if (this.socket.bufferedAmount > CONTROL_BUFFER_LIMIT
+      || this.socket.bufferedAmount + next.bytes > CONTROL_BUFFER_LIMIT) {
+      if (!this.summaryRetryTimer) {
+        this.summaryRetryTimer = setTimeout(() => {
+          this.summaryRetryTimer = null;
+          this.pumpSummaryQueue();
+        }, 10);
+        this.summaryRetryTimer.unref?.();
+      }
+      return;
+    }
+    this.summaryQueue.shift();
+    this.summarySending = true;
+    try {
+      this.socket.send(JSON.stringify(next.message), error => {
+        if (error) { this.fail(); return; }
+        this.summarySending = false;
+        this.pumpSummaryQueue();
+      });
     } catch { this.fail(); }
   }
 
@@ -56,6 +95,12 @@ export class ControlDelivery {
 
   dispose(): void {
     this.disposed = true;
+    this.summaryQueue.length = 0;
+    this.summarySending = false;
+    if (this.summaryRetryTimer) {
+      clearTimeout(this.summaryRetryTimer);
+      this.summaryRetryTimer = null;
+    }
     for (const entry of this.pending.values()) clearTimeout(entry.timer);
     this.pending.clear();
   }

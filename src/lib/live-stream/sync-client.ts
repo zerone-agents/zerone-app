@@ -52,6 +52,7 @@ export class LiveStreamSync {
     syncId: string;
     totalChunks: number;
     chunks: Map<number, StreamSummarySnapshot[]>;
+    newerSnapshots: Map<string, StreamSummarySnapshot>;
   } | null = null;
   private foreground: string | null = null;
   private controlConnected = false;
@@ -191,24 +192,34 @@ export class LiveStreamSync {
           syncId: value.syncId,
           totalChunks: value.totalChunks,
           chunks: new Map(),
+          newerSnapshots: new Map(),
         };
       } else if (this.summarySyncAssembly.totalChunks !== value.totalChunks) {
         return false;
       }
       this.summarySyncAssembly.chunks.set(value.chunkIndex, value.snapshots);
       if (this.summarySyncAssembly.chunks.size === this.summarySyncAssembly.totalChunks) {
-        const merged: StreamSummarySnapshot[] = [];
+        const mergedBySession = new Map<string, StreamSummarySnapshot>();
         for (let i = 0; i < this.summarySyncAssembly.totalChunks; i += 1) {
-          merged.push(...(this.summarySyncAssembly.chunks.get(i) ?? []));
+          for (const snapshot of this.summarySyncAssembly.chunks.get(i) ?? []) {
+            mergedBySession.set(snapshot.sessionId, snapshot);
+          }
+        }
+        // Preserve any newer incremental snapshots received while this sync batch was in flight.
+        for (const [sessionId, snapshot] of this.summarySyncAssembly.newerSnapshots) {
+          mergedBySession.set(sessionId, snapshot);
         }
         this.summarySyncAssembly = null;
-        this.options.onSummarySync?.(merged);
+        this.options.onSummarySync?.([...mergedBySession.values()]);
       }
       return true;
     }
     if (value.type === 'stream.summary-snapshot') {
       if (!isSummarySnapshot(value)) return false;
       if (this.summarySubscribed || this.active.get(value.sessionId) === value.generationId) {
+        if (this.summarySyncAssembly) {
+          this.summarySyncAssembly.newerSnapshots.set(value.sessionId, value);
+        }
         this.options.onSummarySnapshot?.(value);
       }
       return true;
@@ -216,7 +227,20 @@ export class LiveStreamSync {
     if (value.type === 'stream.signal') {
       if (!isStreamSignal(value)) return false;
       const entry = this.entries.get(keyOf(value));
-      if (!entry) return false;
+      if (!entry) {
+        if (!this.sessions.has(value.sessionId)) {
+          // Late in-flight signal for an already-unsubscribed session:
+          // ACK to avoid tripping ControlDelivery's 250ms timeout, without updating state.
+          this.options.sendControl({
+            type: 'stream.signal-ack',
+            sessionId: value.sessionId,
+            generationId: value.generationId,
+            eventId: value.eventId,
+          });
+          return true;
+        }
+        return false;
+      }
       const interruption = value.reason === 'server-restart' && entry.descriptor.state === 'interrupted';
       if (entry.descriptor.state === 'interrupted' && !interruption) {
         this.options.sendControl({ type: 'stream.signal-ack', sessionId: value.sessionId, generationId: value.generationId, eventId: value.eventId });

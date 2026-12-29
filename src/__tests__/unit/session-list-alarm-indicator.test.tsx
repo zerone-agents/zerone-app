@@ -743,6 +743,153 @@ test('leaving last content session sends empty control-subscribe and drops serve
   }
 });
 
+test('late in-flight valid stream.signal for unsubscribed session is ACKed without updating state or tripping timeout (#343)', () => {
+  let failed = false;
+  const sentControl: Array<Record<string, unknown>> = [];
+  const summaryCalls: StreamSignal[] = [];
+  const notificationCalls: StreamSignal[] = [];
+  const delivery = new ControlDelivery(
+    {
+      readyState: 1,
+      bufferedAmount: 0,
+      send(_data, cb) { cb(); },
+    },
+    () => { failed = true; },
+  );
+  const sync = new LiveStreamSync({
+    sendControl(message) {
+      const record = message as Record<string, unknown>;
+      sentControl.push(record);
+      if (record.type === 'stream.signal-ack') {
+        assert.equal(delivery.acknowledge(record), true);
+      }
+    },
+    sendData() {},
+    onSummary(signal) { summaryCalls.push(signal); },
+    onSummarySnapshot: acceptSessionSummarySnapshot,
+    onNotification(signal) { notificationCalls.push(signal); },
+    onView() {},
+    reconcile: async (proof) => proof,
+  });
+
+  try {
+    sync.setSummarySubscribed(true);
+    sync.setSessions(['session-c']);
+    sync.controlOpened();
+    sync.setSessions([]);
+
+    const now = Date.now();
+    const inFlight: StreamSignal = {
+      ...makeSignal('session-c', { eventSeq: 1, kind: 'question', action: 'requested', pendingQuestions: 1 }),
+      generationId: 'gen-c-late',
+      emittedAt: now,
+      deliveryDeadlineAt: now + 250,
+    };
+    delivery.send(inFlight);
+
+    assert.equal(sync.acceptControl(inFlight), true);
+    assert.equal(failed, false);
+    assert.equal(summaryCalls.length, 0);
+    assert.equal(notificationCalls.length, 0);
+    assert.deepEqual(sentControl.at(-1), {
+      type: 'stream.signal-ack',
+      sessionId: 'session-c',
+      generationId: 'gen-c-late',
+      eventId: inFlight.eventId,
+    });
+
+    // Independent summary channel still updates C alarm normally
+    sync.acceptControl({
+      type: 'stream.summary-snapshot',
+      sessionId: 'session-c',
+      generationId: 'gen-c-late',
+      summary: { phase: 'active', pendingPermission: false, pendingQuestions: 1 },
+    });
+    assert.equal(getSessionStreamSummaries().get('session-c')?.hasPendingQuestion, true);
+  } finally {
+    sync.dispose();
+    delivery.dispose();
+  }
+});
+
+test('ControlDelivery paces summary-sync chunks under bufferedAmount pressure and preserves concurrent summary-snapshot (#343)', () => {
+  let failed = false;
+  let bufferedAmount = 0;
+  const sentChunks: Array<{ data: string; cb: (error?: Error) => void }> = [];
+  const socket = {
+    readyState: 1,
+    get bufferedAmount() { return bufferedAmount; },
+    send(data: string, cb: (error?: Error) => void) {
+      bufferedAmount += Buffer.byteLength(data, 'utf8');
+      sentChunks.push({ data, cb });
+    },
+  };
+  const delivery = new ControlDelivery(socket, () => { failed = true; });
+  const receivedSyncs: StreamSummarySnapshot[][] = [];
+  const sync = new LiveStreamSync({
+    sendControl() {},
+    sendData() {},
+    onSummary() {},
+    onSummarySnapshot: acceptSessionSummarySnapshot,
+    onSummarySync(items) {
+      receivedSyncs.push(items);
+      acceptSessionSummarySync(items);
+    },
+    onNotification() {},
+    onView() {},
+    reconcile: async (proof) => proof,
+  });
+
+  try {
+    sync.setSummarySubscribed(true);
+    sync.controlOpened();
+
+    const makeSnapshot = (id: string, pendingPermission: boolean, pendingQuestions = 0): StreamSummarySnapshot => ({
+      type: 'stream.summary-snapshot',
+      sessionId: id,
+      generationId: `gen-${id}`,
+      summary: { phase: 'active', pendingPermission, pendingQuestions },
+    });
+    const filler = 'x'.repeat(120);
+    const chunk0Items = Array.from({ length: 150 }, (_, i) => makeSnapshot(`s0-${i}-${filler}`, i === 0));
+    const chunk1Items = [makeSnapshot('s-updated', false, 0)];
+
+    delivery.send({ type: 'stream.summary-sync', syncId: 'sync-1', chunkIndex: 0, totalChunks: 2, snapshots: chunk0Items });
+    delivery.send({ type: 'stream.summary-sync', syncId: 'sync-1', chunkIndex: 1, totalChunks: 2, snapshots: chunk1Items });
+
+    // Only chunk 0 is in flight before callback drains
+    assert.equal(sentChunks.length, 1);
+    assert.equal(failed, false);
+
+    const first = sentChunks.shift()!;
+    sync.acceptControl(JSON.parse(first.data));
+    // Simulate slow drain freeing buffer and firing send callback
+    bufferedAmount = 0;
+    first.cb();
+
+    // A newer incremental summary-snapshot arrives while chunk 1 is still in flight
+    sync.acceptControl(makeSnapshot('s-updated', true, 1));
+    assert.equal(getSessionStreamSummaries().get('s-updated')?.needsApproval, true);
+    assert.equal(getSessionStreamSummaries().get('s-updated')?.hasPendingQuestion, true);
+
+    assert.equal(sentChunks.length, 1);
+    const second = sentChunks.shift()!;
+    sync.acceptControl(JSON.parse(second.data));
+    bufferedAmount = 0;
+    second.cb();
+
+    assert.equal(failed, false);
+    assert.equal(receivedSyncs.length, 1);
+    // Newer incremental snapshot MUST NOT be overwritten by stale chunk 1 data
+    assert.equal(getSessionStreamSummaries().get('s-updated')?.needsApproval, true);
+    assert.equal(getSessionStreamSummaries().get('s-updated')?.hasPendingQuestion, true);
+    assert.equal(getSessionStreamSummaries().get(`s0-0-${filler}`)?.needsApproval, true);
+  } finally {
+    sync.dispose();
+    delivery.dispose();
+  }
+});
+
 test('useCronHandler tracks background approval and question states independently across multiple sessions', async () => {
   Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true });
 
