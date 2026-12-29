@@ -11,7 +11,8 @@ interface ControlSocket {
 /** A send callback is not delivery: only a renderer ACK clears the deadline. */
 export class ControlDelivery {
   private pending = new Map<string, { signal: StreamSignal; deadline: number; timer: ReturnType<typeof setTimeout> }>();
-  private summaryQueue: Array<{ syncId: string; message: object; bytes: number }> = [];
+  private summaryQueue: Array<{ kind: 'sync' | 'snapshot'; syncId?: string; message: object; bytes: number }> = [];
+  private lastSummarySyncId: string | null = null;
   private summarySending = false;
   private summaryRetryTimer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
@@ -24,11 +25,19 @@ export class ControlDelivery {
     if (bytes > MAX_DATA_FRAME_BYTES) { this.fail(); return; }
     if ('type' in message && message.type === 'stream.summary-sync') {
       const syncId = 'syncId' in message && typeof message.syncId === 'string' ? message.syncId : '';
-      // A newer summary-sync batch supersedes any unsent chunks from an older batch.
-      if (syncId && this.summaryQueue.some(item => item.syncId !== syncId)) {
-        this.summaryQueue = this.summaryQueue.filter(item => item.syncId === syncId);
+      // The first chunk of a newer full summary-sync supersedes all earlier unsent
+      // summary items (old sync chunks and snapshots captured before the new batch).
+      // Keep summarySending intact if an old chunk's send callback is still in flight.
+      if (syncId && syncId !== this.lastSummarySyncId) {
+        this.lastSummarySyncId = syncId;
+        this.summaryQueue.length = 0;
       }
-      this.summaryQueue.push({ syncId, message, bytes });
+      this.summaryQueue.push({ kind: 'sync', syncId, message, bytes });
+      this.pumpSummaryQueue();
+      return;
+    }
+    if ('type' in message && message.type === 'stream.summary-snapshot') {
+      this.summaryQueue.push({ kind: 'snapshot', message, bytes });
       this.pumpSummaryQueue();
       return;
     }
@@ -96,6 +105,7 @@ export class ControlDelivery {
   dispose(): void {
     this.disposed = true;
     this.summaryQueue.length = 0;
+    this.lastSummarySyncId = null;
     this.summarySending = false;
     if (this.summaryRetryTimer) {
       clearTimeout(this.summaryRetryTimer);

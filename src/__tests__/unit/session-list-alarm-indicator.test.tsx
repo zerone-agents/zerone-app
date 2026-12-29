@@ -890,6 +890,173 @@ test('ControlDelivery paces summary-sync chunks under bufferedAmount pressure an
   }
 });
 
+test('ControlDelivery keeps summary-snapshot strictly FIFO behind waiting summary-sync chunks (#349)', () => {
+  let failed = false;
+  // Simulate 4,096 B already buffered so chunk 0 (~64 KiB) cannot be written yet
+  let bufferedAmount = 4096;
+  const sentFrames: Array<{ data: string; cb: (error?: Error) => void }> = [];
+  const socket = {
+    readyState: 1,
+    get bufferedAmount() { return bufferedAmount; },
+    send(data: string, cb: (error?: Error) => void) {
+      bufferedAmount += Buffer.byteLength(data, 'utf8');
+      sentFrames.push({ data, cb });
+    },
+  };
+  const delivery = new ControlDelivery(socket, () => { failed = true; });
+  const sync = new LiveStreamSync({
+    sendControl() {},
+    sendData() {},
+    onSummary() {},
+    onSummarySnapshot: acceptSessionSummarySnapshot,
+    onSummarySync: acceptSessionSummarySync,
+    onNotification() {},
+    onView() {},
+    reconcile: async (proof) => proof,
+  });
+
+  try {
+    sync.setSummarySubscribed(true);
+    sync.controlOpened();
+
+    const makeSnapshot = (id: string, pendingPermission: boolean, pendingQuestions = 0): StreamSummarySnapshot => ({
+      type: 'stream.summary-snapshot',
+      sessionId: id,
+      generationId: `gen-${id}`,
+      summary: { phase: 'active', pendingPermission, pendingQuestions },
+    });
+    const filler = 'x'.repeat(160);
+    // Completed items + session A (initially pending question) => ~64 KiB frame (under MAX_DATA_FRAME_BYTES, waits for 1,024 B buffer)
+    const initialItems = [
+      ...Array.from({ length: 192 }, (_, i) => ({
+        type: 'stream.summary-snapshot' as const,
+        sessionId: `term-${String(i).padStart(4, '0')}-${filler}`,
+        generationId: `gen-term-${i}`,
+        summary: { phase: 'completed' as const, pendingPermission: false, pendingQuestions: 0 },
+      })),
+      makeSnapshot('session-a', false, 1),
+    ];
+
+    delivery.send({ type: 'stream.summary-sync', syncId: 'sync-initial', chunkIndex: 0, totalChunks: 1, snapshots: initialItems });
+    // Nothing sent yet while waiting for 1,024 B buffer to drain
+    assert.equal(sentFrames.length, 0);
+    assert.equal(failed, false);
+
+    // Before chunk 0 is sent: A clears question (reverse case!), then B gets new approval
+    delivery.send(makeSnapshot('session-a', false, 0));
+    delivery.send(makeSnapshot('session-b', true, 0));
+    // Increments MUST NOT jump ahead of the waiting summary-sync chunk!
+    assert.equal(sentFrames.length, 0);
+    assert.equal(failed, false);
+
+    // Drain initial buffer and flush FIFO strictly in capture order
+    bufferedAmount = 0;
+    delivery.send(makeSnapshot('session-c', false, 1));
+    assert.equal(sentFrames.length, 1);
+    const deliveredTypes: string[] = [];
+    while (sentFrames.length > 0) {
+      const frame = sentFrames.shift()!;
+      const parsed = JSON.parse(frame.data) as { type: string };
+      deliveredTypes.push(parsed.type);
+      sync.acceptControl(parsed);
+      bufferedAmount = 0;
+      frame.cb();
+    }
+
+    assert.equal(failed, false);
+    assert.deepEqual(deliveredTypes, [
+      'stream.summary-sync',
+      'stream.summary-snapshot',
+      'stream.summary-snapshot',
+      'stream.summary-snapshot',
+    ]);
+    // Final state reflects latest snapshots after old full sync
+    assert.equal(getSessionStreamSummaries().get('session-a')?.hasPendingQuestion, false);
+    assert.equal(getSessionStreamSummaries().get('session-b')?.needsApproval, true);
+    assert.equal(getSessionStreamSummaries().get('session-c')?.hasPendingQuestion, true);
+  } finally {
+    sync.dispose();
+    delivery.dispose();
+  }
+});
+
+test('newer summary-sync batch replaces unsent old chunks without concurrent sends while old callback is in flight (#349)', () => {
+  let failed = false;
+  let bufferedAmount = 0;
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const sentFrames: Array<{ data: string; cb: (error?: Error) => void }> = [];
+  const delivery = new ControlDelivery(
+    {
+      readyState: 1,
+      get bufferedAmount() { return bufferedAmount; },
+      send(data, cb) {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        bufferedAmount += Buffer.byteLength(data, 'utf8');
+        sentFrames.push({ data, cb });
+      },
+    },
+    () => { failed = true; },
+  );
+  const sync = new LiveStreamSync({
+    sendControl() {},
+    sendData() {},
+    onSummary() {},
+    onSummarySnapshot: acceptSessionSummarySnapshot,
+    onSummarySync: acceptSessionSummarySync,
+    onNotification() {},
+    onView() {},
+    reconcile: async (proof) => proof,
+  });
+
+  try {
+    sync.setSummarySubscribed(true);
+    sync.controlOpened();
+
+    const makeSnapshot = (id: string, pendingPermission: boolean, pendingQuestions = 0): StreamSummarySnapshot => ({
+      type: 'stream.summary-snapshot',
+      sessionId: id,
+      generationId: `gen-${id}`,
+      summary: { phase: 'active', pendingPermission, pendingQuestions },
+    });
+
+    // Old batch sync-1: chunk 0 enters flight, chunk 1 and stale snapshot stay queued
+    delivery.send({ type: 'stream.summary-sync', syncId: 'sync-1', chunkIndex: 0, totalChunks: 2, snapshots: [makeSnapshot('old-s', true, 0)] });
+    delivery.send({ type: 'stream.summary-sync', syncId: 'sync-1', chunkIndex: 1, totalChunks: 2, snapshots: [makeSnapshot('old-s2', false, 1)] });
+    delivery.send(makeSnapshot('stale-snap', true, 0));
+    assert.equal(sentFrames.length, 1);
+
+    // While sync-1 chunk 0 callback has NOT returned, new full batch sync-2 arrives (2 chunks)
+    delivery.send({ type: 'stream.summary-sync', syncId: 'sync-2', chunkIndex: 0, totalChunks: 2, snapshots: [makeSnapshot('new-a', false, 1)] });
+    delivery.send({ type: 'stream.summary-sync', syncId: 'sync-2', chunkIndex: 1, totalChunks: 2, snapshots: [makeSnapshot('new-b', true, 0)] });
+    // Followed by a newer snapshot captured AFTER sync-2
+    delivery.send(makeSnapshot('new-b', false, 0));
+    // Must NOT concurrently call socket.send while sync-1 chunk 0 is still in flight
+    assert.equal(sentFrames.length, 1);
+    assert.equal(maxInFlight, 1);
+
+    // Drain in flight frames
+    while (sentFrames.length > 0) {
+      const frame = sentFrames.shift()!;
+      sync.acceptControl(JSON.parse(frame.data));
+      inFlight -= 1;
+      bufferedAmount = 0;
+      frame.cb();
+    }
+
+    assert.equal(failed, false);
+    assert.equal(maxInFlight, 1);
+    assert.equal(getSessionStreamSummaries().get('old-s')?.needsApproval ?? false, false);
+    assert.equal(getSessionStreamSummaries().get('stale-snap')?.needsApproval ?? false, false);
+    assert.equal(getSessionStreamSummaries().get('new-a')?.hasPendingQuestion, true);
+    assert.equal(getSessionStreamSummaries().get('new-b')?.needsApproval, false);
+  } finally {
+    sync.dispose();
+    delivery.dispose();
+  }
+});
+
 test('useCronHandler tracks background approval and question states independently across multiple sessions', async () => {
   Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true });
 
