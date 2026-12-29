@@ -103,8 +103,6 @@ export class StreamRegistry {
       };
       /** False when claim registration already persisted the generation row atomically. */
       registerGeneration?: boolean;
-      /** Optional hook run after DB registration accepted the generation, before the agent starts. */
-      beforeStart?: () => void;
     },
   ): { collectorStream: ReadableStream<AgentRuntimeEvent>; generation: StreamGenerationHandle } {
     if (this.states.get(sessionId)?.snapshot.phase === 'active') {
@@ -191,7 +189,6 @@ export class StreamRegistry {
       });
     } else {
       try {
-        opts.beforeStart?.();
         sourceStream = createStream(abortController, generationId);
       } catch (error) {
         if (opts.input) opts.lifecycle?.discardRejectedInput(sessionId, generationId);

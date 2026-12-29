@@ -1,6 +1,7 @@
 import type { EditableDraft, QueuedMessage } from '@/types';
 
 const edits = new Map<string, EditableDraft>();
+const editReservations = new Map<string, string>();
 const sending = new Set<string>();
 const queues = new Map<string, QueuedMessage[]>();
 const listeners = new Map<string, Set<() => void>>();
@@ -39,7 +40,31 @@ export function findQueuedMessage(sessionId: string, id: string): QueuedMessage 
 }
 
 export function canBeginQueueEdit(sessionId: string, id: string): boolean {
-  return !edits.has(sessionId) && !sending.has(id) && !!findQueuedMessage(sessionId, id);
+  const reserved = editReservations.get(sessionId);
+  return !edits.has(sessionId)
+    && (!reserved || reserved === id)
+    && !sending.has(id)
+    && !!findQueuedMessage(sessionId, id);
+}
+
+/** Reserve the session's single editing slot before sending a withdrawal. */
+export function reserveQueueEdit(sessionId: string, id: string): boolean {
+  const reserved = editReservations.get(sessionId);
+  if (reserved === id) return true;
+  if (reserved || edits.has(sessionId) || sending.has(id) || !findQueuedMessage(sessionId, id)) return false;
+  editReservations.set(sessionId, id);
+  notify(sessionId);
+  return true;
+}
+
+export function releaseQueueEditReservation(sessionId: string, id: string): void {
+  if (editReservations.get(sessionId) !== id) return;
+  editReservations.delete(sessionId);
+  notify(sessionId);
+}
+
+export function isQueueItemSending(id: string): boolean {
+  return sending.has(id);
 }
 let nextSteerOrder = 0;
 
@@ -90,9 +115,13 @@ export function getQueueEdit(sessionId: string) {
 }
 
 export function beginQueueEdit(sessionId: string, id: string) {
-  if (edits.has(sessionId) || sending.has(id)) return;
+  const reserved = editReservations.get(sessionId);
+  if (edits.has(sessionId) || sending.has(id) || (reserved && reserved !== id)) return;
   const item = queues.get(sessionId)?.find(message => message.id === id);
-  if (!item) return;
+  if (!item) {
+    if (reserved === id) releaseQueueEditReservation(sessionId, id);
+    return;
+  }
   const draft: EditableDraft = {
     sessionId, content: item.content, files: item.files, skillName: item.skillName,
     consume() {
@@ -102,6 +131,7 @@ export function beginQueueEdit(sessionId: string, id: string) {
     },
   };
   edits.set(sessionId, draft);
+  if (reserved === id) editReservations.delete(sessionId);
   removeMessage(sessionId, id);
   return item;
 }
@@ -113,6 +143,7 @@ export function removeMessage(sessionId: string, id: string): QueuedMessage | un
   if (idx === -1) return;
   const [removed] = queue.splice(idx, 1);
   withdrawalIntents.delete(itemKey(sessionId, id));
+  if (editReservations.get(sessionId) === id) editReservations.delete(sessionId);
   if (queue.length === 0) queues.delete(sessionId);
   notify(sessionId);
   return removed;
@@ -166,10 +197,11 @@ export function unsteerMessage(sessionId: string, id: string): boolean {
 
 export function clearQueue(sessionId: string): void {
   const hadEdit = edits.delete(sessionId);
+  const hadReservation = editReservations.delete(sessionId);
   for (const key of withdrawalIntents.keys()) {
     if (key.startsWith(`${sessionId}:`)) withdrawalIntents.delete(key);
   }
-  if (hadEdit || queues.has(sessionId)) {
+  if (hadEdit || hadReservation || queues.has(sessionId)) {
     queues.delete(sessionId);
     notify(sessionId);
   }

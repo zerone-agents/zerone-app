@@ -119,6 +119,40 @@ export function deliverPendingSteerInTransaction(
   return result.changes > 0;
 }
 
+/**
+ * Record durable delivery for any queue item accepted into a generation.
+ * Ordinary FIFO items have no steer row yet, so insert a delivered record in
+ * the same registration transaction; later cancel/handoff checks then see the
+ * real state instead of inventing a withdrawn tombstone.
+ */
+export function recordQueueItemDeliveredInTransaction(
+  db: Database.Database,
+  sessionId: string,
+  itemId: string,
+  generationId: string,
+  now = Date.now(),
+): boolean {
+  if (!validItemId(itemId)) return false;
+  const row = db.prepare(`SELECT state FROM session_pending_steers
+    WHERE session_id=? AND item_id=?`).get(sessionId, itemId) as { state: PendingSteerState } | undefined;
+  if (!row) {
+    if (!db.prepare('SELECT 1 FROM chat_sessions WHERE id=?').get(sessionId)) return false;
+    db.prepare(`INSERT INTO session_pending_steers
+      (session_id, item_id, generation_id, state, created_at, updated_at, delivered_generation_id)
+      VALUES (?, ?, ?, 'delivered', ?, ?, ?)`)
+      .run(sessionId, itemId, generationId, now, now, generationId);
+    return true;
+  }
+  if (row.state === 'delivered') return true;
+  if (row.state !== 'pending') return false;
+  const result = db.prepare(`UPDATE session_pending_steers
+    SET state='delivered', delivered_generation_id=?, updated_at=?
+    WHERE session_id=? AND item_id=? AND state='pending'`)
+    .run(generationId, now, sessionId, itemId);
+  if (result.changes) recountPendingSteerInTransaction(db, sessionId);
+  return result.changes > 0;
+}
+
 export function bindUnboundPendingSteersInTransaction(
   db: Database.Database,
   sessionId: string,

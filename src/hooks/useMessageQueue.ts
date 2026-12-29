@@ -3,13 +3,15 @@
 import { useSyncExternalStore, useCallback } from 'react';
 import {
   beginQueueEdit,
-  canBeginQueueEdit,
   clearQueueWithdrawalIntent,
   findQueuedMessage,
   getQueueEdit,
   getQueueWithdrawalIntent,
   enqueueMessage,
+  isQueueItemSending,
+  releaseQueueEditReservation,
   removeMessage,
+  reserveQueueEdit,
   setQueueWithdrawalIntent,
   steerMessage,
   unsteerMessage,
@@ -17,7 +19,7 @@ import {
   getQueue,
   subscribeQueue,
 } from '@/lib/message-queue';
-import { cancelQueuedStream } from '@/lib/stream-session-manager';
+import { cancelQueuedStream, isQueuedStreamActive } from '@/lib/stream-session-manager';
 import { notifyQueueItemWithdrawal } from '@/lib/queue-drainer';
 import { showToast } from '@/hooks/useToast';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -25,7 +27,7 @@ import type { QueuedMessage } from '@/types';
 
 const inflightSteers = new Map<string, Promise<void>>();
 type WithdrawalOutcome = 'withdrawn' | 'delivered' | 'failed';
-interface WithdrawalMessages { delivered: string; failed: string }
+interface WithdrawalMessages { delivered: string; failed: string; editRetained: string }
 
 const withdrawalRequests = new Map<string, Promise<WithdrawalOutcome>>();
 const withdrawalMessages = new Map<string, WithdrawalMessages>();
@@ -57,19 +59,33 @@ function settleWithdrawal(
 
   const intent = getQueueWithdrawalIntent(sessionId, id) ?? 'cancel';
   clearQueueWithdrawalIntent(sessionId, id);
-  cancelQueuedStream(sessionId, id);
   if (outcome === 'delivered') {
+    // The server already started this item. Keep any live local stream and
+    // its follow-up controls intact; only remove the stale queue entry.
     removeMessage(sessionId, id);
+    releaseQueueEditReservation(sessionId, id);
     if (messages?.delivered) showToast({ type: 'info', message: messages.delivered });
     return;
   }
 
+  // Confirmed withdrawn: only now is it safe to tear down the local /chat
+  // attempt that was waiting for registration.
+  cancelQueuedStream(sessionId, id);
   if (intent === 'edit') {
-    // If an edit draft appeared while withdrawal was in flight and the edit
-    // cannot be applied, remove Q rather than leaving a withdrawn queue head.
     const edited = beginQueueEdit(sessionId, id);
-    if (!edited) removeMessage(sessionId, id);
+    if (!edited) {
+      // Never drop the item if a draft cannot be opened; its text and
+      // attachments stay recoverable in the queue. Keep the edit intent
+      // blocking automatic dispatch so it is not silently executed instead.
+      if (findQueuedMessage(sessionId, id)) {
+        setQueueWithdrawalIntent(sessionId, id, 'edit');
+        if (messages?.editRetained) showToast({ type: 'warning', message: messages.editRetained });
+      } else {
+        releaseQueueEditReservation(sessionId, id);
+      }
+    }
   } else {
+    releaseQueueEditReservation(sessionId, id);
     removeMessage(sessionId, id);
   }
 }
@@ -96,14 +112,31 @@ function submitWithdrawal(
         keepalive: true,
       });
       if (!response.ok) return 'failed';
-      const result = await response.json().catch(() => ({} as Record<string, unknown>));
-      const record = result as { pending?: unknown; itemState?: unknown; alreadyDelivered?: unknown; delivered?: unknown };
-      if (record.pending === true) return 'failed';
-      if (response.headers.get('x-steer-item-state') === 'delivered'
-        || record.itemState === 'delivered' || record.alreadyDelivered === true || record.delivered === true) {
+      const headerState = response.headers.get('x-steer-item-state');
+      if (headerState) {
+        if (headerState === 'delivered') return 'delivered';
+        if (headerState === 'withdrawn') return 'withdrawn';
+        return 'failed';
+      }
+      let text = '';
+      try { text = await response.text(); } catch { return 'failed'; }
+      let parsed: unknown;
+      try { parsed = JSON.parse(text); } catch { return 'failed'; }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return 'failed';
+      const record = parsed as {
+        pending?: unknown; itemState?: unknown; alreadyDelivered?: unknown;
+        delivered?: unknown; withdrawn?: unknown; error?: unknown;
+      };
+      if (typeof record.error === 'string' || record.pending === true) return 'failed';
+      if (record.itemState === 'delivered'
+        || record.alreadyDelivered === true || record.delivered === true) {
         return 'delivered';
       }
-      return 'withdrawn';
+      if (record.itemState === 'withdrawn' || record.withdrawn === true) return 'withdrawn';
+      // Legacy cancel responses only carried pending:false. Only accept that
+      // explicit JSON shape; truncated bodies or {} remain retryable.
+      if (record.pending === false) return 'withdrawn';
+      return 'failed';
     } catch {
       return 'failed';
     }
@@ -129,7 +162,15 @@ export function useMessageQueue(sessionId: string | null) {
   const messages = useCallback((): WithdrawalMessages => ({
     delivered: t('chat.queue.withdrawDelivered'),
     failed: t('chat.queue.withdrawFailed'),
+    editRetained: t('chat.queue.editRetained'),
   }), [t]);
+
+  const startWithdrawal = useCallback((id: string, intent: 'cancel' | 'edit', payload: WithdrawalMessages) => {
+    if (!sessionId) return;
+    setQueueWithdrawalIntent(sessionId, id, intent);
+    notifyQueueItemWithdrawal(sessionId);
+    void submitWithdrawal(sessionId, id, payload);
+  }, [sessionId]);
 
   const enqueue = useCallback(
     (payload: Omit<QueuedMessage, 'id' | 'sessionId' | 'createdAt'>) => {
@@ -143,28 +184,31 @@ export function useMessageQueue(sessionId: string | null) {
     if (!sessionId) return;
     const message = findQueuedMessage(sessionId, id);
     if (!message) return;
-    const cancelledStream = cancelQueuedStream(sessionId, id);
-    if (!hasUncertainSteer(sessionId, message) && !cancelledStream) {
+    const mayHaveReachedServer = hasUncertainSteer(sessionId, message)
+      || isQueuedStreamActive(sessionId, id) || isQueueItemSending(id);
+    if (!mayHaveReachedServer) {
       removeMessage(sessionId, id);
       return;
     }
-    setQueueWithdrawalIntent(sessionId, id, 'cancel');
-    notifyQueueItemWithdrawal(sessionId);
-    void submitWithdrawal(sessionId, id, messages());
-  }, [sessionId, messages]);
+    releaseQueueEditReservation(sessionId, id);
+    startWithdrawal(id, 'cancel', messages());
+  }, [sessionId, messages, startWithdrawal]);
 
   const editMessage = useCallback((id: string) => {
-    if (!sessionId || !canBeginQueueEdit(sessionId, id)) return;
-    const message = findQueuedMessage(sessionId, id)!;
-    const cancelledStream = cancelQueuedStream(sessionId, id);
-    if (!hasUncertainSteer(sessionId, message) && !cancelledStream) {
-      beginQueueEdit(sessionId, id);
+    if (!sessionId || !reserveQueueEdit(sessionId, id)) return;
+    const message = findQueuedMessage(sessionId, id);
+    if (!message) {
+      releaseQueueEditReservation(sessionId, id);
       return;
     }
-    setQueueWithdrawalIntent(sessionId, id, 'edit');
-    notifyQueueItemWithdrawal(sessionId);
-    void submitWithdrawal(sessionId, id, messages());
-  }, [sessionId, messages]);
+    const mayHaveReachedServer = hasUncertainSteer(sessionId, message)
+      || isQueuedStreamActive(sessionId, id) || isQueueItemSending(id);
+    if (!mayHaveReachedServer) {
+      if (!beginQueueEdit(sessionId, id)) releaseQueueEditReservation(sessionId, id);
+      return;
+    }
+    startWithdrawal(id, 'edit', messages());
+  }, [sessionId, messages, startWithdrawal]);
 
   const steerQueuedMessage = useCallback(
     async (id: string) => {

@@ -20,7 +20,11 @@ for (const scenario of ['text', 'attachment', 'steer', 'discard']) {
     t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
       if (url.endsWith('/stream-status')) return idle.promise;
       assert.equal(url, '/api/chat/steer');
-      steerRequests.push(!!JSON.parse(String(init?.body)).cancel);
+      const cancel = !!JSON.parse(String(init?.body)).cancel;
+      steerRequests.push(cancel);
+      if (cancel) {
+        return Response.json({ pending: false }, { headers: { 'x-steer-item-state': 'withdrawn' } });
+      }
       return Response.json({});
     });
     let queue!: ReturnType<typeof useMessageQueue>;

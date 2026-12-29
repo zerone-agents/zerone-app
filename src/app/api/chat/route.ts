@@ -27,6 +27,7 @@ export async function POST(request: NextRequest) {
   let preparationSessionId: string | undefined;
   let preparationId: string | undefined;
   let stagedAttachments: ProcessedFileResult | undefined;
+  let rollbackCommittedAttachments: (() => void) | undefined;
 
   try {
     const validation = await validateChatRequestAsync(request);
@@ -199,6 +200,25 @@ export async function POST(request: NextRequest) {
       finalSystemPrompt = [finalSystemPrompt, userPromptAppend].filter(Boolean).join('\n\n');
     }
 
+    // Move staged bytes into the official uploads directory BEFORE the
+    // registration/delivery transaction. Any storage failure leaves the
+    // pending queue item retryable, never marks it delivered, and cleans all
+    // partial output; a rejected registration rolls back these moves too.
+    try {
+      rollbackCommittedAttachments = commitStagedAttachments(processedAttachments);
+      fileAttachments = resolveStreamFiles(files, fileMeta);
+    } catch (error) {
+      rollbackCommittedAttachments?.();
+      rollbackCommittedAttachments = undefined;
+      releaseResources(sessionId, lockId, error instanceof Error ? error.message : 'Attachment storage failed');
+      return NextResponse.json({
+        error: error instanceof Error ? error.message : 'Attachment storage failed',
+        code: 'ATTACHMENT_STORAGE_FAILED',
+        started: false,
+        retryable: true,
+      }, { status: 500 });
+    }
+
     const registry = getStreamRegistry();
 
     // Register the agent stream with the registry. The registry creates and
@@ -251,15 +271,13 @@ export async function POST(request: NextRequest) {
           preparationId,
           queueItemId,
           sessionUpdates: Object.keys(sessionUpdates).length > 0 ? sessionUpdates : undefined,
-          beforeStart: () => {
-            commitStagedAttachments(processedAttachments);
-            fileAttachments = resolveStreamFiles(files, fileMeta);
-          },
         },
       );
       collectorStream = registered.collectorStream;
       generation = registered.generation;
     } catch (error) {
+      rollbackCommittedAttachments?.();
+      rollbackCommittedAttachments = undefined;
       const code = (error as { code?: string }).code;
       if (code === 'STEER_ALREADY_DELIVERED') {
         // Lost 200 response retry: the original delivery already owns the one
@@ -286,6 +304,7 @@ export async function POST(request: NextRequest) {
       throw error;
     }
 
+    rollbackCommittedAttachments = undefined;
     notifySessionStart(telegramNotifyOpts).catch(() => { });
 
     // DB collector consumes independently — agent keeps running even if the
@@ -307,6 +326,8 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ sessionId, started: true });
   } catch (error) {
+    rollbackCommittedAttachments?.();
+    rollbackCommittedAttachments = undefined;
     if (activeSessionId && activeLockId) {
       releaseResources(activeSessionId, activeLockId, error instanceof Error ? error.message : 'Unknown error');
     }

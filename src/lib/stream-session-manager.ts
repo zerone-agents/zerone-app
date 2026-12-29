@@ -379,6 +379,11 @@ export function startStream(params: StartStreamParams): Promise<boolean> {
  * Abort only the local HTTP/stream connection for a queued item without
  * interrupting any other running generation in the session.
  */
+export function isQueuedStreamActive(sessionId: string, queueItemId: string): boolean {
+  const stream = getStreamsMap().get(sessionId);
+  return !!stream && stream.queueItemId === queueItemId;
+}
+
 export function cancelQueuedStream(sessionId: string, queueItemId: string): boolean {
   const stream = getStreamsMap().get(sessionId);
   if (!stream || stream.queueItemId !== queueItemId) return false;

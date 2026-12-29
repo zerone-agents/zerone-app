@@ -29,7 +29,7 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }
       )}
     >
       <Icon size={16} className="shrink-0" />
-      <span className="flex-1 min-w-0 truncate">{toast.message}</span>
+      <span className="flex-1 min-w-0 whitespace-normal break-words">{toast.message}</span>
       {toast.action && (
         <Button
           variant="ghost"

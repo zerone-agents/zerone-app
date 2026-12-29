@@ -56,7 +56,7 @@ export function processFileAttachments(
 
   try {
     if (files && files.length > 0) {
-      fileMeta = files.map((f) => {
+      fileMeta = files.map((f, fileIndex) => {
         const normalizedName = normalizeAttachmentFilename(f.name, f.type);
         if (
           f.sourcePath &&
@@ -76,15 +76,18 @@ export function processFileAttachments(
           if (stagingRoot) {
             const uploadDirPath = path.join(workDir, '.zerone-uploads');
             const safeName = path.basename(normalizedName).replace(/[\\/:*?"<>|]/g, '_');
-            let finalPath = path.join(uploadDirPath, `${Date.now()}-${safeName}`);
+            const stamp = Date.now();
+            let finalPath = path.join(uploadDirPath, `${stamp}-${safeName}`);
             let suffix = 1;
             while (reservedPaths.has(finalPath) || fs.existsSync(finalPath)) {
-              finalPath = path.join(uploadDirPath, `${Date.now()}-${suffix++}-${safeName}`);
+              finalPath = path.join(uploadDirPath, `${stamp}-${suffix++}-${safeName}`);
             }
             reservedPaths.add(finalPath);
+            // Each input gets its own staging root: byte-identical names in the
+            // same millisecond can never overwrite or rename each other's source.
             const persisted = persistFileToUploadsDir(
               { id: f.id, name: normalizedName, type: f.type, data: f.data },
-              stagingRoot,
+              path.join(stagingRoot, String(fileIndex)),
             );
             stagedUploads.files.push({ stagedPath: persisted.filePath, finalPath });
             return { ...persisted, name: normalizedName, filePath: finalPath };
@@ -142,10 +145,14 @@ export function processFileAttachments(
   };
 }
 
-/** Promote staged upload bytes after the registration transaction accepted them. */
-export function commitStagedAttachments(result: ProcessedFileResult): void {
+/**
+ * Promote staged upload bytes before the delivery/registration transaction.
+ * Returns a rollback that removes only the final files moved by this call if
+ * registration is rejected; on failure it already removes any partial output.
+ */
+export function commitStagedAttachments(result: ProcessedFileResult): () => void {
   const staged = result.stagedUploads;
-  if (!staged) return;
+  if (!staged) return () => {};
   const moved: string[] = [];
   try {
     for (const file of staged.files) {
@@ -162,6 +169,11 @@ export function commitStagedAttachments(result: ProcessedFileResult): void {
   }
   cleanupStagedUploadRecord(staged);
   result.stagedUploads = undefined;
+  return () => {
+    for (const movedPath of moved) {
+      try { fs.rmSync(movedPath, { force: true }); } catch { /* best effort */ }
+    }
+  };
 }
 
 function cleanupStagedUploadRecord(staged: NonNullable<ProcessedFileResult['stagedUploads']> | undefined): void {
