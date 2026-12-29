@@ -83,6 +83,12 @@ function handleSettingEvent(): void {
   void refreshAutoApproveWarning();
 }
 
+function handleWindowFocus(): void {
+  if (!snapshot.loaded) {
+    void refreshAutoApproveWarning();
+  }
+}
+
 function subscribe(onChange: () => void): () => void {
   const wasEmpty = listeners.size === 0;
   listeners.add(onChange);
@@ -91,6 +97,7 @@ function subscribe(onChange: () => void): () => void {
     if (wasEmpty) {
       window.addEventListener(AUTO_APPROVE_CHANGED_EVENT, handleSettingEvent);
       window.addEventListener('app-settings-changed', handleSettingEvent);
+      window.addEventListener('focus', handleWindowFocus);
     }
     if (!snapshot.loaded) {
       void refreshAutoApproveWarning();
@@ -102,6 +109,7 @@ function subscribe(onChange: () => void): () => void {
     if (typeof window !== 'undefined' && listeners.size === 0) {
       window.removeEventListener(AUTO_APPROVE_CHANGED_EVENT, handleSettingEvent);
       window.removeEventListener('app-settings-changed', handleSettingEvent);
+      window.removeEventListener('focus', handleWindowFocus);
     }
   };
 }

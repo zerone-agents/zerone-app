@@ -29,7 +29,7 @@ import { SessionListSection } from "@/components/layout/SessionListSection";
 import { UpdateButton } from "@/components/layout/UpdateButton";
 import type { TranslationKey } from "@/i18n";
 import { useAppActivityKeepaliveBatteryWarning } from "@/hooks/useAppActivityKeepaliveBatteryWarning";
-import { useAutoApproveWarning } from "@/hooks/useAutoApproveWarning";
+import { refreshAutoApproveWarning, useAutoApproveWarningState } from "@/hooks/useAutoApproveWarning";
 
 const NAV_BTN = "flex w-full justify-start cursor-pointer items-center rounded-md py-2 transition-colors";
 const NAV_ICON_WRAP = "flex w-[20px] shrink-0 justify-center";
@@ -73,7 +73,8 @@ export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelec
   const { taskIds: unreadCronTaskIds } = useCronUnread();
   const { hasUnread: hasUnreadMemoryFootprints } = useMemoryFootprintsUnread();
   const showBatteryWarning = useAppActivityKeepaliveBatteryWarning();
-  const autoApproveEnabled = useAutoApproveWarning();
+  const autoApproveState = useAutoApproveWarningState();
+  const autoApproveEnabled = autoApproveState.enabled;
   const hasUnreadCron = unreadCronTaskIds.size > 0;
   const hasUnreadTools = hasUnreadCron || hasUnreadMemoryFootprints;
   const userName = userInfo?.display_name?.trim() || userInfo?.username?.trim() || '';
@@ -90,6 +91,12 @@ export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelec
   const isToolsActive = isActiveToolsRoute;
 
   const [toolsExpanded, setToolsExpanded] = useState(isActiveToolsRoute);
+
+  useEffect(() => {
+    if (!autoApproveState.loaded) {
+      void refreshAutoApproveWarning();
+    }
+  }, [pathname, autoApproveState.loaded]);
 
   useEffect(() => {
     if (pathname === "/tools") {
@@ -319,6 +326,18 @@ export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelec
                         setToolsExpanded(false);
                         if (router.push("/settings#general")) {
                           window.dispatchEvent(new Event('sidebar-item-clicked'));
+                          if (isSettingsActive && typeof window !== 'undefined') {
+                            if (window.location.hash !== '#general') {
+                              window.history.replaceState(null, '', '/settings#general');
+                            }
+                            window.dispatchEvent(new Event('hashchange'));
+                            requestAnimationFrame(() => {
+                              document.getElementById('auto-approve-setting')?.scrollIntoView({
+                                behavior: 'smooth',
+                                block: 'start',
+                              });
+                            });
+                          }
                         }
                       }}
                     >

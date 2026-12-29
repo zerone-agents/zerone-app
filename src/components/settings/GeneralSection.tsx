@@ -31,6 +31,7 @@ import {
 } from "@/hooks/useAutoSteerQueuePreference";
 import {
   AUTO_APPROVE_CHANGED_EVENT,
+  refreshAutoApproveWarning,
   setAutoApproveWarningSnapshot,
   useAutoApproveWarningState,
 } from "@/hooks/useAutoApproveWarning";
@@ -75,7 +76,6 @@ export function GeneralSection() {
       if (res.ok) {
         const data = await res.json();
         const appSettings = data.settings || {};
-        setAutoApproveWarningSnapshot(appSettings.dangerously_skip_permissions === "true");
         setCollapseSessionList(appSettings.collapse_session_list === "true");
         setWorkProcessBlocks(appSettings.work_process_blocks !== "false");
         setShowMemoryFootprintsBadge(appSettings.show_memory_footprints_badge === "true");
@@ -86,6 +86,7 @@ export function GeneralSection() {
   }, []);
 
   useEffect(() => {
+    void refreshAutoApproveWarning();
     fetchAppSettings();
   }, [fetchAppSettings]);
 
