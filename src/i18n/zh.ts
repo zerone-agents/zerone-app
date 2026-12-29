@@ -349,6 +349,8 @@ const zh: Record<TranslationKey, string> = {
   'settings.autoApproveTitle': '自动批准所有操作',
   'settings.autoApproveDesc': '跳过所有权限检查并自动批准每个工具操作。这很危险，仅应用于受信任的任务。',
   'settings.autoApproveWarning': '所有工具操作将在无确认的情况下自动批准。请谨慎使用。',
+  'settings.autoApproveGlobalWarning': '已开启自动批准所有操作 — 点击打开设置',
+  'settings.autoApproveGlobalWarningTooltip': '高风险：已开启自动批准所有操作。点击前往设置管理。',
   'settings.autoApproveDialogTitle': '启用自动批准所有操作？',
   'settings.autoApproveDialogDesc': '这将绕过所有权限检查。Agent 将能够在不征求您确认的情况下执行任何工具操作，包括：',
   'settings.autoApproveShellCommands': '运行任意 Shell 命令',

@@ -285,6 +285,13 @@
     background: color-mix(in oklch, var(--primary) 35%, transparent);
   }
 
+  /* Auto-approve All Actions global sidebar warning tint (opaque in light & dark) */
+  [data-auto-approve-warning="true"] {
+    --sidebar: color-mix(in oklch, var(--status-error) 14%, var(--background));
+    --sidebar-accent: color-mix(in oklch, var(--status-error) 22%, var(--background));
+    --sidebar-border: color-mix(in oklch, var(--status-error) 35%, var(--border));
+  }
+
   /* Custom scrollbar */
   ::-webkit-scrollbar {
     width: 6px;

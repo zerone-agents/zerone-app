@@ -29,9 +29,15 @@ import {
   setAutoSteerQueuePreferenceSnapshot,
   useAutoSteerQueuePreferenceState,
 } from "@/hooks/useAutoSteerQueuePreference";
+import {
+  AUTO_APPROVE_CHANGED_EVENT,
+  setAutoApproveWarningSnapshot,
+  useAutoApproveWarningState,
+} from "@/hooks/useAutoApproveWarning";
 
 export function GeneralSection() {
-  const [skipPermissions, setSkipPermissions] = useState(false);
+  const autoApproveState = useAutoApproveWarningState();
+  const skipPermissions = autoApproveState.enabled;
   const [showSkipPermWarning, setShowSkipPermWarning] = useState(false);
   const [skipPermSaving, setSkipPermSaving] = useState(false);
   const [isElectron, setIsElectron] = useState(false);
@@ -69,7 +75,7 @@ export function GeneralSection() {
       if (res.ok) {
         const data = await res.json();
         const appSettings = data.settings || {};
-        setSkipPermissions(appSettings.dangerously_skip_permissions === "true");
+        setAutoApproveWarningSnapshot(appSettings.dangerously_skip_permissions === "true");
         setCollapseSessionList(appSettings.collapse_session_list === "true");
         setWorkProcessBlocks(appSettings.work_process_blocks !== "false");
         setShowMemoryFootprintsBadge(appSettings.show_memory_footprints_badge === "true");
@@ -102,7 +108,8 @@ export function GeneralSection() {
         }),
       });
       if (res.ok) {
-        setSkipPermissions(enabled);
+        setAutoApproveWarningSnapshot(enabled);
+        window.dispatchEvent(new Event(AUTO_APPROVE_CHANGED_EVENT));
       }
     } catch {
       // ignore
@@ -203,7 +210,10 @@ export function GeneralSection() {
   return (
     <div className="space-y-6">
       {/* General settings card */}
-      <SettingsCard className={skipPermissions ? "border-status-warning-border bg-status-warning-muted" : undefined}>
+      <SettingsCard
+        id="auto-approve-setting"
+        className={skipPermissions ? "border-status-warning-border bg-status-warning-muted" : undefined}
+      >
         {/* Auto-approve toggle */}
         <FieldRow
           label={t('settings.autoApproveTitle')}
