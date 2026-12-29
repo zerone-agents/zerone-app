@@ -1057,6 +1057,67 @@ test('newer summary-sync batch replaces unsent old chunks without concurrent sen
   }
 });
 
+test('unsubscribing session C clears its pending ACK timer without weakening still-subscribed session D (#354)', async () => {
+  let failed = false;
+  const fakeStore = {
+    subscribeInventory() { return () => {}; },
+    listGenerationInventory(sessionId: string): StreamGenerationInventory {
+      return {
+        type: 'stream.generation-inventory',
+        sessionId,
+        inventoryRevision: 0,
+        activeGeneration: null,
+        unreconciledGenerations: [],
+      };
+    },
+    reconcileGeneration() { throw new Error('not used'); },
+  } as unknown as StreamGenerationStore;
+
+  const delivery = new ControlDelivery(
+    { readyState: 1, bufferedAmount: 0, send(_data, cb) { cb(); } },
+    () => { failed = true; },
+  );
+  const control = new StreamControlSession(
+    fakeStore,
+    (payload) => delivery.send(payload),
+    { subscribeSignals() { return () => {}; }, getSignals() { return []; } },
+    (sessionId) => delivery.clearSessionSignals(sessionId),
+  );
+
+  try {
+    // Subscribe C and D; emit signals for both without sending ACKs
+    control.handle({ type: 'stream.control-subscribe', protocolVersion: 2, sessionIds: ['session-c', 'session-d'] });
+    const now = Date.now();
+    const signalC: StreamSignal = {
+      ...makeSignal('session-c', { eventSeq: 1, kind: 'question', action: 'requested', pendingQuestions: 1 }),
+      emittedAt: now,
+      deliveryDeadlineAt: now + 200,
+    };
+    delivery.send(signalC);
+
+    // Unsubscribe C (keeping D), then rapidly re-subscribe C
+    control.handle({ type: 'stream.control-subscribe', protocolVersion: 2, sessionIds: ['session-d'] });
+    control.handle({ type: 'stream.control-subscribe', protocolVersion: 2, sessionIds: ['session-c', 'session-d'] });
+
+    // C's old un-ACKed signal timer MUST have been cleared -> no failure after 250ms
+    await new Promise((resolve) => setTimeout(resolve, 260));
+    assert.equal(failed, false);
+
+    // D is still subscribed -> un-ACKed signal for D MUST still trip timeout failure
+    const signalD: StreamSignal = {
+      ...makeSignal('session-d', { eventSeq: 1, kind: 'permission', action: 'requested', pendingPermission: true }),
+      emittedAt: Date.now(),
+      deliveryDeadlineAt: Date.now() + 80,
+    };
+    delivery.send(signalD);
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    assert.equal(failed, true);
+  } finally {
+    control.dispose();
+    delivery.dispose();
+  }
+});
+
 test('useCronHandler tracks background approval and question states independently across multiple sessions', async () => {
   Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true });
 

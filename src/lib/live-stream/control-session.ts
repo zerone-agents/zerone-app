@@ -48,6 +48,7 @@ export class StreamControlSession {
     private readonly send: (message: ControlMessage) => void,
     private readonly registry?: Pick<StreamRegistry, 'subscribeSignals' | 'getSignals'>
       & Partial<Pick<StreamRegistry, 'getSnapshot' | 'subscribeAllSignals' | 'getAllSummarySnapshots'>>,
+    private readonly onSessionUnsubscribed?: (sessionId: string) => void,
   ) {}
 
   handle(value: Record<string, unknown>): boolean {
@@ -78,7 +79,11 @@ export class StreamControlSession {
         || !value.sessionIds.every(id => typeof id === 'string' && id.length > 0 && id.length <= 1024)) return false;
       const ids = new Set(value.sessionIds as string[]);
       for (const [id, stop] of this.subscriptions) {
-        if (!ids.has(id)) { stop(); this.subscriptions.delete(id); }
+        if (!ids.has(id)) {
+          stop();
+          this.subscriptions.delete(id);
+          this.onSessionUnsubscribed?.(id);
+        }
       }
       for (const id of ids) {
         if (this.disposed) return true;

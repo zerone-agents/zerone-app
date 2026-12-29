@@ -199,7 +199,12 @@ export function handleWebSocketMessage(
         cleanupClient(ws);
         ws.terminate();
       });
-      const control = new StreamControlSession(new StreamGenerationStore(getDb()), payload => delivery.send(payload), getStreamRegistry());
+      const control = new StreamControlSession(
+        new StreamGenerationStore(getDb()),
+        payload => delivery.send(payload),
+        getStreamRegistry(),
+        sessionId => delivery.clearSessionSignals(sessionId),
+      );
       state.controlDelivery = delivery;
       state.control = control;
       state.streamRole = 'control';

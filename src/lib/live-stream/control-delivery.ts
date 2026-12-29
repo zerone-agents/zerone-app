@@ -96,6 +96,15 @@ export class ControlDelivery {
     return true;
   }
 
+  clearSessionSignals(sessionId: string): void {
+    for (const [eventId, entry] of this.pending) {
+      if (entry.signal.sessionId === sessionId) {
+        clearTimeout(entry.timer);
+        this.pending.delete(eventId);
+      }
+    }
+  }
+
   private fail(): void {
     if (this.disposed) return;
     this.dispose();
