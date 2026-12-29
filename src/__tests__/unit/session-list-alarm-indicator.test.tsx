@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { afterEach, test } from 'node:test';
 import { createElement, useEffect } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -126,20 +128,31 @@ afterEach(() => {
   }
 });
 
-test('SessionListItem hides right-side alarm when neither approval nor question is pending', () => {
-  const html = renderItem({ needsApproval: false, hasPendingQuestion: false });
-  assert.doesNotMatch(html, /role="status"/);
+test('SessionListItem hides alarm when neither approval nor question is pending and restores normal left indicators', () => {
+  const idleHtml = renderItem({ needsApproval: false, hasPendingQuestion: false });
+  assert.doesNotMatch(idleHtml, /role="status"/);
+
+  const streamingHtml = renderItem({ isSessionStreaming: true, needsApproval: false, hasPendingQuestion: false });
+  assert.doesNotMatch(streamingHtml, /role="status"/);
+  assert.match(streamingHtml, /animate-ping rounded-full bg-status-warning/);
+
+  const completedHtml = renderItem({ isSessionStreaming: false, needsApproval: false, hasPendingQuestion: false, hasCompletedResponse: true });
+  assert.doesNotMatch(completedHtml, /role="status"/);
+  assert.match(completedHtml, /rounded-full bg-status-success/);
 });
 
-test('SessionListItem shows right-side alarm for AskUserQuestion and keeps left indicators intact', () => {
+test('SessionListItem replaces left indicator with ringing alarm for AskUserQuestion', () => {
   const streamingHtml = renderItem({
     isSessionStreaming: true,
     hasPendingQuestion: true,
   });
   assert.match(streamingHtml, /role="status"[^>]*aria-label="sessions\.pendingQuestion"/);
   assert.match(streamingHtml, /title="sessions\.pendingQuestion"/);
-  // Left orange breathing indicator remains untouched while streaming
-  assert.match(streamingHtml, /animate-ping rounded-full bg-status-warning/);
+  assert.match(streamingHtml, /animate-alarm-ring/);
+  // Orange breathing dot is replaced by the alarm indicator
+  assert.doesNotMatch(streamingHtml, /animate-ping rounded-full bg-status-warning/);
+  // Right-side hover-fade alarm slot is removed
+  assert.doesNotMatch(streamingHtml, /group-hover:opacity-0 group-focus-within:opacity-0/);
 
   const completedHtml = renderItem({
     isSessionStreaming: false,
@@ -148,18 +161,19 @@ test('SessionListItem shows right-side alarm for AskUserQuestion and keeps left 
     hasCompletedResponse: true,
   });
   assert.match(completedHtml, /role="status"[^>]*aria-label="sessions\.pendingQuestion"/);
-  // Left green dot remains untouched when only a question is pending
-  assert.match(completedHtml, /rounded-full bg-status-success/);
+  assert.match(completedHtml, /animate-alarm-ring/);
+  assert.doesNotMatch(completedHtml, /rounded-full bg-status-success/);
 });
 
-test('SessionListItem shows right-side alarm for ToolNeedApprove and keeps left streaming dot intact', () => {
+test('SessionListItem replaces left streaming dot with ringing alarm for ToolNeedApprove', () => {
   const html = renderItem({
     isSessionStreaming: true,
     needsApproval: true,
   });
   assert.match(html, /role="status"[^>]*aria-label="sessions\.pendingApproval"/);
   assert.match(html, /title="sessions\.pendingApproval"/);
-  assert.match(html, /animate-ping rounded-full bg-status-warning/);
+  assert.match(html, /animate-alarm-ring/);
+  assert.doesNotMatch(html, /animate-ping rounded-full bg-status-warning/);
 });
 
 test('SessionListItem combines label when both approval and question are pending', () => {
@@ -170,24 +184,36 @@ test('SessionListItem combines label when both approval and question are pending
   });
   assert.match(html, /role="status"[^>]*aria-label="sessions\.pendingApprovalAndQuestion"/);
   assert.match(html, /title="sessions\.pendingApprovalAndQuestion"/);
+  assert.match(html, /animate-alarm-ring/);
 });
 
-test('SessionListItem alarm stays positioned in right side area and fades on hover/focus-within', () => {
+test('SessionListItem alarm renders before title in left slot without right-side fade wrapper', () => {
   const html = renderItem({
     needsApproval: true,
   });
-  assert.match(html, /group-hover:opacity-0 group-focus-within:opacity-0/);
+  const alarmIdx = html.indexOf('role="status"');
+  const titleIdx = html.indexOf('Session s1');
+  assert.ok(alarmIdx >= 0 && titleIdx > alarmIdx, 'expected alarm indicator before session title');
+  assert.doesNotMatch(html, /group-hover:opacity-0 group-focus-within:opacity-0/);
 });
 
-test('SessionListItem right-side alarm ignores stale needsApproval when hasPendingApproval is explicitly false', () => {
+test('globals.css defines alarm-ring keyframes, utility, and respects prefers-reduced-motion', () => {
+  const globalsCss = fs.readFileSync(path.resolve(process.cwd(), 'src/app/globals.css'), 'utf8');
+  assert.match(globalsCss, /@keyframes alarm-ring/);
+  assert.match(globalsCss, /@utility animate-alarm-ring/);
+  assert.match(globalsCss, /@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.animate-alarm-ring\s*\{\s*animation:\s*none;/);
+});
+
+test('SessionListItem alarm ignores stale needsApproval when hasPendingApproval is explicitly false', () => {
   const html = renderItem({
     isSessionStreaming: false,
     needsApproval: true, // stale PanelContext pendingApprovalSessionId
     hasPendingApproval: false,
     hasPendingQuestion: false,
   });
-  // Right-side alarm MUST NOT render
+  // Ringing alarm MUST NOT render
   assert.doesNotMatch(html, /role="status"/);
+  assert.doesNotMatch(html, /animate-alarm-ring/);
   // Left-side bell indicator logic remains completely untouched
   assert.match(html, /bg-status-warning-muted/);
 });
