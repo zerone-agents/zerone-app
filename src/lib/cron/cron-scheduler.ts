@@ -12,6 +12,8 @@ export type CronSchedulerOptions = {
   storage: CronSchedulerStorage;
   onDue: (task: CronTask, scheduledFireTime: number) => Promise<void>;
   onTaskChanged?: (task: SchedulerTask) => unknown;
+  /** Re-validate owner pause reasons before each scan (auto-clear on recovery). */
+  refreshTasks?: (tasks: CronTask[]) => Promise<CronTask[]> | CronTask[];
 };
 
 export type CronSchedulerStorage = {
@@ -141,7 +143,8 @@ export class CronScheduler {
 
     this.checking = true;
     try {
-      const tasks = await this.options.storage.load();
+      const loaded = await this.options.storage.load();
+      const tasks = this.options.refreshTasks ? await this.options.refreshTasks(loaded) : loaded;
       if (this.stopped || this.closing) return;
 
       const now = Date.now();

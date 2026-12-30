@@ -22,6 +22,9 @@ export function createSessionBoundCronService(
       if (!context.workspace) {
         throw new Error('Cannot bind Cron task: owning session workspace is unknown');
       }
+      if (!context.accountId) {
+        throw new Error('Cannot bind Cron task: signed-in account is unavailable');
+      }
       // storage.add persists the ownership columns in the same INSERT before
       // CronService.createTask wakes the scheduler.
       const id = await service.createTask({

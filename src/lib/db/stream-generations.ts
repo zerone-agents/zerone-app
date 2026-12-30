@@ -217,6 +217,15 @@ export class StreamGenerationStore {
       }
       const cronBinding = metadata?.cronExecution;
       if (cronBinding) {
+        // Re-check trusted account identity atomically with G insertion so an
+        // account switch during async preparation cannot register a Cron run.
+        const acct = this.db.prepare(`SELECT t.owner_account_id AS ownerAccountId,
+          (SELECT value FROM settings WHERE key = 'current_account_key') AS currentAccountKey
+          FROM cron_executions e JOIN cron_tasks t ON t.id = e.cron_task_id WHERE e.id = ?`)
+          .get(cronBinding.executionId) as { ownerAccountId: string | null; currentAccountKey: string | null } | undefined;
+        if (!acct || !acct.ownerAccountId || !acct.currentAccountKey || acct.ownerAccountId !== acct.currentAccountKey) {
+          throw Object.assign(new Error('Owning account is no longer active for this Cron claim'), { code: 'CRON_ACCOUNT_CHANGED' });
+        }
         const bound = this.db.prepare(`UPDATE cron_executions SET generation_id = ?
           WHERE id = ? AND session_id = ? AND claim_epoch = ? AND window_state = 'claimed'
             AND status NOT IN ('succeeded','failed','skipped','interrupted','timeout')`)

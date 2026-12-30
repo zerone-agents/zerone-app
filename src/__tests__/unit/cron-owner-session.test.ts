@@ -17,6 +17,7 @@ import {
   getSession,
   releaseSessionLock,
   updateSessionStatus,
+  setCurrentAccountKey,
 } from '@/lib/db';
 import { StreamGenerationStore } from '@/lib/db/stream-generations';
 import { OwnerCronController, type OwnerCronExecutor } from '@/lib/cron/owner-cron-controller';
@@ -46,10 +47,13 @@ afterEach(async () => {
   }
 });
 
+export const TEST_ACCOUNT_A = JSON.stringify(['tenant-a', 'user-a']);
+
 function useDb(): void {
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-cron-owner-'));
   process.env.ZERONE_DATA_DIR = dataDir;
   getDb();
+  setCurrentAccountKey(TEST_ACCOUNT_A);
 }
 
 function makeSession(title = 'Owner chat', wd = '/tmp/cron-owner-project') {

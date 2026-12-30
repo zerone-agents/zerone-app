@@ -9,6 +9,7 @@ import {
   createSession,
   getDb,
   reconcileCronExecutionOutcome,
+  setCurrentAccountKey,
 } from '@/lib/db';
 import { StreamGenerationStore } from '@/lib/db/stream-generations';
 import { OwnerCronController } from '@/lib/cron/owner-cron-controller';
@@ -38,6 +39,7 @@ function useDb(): void {
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-cron-handoff-'));
   process.env.ZERONE_DATA_DIR = dataDir;
   getDb();
+  setCurrentAccountKey(JSON.stringify(['tenant-a', 'user-a']));
 }
 
 function seedSessionAndTask(cron = '*/5 * * * *', prompt = '检查 CI 状态') {

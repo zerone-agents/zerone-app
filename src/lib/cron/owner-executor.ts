@@ -43,7 +43,18 @@ export async function executeOwnedCronInSession(
   const doFetch = ctx.fetchImpl ?? fetch;
   const baseUrl = ctx.baseUrl ?? getServerBaseUrl();
   const prompt = buildOwnedCronPrompt(ctx);
-  const response = await doFetch(`${baseUrl}/api/chat`, {
+  const registry = getStreamRegistry();
+  let confirmedGenerationId: string | null = null;
+  // Listen before awaiting the HTTP receipt: the route may already have
+  // registered/bound the generation while the response is still in flight.
+  const interruptBoundGeneration = () => {
+    const target = confirmedGenerationId ?? ctx.getBoundGenerationId?.();
+    if (target) registry.interruptGeneration(ctx.sessionId, target);
+  };
+  ctx.signal.addEventListener('abort', interruptBoundGeneration, { once: true });
+
+  try {
+    const response = await doFetch(`${baseUrl}/api/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -66,6 +77,9 @@ export async function executeOwnedCronInSession(
     if (text.includes('CRON_CLAIM_REVOKED')) {
       throw Object.assign(new Error('Cron execution claim was revoked'), { name: 'AbortError' });
     }
+    if (text.includes('CRON_ACCOUNT_CHANGED')) {
+      throw Object.assign(new Error('Owning account changed before Cron handoff'), { code: 'CRON_ACCOUNT_CHANGED' });
+    }
     throw new Error(`HTTP 409: ${text}`);
   }
   if (!response.ok) {
@@ -76,32 +90,29 @@ export async function executeOwnedCronInSession(
   if (!started.started || started.sessionId !== ctx.sessionId) {
     throw new Error('Chat API did not acknowledge the owning session runtime');
   }
-  const generationId = started.generationId ?? ctx.getBoundGenerationId?.() ?? null;
-  if (!generationId) throw new Error('Chat API did not return a generation id for Cron handoff');
+    confirmedGenerationId = started.generationId ?? ctx.getBoundGenerationId?.() ?? null;
+    if (!confirmedGenerationId) throw new Error('Chat API did not return a generation id for Cron handoff');
 
-  const registry = getStreamRegistry();
-  const interruptExactGeneration = () => {
-    registry.interruptGeneration(ctx.sessionId, generationId);
-  };
+    // If cancelled while POST was in flight, stop only the just-registered Cron generation.
+    if (ctx.signal.aborted || !ctx.isClaimCurrent()) {
+      interruptBoundGeneration();
+      throw Object.assign(new Error('Cron execution cancelled before handoff'), { name: 'AbortError' });
+    }
 
-  // If cancelled while POST was in flight, stop only the just-registered Cron generation.
-  if (ctx.signal.aborted || !ctx.isClaimCurrent()) {
-    interruptExactGeneration();
-    throw Object.assign(new Error('Cron execution cancelled before handoff'), { name: 'AbortError' });
-  }
+    if (!ctx.confirmHandoff({ generationId: confirmedGenerationId, messageReceipt: ctx.clientMessageId })) {
+      interruptBoundGeneration();
+      throw Object.assign(new Error('Cron handoff confirmation rejected for closed claim'), { name: 'AbortError' });
+    }
 
-  if (!ctx.confirmHandoff({ generationId, messageReceipt: ctx.clientMessageId })) {
-    interruptExactGeneration();
-    throw Object.assign(new Error('Cron handoff confirmation rejected for closed claim'), { name: 'AbortError' });
-  }
-
-  ctx.signal.addEventListener('abort', interruptExactGeneration, { once: true });
-  try {
-    const terminal = await registry.waitForCompletion(ctx.sessionId, { generationId, signal: ctx.signal });
+    if (ctx.signal.aborted) {
+      interruptBoundGeneration();
+      throw Object.assign(new Error('Cron execution timed out or aborted'), { name: 'AbortError' });
+    }
+    const terminal = await registry.waitForCompletion(ctx.sessionId, { generationId: confirmedGenerationId, signal: ctx.signal });
     if (ctx.signal.aborted || !ctx.isClaimCurrent()) {
       throw Object.assign(new Error('Cron execution cancelled'), { name: 'AbortError' });
     }
-    if (!terminal) throw new Error(`Cron generation ${generationId} was not registered for session ${ctx.sessionId}`);
+    if (!terminal) throw new Error(`Cron generation ${confirmedGenerationId} was not registered for session ${ctx.sessionId}`);
     if (terminal.phase === 'error' || terminal.error) {
       throw new Error(terminal.error || 'Cron chat runtime failed');
     }
@@ -109,6 +120,6 @@ export async function executeOwnedCronInSession(
     if (terminal.phase !== 'completed') throw new Error(`Unexpected Cron chat runtime phase: ${terminal.phase}`);
     return { output: terminal.finalMessageContent ?? terminal.streamingContent ?? '' };
   } finally {
-    ctx.signal.removeEventListener('abort', interruptExactGeneration);
+    ctx.signal.removeEventListener('abort', interruptBoundGeneration);
   }
 }

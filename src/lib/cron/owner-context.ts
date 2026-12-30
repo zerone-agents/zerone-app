@@ -1,20 +1,17 @@
-import { getDb, getSetting } from '@/lib/db';
+import { getDb, getCurrentAccountKey } from '@/lib/db';
 
 export interface OwnerBindingContext {
   sessionId: string;
   generationId: string;
-  accountId: string;
+  accountId: string | null;
   workspace: string;
   /** False inside Cron-origin runs so scheduled runs never create recursive Crons. */
   allowCreate: boolean;
 }
 
-export function currentOwnerAccountId(): string {
-  try {
-    return getSetting('current_user_id') || 'default';
-  } catch {
-    return 'default';
-  }
+/** Trusted tenant+account key synced by Electron; null when signed out/unready. */
+export function currentOwnerAccountId(): string | null {
+  return getCurrentAccountKey();
 }
 
 export function effectiveSessionWorkspace(row: {
@@ -33,7 +30,7 @@ export interface OwnerSessionBindingLike {
 
 /**
  * Returns a stable machine-readable pause reason, or null when the bound
- * session is safe to run in. Never falls back to a hidden session.
+ * session is safe to run in. Never falls back to a hidden session or default account.
  */
 export function computeOwnerPauseReason(binding: OwnerSessionBindingLike): string | null {
   if (!binding.owner_session_id) return null;
@@ -46,7 +43,11 @@ export function computeOwnerPauseReason(binding: OwnerSessionBindingLike): strin
   if (session.status === 'archived' || session.status === 'deleted') {
     return `OWNER_SESSION_${String(session.status).toUpperCase()}: Bound chat session is ${session.status}`;
   }
-  if (binding.owner_account_id && binding.owner_account_id !== currentOwnerAccountId()) {
+  const currentAccount = currentOwnerAccountId();
+  if (!currentAccount || !binding.owner_account_id) {
+    return 'OWNER_ACCOUNT_UNAVAILABLE: Signed-in account is not ready or task account binding is missing';
+  }
+  if (binding.owner_account_id !== currentAccount) {
     return 'OWNER_ACCOUNT_MISMATCH: Signed-in account changed after task creation';
   }
   const workspace = effectiveSessionWorkspace(session);

@@ -194,6 +194,40 @@ function getTrustedAccountKey(): string | null {
   return JSON.stringify([state.user.tenant_id, state.user.id]);
 }
 
+/** Sync Electron's authoritative tenant/account state to the local server DB. */
+function syncTrustedAccountToServer(state: AuthState): Promise<void> {
+  const accountKey = state.status === 'authenticated'
+    ? JSON.stringify([state.user.tenant_id, state.user.id]) : null;
+  if (!serverPort) return Promise.resolve();
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const http = require('http');
+    const body = JSON.stringify({ accountKey });
+    return new Promise<void>((resolve) => {
+      const req = http.request({
+        hostname: '127.0.0.1',
+        port: serverPort,
+        path: '/api/auth/current-account',
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${cronShutdownToken}`,
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(body),
+        },
+      }, (res: { resume: () => void; on: (event: string, callback: () => void) => void }) => {
+        res.resume();
+        res.on('end', resolve);
+      });
+      req.on('error', () => resolve());
+      req.setTimeout(3_000, () => { req.destroy(); resolve(); });
+      req.write(body);
+      req.end();
+    });
+  } catch {
+    return Promise.resolve();
+  }
+}
+
 async function consumeAdjacentAutoResumeOnStartup(): Promise<void> {
   if (!serverPort) return;
   const accountKey = getTrustedAccountKey();
@@ -253,12 +287,15 @@ async function initializeAuthenticationAfterServerReady(): Promise<AuthState> {
           void consumeAdjacentAutoResumeOnStartup();
         }
       }
+      void syncTrustedAccountToServer(nextState);
       mainWindow?.webContents.send('auth:state-changed', nextState);
     });
     authStateSubscribed = true;
+    void syncTrustedAccountToServer(getAuthState());
   }
   if (!authInitializationPromise) {
     authInitializationPromise = trySilentAuth().then((state) => {
+      void syncTrustedAccountToServer(state);
       if (state.status === 'authenticated') {
         void consumeAdjacentAutoResumeOnStartup();
       }

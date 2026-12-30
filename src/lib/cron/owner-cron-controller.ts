@@ -162,16 +162,18 @@ export class OwnerCronController {
         if (existing) return { executionId: existing.id, coalescedCount: existing.coalesced_count };
       }
 
+      // Merge new due points into the earliest unhanded-off pending window,
+      // including a window that was pushed back to `ready` by SESSION_BUSY.
       const open = db.prepare(`SELECT id, window_end_at, coalesced_count FROM cron_executions
-        WHERE cron_task_id = ? AND window_state = 'open' AND status = 'pending'
-        ORDER BY window_start_at DESC, rowid DESC LIMIT 1`)
+        WHERE cron_task_id = ? AND window_state IN ('open','ready') AND status = 'pending'
+        ORDER BY COALESCE(window_start_at, 0) ASC, rowid ASC LIMIT 1`)
         .get(taskId) as { id: string; window_end_at: number | null; coalesced_count: number } | undefined;
 
       let result: { executionId: string; coalescedCount: number };
       if (open) {
         db.prepare(`UPDATE cron_executions
-          SET window_end_at = MAX(COALESCE(window_end_at, ?), ?), coalesced_count = coalesced_count + 1
-          WHERE id = ? AND window_state = 'open' AND status = 'pending'`)
+          SET window_end_at = MAX(COALESCE(window_end_at, ?), ?), coalesced_count = coalesced_count + 1, window_state = 'open'
+          WHERE id = ? AND window_state IN ('open','ready') AND status = 'pending'`)
           .run(fireTime, fireTime, open.id);
         result = { executionId: open.id, coalescedCount: open.coalesced_count + 1 };
       } else {
@@ -216,16 +218,7 @@ export class OwnerCronController {
     this.pumping = true;
     try {
       const db = getDb();
-      // Refresh visible pause reasons (and clear them once the owner session recovers).
-      const ownerTasks = db.prepare('SELECT * FROM cron_tasks WHERE owner_session_id IS NOT NULL').all() as Record<string, unknown>[];
-      for (const row of ownerTasks) {
-        const reason = computeOwnerPauseReason(taskRowBinding(row));
-        const stored = (row.owner_pause_reason as string | null) ?? null;
-        if (reason !== stored) {
-          db.prepare('UPDATE cron_tasks SET owner_pause_reason = ? WHERE id = ?').run(reason, row.id);
-          try { broadcastCronTaskChanged({ ...mapTask(row), ownerPauseReason: reason }); } catch { /* WS optional */ }
-        }
-      }
+      this.refreshTaskPauseReasons();
 
       const candidates = db.prepare(`SELECT e.*, t.owner_session_id AS owner_sid, t.enabled AS task_enabled
         FROM cron_executions e JOIN cron_tasks t ON t.id = e.cron_task_id
@@ -242,14 +235,25 @@ export class OwnerCronController {
       for (const [sessionId, candidate] of firstBySession) {
         if (!this.accepting) break;
         if (this.activeSessions.has(sessionId) || this.isBusy(sessionId)) continue;
-        const claimed = db.prepare(`UPDATE cron_executions
-          SET window_state = 'claimed', claim_epoch = claim_epoch + 1, session_id = ?
-          WHERE id = ? AND window_state IN ('open','ready') AND status = 'pending'`)
-          .run(sessionId, candidate.id);
-        if (claimed.changes !== 1) continue;
-        const freshRow = this.getExecution(candidate.id);
-        const taskRow = db.prepare('SELECT * FROM cron_tasks WHERE id = ?').get(candidate.cron_task_id) as Record<string, unknown> | undefined;
-        if (!freshRow || !taskRow) continue;
+        // Re-verify binding/account inside the claim transaction itself.
+        const claimedPair = db.transaction(() => {
+          const taskRow = db.prepare('SELECT * FROM cron_tasks WHERE id = ?').get(candidate.cron_task_id) as Record<string, unknown> | undefined;
+          if (!taskRow || taskRow.enabled === 0) return null;
+          const reason = computeOwnerPauseReason(taskRowBinding(taskRow));
+          if (reason) {
+            db.prepare('UPDATE cron_tasks SET owner_pause_reason = ? WHERE id = ?').run(reason, taskRow.id);
+            return null;
+          }
+          const claimed = db.prepare(`UPDATE cron_executions
+            SET window_state = 'claimed', claim_epoch = claim_epoch + 1, session_id = ?
+            WHERE id = ? AND window_state IN ('open','ready') AND status = 'pending'`)
+            .run(sessionId, candidate.id);
+          if (claimed.changes !== 1) return null;
+          const freshRow = this.getExecution(candidate.id);
+          return freshRow ? { freshRow, taskRow } : null;
+        }).immediate();
+        if (!claimedPair) continue;
+        const { freshRow, taskRow } = claimedPair;
 
         const controller = new AbortController();
         const entry: ActiveRun = {
@@ -276,6 +280,23 @@ export class OwnerCronController {
     } finally {
       this.pumping = false;
     }
+  }
+
+  /** Recompute and persist visible pause reasons for owner tasks. */
+  refreshTaskPauseReasons(): Map<string, string | null> {
+    const db = getDb();
+    const result = new Map<string, string | null>();
+    const ownerTasks = db.prepare('SELECT * FROM cron_tasks WHERE owner_session_id IS NOT NULL').all() as Record<string, unknown>[];
+    for (const row of ownerTasks) {
+      const reason = computeOwnerPauseReason(taskRowBinding(row));
+      result.set(String(row.id), reason);
+      const stored = (row.owner_pause_reason as string | null) ?? null;
+      if (reason !== stored) {
+        db.prepare('UPDATE cron_tasks SET owner_pause_reason = ? WHERE id = ?').run(reason, row.id);
+        try { broadcastCronTaskChanged({ ...mapTask(row), ownerPauseReason: reason }); } catch { /* WS optional */ }
+      }
+    }
+    return result;
   }
 
   /** Confirm handoff and, only then, record covered window time on the task. */
@@ -375,14 +396,15 @@ export class OwnerCronController {
       }
 
       if (!generationId) {
-        if (row.handoff_confirmed_at !== null) {
-          // Handoff confirmed but generation binding missing: never blindly redispatch.
+        if (row.handoff_confirmed_at !== null || row.message_receipt !== null) {
+          // Handoff or receipt evidence exists without a generation id: never redispatch.
           awaitingEvidence++;
           continue;
         }
         const result = db.prepare(`UPDATE cron_executions
           SET window_state = 'ready', status = 'pending', generation_id = NULL, claim_epoch = claim_epoch + 1
-          WHERE id = ? AND window_state = 'claimed' AND status IN ('pending','running') AND generation_id IS NULL AND handoff_confirmed_at IS NULL`)
+          WHERE id = ? AND window_state = 'claimed' AND status IN ('pending','running')
+            AND generation_id IS NULL AND handoff_confirmed_at IS NULL AND message_receipt IS NULL`)
           .run(row.id);
         if (result.changes === 1) requeued++;
         continue;
@@ -392,12 +414,9 @@ export class OwnerCronController {
         ? db.prepare('SELECT generation_id FROM stream_generations WHERE session_id = ? AND generation_id = ?').get(row.session_id, generationId)
         : undefined;
       if (!gen) {
-        // generation id was never durably registered (transaction rolled back).
-        const result = db.prepare(`UPDATE cron_executions
-          SET window_state = 'ready', status = 'pending', generation_id = NULL
-          WHERE id = ? AND window_state = 'claimed' AND status IN ('pending','running')`)
-          .run(row.id);
-        if (result.changes === 1) requeued++;
+        // A generation binding/receipt was recorded, but its generation row is
+        // unavailable: delivery cannot be disproven -> keep awaiting evidence.
+        awaitingEvidence++;
         continue;
       }
 
@@ -465,12 +484,26 @@ export class OwnerCronController {
 
     const timer = setTimeout(() => {
       entry.timedOut = true;
+      // Stop the exact bound generation from DB by executionId + claimEpoch even
+      // if the HTTP handoff response is still pending.
+      this.interruptBoundGeneration(executionId, claimEpoch);
       entry.controller.abort('Cron execution timed out');
     }, this.timeoutMs);
     timer.unref?.();
 
+    let onAbort: (() => void) | undefined;
     try {
-      const result = await this.ownerExecutor(runCtx);
+      const runPromise = Promise.resolve().then(() => this.ownerExecutor(runCtx));
+      void runPromise.catch(() => { /* observed by race below or after abort */ });
+      const abortPromise = new Promise<never>((_, reject) => {
+        onAbort = () => reject(Object.assign(
+          new Error(String(entry.controller.signal.reason ?? 'Cron execution aborted')),
+          { name: entry.timedOut ? 'TimeoutError' : 'AbortError' },
+        ));
+        if (entry.controller.signal.aborted) onAbort();
+        else entry.controller.signal.addEventListener('abort', onAbort, { once: true });
+      });
+      const result = await Promise.race([runPromise, abortPromise]);
       if (!this.confirmBoundHandoff(claimEpoch, executionId, {})) return;
       this.closeExecutionIfOpen(executionId, 'succeeded', null, result?.output, claimEpoch);
     } catch (error) {
@@ -482,6 +515,17 @@ export class OwnerCronController {
           .run(executionId, claimEpoch);
         return;
       }
+      if ((error as { code?: string } | null)?.code === 'CRON_ACCOUNT_CHANGED') {
+        // Pre-handoff account switch: return to ready and persist pause reason.
+        const db = getDb();
+        db.prepare(`UPDATE cron_executions SET window_state = 'ready', status = 'pending', generation_id = NULL
+          WHERE id = ? AND window_state = 'claimed' AND claim_epoch = ? AND status IN ('pending','running')`)
+          .run(executionId, claimEpoch);
+        const taskRow = db.prepare('SELECT * FROM cron_tasks WHERE id = ?').get(task.id) as Record<string, unknown> | undefined;
+        const reason = taskRow ? computeOwnerPauseReason(taskRowBinding(taskRow)) : null;
+        if (reason) db.prepare('UPDATE cron_tasks SET owner_pause_reason = ? WHERE id = ?').run(reason, task.id);
+        return;
+      }
       const message = error instanceof Error ? error.message : String(error);
       if (entry.timedOut) {
         this.closeExecutionIfOpen(executionId, 'timeout', message || 'Execution timed out', undefined, claimEpoch);
@@ -491,8 +535,15 @@ export class OwnerCronController {
         this.closeExecutionIfOpen(executionId, 'failed', message, undefined, claimEpoch);
       }
     } finally {
+      if (onAbort) entry.controller.signal.removeEventListener('abort', onAbort);
       clearTimeout(timer);
     }
+  }
+
+  private interruptBoundGeneration(executionId: string, claimEpoch: number): void {
+    const row = this.getExecution(executionId);
+    if (!row || row.claim_epoch !== claimEpoch || !row.session_id || !row.generation_id) return;
+    getStreamRegistry().interruptGeneration(row.session_id, row.generation_id);
   }
 
   private closeExecutionIfOpen(

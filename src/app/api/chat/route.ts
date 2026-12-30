@@ -13,6 +13,8 @@ import { validateChatRequestAsync, releaseResources } from './_request-validator
 import { processFileAttachments, resolveStreamFiles, commitStagedAttachments, cleanupStagedAttachments, type ProcessedFileResult } from './_file-attachments';
 import { collectStreamResponse } from './_stream-collector';
 import { getDb, StreamGenerationStore, isCronClaimCurrent, reconcileCronExecutionOutcome } from '@/lib/db';
+import { currentOwnerAccountId } from '@/lib/cron/owner-context';
+import { wakeOwnerCronTasks } from '@/lib/cron/owner-wake';
 import { ContinueClaimStore } from '@/lib/db/continue-claims';
 import { randomUUID } from 'node:crypto';
 import { resolveAgentRuntimeSnapshot } from '@/lib/agent-runtime-snapshot';
@@ -125,6 +127,16 @@ export async function POST(request: NextRequest) {
     if (cronExec && !isCronClaimCurrent(cronExec.executionId, sessionId, cronExec.claimEpoch)) {
       releaseResources(sessionId, lockId, 'Cron execution claim is no longer active');
       return NextResponse.json({ error: 'Cron execution claim is no longer active', code: 'CRON_CLAIM_REVOKED', started: false }, { status: 409 });
+    }
+    if (cronExec) {
+      const accountRow = getDb().prepare(`SELECT t.owner_account_id AS ownerAccountId
+        FROM cron_executions e JOIN cron_tasks t ON t.id = e.cron_task_id WHERE e.id = ?`)
+        .get(cronExec.executionId) as { ownerAccountId: string | null } | undefined;
+      const currentAccount = currentOwnerAccountId();
+      if (!currentAccount || !accountRow?.ownerAccountId || accountRow.ownerAccountId !== currentAccount) {
+        releaseResources(sessionId, lockId, 'Owning account changed before Cron registration');
+        return NextResponse.json({ error: 'Owning account changed before Cron registration', code: 'CRON_ACCOUNT_CHANGED', started: false }, { status: 409 });
+      }
     }
 
     const workingDirectory = session.sdk_cwd || session.working_directory || session.workspace_directory || undefined;
@@ -319,7 +331,8 @@ export async function POST(request: NextRequest) {
           effort: effort as AgentStreamOptions['effort'],
           enableFileCheckpointing: enableFileCheckpointing ?? true,
           autoTrigger: !!autoTrigger,
-          ...(cronExec ? { cronOrigin: { executionId: cronExec.executionId, taskId: cronExec.taskId } } : {}),
+          ...(cronExec ? { cronOrigin: { executionId: cronExec.executionId, taskId: cronExec.taskId } }
+            : body.cronRun === true ? { cronOrigin: { executionId: 'legacy-headless', taskId: '' } } : {}),
           agentId: session.agent_id || undefined,
           ...createRuntimeCallbacks(sessionId),
         }, prepared),
@@ -360,6 +373,10 @@ export async function POST(request: NextRequest) {
       if (code === 'CRON_CLAIM_REVOKED') {
         releaseResources(sessionId, lockId, 'Cron execution claim is no longer active');
         return NextResponse.json({ error: 'Cron execution claim is no longer active', code, started: false }, { status: 409 });
+      }
+      if (code === 'CRON_ACCOUNT_CHANGED') {
+        releaseResources(sessionId, lockId, 'Owning account changed before Cron registration');
+        return NextResponse.json({ error: 'Owning account changed before Cron registration', code, started: false }, { status: 409 });
       }
       if (code === 'CHAT_STOPPED_BEFORE_START') {
         return stopPreparationResponse();
@@ -404,9 +421,7 @@ export async function POST(request: NextRequest) {
       if (cronExec) {
         try { reconcileCronExecutionOutcome(cronExec.executionId); } catch { /* startup recovery also reconciles */ }
       }
-      void import('@/lib/cron/cron-runtime')
-        .then(({ getCronRuntime }) => getCronRuntime().wakeOwnerTasks())
-        .catch(() => {});
+      wakeOwnerCronTasks();
     };
 
     collectStreamResponse(collectorStream, sessionId, telegramNotifyOpts, onCollectorComplete, generation);

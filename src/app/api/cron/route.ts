@@ -40,9 +40,13 @@ export async function POST(request: Request) {
     if (!workspace) {
       return NextResponse.json({ error: 'Owner session workspace is required' }, { status: 400 });
     }
+    const accountId = currentOwnerAccountId();
+    if (!accountId) {
+      return NextResponse.json({ error: 'Signed-in account is unavailable for session-bound Cron creation' }, { status: 400 });
+    }
     ownerFields = {
       ownerSessionId: session.id,
-      ownerAccountId: currentOwnerAccountId(),
+      ownerAccountId: accountId,
       ownerWorkspace: workspace,
     };
   }
