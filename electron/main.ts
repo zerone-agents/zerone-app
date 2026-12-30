@@ -205,17 +205,33 @@ interface TrustedAccountSyncResult {
   applied: boolean;
   accountKey: string | null;
   seq: number | null;
+  requestSeq: number;
+  requestAccountKey: string | null;
 }
 
-function failedAccountSyncResult(status = 0): TrustedAccountSyncResult {
-  return { ok: false, status, applied: false, accountKey: null, seq: null };
+function failedAccountSyncResult(status: number, requestSeq: number, requestAccountKey: string | null): TrustedAccountSyncResult {
+  return {
+    ok: false,
+    status,
+    applied: false,
+    accountKey: null,
+    seq: null,
+    requestSeq,
+    requestAccountKey,
+  };
+}
+
+function isTrustedAccountSyncVerified(result: TrustedAccountSyncResult): boolean {
+  return result.ok && result.applied
+    && result.seq === result.requestSeq
+    && result.accountKey === result.requestAccountKey;
 }
 
 function postTrustedAccountSync(
   accountKey: string | null,
   metadata: { launchId: string; serviceId: string; seq: number },
 ): Promise<TrustedAccountSyncResult> {
-  if (!serverPort) return Promise.resolve(failedAccountSyncResult());
+  if (!serverPort) return Promise.resolve(failedAccountSyncResult(0, metadata.seq, accountKey));
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const http = require('http') as typeof import('http');
@@ -257,16 +273,18 @@ function postTrustedAccountSync(
             accountKey: parsed.accountKey === null
               ? null : typeof parsed.accountKey === 'string' ? parsed.accountKey : null,
             seq: typeof parsed.seq === 'number' && Number.isInteger(parsed.seq) ? parsed.seq : null,
+            requestSeq: metadata.seq,
+            requestAccountKey: accountKey,
           });
         });
       });
-      req.on('error', () => finish(failedAccountSyncResult()));
-      req.setTimeout(3_000, () => { req.destroy(); finish(failedAccountSyncResult()); });
+      req.on('error', () => finish(failedAccountSyncResult(0, metadata.seq, accountKey)));
+      req.setTimeout(3_000, () => { req.destroy(); finish(failedAccountSyncResult(0, metadata.seq, accountKey)); });
       req.write(body);
       req.end();
     });
   } catch {
-    return Promise.resolve(failedAccountSyncResult());
+    return Promise.resolve(failedAccountSyncResult(0, metadata.seq, accountKey));
   }
 }
 
@@ -283,8 +301,7 @@ async function enforceTrustedAccountSyncBlock(
     seq: blockSeq,
   });
   if (blockSeq === latestAccountSyncRequestedSeq) {
-    const applied = result.ok && result.applied && result.seq === blockSeq && result.accountKey === null;
-    if (!applied) {
+    if (!isTrustedAccountSyncVerified(result)) {
       console.error('[main] Failed to block Cron dispatch after trusted account sync failure');
     }
   }
@@ -298,11 +315,10 @@ async function syncTrustedAccountToServer(state: AuthState): Promise<TrustedAcco
   latestAccountSyncRequestedSeq = eventSeq;
   const launchId = accountSyncLaunchId;
   const serviceId = String(activeAccountSyncServiceEpoch || 1);
-  if (!serverPort) return failedAccountSyncResult();
+  if (!serverPort) return failedAccountSyncResult(0, eventSeq, accountKey);
   const result = await postTrustedAccountSync(accountKey, { launchId, serviceId, seq: eventSeq });
   if (eventSeq !== latestAccountSyncRequestedSeq) return result;
-  const verified = result.ok && result.applied && result.seq === eventSeq && result.accountKey === accountKey;
-  if (!verified) {
+  if (!isTrustedAccountSyncVerified(result)) {
     await enforceTrustedAccountSyncBlock(eventSeq, { launchId, serviceId });
   }
   return result;
@@ -311,11 +327,12 @@ async function syncTrustedAccountToServer(state: AuthState): Promise<TrustedAcco
 /** Explicit, verified account sync whenever a (re)started server service is ready. */
 async function syncTrustedAccountForServiceReady(): Promise<void> {
   const first = await syncTrustedAccountToServer(getAuthState());
-  if (first.ok && first.applied) return;
-  // A failed/mismatched readiness sync first blocks dispatch; retry once with a
+  if (isTrustedAccountSyncVerified(first)) return;
+  // Any receipt mismatch (including ok/applied true with a wrong seq or
+  // accountKey) is a failure: dispatch was blocked above; retry once with a
   // fresh seq so a transient failure recovers to the current trusted account.
   const retry = await syncTrustedAccountToServer(getAuthState());
-  if (!retry.ok || !retry.applied) {
+  if (!isTrustedAccountSyncVerified(retry)) {
     console.error('[main] Trusted account sync failed after server service ready; Cron dispatch remains blocked');
   }
 }

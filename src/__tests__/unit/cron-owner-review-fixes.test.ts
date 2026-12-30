@@ -2,8 +2,10 @@ import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import ts from 'typescript';
 import type { CronTask } from '@zerone-agent/agent-sdk';
 import {
   closeDb,
@@ -635,6 +637,78 @@ describe('Cron review blockers fixes', () => {
     const activateBlock = mainSrc.slice(activateIdx, mainSrc.indexOf("app.on('before-quit'", activateIdx));
     assert.match(activateBlock, /markServerServiceReady\(port\)/);
     assert.match(activateBlock, /initializeAuthenticationAfterServerReady\(\)/);
+  });
+
+  it('4l. service-ready sync treats wrong seq/accountKey receipts as failure, blocks null, and retries', async () => {
+    const mainSrc = fs.readFileSync(path.resolve(process.cwd(), 'electron/main.ts'), 'utf8');
+    const start = mainSrc.indexOf('interface TrustedAccountSyncResult');
+    const end = mainSrc.indexOf('function markServerServiceReady');
+    assert.ok(start >= 0 && end > start, 'account sync functions present in electron/main.ts');
+    const compiled = ts.transpileModule(`${mainSrc.slice(start, end)}\nreturn { syncTrustedAccountForServiceReady };`, {
+      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
+    }).outputText;
+
+    const runCase = async (badReceipt: { seqOffset: number; accountKeyOverride?: string }) => {
+      const requests: Array<{ accountKey: unknown; seq: number }> = [];
+      let desiredCount = 0;
+      const server = http.createServer((req, res) => {
+        let raw = '';
+        req.on('data', (chunk) => { raw += String(chunk); });
+        req.on('end', () => {
+          const body = JSON.parse(raw) as { accountKey: string | null; seq: number; launchId: string; serviceId: string };
+          requests.push({ accountKey: body.accountKey, seq: body.seq });
+          let responseBody: Record<string, unknown>;
+          if (body.accountKey === null) {
+            responseBody = { ok: true, applied: true, accountKey: null, seq: body.seq, launchId: body.launchId, serviceId: body.serviceId };
+          } else {
+            desiredCount += 1;
+            responseBody = desiredCount === 1
+              ? {
+                  ok: true, applied: true,
+                  accountKey: badReceipt.accountKeyOverride ?? body.accountKey,
+                  seq: body.seq + badReceipt.seqOffset,
+                  launchId: body.launchId, serviceId: body.serviceId,
+                }
+              : { ok: true, applied: true, accountKey: body.accountKey, seq: body.seq, launchId: body.launchId, serviceId: body.serviceId };
+          }
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(responseBody));
+        });
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const address = server.address();
+      if (!address || typeof address === 'string') throw new Error('Expected TCP server address');
+      try {
+        const factory = new Function('require', 'Buffer', 'console', `
+          let serverPort = ${address.port};
+          const cronShutdownToken = 'review-cron-token';
+          const accountSyncLaunchId = '0000000000001-review-launch';
+          let accountSyncSeq = 0;
+          let accountSyncServiceEpoch = 1;
+          let activeAccountSyncServiceEpoch = 1;
+          let latestAccountSyncRequestedSeq = 0;
+          const authState = { status: 'authenticated', user: { tenant_id: 'tenant-a', id: 'user-a' } };
+          function getAuthState() { return authState; }
+          ${compiled}
+        `);
+        const api = factory((name: string) => {
+          if (name === 'http') return http;
+          throw new Error(`Unexpected require: ${name}`);
+        }, Buffer, console) as { syncTrustedAccountForServiceReady: () => Promise<void> };
+        await api.syncTrustedAccountForServiceReady();
+      } finally {
+        await new Promise<void>((resolve, reject) => server.close((err) => err ? reject(err) : resolve()));
+      }
+      return requests;
+    };
+
+    const wrongSeq = await runCase({ seqOffset: 1 });
+    assert.deepEqual(wrongSeq.map((r) => r.accountKey), [ACCOUNT_A, null, ACCOUNT_A], 'wrong-seq receipt must block null and retry A');
+    assert.ok(wrongSeq[0].seq < wrongSeq[1].seq && wrongSeq[1].seq < wrongSeq[2].seq);
+
+    const wrongAccountKey = await runCase({ seqOffset: 0, accountKeyOverride: ACCOUNT_B });
+    assert.deepEqual(wrongAccountKey.map((r) => r.accountKey), [ACCOUNT_A, null, ACCOUNT_A], 'wrong-accountKey receipt must block null and retry A');
+    assert.ok(wrongAccountKey[0].seq < wrongAccountKey[1].seq && wrongAccountKey[1].seq < wrongAccountKey[2].seq);
   });
 
   it('5. legacy hidden Cron and owner-bound Cron both pass allowCreate=false; ordinary chat allows creation', async () => {
