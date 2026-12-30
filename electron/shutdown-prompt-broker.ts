@@ -73,15 +73,17 @@ export class ShutdownPromptBroker {
   resolveConfirm(decision: ShutdownResponseDecision): boolean {
     if (!this.active || this.active.kind !== 'confirm') return false;
     if (this.active.payload.shutdownId !== decision.shutdownId) return false;
+    if (this.active.payload.promptId !== decision.promptId) return false;
     const waiter = this.active;
     this.active = null;
     waiter.resolve(decision);
     return true;
   }
 
-  resolveProceed(payload: { shutdownId: string; choice: 'proceed' | 'cancel' }): boolean {
+  resolveProceed(payload: { promptId: string; shutdownId: string; choice: 'proceed' | 'cancel' }): boolean {
     if (!this.active || this.active.kind !== 'proceed') return false;
     if (this.active.payload.shutdownId !== payload.shutdownId) return false;
+    if (this.active.payload.promptId !== payload.promptId) return false;
     const waiter = this.active;
     this.active = null;
     waiter.resolve(payload.choice);
@@ -95,6 +97,7 @@ export class ShutdownPromptBroker {
     this.active = null;
     if (waiter.kind === 'confirm') {
       waiter.resolve({
+        promptId: waiter.payload.promptId,
         shutdownId: waiter.payload.shutdownId,
         action: 'cancel',
         approvedKeys: [],

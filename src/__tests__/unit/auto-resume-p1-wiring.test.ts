@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import Database from 'better-sqlite3';
@@ -197,8 +198,9 @@ test('#322 ShutdownPromptBroker supports pull/resend and fails closed on window 
     sent.push({ channel, payload });
   };
 
-  // Late mount pulls pending confirm prompt.
+  // Late mount pulls pending confirm prompt (same promptId preserved on resend).
   const confirmPromise = broker.requestConfirm({
+    promptId: 'pr-1',
     shutdownId: 'sd-b1',
     intent: 'restart',
     fromVersion: '2.5.1',
@@ -207,17 +209,41 @@ test('#322 ShutdownPromptBroker supports pull/resend and fails closed on window 
     candidates: [],
   }, send);
   assert.equal(broker.getPending()?.kind, 'confirm');
+  assert.equal(broker.getPending()?.payload.promptId, 'pr-1');
   assert.equal(broker.resendPending(send), true);
   assert.equal(sent.length, 2);
+  assert.equal((sent[1].payload as { promptId: string }).promptId, 'pr-1');
 
-  // Window invalidation resolves confirm as cancel (no hang).
+  // Re-prompted round with fresh promptId rejects stale pr-1 reply.
+  const round2Promise = broker.requestConfirm({
+    promptId: 'pr-2',
+    shutdownId: 'sd-b1',
+    intent: 'update_install',
+    fromVersion: '2.5.1',
+    defaultSelectSafe: false,
+    autoResumeAvailable: false,
+    candidates: [],
+  }, send);
+  const round1Decision = await confirmPromise;
+  assert.equal(round1Decision.action, 'cancel');
+  assert.equal(broker.resolveConfirm({
+    promptId: 'pr-1',
+    shutdownId: 'sd-b1',
+    action: 'confirm',
+    approvedKeys: [],
+    vetoedKeys: [],
+    allowAutoResume: false,
+  }), false);
+  assert.equal(broker.getPending()?.payload.promptId, 'pr-2');
+
+  // Window invalidation resolves round-2 confirm as cancel (no hang).
   assert.equal(broker.cancelForWindowInvalidated(), true);
-  const decision = await confirmPromise;
+  const decision = await round2Promise;
   assert.equal(decision.action, 'cancel');
   assert.equal(broker.getPending(), null);
 
   // Proceed prompt window invalidation resolves as cancel so server aborts back to open.
-  const proceedPromise = broker.requestProceed({ shutdownId: 'sd-b2', intent: 'restart' }, send);
+  const proceedPromise = broker.requestProceed({ promptId: 'pr-3', shutdownId: 'sd-b2', intent: 'restart' }, send);
   assert.equal(broker.cancelForWindowInvalidated(), true);
   assert.equal(await proceedPromise, 'cancel');
   assert.equal(broker.getPending(), null);
@@ -316,4 +342,35 @@ test('#324 foreign boot_id cannot persist/activate; failed boot B breaks adjacen
   });
   assert.equal(resB.skippedReason, 'ACCOUNT_MISMATCH');
   assert.notEqual(resA.skippedReason, 'ACCOUNT_MISMATCH');
+});
+
+test('#332 boot-gap marker stays on disk if rotation fails and clears only after commit', () => {
+  const dir = mkdtempSync(join(os.tmpdir(), 'zerone-boot-gap-'));
+  const dbPath = join(dir, 'test.db');
+  const markerPath = join(dir, '.zerone-boot-gap');
+  const db = new Database(dbPath);
+  try {
+    db.pragma('foreign_keys = ON');
+    initDb(db);
+    assert.equal(initializeBootStateOnce(db, 'boot-file-A').rotationSucceeded, true);
+    writeFileSync(markerPath, String(Date.now()), 'utf-8');
+
+    // Inject rotation failure: marker MUST remain on disk.
+    resetAutoResumeBootStateForTests();
+    db.exec(`CREATE TEMP TRIGGER block_file_boot BEFORE UPDATE OF current_boot_id ON app_boot_state
+      BEGIN SELECT RAISE(ABORT, 'injected file boot failure'); END;`);
+    assert.equal(initializeBootStateOnce(db, 'boot-file-B').rotationSucceeded, false);
+    assert.equal(existsSync(markerPath), true);
+    db.exec('DROP TRIGGER block_file_boot');
+
+    // Next boot C succeeds: prev_boot_id is broken to NULL and marker is removed.
+    resetAutoResumeBootStateForTests();
+    const bootC = initializeBootStateOnce(db, 'boot-file-C');
+    assert.equal(bootC.rotationSucceeded, true);
+    assert.equal(bootC.bootState?.prev_boot_id, null);
+    assert.equal(existsSync(markerPath), false);
+  } finally {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

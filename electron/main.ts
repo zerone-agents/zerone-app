@@ -673,6 +673,7 @@ const shutdownCoordinator = new ShutdownCoordinator({
     if (!mainWindow.isVisible()) mainWindow.show();
     const promptAccountKey = getTrustedAccountKey();
     const decision = await shutdownPromptBroker.requestConfirm({
+      promptId: randomUUID(),
       shutdownId,
       intent,
       fromVersion,
@@ -694,7 +695,7 @@ const shutdownCoordinator = new ShutdownCoordinator({
   confirmProceedWithoutAutoResume: async ({ shutdownId, intent }) => {
     if (!mainWindow || mainWindow.isDestroyed()) return 'cancel';
     if (!mainWindow.isVisible()) mainWindow.show();
-    return await shutdownPromptBroker.requestProceed({ shutdownId, intent }, sendShutdownPromptToWindow);
+    return await shutdownPromptBroker.requestProceed({ promptId: randomUUID(), shutdownId, intent }, sendShutdownPromptToWindow);
   },
   sendShutdownRequest: (payload) => stopActiveChatSessionsForQuit(payload),
   finalizeShutdownBatch: (payload) => finalizeActiveChatShutdownBatch(payload),
@@ -1374,6 +1375,9 @@ function createWindow(url?: string) {
       return; // allow close
     }
     e.preventDefault();
+    // Cancel any pending shutdown confirmation when hiding to tray so a later
+    // tray quit never reuses a hidden stale prompt waiter.
+    shutdownPromptBroker.cancelForWindowInvalidated();
     mainWindow?.hide();
     if (shouldShowTrayCloseHint()) {
       new Notification({ title: t('tray.tooltip'), body: t('tray.closeHint') }).show();
@@ -1900,7 +1904,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('shutdown:respond', (_event, decision: import('../src/types/electron').ShutdownResponseDecision) => {
     shutdownPromptBroker.resolveConfirm(decision);
   });
-  ipcMain.handle('shutdown:proceed-respond', (_event, payload: { shutdownId: string; choice: 'proceed' | 'cancel' }) => {
+  ipcMain.handle('shutdown:proceed-respond', (_event, payload: { promptId: string; shutdownId: string; choice: 'proceed' | 'cancel' }) => {
     shutdownPromptBroker.resolveProceed(payload);
   });
   ipcMain.handle('updater:get-status', () => getUpdaterStatus());

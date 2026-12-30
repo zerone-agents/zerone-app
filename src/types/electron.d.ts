@@ -119,6 +119,7 @@ export interface ShutdownCandidateItem {
 }
 
 export interface ShutdownPromptPayload {
+  promptId: string;
   shutdownId: string;
   intent: 'quit' | 'restart' | 'update_install';
   fromVersion: string;
@@ -128,11 +129,13 @@ export interface ShutdownPromptPayload {
 }
 
 export interface ShutdownProceedPromptPayload {
+  promptId: string;
   shutdownId: string;
   intent: 'quit' | 'restart' | 'update_install';
 }
 
 export interface ShutdownResponseDecision {
+  promptId: string;
   shutdownId: string;
   action: 'confirm' | 'cancel';
   approvedKeys: Array<{ processId: string; sessionId: string; generationId: string }>;
@@ -149,7 +152,7 @@ export interface ElectronShutdownAPI {
   onPrompt: (callback: (payload: ShutdownPromptPayload) => void) => () => void;
   onProceedPrompt: (callback: (payload: ShutdownProceedPromptPayload) => void) => () => void;
   respond: (decision: ShutdownResponseDecision) => Promise<void>;
-  respondProceed: (payload: { shutdownId: string; choice: 'proceed' | 'cancel' }) => Promise<void>;
+  respondProceed: (payload: { promptId: string; shutdownId: string; choice: 'proceed' | 'cancel' }) => Promise<void>;
 }
 
 interface ElectronNotificationAPI {

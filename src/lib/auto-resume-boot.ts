@@ -36,15 +36,23 @@ function bootGapMarkerPath(db: Database.Database): string | null {
   return path.join(path.dirname(db.name), '.zerone-boot-gap');
 }
 
-function hasAndClearBootGapMarker(db: Database.Database): boolean {
+function hasBootGapMarker(db: Database.Database): boolean {
   const marker = bootGapMarkerPath(db);
   if (!marker) return false;
   try {
-    if (!fs.existsSync(marker)) return false;
-    try { fs.unlinkSync(marker); } catch { /* keep fail-closed if unlink fails */ }
-    return true;
+    return fs.existsSync(marker);
   } catch {
     return false;
+  }
+}
+
+function clearBootGapMarker(db: Database.Database): void {
+  const marker = bootGapMarkerPath(db);
+  if (!marker) return;
+  try {
+    if (fs.existsSync(marker)) fs.unlinkSync(marker);
+  } catch {
+    // Keep fail-closed if unlink fails; next boot will also see the marker.
   }
 }
 
@@ -82,14 +90,19 @@ export function initializeBootStateOnce(
   }
   state.initialized = true;
   try {
-    const gapDetected = hasAndClearBootGapMarker(db);
-    const rotated = rotateAppBootState(db, newBootId ?? randomUUID());
-    if (gapDetected) {
-      // Break adjacency explicitly: B failed rotation, so C MUST NOT treat A as adjacent.
-      db.prepare('UPDATE app_boot_state SET prev_boot_id = NULL WHERE id = 1 AND current_boot_id = ?')
-        .run(rotated.current_boot_id);
-      rotated.prev_boot_id = null;
-    }
+    const gapDetected = hasBootGapMarker(db);
+    // Rotate and break adjacency in ONE transaction; only unlink the gap marker
+    // AFTER the transaction commits so a crash mid-rotation stays fail-closed.
+    const rotated = db.transaction(() => {
+      const next = rotateAppBootState(db, newBootId ?? randomUUID());
+      if (gapDetected) {
+        db.prepare('UPDATE app_boot_state SET prev_boot_id = NULL WHERE id = 1 AND current_boot_id = ?')
+          .run(next.current_boot_id);
+        next.prev_boot_id = null;
+      }
+      return next;
+    }).immediate();
+    if (gapDetected) clearBootGapMarker(db);
     state.bootState = rotated;
     state.rotationSucceeded = true;
     return { bootState: rotated, rotationSucceeded: true };

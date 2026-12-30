@@ -28,21 +28,21 @@ export function ShutdownConfirmDialog() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [allowAutoResumeOnce, setAllowAutoResumeOnce] = useState(false);
   const [proceedPrompt, setProceedPrompt] = useState<ShutdownProceedPromptPayload | null>(null);
-  // Strict single-response lock keyed by `${shutdownId}::${phase}` so button
-  // `onClick` + Radix `onOpenChange(false)` never fire two IPC responses.
-  const respondedKeyRef = useRef<string | null>(null);
+  // Strict single-response lock keyed by per-round `promptId` so:
+  // - button `onClick` + Radix `onOpenChange(false)` / `Esc` send strictly 1 IPC;
+  // - a re-prompted round (e.g. quit -> update_install) with a new `promptId`
+  //   always renders and can be answered independently.
+  const respondedPromptIdRef = useRef<string | null>(null);
 
-  const claimResponseOnce = useCallback((shutdownId: string, phase: 'confirm' | 'proceed'): boolean => {
-    const key = `${shutdownId}::${phase}`;
-    if (respondedKeyRef.current === key) return false;
-    respondedKeyRef.current = key;
+  const claimResponseOnce = useCallback((promptId: string): boolean => {
+    if (respondedPromptIdRef.current === promptId) return false;
+    respondedPromptIdRef.current = promptId;
     return true;
   }, []);
 
   const showConfirmPrompt = useCallback((payload: ShutdownPromptPayload) => {
-    const key = `${payload.shutdownId}::confirm`;
-    if (respondedKeyRef.current === key) return;
-    respondedKeyRef.current = null;
+    if (respondedPromptIdRef.current === payload.promptId) return;
+    respondedPromptIdRef.current = null;
     const initial = new Set<string>();
     if (payload.autoResumeAvailable === true && payload.defaultSelectSafe) {
       for (const item of payload.candidates) {
@@ -56,9 +56,8 @@ export function ShutdownConfirmDialog() {
   }, []);
 
   const showProceedPrompt = useCallback((payload: ShutdownProceedPromptPayload) => {
-    const key = `${payload.shutdownId}::proceed`;
-    if (respondedKeyRef.current === key) return;
-    respondedKeyRef.current = null;
+    if (respondedPromptIdRef.current === payload.promptId) return;
+    respondedPromptIdRef.current = null;
     setPrompt(null);
     setProceedPrompt(payload);
   }, []);
@@ -99,7 +98,7 @@ export function ShutdownConfirmDialog() {
   const handleConfirm = async () => {
     if (!prompt) return;
     const current = prompt;
-    if (!claimResponseOnce(current.shutdownId, 'confirm')) return;
+    if (!claimResponseOnce(current.promptId)) return;
     const isQuit = current.intent === 'quit';
     const approvedKeys: Array<{ processId: string; sessionId: string; generationId: string }> = [];
     const vetoedKeys: Array<{ processId: string; sessionId: string; generationId: string }> = [];
@@ -118,6 +117,7 @@ export function ShutdownConfirmDialog() {
 
     setPrompt(null);
     await window.electronAPI?.shutdown?.respond({
+      promptId: current.promptId,
       shutdownId: current.shutdownId,
       action: 'confirm',
       approvedKeys: autoAvailable ? approvedKeys : [],
@@ -129,9 +129,10 @@ export function ShutdownConfirmDialog() {
   const handleCancel = async () => {
     if (!prompt) return;
     const current = prompt;
-    if (!claimResponseOnce(current.shutdownId, 'confirm')) return;
+    if (!claimResponseOnce(current.promptId)) return;
     setPrompt(null);
     await window.electronAPI?.shutdown?.respond({
+      promptId: current.promptId,
       shutdownId: current.shutdownId,
       action: 'cancel',
       approvedKeys: [],
@@ -143,9 +144,10 @@ export function ShutdownConfirmDialog() {
   const handleProceedDecision = async (choice: 'proceed' | 'cancel') => {
     if (!proceedPrompt) return;
     const current = proceedPrompt;
-    if (!claimResponseOnce(current.shutdownId, 'proceed')) return;
+    if (!claimResponseOnce(current.promptId)) return;
     setProceedPrompt(null);
     await window.electronAPI?.shutdown?.respondProceed({
+      promptId: current.promptId,
       shutdownId: current.shutdownId,
       choice,
     });

@@ -181,7 +181,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     },
     respond: (decision: import('../src/types/electron').ShutdownResponseDecision) =>
       ipcRenderer.invoke('shutdown:respond', decision),
-    respondProceed: (payload: { shutdownId: string; choice: 'proceed' | 'cancel' }) =>
+    respondProceed: (payload: { promptId: string; shutdownId: string; choice: 'proceed' | 'cancel' }) =>
       ipcRenderer.invoke('shutdown:proceed-respond', payload),
   },
 });
