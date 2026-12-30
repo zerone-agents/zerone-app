@@ -2,6 +2,7 @@ import { withSessionWrite } from '../session-store/origins';
 import { recordSessionError } from '../session-store/events';
 import { computeProviderBindingDigest, computeAgentBindingDigest } from '../continuation-config';
 import { isRuntimeOwnerDead } from './runtime-owner';
+import { getCurrentAccountKey } from './users';
 import { isShutdownBlocked, shutdownInProgressError } from '../shutdown-gate';
 import { bindUnboundPendingSteersInTransaction, getPendingSteerInTransaction, recordQueueItemDeliveredInTransaction } from './pending-steers';
 import type Database from 'better-sqlite3';
@@ -219,11 +220,11 @@ export class StreamGenerationStore {
       if (cronBinding) {
         // Re-check trusted account identity atomically with G insertion so an
         // account switch during async preparation cannot register a Cron run.
-        const acct = this.db.prepare(`SELECT t.owner_account_id AS ownerAccountId,
-          (SELECT value FROM settings WHERE key = 'current_account_key') AS currentAccountKey
+        const acct = this.db.prepare(`SELECT t.owner_account_id AS ownerAccountId
           FROM cron_executions e JOIN cron_tasks t ON t.id = e.cron_task_id WHERE e.id = ?`)
-          .get(cronBinding.executionId) as { ownerAccountId: string | null; currentAccountKey: string | null } | undefined;
-        if (!acct || !acct.ownerAccountId || !acct.currentAccountKey || acct.ownerAccountId !== acct.currentAccountKey) {
+          .get(cronBinding.executionId) as { ownerAccountId: string | null } | undefined;
+        const currentAccountKey = getCurrentAccountKey();
+        if (!acct || !acct.ownerAccountId || !currentAccountKey || acct.ownerAccountId !== currentAccountKey) {
           throw Object.assign(new Error('Owning account is no longer active for this Cron claim'), { code: 'CRON_ACCOUNT_CHANGED' });
         }
         const bound = this.db.prepare(`UPDATE cron_executions SET generation_id = ?

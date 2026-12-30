@@ -273,13 +273,18 @@ describe('Cron review blockers fixes', () => {
       ranAccounts.push(currentOwnerAccountId()!);
       return { output: 'done' };
     });
-    controller.recordDue(taskId, 10_000);
+    const rec1 = controller.recordDue(taskId, 10_000)!;
     await controller.pump();
-    await waitFor(() => ranAccounts.length === 1);
+    await controller.waitForExecution(rec1.executionId, 2_000);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(ranAccounts.length, 1);
 
-    // Second due cycle recorded while A active, then logout before pump.
+    // Second due cycle recorded while A active, then trusted logout must complete
+    // before the next pump/executor preflight can dispatch it.
     const rec2 = controller.recordDue(taskId, 20_000)!;
-    await callSync(null);
+    const logout = await callSync(null);
+    assert.equal(logout.status, 200);
+    assert.equal(getCurrentAccountKey(), null);
     await controller.pump();
     assert.equal(ranAccounts.length, 1, 'logged-out account must have zero dispatches');
     let pause = getDb().prepare('SELECT owner_pause_reason FROM cron_tasks WHERE id = ?').get(taskId) as { owner_pause_reason: string | null };
@@ -372,6 +377,107 @@ describe('Cron review blockers fixes', () => {
     assert.equal(row.generation_id, null);
     assert.equal(row.coalesced_count, 1);
     assert.ok(row.claim_epoch > 1);
+  });
+
+  it('4d. executor preflight re-checks account after claim; microtask logout cannot dispatch', async () => {
+    useDb();
+    const session = makeSession();
+    const taskId = seedOwnerTask(session.id);
+    let calls = 0;
+    const controller = makeController(async () => { calls++; return { output: 'must not run' }; });
+    const rec = controller.recordDue(taskId, 40_000)!;
+    // Logout happens after the synchronous claim but before the executor-start preflight microtask.
+    queueMicrotask(() => setCurrentAccountKey(ACCOUNT_B));
+    await controller.pump();
+    await waitFor(() => {
+      const row = controller.getExecution(rec.executionId);
+      const task = getDb().prepare('SELECT owner_pause_reason FROM cron_tasks WHERE id = ?').get(taskId) as { owner_pause_reason: string | null };
+      return row?.window_state === 'ready' && (task.owner_pause_reason ?? '').startsWith('OWNER_ACCOUNT_MISMATCH');
+    });
+    assert.equal(calls, 0, 'executor must not start after account switched');
+    const row = controller.getExecution(rec.executionId)!;
+    assert.equal(row.status, 'pending');
+    assert.equal(row.generation_id, null);
+    assert.equal(row.coalesced_count, 1);
+  });
+
+  it('4e. account key persisted by a previous launch/boot stays unavailable until re-synced this launch', async () => {
+    useDb();
+    const { POST: syncAccount } = await import('@/app/api/auth/current-account/route');
+    const callSync = (accountKey: string | null) => syncAccount(new Request('http://localhost/api/auth/current-account', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify({ accountKey }),
+    }));
+    const session = makeSession();
+    const taskId = seedOwnerTask(session.id);
+    const execId = crypto.randomUUID();
+    getDb().prepare(`INSERT INTO cron_executions
+      (id, cron_task_id, session_id, prompt, status, scheduled_fire_time, window_state, window_start_at, window_end_at, coalesced_count, claim_epoch, input_client_message_id)
+      VALUES (?, ?, ?, 'persisted due', 'pending', 10000, 'open', 10000, 10000, 1, 1, 'temp-persisted')`)
+      .run(execId, taskId, session.id);
+    // Simulate SQLite state left from a previous server process launch.
+    getDb().prepare(`UPDATE settings SET value = 'previous-server-launch' WHERE key = 'current_account_launch_id'`).run();
+    assert.equal(getCurrentAccountKey(), null);
+    assert.equal(currentOwnerAccountId(), null);
+    const ranAccounts: string[] = [];
+    const controller = makeController(async () => { ranAccounts.push(currentOwnerAccountId()!); return { output: 'ok' }; });
+
+    // Unsynced launch: zero dispatch and visible OWNER_ACCOUNT_UNAVAILABLE pause.
+    await controller.pump();
+    assert.equal(ranAccounts.length, 0);
+    let pause = getDb().prepare('SELECT owner_pause_reason FROM cron_tasks WHERE id = ?').get(taskId) as { owner_pause_reason: string | null };
+    assert.match(pause.owner_pause_reason ?? '', /^OWNER_ACCOUNT_UNAVAILABLE/);
+    // Generation registration CAS also rejects the stale previous-launch account.
+    assert.throws(() => {
+      new StreamGenerationStore(getDb()).registerStreamGeneration(session.id, 'stale-launch-gen', Date.now(),
+        { clientMessageId: 'temp-persisted', content: '[]' },
+        { originKind: 'cron', cronExecution: { executionId: execId, claimEpoch: 1 } });
+    }, (err: unknown) => (err as { code?: string }).code === 'CRON_ACCOUNT_CHANGED');
+
+    // Switching to B this launch still cannot run A's task.
+    await callSync(ACCOUNT_B);
+    await controller.pump();
+    assert.equal(ranAccounts.length, 0);
+    pause = getDb().prepare('SELECT owner_pause_reason FROM cron_tasks WHERE id = ?').get(taskId) as { owner_pause_reason: string | null };
+    assert.match(pause.owner_pause_reason ?? '', /^OWNER_ACCOUNT_MISMATCH/);
+
+    // Confirming A this launch dispatches the persisted window exactly once.
+    await callSync(ACCOUNT_A);
+    await controller.pump();
+    const terminal = await controller.waitForExecution(execId, 2_000);
+    assert.equal(terminal?.status, 'succeeded');
+    assert.deepEqual(ranAccounts, [ACCOUNT_A]);
+    pause = getDb().prepare('SELECT owner_pause_reason FROM cron_tasks WHERE id = ?').get(taskId) as { owner_pause_reason: string | null };
+    assert.equal(pause.owner_pause_reason, null);
+  });
+
+  it('4f. cancel with an obsolete claim epoch cannot abort the replacement generation', () => {
+    useDb();
+    const session = makeSession();
+    const taskId = seedOwnerTask(session.id);
+    const controller = makeController(async () => ({ output: 'ok' }), { isSessionBusy: () => true });
+    const rec = controller.recordDue(taskId, 60_000)!;
+    getDb().prepare(`UPDATE cron_executions SET window_state = 'claimed', status = 'running', claim_epoch = 5,
+      session_id = ?, generation_id = 'replacement-gen', handoff_confirmed_at = ? WHERE id = ?`)
+      .run(session.id, Date.now(), rec.executionId);
+    let signal!: AbortSignal;
+    getStreamRegistry().register(session.id, (ctrl) => {
+      signal = ctrl.signal;
+      return new ReadableStream<AgentRuntimeEvent>({
+        start(stream) { ctrl.signal.addEventListener('abort', () => { try { stream.close(); } catch { /* closed */ } }); },
+      });
+    }, { sdkSessionId: '', generationId: 'replacement-gen' });
+
+    const stale = controller.cancelExecution(rec.executionId, { claimEpoch: 2 });
+    assert.equal(stale.cancelled, false);
+    assert.equal(signal.aborted, false);
+    assert.equal(controller.getExecution(rec.executionId)?.status, 'running');
+
+    // Current epoch still stops the exact bound generation.
+    const fresh = controller.cancelExecution(rec.executionId, { claimEpoch: 5 });
+    assert.equal(fresh.cancelled, true);
+    assert.equal(signal.aborted, true);
   });
 
   it('5. legacy hidden Cron and owner-bound Cron both pass allowCreate=false; ordinary chat allows creation', async () => {

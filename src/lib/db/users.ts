@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { getDb } from './connection';
 import { deleteSetting, getSetting, setSetting } from './settings';
 import type { UserInfo, User } from '@/types';
@@ -83,13 +84,33 @@ export function clearCurrentUser(): void {
 /**
  * Composite trusted account identity (JSON [tenant_id, user.id]) synced from
  * Electron auth coordinator state. Never falls back to a shared 'default'.
+ *
+ * The persisted key is also bound to an in-memory launch token for this
+ * server process, so a key left in SQLite by a previous Electron/server launch
+ * is never treated as current-session authentication before Electron syncs
+ * this round's auth state.
  */
 export const CURRENT_ACCOUNT_KEY_SETTING = 'current_account_key';
+export const CURRENT_ACCOUNT_LAUNCH_SETTING = 'current_account_launch_id';
+
+const launchGlobal = globalThis as typeof globalThis & {
+  __zerone_cron_account_launch_token_v1__?: string;
+};
+
+function currentProcessAccountLaunchToken(): string {
+  if (!launchGlobal.__zerone_cron_account_launch_token_v1__) {
+    launchGlobal.__zerone_cron_account_launch_token_v1__ = randomUUID();
+  }
+  return launchGlobal.__zerone_cron_account_launch_token_v1__;
+}
 
 export function getCurrentAccountKey(): string | null {
   try {
     const value = getSetting(CURRENT_ACCOUNT_KEY_SETTING);
-    return value && value.trim() ? value : null;
+    const launchId = getSetting(CURRENT_ACCOUNT_LAUNCH_SETTING);
+    if (!value || !value.trim()) return null;
+    if (!launchId || launchId !== currentProcessAccountLaunchToken()) return null;
+    return value;
   } catch {
     return null;
   }
@@ -98,10 +119,12 @@ export function getCurrentAccountKey(): string | null {
 export function setCurrentAccountKey(accountKey: string | null): void {
   if (accountKey === null) {
     deleteSetting(CURRENT_ACCOUNT_KEY_SETTING);
+    deleteSetting(CURRENT_ACCOUNT_LAUNCH_SETTING);
     clearCurrentUser();
     return;
   }
   setSetting(CURRENT_ACCOUNT_KEY_SETTING, accountKey);
+  setSetting(CURRENT_ACCOUNT_LAUNCH_SETTING, currentProcessAccountLaunchToken());
   try {
     const parsed: unknown = JSON.parse(accountKey);
     if (Array.isArray(parsed) && typeof parsed[1] === 'string' && parsed[1].length > 0) {

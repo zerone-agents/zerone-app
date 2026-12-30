@@ -579,3 +579,80 @@ describe('Additional owner semantics: recurring cancel vs schedule, open-window 
     assert.equal(archivedRes.status, 400);
   });
 });
+
+it('coalesces a tick received before SESSION_BUSY is returned', async () => {
+  useDb();
+  const id = seedOwnerTask({ sessionId: makeSession().id });
+  const calls: number[] = [];
+  const { CronSessionBusyError } = await import('@/lib/cron/owner-executor');
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let first = true;
+  let busy = false;
+  const c = makeController(async ctx => {
+    if (first) {
+      first = false;
+      await gate;
+      throw new CronSessionBusyError();
+    }
+    calls.push(ctx.coalescedCount);
+    return { output: 'ok' };
+  }, { isSessionBusy: () => busy });
+  c.recordDue(id, 60000);
+  await c.pump();
+  await new Promise(resolve => setImmediate(resolve));
+  busy = true;
+  c.recordDue(id, 120000);
+  release();
+  await new Promise(resolve => setImmediate(resolve));
+  c.recordDue(id, 180000);
+  busy = false;
+  await c.pump();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, [3]);
+});
+
+it('cancelling a manual run preserves the scheduled window', () => {
+  useDb();
+  const id = seedOwnerTask({ sessionId: makeSession().id });
+  const c = makeController(async () => ({ output: 'ok' }), { isSessionBusy: () => true });
+  const manual = c.submitManual(id)!;
+  const scheduled = c.recordDue(id, Date.now() + 60000)!;
+  c.cancelExecution(manual.executionId);
+  assert.equal(c.getExecution(scheduled.executionId)?.status, 'pending');
+  assert.notEqual(manual.executionId, scheduled.executionId);
+});
+
+it('timeout from an obsolete claim cannot stop the replacement generation', async () => {
+  useDb();
+  const sessionId = makeSession().id;
+  const taskId = seedOwnerTask({ sessionId });
+  const old = new OwnerCronController({ timeoutMs: 200, fetchImpl: async () => new Promise<Response>(() => {}) });
+  const key = old.recordDue(taskId, 60000)!.executionId;
+  await old.pump();
+  const epoch = old.getExecution(key)!.claim_epoch;
+  let signal!: AbortSignal;
+  const next = new OwnerCronController({
+    timeoutMs: 5000,
+    fetchImpl: async (_, init) => {
+      const { cronExecution } = JSON.parse(String(init?.body));
+      getStreamRegistry().register(sessionId, ctrl => {
+        signal = ctrl.signal;
+        return new ReadableStream<AgentRuntimeEvent>({
+          start(stream) { ctrl.signal.addEventListener('abort', () => stream.close()); },
+        });
+      }, { sdkSessionId: '', generationId: 'new-gen', originKind: 'cron',
+        lifecycle: new StreamGenerationStore(getDb()), cronExecution });
+      return new Promise<Response>(() => {});
+    },
+  });
+  try {
+    await next.recoverOwnedWindows();
+    await new Promise(resolve => setTimeout(resolve, 350));
+    assert.ok(next.getExecution(key)!.claim_epoch > epoch);
+    assert.equal(signal.aborted, false);
+  } finally {
+    await next.stop(10);
+    await old.stop(10);
+  }
+});

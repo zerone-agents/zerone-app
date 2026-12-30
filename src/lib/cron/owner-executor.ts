@@ -1,4 +1,5 @@
 import { getStreamRegistry } from '@/lib/stream-registry';
+import { computeOwnerPauseReason } from './owner-context';
 import type { OwnerCronRunContext } from './owner-cron-controller';
 
 export class CronSessionBusyError extends Error {
@@ -44,11 +45,25 @@ export async function executeOwnedCronInSession(
   const baseUrl = ctx.baseUrl ?? getServerBaseUrl();
   const prompt = buildOwnedCronPrompt(ctx);
   const registry = getStreamRegistry();
+  // Re-check the trusted account/binding right before starting the executor;
+  // a logout/account switch scheduled before this microtask must not hand off.
+  const bindingReason = computeOwnerPauseReason({
+    owner_session_id: ctx.task.ownerSessionId,
+    owner_account_id: ctx.task.ownerAccountId,
+    owner_workspace: ctx.task.ownerWorkspace,
+  });
+  if (bindingReason) {
+    const code = bindingReason.includes('ACCOUNT') ? 'CRON_ACCOUNT_CHANGED' : 'CRON_BINDING_PAUSED';
+    throw Object.assign(new Error(bindingReason), { code });
+  }
   let confirmedGenerationId: string | null = null;
   // Listen before awaiting the HTTP receipt: the route may already have
   // registered/bound the generation while the response is still in flight.
+  // Only a still-current claim epoch may interrupt; stale epoch abort listeners
+  // must never stop a replacement generation bound at a newer epoch.
   const interruptBoundGeneration = () => {
-    const target = confirmedGenerationId ?? ctx.getBoundGenerationId?.();
+    if (ctx.isClaimCurrent && !ctx.isClaimCurrent()) return;
+    const target = ctx.getBoundGenerationId?.() ?? confirmedGenerationId;
     if (target) registry.interruptGeneration(ctx.sessionId, target);
   };
   ctx.signal.addEventListener('abort', interruptBoundGeneration, { once: true });
