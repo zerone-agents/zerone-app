@@ -1,4 +1,6 @@
 export type {
+  AuthAccountSyncSettled,
+  AuthAccountSyncStateSnapshot,
   AuthState,
   LoginCommand,
   LoginPresentation,

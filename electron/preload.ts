@@ -65,6 +65,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     logout: () => ipcRenderer.invoke('auth:logout'),
     login: (command: unknown) => ipcRenderer.invoke('auth:login', command),
     getState: () => ipcRenderer.invoke('auth:get-state'),
+    getAccountSyncState: () => ipcRenderer.invoke('auth:get-account-sync-state'),
     getLoginPresentation: () => ipcRenderer.invoke('auth:get-login-presentation'),
     openSetup: () => ipcRenderer.invoke('auth:open-setup'),
     getUserInfo: () => ipcRenderer.invoke('auth:get-user-info'),
@@ -74,6 +75,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
       const listener = (_event: unknown, state: unknown) => callback(state);
       ipcRenderer.on('auth:state-changed', listener);
       return () => { ipcRenderer.removeListener('auth:state-changed', listener); };
+    },
+    onAccountSyncSettled: (callback: (state: unknown) => void) => {
+      const listener = (_event: unknown, state: unknown) => callback(state);
+      ipcRenderer.on('auth:account-sync-settled', listener);
+      return () => { ipcRenderer.removeListener('auth:account-sync-settled', listener); };
     },
   },
   terminal: {

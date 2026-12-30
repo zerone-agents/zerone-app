@@ -20,6 +20,7 @@ import { randomUUID } from 'node:crypto';
 import { resolveAgentRuntimeSnapshot } from '@/lib/agent-runtime-snapshot';
 import { captureProviderBindingSnapshot } from '@/lib/continuation-config';
 import { isShutdownBlocked } from '@/lib/shutdown-gate';
+import { CRON_MODEL_UNAVAILABLE } from '@/lib/cron/model-selection';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -162,7 +163,7 @@ export async function POST(request: NextRequest) {
     }
     expireTerminalSdkTasks(sessionId);
 
-    const { content, model, files, toolTimeout, provider_id, userPromptAppend, autoTrigger, thinking, effort, enableFileCheckpointing, displayOverride } = body;
+    const { content, model, files, toolTimeout, provider_id, model_selection_id, userPromptAppend, autoTrigger, thinking, effort, enableFileCheckpointing, displayOverride } = body;
     const effectiveThinking = thinking ?? { type: 'adaptive' };
 
     const telegramNotifyOpts = {
@@ -197,20 +198,78 @@ export async function POST(request: NextRequest) {
     let input: { clientMessageId: string; content: string; hasAttachments: boolean } | undefined;
 
     const effectiveModel = model || session.model || getSetting('default_model') || undefined;
+    const isIndependentCronRun = body.cronRun === true;
+    const isCronRequest = isIndependentCronRun || Boolean(cronExec);
 
     const effectiveProviderId = provider_id || session.provider_id || '';
-    const resolved = resolveProviderUnified({
-      providerId: effectiveProviderId || undefined,
-      sessionProviderId: session.provider_id || undefined,
-      model: model || undefined,
-      sessionModel: session.model || undefined,
-    });
+    const requestedProviderId = typeof provider_id === 'string' && provider_id.trim()
+      ? provider_id.trim()
+      : (isCronRequest ? (session.provider_id || '').trim() : '');
+    const requestedModel = typeof model === 'string' && model.trim()
+      ? model.trim()
+      : (isCronRequest ? (session.model || '').trim() : '');
+    const cronModelUnavailableResponse = (diagnostic: string, actualProviderId = '', actualModel = '') => {
+      releaseResources(sessionId, lockId, diagnostic);
+      return NextResponse.json({
+        error: diagnostic,
+        code: CRON_MODEL_UNAVAILABLE,
+        started: false,
+        retryable: false,
+        requested: {
+          providerId: requestedProviderId || null,
+          model: requestedModel || null,
+          modelSelectionId: typeof model_selection_id === 'string' && model_selection_id.trim()
+            ? model_selection_id.trim() : null,
+        },
+        resolved: {
+          providerId: actualProviderId || null,
+          model: actualModel || null,
+        },
+      }, { status: 409 });
+    };
+    let resolved: ReturnType<typeof resolveProviderUnified>;
+    try {
+      resolved = resolveProviderUnified({
+        providerId: effectiveProviderId || undefined,
+        sessionProviderId: session.provider_id || undefined,
+        model: model || undefined,
+        sessionModel: session.model || undefined,
+        ...(isCronRequest ? { preserveInvalidGlobalDefault: true } : {}),
+      });
+    } catch (error) {
+      if (isCronRequest) {
+        const detail = error instanceof Error ? error.message : String(error);
+        return cronModelUnavailableResponse(
+          `Cron model resolution failed for ${requestedProviderId || '<missing>'}/${requestedModel || '<missing>'}: ${detail}`,
+        );
+      }
+      throw error;
+    }
     const resolvedProvider = resolved.provider;
     // Freeze the actual model (including provider default when omitted) and
     // the non-sensitive provider/expert resolution snapshot before any await.
     const actualModel = resolved.model || effectiveModel || undefined;
     const providerName = resolvedProvider?.name || '';
     const actualProviderId = resolvedProvider?.id || '';
+    if (isCronRequest) {
+      const targetProviderMatches = Boolean(requestedProviderId)
+        && resolvedProvider?.id === requestedProviderId
+        && actualProviderId === requestedProviderId;
+      const targetModelMatches = Boolean(requestedModel)
+        && actualModel === requestedModel
+        && resolved.availableModels.some((candidate) => candidate.modelId === requestedModel);
+      if (!targetProviderMatches || !targetModelMatches) {
+        const diagnostic = `Cron model target ${requestedProviderId || '<missing>'}/${requestedModel || '<missing>'} is unavailable in the current provider catalog (resolved ${actualProviderId || '<none>'}/${actualModel || '<none>'})`;
+        return cronModelUnavailableResponse(diagnostic, actualProviderId, actualModel || '');
+      }
+    }
+    const requestedSelectionId = typeof model_selection_id === 'string' ? model_selection_id.trim() : '';
+    // Only Cron executions may carry the execution-start selection
+    // identity. Ordinary chat always stays on the session's stored selection so
+    // streamChat, generation binding and chat_sessions remain identical.
+    const effectiveModelSelectionId = isCronRequest && requestedSelectionId
+      ? requestedSelectionId
+      : (session.model_selection_id || '');
     const sessionUpdates: { model?: string; providerName?: string; providerId?: string; title?: string } = {};
     // Cron runs keep the owning session's model, provider and title untouched.
     if (!cronExec) {
@@ -315,7 +374,7 @@ export async function POST(request: NextRequest) {
           generationId,
           sdkSessionId: session.sdk_session_id || undefined,
           model: actualModel,
-          modelSelectionId: session.model_selection_id || undefined,
+          modelSelectionId: effectiveModelSelectionId || undefined,
           appendSystemPrompt: finalSystemPrompt,
           workingDirectory,
           abortController,
@@ -344,7 +403,7 @@ export async function POST(request: NextRequest) {
           ...(cronExec ? { cronExecution: { executionId: cronExec.executionId, claimEpoch: cronExec.claimEpoch } } : {}),
           boundProviderId: actualProviderId || null,
           boundModel: actualModel ?? null,
-          boundModelSelectionId: session.model_selection_id || null,
+          boundModelSelectionId: effectiveModelSelectionId || null,
           boundCwd: workingDirectory || null,
           boundAgentId: session.agent_id || null,
           boundProviderDigest: providerBindingSnapshot?.digest ?? null,

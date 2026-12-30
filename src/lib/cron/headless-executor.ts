@@ -1,7 +1,8 @@
 import type { CronTask } from '@zerone-agent/agent-sdk';
 import { resolveProvider } from '@/lib/provider-resolver';
-import { updateCronExecution } from '@/lib/db';
+import { getDefaultProviderId, getSetting, updateCronExecution } from '@/lib/db';
 import { getStreamRegistry } from '@/lib/stream-registry';
+import { CronModelUnavailableError } from '@/lib/cron/model-selection';
 
 type SessionCreateResponse = {
   session?: {
@@ -37,28 +38,176 @@ async function httpPost<T>(path: string, data: unknown, signal: AbortSignal): Pr
   return response.json() as Promise<T>;
 }
 
-async function resolveTaskModel(task: CronTask): Promise<{ model: string; modelSelectionId?: string; providerId: string }> {
+function normalizeModelTarget(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function assertCronTargetAvailable(params: {
+  providerId: string;
+  model: string;
+  modelSelectionId?: string;
+  source: 'bound task' | 'global default';
+}): void {
+  const resolved = resolveProvider({
+    providerId: params.providerId,
+    model: params.model,
+    skipFallback: true,
+    preserveInvalidGlobalDefault: true,
+  });
+  const providerMatches = resolved.provider?.id === params.providerId;
+  const modelMatches = resolved.availableModels.some((candidate) => candidate.modelId === params.model);
+  if (!providerMatches || !modelMatches) {
+    const requested = `${params.providerId}/${params.model}${params.modelSelectionId ? `/${params.modelSelectionId}` : ''}`;
+    const actual = `${resolved.provider?.id || 'none'}/${resolved.model || 'none'}`;
+    throw new CronModelUnavailableError(
+      `Cron ${params.source} model target ${requested} is unavailable in the current provider catalog (resolved ${actual})`,
+    );
+  }
+}
+
+export async function resolveTaskModel(task: CronTask): Promise<{ model: string; modelSelectionId?: string; providerId: string }> {
   type TaskWithModel = CronTask & { model?: string; modelSelectionId?: string; providerId?: string };
   const tm = task as TaskWithModel;
-  if (tm.model && tm.providerId) {
-    return { model: tm.model, modelSelectionId: tm.modelSelectionId, providerId: tm.providerId };
+  const taskProviderId = normalizeModelTarget(tm.providerId);
+  const taskModel = normalizeModelTarget(tm.model);
+  const taskSelectionId = normalizeModelTarget(tm.modelSelectionId) || undefined;
+
+  if (taskProviderId && taskModel) {
+    assertCronTargetAvailable({
+      providerId: taskProviderId,
+      model: taskModel,
+      modelSelectionId: taskSelectionId,
+      source: 'bound task',
+    });
+    return { model: taskModel, modelSelectionId: taskSelectionId, providerId: taskProviderId };
   }
+
+  const globalProviderId = normalizeModelTarget(getSetting('global_default_model_provider'));
+  const globalModel = normalizeModelTarget(getSetting('global_default_model'));
+  const globalSelectionId = normalizeModelTarget(getSetting('global_default_model_selection_id')) || undefined;
+
+  if (taskProviderId) {
+    // The task explicitly chose a provider. Resolve its model only inside that
+    // provider's own catalog; a cross-provider global default must never leak
+    // the execution to a provider the user did not select.
+    if (globalModel && globalProviderId === taskProviderId) {
+      assertCronTargetAvailable({
+        providerId: taskProviderId,
+        model: globalModel,
+        modelSelectionId: globalSelectionId,
+        source: 'global default',
+      });
+      let modelSelectionId = globalSelectionId;
+      if (!modelSelectionId) {
+        const resolved = resolveProvider({
+          providerId: taskProviderId,
+          model: globalModel,
+          skipFallback: true,
+          preserveInvalidGlobalDefault: true,
+        });
+        const matches = resolved.availableModels.filter((candidate) => candidate.modelId === globalModel);
+        if (matches.length === 1) {
+          modelSelectionId = matches[0].selectionId || matches[0].modelId;
+        }
+      }
+      return { model: globalModel, modelSelectionId, providerId: taskProviderId };
+    }
+
+    const resolved = resolveProvider({
+      providerId: taskProviderId,
+      skipFallback: true,
+      preserveInvalidGlobalDefault: true,
+    });
+    const providerMatches = Boolean(resolved.provider) && resolved.provider?.id === taskProviderId;
+    const model = normalizeModelTarget(resolved.model);
+    const modelAvailable = Boolean(model)
+      && resolved.availableModels.some((candidate) => candidate.modelId === model);
+    if (!providerMatches || !modelAvailable) {
+      const reason = !providerMatches
+        ? `Cron bound task provider ${taskProviderId} is unavailable in the current provider catalog`
+        : `Cron bound task provider ${taskProviderId} has no available model in the current provider catalog`;
+      throw new CronModelUnavailableError(reason);
+    }
+    let modelSelectionId: string | undefined;
+    const matches = resolved.availableModels.filter((candidate) => candidate.modelId === model);
+    if (matches.length === 1) {
+      modelSelectionId = matches[0].selectionId || matches[0].modelId;
+    }
+    return { model, modelSelectionId, providerId: taskProviderId };
+  }
+
+  if (taskModel) {
+    const targetProviderId = taskProviderId || globalProviderId || normalizeModelTarget(getDefaultProviderId());
+    if (!targetProviderId) {
+      throw new CronModelUnavailableError(
+        `Cron bound task model target ${taskModel} is unavailable: no provider is configured`,
+      );
+    }
+    assertCronTargetAvailable({
+      providerId: targetProviderId,
+      model: taskModel,
+      modelSelectionId: taskSelectionId,
+      source: 'bound task',
+    });
+    return { model: taskModel, modelSelectionId: taskSelectionId, providerId: targetProviderId };
+  }
+
+  if (globalModel) {
+    const targetProviderId = globalProviderId || normalizeModelTarget(getDefaultProviderId());
+    if (!targetProviderId) {
+      throw new CronModelUnavailableError(
+        `Cron global default model target ${globalModel} is unavailable: no provider is configured`,
+      );
+    }
+    assertCronTargetAvailable({
+      providerId: targetProviderId,
+      model: globalModel,
+      modelSelectionId: globalSelectionId,
+      source: 'global default',
+    });
+    let modelSelectionId = globalSelectionId;
+    if (!modelSelectionId) {
+      const resolved = resolveProvider({
+        providerId: targetProviderId,
+        model: globalModel,
+        skipFallback: true,
+        preserveInvalidGlobalDefault: true,
+      });
+      const matches = resolved.availableModels.filter((candidate) => candidate.modelId === globalModel);
+      if (matches.length === 1) {
+        modelSelectionId = matches[0].selectionId || matches[0].modelId;
+      }
+    }
+    return { model: globalModel, modelSelectionId, providerId: targetProviderId };
+  }
+
   const resolved = resolveProvider({
-    providerId: tm.providerId || undefined,
-    model: tm.model || undefined,
+    providerId: taskProviderId || undefined,
+    model: taskModel || undefined,
+    preserveInvalidGlobalDefault: true,
   });
+  let modelSelectionId: string | undefined;
+  if (resolved.provider && resolved.model) {
+    const matches = resolved.availableModels.filter((candidate) => candidate.modelId === resolved.model);
+    if (matches.length === 1) {
+      modelSelectionId = matches[0].selectionId || matches[0].modelId;
+    }
+  }
   return {
-    model: resolved.model || 'sonnet',
+    model: normalizeModelTarget(resolved.model) || 'sonnet',
+    modelSelectionId,
     providerId: resolved.provider?.id || '',
   };
 }
 
+type ResolvedTaskModel = Awaited<ReturnType<typeof resolveTaskModel>>;
+
 async function postMessageAndWait(
   task: CronTask,
   sessionId: string,
+  modelConfig: ResolvedTaskModel,
   signal: AbortSignal,
 ): Promise<string> {
-  const { model } = await resolveTaskModel(task);
   const registry = getStreamRegistry();
   const interruptRuntime = () => registry.interruptOrLatch(sessionId, signal.reason);
 
@@ -78,7 +227,9 @@ async function postMessageAndWait(
         session_id: sessionId,
         content: task.prompt,
         mode: 'code',
-        model,
+        model: modelConfig.model,
+        provider_id: modelConfig.providerId || undefined,
+        model_selection_id: modelConfig.modelSelectionId || undefined,
         autoTrigger: true,
         cronRun: true,
       }),
@@ -117,8 +268,12 @@ async function postMessageAndWait(
   }
 }
 
-async function createHiddenSession(task: CronTask, signal: AbortSignal): Promise<string> {
-  const { model, modelSelectionId, providerId } = await resolveTaskModel(task);
+async function createHiddenSession(
+  task: CronTask,
+  modelConfig: ResolvedTaskModel,
+  signal: AbortSignal,
+): Promise<string> {
+  const { model, modelSelectionId, providerId } = modelConfig;
   const data = await httpPost<SessionCreateResponse>('/api/chat/sessions', {
     title: `[Cron] ${task.prompt.slice(0, 40)}`,
     mode: 'code',
@@ -154,7 +309,11 @@ export async function executeHeadless(
 
   try {
     executionSignal.throwIfAborted();
-    const sessionId = await createHiddenSession(task, executionSignal);
+    // Resolve the execution's model triple once. Session creation and the
+    // message send must observe the same provider/model/selection identity even
+    // if global defaults change while the execution is starting.
+    const modelConfig = await resolveTaskModel(task);
+    const sessionId = await createHiddenSession(task, modelConfig, executionSignal);
 
     updateCronExecution(
       executionId,
@@ -163,7 +322,7 @@ export async function executeHeadless(
         : { session_id: sessionId },
     );
 
-    const output = await postMessageAndWait(task, sessionId, executionSignal);
+    const output = await postMessageAndWait(task, sessionId, modelConfig, executionSignal);
     executionSignal.throwIfAborted();
 
     if (legacyLifecycle) {

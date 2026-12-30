@@ -637,6 +637,24 @@ describe('Cron review blockers fixes', () => {
     const activateBlock = mainSrc.slice(activateIdx, mainSrc.indexOf("app.on('before-quit'", activateIdx));
     assert.match(activateBlock, /markServerServiceReady\(port\)/);
     assert.match(activateBlock, /initializeAuthenticationAfterServerReady\(\)/);
+
+    const snapshotStart = mainSrc.indexOf('function getAccountSyncStateSnapshot');
+    const snapshotEnd = mainSrc.indexOf('async function enforceTrustedAccountSyncBlock', snapshotStart);
+    const snapshotFnSrc = mainSrc.slice(snapshotStart, snapshotEnd).replace(': AuthAccountSyncStateSnapshot', '');
+    const settled = { revision: 7, requestSeq: 5, accountKey: ACCOUNT_A };
+    const readSnapshot = new Function(
+      'accountSyncSettledRevision',
+      'latestAccountSyncSettled',
+      'latestAccountSyncRequestedSeq',
+      `${snapshotFnSrc}; return getAccountSyncStateSnapshot();`,
+    );
+    const snapshot = readSnapshot(7, settled, 9) as {
+      revision: number;
+      latest: typeof settled;
+      latestRequestSeq: number;
+    };
+    assert.equal(snapshot.latestRequestSeq, 9, 'snapshot exposes in-flight latest requested seq so renderer rejects stale settled receipt');
+    assert.equal(snapshot.latest?.requestSeq, 5);
   });
 
   it('4l. service-ready sync treats wrong seq/accountKey receipts as failure, blocks null, and retries', async () => {

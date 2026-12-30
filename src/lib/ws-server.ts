@@ -2,6 +2,8 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { getStreamRegistry } from './stream-registry';
 import { createFilesystemSubscription } from './filesystem-subscriptions';
 import { getDb } from './db/connection';
+import { getCurrentAccountKey } from './db/users';
+import { isCronTaskVisibleToAccount } from './cron/account-visibility';
 import { StreamGenerationStore } from './db/stream-generations';
 import { StreamControlSession } from './live-stream/control-session';
 import { ControlDelivery } from './live-stream/control-delivery';
@@ -146,10 +148,24 @@ function broadcastCronEvent(event: CronRuntimeWebSocketEvent): void {
 }
 
 export function broadcastCronTaskChanged(task: CronTask): void {
+  if (!isCronTaskVisibleToAccount(task, getCurrentAccountKey())) return;
   broadcastCronEvent({ type: 'cron.task.changed', payload: task });
 }
 
 export function broadcastCronExecutionChanged(execution: CronExecution): void {
+  let row: { owner_session_id: string | null; owner_account_id: string | null } | undefined;
+  try {
+    row = getDb().prepare('SELECT owner_session_id, owner_account_id FROM cron_tasks WHERE id = ?')
+      .get(execution.cron_task_id) as { owner_session_id: string | null; owner_account_id: string | null } | undefined;
+  } catch {
+    // Fail closed: if ownership cannot be evaluated, skip the broadcast.
+    return;
+  }
+  if (!row) return;
+  if (!isCronTaskVisibleToAccount({
+    ownerSessionId: row.owner_session_id,
+    ownerAccountId: row.owner_account_id,
+  }, getCurrentAccountKey())) return;
   broadcastCronEvent({ type: 'cron.execution.changed', payload: execution });
 }
 

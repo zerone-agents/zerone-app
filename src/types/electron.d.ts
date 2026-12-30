@@ -200,12 +200,14 @@ interface ElectronAPI {
     logout: () => Promise<void>;
     login: (command: import('./index').LoginCommand) => Promise<import('./index').AuthState>;
     getState: () => Promise<import('./index').AuthState>;
+    getAccountSyncState?: () => Promise<import('./index').AuthAccountSyncStateSnapshot>;
     getLoginPresentation: () => Promise<import('./index').LoginPresentation>;
     openSetup: () => Promise<void>;
     getUserInfo: () => Promise<import('./index').UserInfo | null>;
     getAccessToken: () => Promise<string | null>;
     fetchAvatar: (url: string) => Promise<string | null>;
     onStateChanged: (callback: (state: import('./index').AuthState) => void) => () => void;
+    onAccountSyncSettled?: (callback: (state: import('./index').AuthAccountSyncSettled) => void) => () => void;
   };
   browser?: import('../lib/workspace/browser-api').WorkspaceBrowserAPI;
   terminal?: ElectronTerminalAPI;

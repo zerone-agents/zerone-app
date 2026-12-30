@@ -24,7 +24,7 @@ import {
   getUserInfo,
   subscribeToAuthState,
 } from './auth';
-import type { AuthState } from './auth-types';
+import type { AuthAccountSyncSettled, AuthAccountSyncStateSnapshot, AuthState } from './auth-types';
 import { parseLoginCommand } from './auth-ipc';
 import { resolveOAuthCallback, usesMacDevWebAuth } from './auth-window';
 import { t } from './i18n';
@@ -210,6 +210,9 @@ interface TrustedAccountSyncResult {
   requestAccountKey: string | null;
 }
 
+let accountSyncSettledRevision = 0;
+let latestAccountSyncSettled: AuthAccountSyncSettled | null = null;
+
 function failedAccountSyncResult(status: number, requestSeq: number, requestAccountKey: string | null): TrustedAccountSyncResult {
   return {
     ok: false,
@@ -289,6 +292,30 @@ function postTrustedAccountSync(
   }
 }
 
+function publishAccountSyncSettled(result: TrustedAccountSyncResult): void {
+  const settled: AuthAccountSyncSettled = {
+    revision: ++accountSyncSettledRevision,
+    requestSeq: result.requestSeq,
+    accountKey: result.accountKey,
+    verified: isTrustedAccountSyncVerified(result),
+    ok: result.ok,
+    applied: result.applied,
+    status: result.status,
+  };
+  latestAccountSyncSettled = settled;
+  // The sync slice is also compiled in isolation by unit tests without a window.
+  if (typeof mainWindow === 'undefined' || !mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.webContents.send('auth:account-sync-settled', settled);
+}
+
+function getAccountSyncStateSnapshot(): AuthAccountSyncStateSnapshot {
+  return {
+    revision: accountSyncSettledRevision,
+    latest: latestAccountSyncSettled,
+    latestRequestSeq: latestAccountSyncRequestedSeq,
+  };
+}
+
 async function enforceTrustedAccountSyncBlock(
   failedSeq: number,
   metadata: { launchId: string; serviceId: string },
@@ -302,6 +329,7 @@ async function enforceTrustedAccountSyncBlock(
     seq: blockSeq,
   });
   if (blockSeq === latestAccountSyncRequestedSeq) {
+    publishAccountSyncSettled(result);
     if (!isTrustedAccountSyncVerified(result)) {
       console.error('[main] Failed to block Cron dispatch after trusted account sync failure');
     }
@@ -316,12 +344,17 @@ async function syncTrustedAccountToServer(state: AuthState): Promise<TrustedAcco
   latestAccountSyncRequestedSeq = eventSeq;
   const launchId = accountSyncLaunchId;
   const serviceId = String(activeAccountSyncServiceEpoch || 1);
-  if (!serverPort) return failedAccountSyncResult(0, eventSeq, accountKey);
-  const result = await postTrustedAccountSync(accountKey, { launchId, serviceId, seq: eventSeq });
-  if (eventSeq !== latestAccountSyncRequestedSeq) return result;
-  if (!isTrustedAccountSyncVerified(result)) {
-    await enforceTrustedAccountSyncBlock(eventSeq, { launchId, serviceId });
+  let result: TrustedAccountSyncResult;
+  if (!serverPort) {
+    result = failedAccountSyncResult(0, eventSeq, accountKey);
+  } else {
+    result = await postTrustedAccountSync(accountKey, { launchId, serviceId, seq: eventSeq });
+    if (eventSeq !== latestAccountSyncRequestedSeq) return result;
+    if (!isTrustedAccountSyncVerified(result)) {
+      await enforceTrustedAccountSyncBlock(eventSeq, { launchId, serviceId });
+    }
   }
+  if (eventSeq === latestAccountSyncRequestedSeq) publishAccountSyncSettled(result);
   return result;
 }
 
@@ -1859,6 +1892,7 @@ app.whenReady().then(async () => {
   });
 
   ipcMain.handle('auth:get-state', () => getAuthState());
+  ipcMain.handle('auth:get-account-sync-state', () => getAccountSyncStateSnapshot());
 
   ipcMain.handle('auth:get-login-presentation', async () => {
     return getLoginPresentation();

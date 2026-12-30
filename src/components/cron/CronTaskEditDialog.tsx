@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useAppRouter } from '@/hooks/useAppRouter';
 import {
   Dialog,
@@ -36,13 +36,23 @@ import { useProviderModels } from '@/hooks/useProviderModels';
 import { CronSchedulePicker } from './CronSchedulePicker';
 import { useRemoteAgents } from '@/hooks/useRemoteAgents';
 import { useAgentActivationStates } from '@/hooks/useAgentActivationStates';
-import { getCronModelSelectionValue } from '@/lib/cron/model-selection';
+import { getActivatedDefaultAgent } from '@/lib/agent-selection';
+import {
+  getCronBoundModelFallbackOption,
+  getCronModelSelectionValue,
+  getCronModelSubmitFields,
+  resolveCronModelSelection,
+  type CronModelSelection,
+} from '@/lib/cron/model-selection';
+import { getCronClientErrorMessage } from '@/lib/cron-client';
+import { getCronAgentSelectOptions } from '@/lib/cron/agent-options';
 import type { CronTask } from '@/types';
 
 interface CronTaskEditDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   task: CronTask | null;
+  accountContextKey?: string;
   onSubmit: (id: string, updates: { name?: string; prompt?: string; cron?: string; agentId?: string; model?: string; modelSelectionId?: string; providerId?: string }) => Promise<void>;
 }
 
@@ -52,10 +62,11 @@ function extractTitle(prompt: string): string {
   return firstLine.slice(0, 30) + '…';
 }
 
-export function CronTaskEditDialog({
+export function CronTaskEditDialogForm({
   open,
   onOpenChange,
   task,
+  accountContextKey,
   onSubmit,
 }: CronTaskEditDialogProps) {
   const { t } = useTranslation();
@@ -70,35 +81,85 @@ export function CronTaskEditDialog({
   const [prompt, setPrompt] = useState('');
   const [agentId, setAgentId] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [errors, setErrors] = useState<{ prompt?: boolean; name?: boolean }>({});
 
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [selectedModel, setSelectedModel] = useState('');
-  const [selectedModelSelectionId, setSelectedModelSelectionId] = useState('');
-  const [selectedProviderId, setSelectedProviderId] = useState('');
+  const [manualSelection, setManualSelection] = useState<CronModelSelection | null>(null);
+  const initTargetRef = useRef<string | null>(null);
+  const agentTouchedRef = useRef(false);
 
   const { providerGroups, globalDefaultModel, globalDefaultSelectionId, globalDefaultProvider } = useProviderModels();
+  const activatedDefaultAgent = getActivatedDefaultAgent(agents, activationStates);
+  const defaultAgentId = activatedDefaultAgent?.id ?? activatedAgents[0]?.id ?? '';
+  const effectiveAgentId = agentId || task?.agentId || '';
+  const agentOptions = getCronAgentSelectOptions(
+    activatedAgents,
+    agents,
+    effectiveAgentId,
+    resolveName,
+  );
+  const taskModelBinding = useMemo(() => (task ? {
+    providerId: task.providerId,
+    model: task.model,
+    modelSelectionId: task.modelSelectionId,
+  } : null), [task]);
+  const selectedModel = useMemo(() => resolveCronModelSelection({
+    providerGroups,
+    manual: manualSelection,
+    taskBinding: taskModelBinding,
+    defaultSetting: {
+      providerId: globalDefaultProvider,
+      model: globalDefaultModel,
+      selectionId: globalDefaultSelectionId,
+    },
+  }), [
+    providerGroups,
+    manualSelection,
+    taskModelBinding,
+    globalDefaultProvider,
+    globalDefaultModel,
+    globalDefaultSelectionId,
+  ]);
+  const unavailableBoundModel = useMemo(() => getCronBoundModelFallbackOption(
+    providerGroups,
+    selectedModel,
+    taskModelBinding,
+    t('cron.modelUnavailableInCatalog'),
+  ), [providerGroups, selectedModel, taskModelBinding, t]);
 
   useEffect(() => {
-    if (!open || !task) return;
+    if (!open || !task) {
+      initTargetRef.current = null;
+      agentTouchedRef.current = false;
+      return;
+    }
+    const targetKey = `${accountContextKey ?? ''}:${task.id}`;
+    if (initTargetRef.current === targetKey) return;
+    initTargetRef.current = targetKey;
+    agentTouchedRef.current = false;
     setName(task.name || extractTitle(task.prompt));
     setScheduleValue(task.cron);
     setPrompt(task.prompt);
-    setAgentId(task.agentId ?? agents[0]?.id ?? '');
+    setAgentId(task.agentId ?? defaultAgentId);
+    setManualSelection(null);
     setSubmitting(false);
+    setSubmitError(null);
     setErrors({});
     setAdvancedOpen(!!task.model || !!task.providerId);
-    const pid = task.providerId || globalDefaultProvider || providerGroups[0]?.provider_id || '';
-    setSelectedProviderId(pid);
-    const models = providerGroups.find(g => g.provider_id === pid)?.models ?? [];
-    const selected = models.find((model) => (
-      model.value === (task.model || globalDefaultModel)
-      && (!(task.modelSelectionId || globalDefaultSelectionId)
-        || model.selectionId === (task.modelSelectionId || globalDefaultSelectionId))
-    )) || models[0];
-    setSelectedModel(selected?.value || '');
-    setSelectedModelSelectionId(selected?.selectionId || '');
-  }, [open, task, globalDefaultModel, globalDefaultSelectionId, globalDefaultProvider, providerGroups, agents]);
+  }, [open, task, accountContextKey, defaultAgentId]);
+
+  // Fill the default agent when the list arrives late for unbound tasks,
+  // unless the user already picked one. Never touch prompt/name drafts.
+  useEffect(() => {
+    if (!open || !task || task.agentId || agentTouchedRef.current || agentId || !defaultAgentId) return;
+    setAgentId(defaultAgentId);
+  }, [open, task, agentId, defaultAgentId]);
+
+  const handleAgentSelect = useCallback((value: string) => {
+    agentTouchedRef.current = true;
+    setAgentId(value);
+  }, []);
 
   const handleModelSelect = useCallback((value: string) => {
     if (value === '__manage__') {
@@ -110,9 +171,11 @@ export function CronTaskEditDialog({
         getCronModelSelectionValue(group.provider_id, m.selectionId) === value
       ));
       if (model) {
-        setSelectedProviderId(group.provider_id);
-        setSelectedModel(model.value);
-        setSelectedModelSelectionId(model.selectionId);
+        setManualSelection({
+          providerId: group.provider_id,
+          model: model.value,
+          selectionId: model.selectionId,
+        });
         return;
       }
     }
@@ -135,17 +198,18 @@ export function CronTaskEditDialog({
     if (!validate() || !task) return;
 
     setSubmitting(true);
+    setSubmitError(null);
     try {
       await onSubmit(task.id, {
         name: name.trim(),
         prompt: prompt.trim(),
         cron: scheduleValue,
-        agentId: agentId || undefined,
-        providerId: selectedProviderId || undefined,
-        model: selectedModel || undefined,
-        modelSelectionId: selectedModelSelectionId || undefined,
+        agentId: effectiveAgentId || undefined,
+        ...getCronModelSubmitFields(selectedModel),
       });
       onOpenChange(false);
+    } catch (error) {
+      setSubmitError(getCronClientErrorMessage(error, t));
     } finally {
       setSubmitting(false);
     }
@@ -154,13 +218,7 @@ export function CronTaskEditDialog({
   if (!task) return null;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg max-h-[calc(100vh-4rem)] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>{t('cron.editTitle')}</DialogTitle>
-          <DialogDescription>{t('cron.editDesc')}</DialogDescription>
-        </DialogHeader>
-
+    <>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
             <Label className="text-xs font-medium text-muted-foreground">
@@ -193,16 +251,16 @@ export function CronTaskEditDialog({
               {t('cron.selectAgent')}
             </Label>
             <Select
-              value={agentId}
-              onValueChange={setAgentId}
+              value={effectiveAgentId}
+              onValueChange={handleAgentSelect}
             >
               <SelectTrigger className="h-8 text-sm">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {activatedAgents.map((agent) => (
-                  <SelectItem key={agent.id} value={agent.id}>
-                    {resolveName(agent.config.title)}
+                {agentOptions.map((option) => (
+                  <SelectItem key={option.id} value={option.id}>
+                    {option.label}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -252,8 +310,8 @@ export function CronTaskEditDialog({
                   {t('cron.selectModel')}
                 </Label>
                 <Select
-                  value={selectedProviderId && selectedModelSelectionId
-                    ? getCronModelSelectionValue(selectedProviderId, selectedModelSelectionId)
+                  value={selectedModel?.providerId && selectedModel.selectionId
+                    ? getCronModelSelectionValue(selectedModel.providerId, selectedModel.selectionId)
                     : ''}
                   onValueChange={handleModelSelect}
                 >
@@ -261,6 +319,13 @@ export function CronTaskEditDialog({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
+                    {unavailableBoundModel && (
+                      <SelectGroup>
+                        <SelectItem value={unavailableBoundModel.value}>
+                          {unavailableBoundModel.label}
+                        </SelectItem>
+                      </SelectGroup>
+                    )}
                     {providerGroups.map((group, gi) => (
                       <span key={group.provider_id}>
                         {gi > 0 && <SelectSeparator />}
@@ -283,9 +348,18 @@ export function CronTaskEditDialog({
                     </SelectItem>
                   </SelectContent>
                 </Select>
+                {unavailableBoundModel && (
+                  <p className="text-[11px] text-muted-foreground">
+                    {t('cron.modelUnavailableInCatalog')}
+                  </p>
+                )}
               </div>
             </CollapsibleContent>
           </Collapsible>
+
+          {submitError && (
+            <p role="alert" className="text-xs text-destructive">{submitError}</p>
+          )}
 
           <DialogFooter>
             <Button type="button" variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
@@ -296,6 +370,21 @@ export function CronTaskEditDialog({
             </Button>
           </DialogFooter>
         </form>
+    </>
+  );
+}
+
+export function CronTaskEditDialog(props: CronTaskEditDialogProps) {
+  const { t } = useTranslation();
+  if (!props.task) return null;
+  return (
+    <Dialog open={props.open} onOpenChange={props.onOpenChange}>
+      <DialogContent className="max-w-lg max-h-[calc(100vh-4rem)] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>{t('cron.editTitle')}</DialogTitle>
+          <DialogDescription>{t('cron.editDesc')}</DialogDescription>
+        </DialogHeader>
+        <CronTaskEditDialogForm {...props} />
       </DialogContent>
     </Dialog>
   );

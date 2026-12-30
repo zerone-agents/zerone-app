@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo } from 'react';
 import { ArrowClockwise, Plus, SpinnerGap } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import {
@@ -13,35 +13,76 @@ import {
   AlertDialogAction,
 } from '@/components/ui/alert-dialog';
 import { useCronTasks } from '@/hooks/useCronTasks';
+import { useCronDetailState } from '@/hooks/useCronDetailState';
+import { useCronCreateDialog } from '@/hooks/useCronCreateDialog';
 import { useTranslation } from '@/hooks/useTranslation';
-import { cronClient } from '@/lib/cron-client';
+import {
+  cronClient,
+  getCronClientErrorMessage,
+} from '@/lib/cron-client';
 import { useCronUnread } from '@/hooks/useCronUnread';
 import { CronTaskList } from './CronTaskList';
 import { CronEmptyState } from './CronEmptyState';
 import { CronTaskHistory } from './CronTaskHistory';
 import { CronTaskCreateDialog } from './CronTaskCreateDialog';
 import { CronTaskEditDialog } from './CronTaskEditDialog';
-import type { CronTask, CreateCronTaskParams } from '@/types';
+import type { CreateCronTaskParams, CronTask } from '@/types';
 
-type CronView = 'list' | 'history';
+function isUnownedLegacyTask(task: CronTask): boolean {
+  return !task.ownerAccountId && !task.ownerSessionId;
+}
 
 export function CronPageContent() {
   const { t } = useTranslation();
-  const { tasks, loading, load, create, remove, fireNow, toggle } = useCronTasks();
+  const {
+    tasks,
+    loading,
+    loadError,
+    load,
+    create,
+    remove,
+    fireNow,
+    toggle,
+    accountContextKey,
+    isTrustedAccount,
+    createReady,
+    createBlockedReason,
+  } = useCronTasks();
   const { taskIds: unreadTaskIds } = useCronUnread();
-  const [view, setView] = useState<CronView>('list');
-  const [selectedTask, setSelectedTask] = useState<CronTask | null>(null);
-  const [alertMessage, setAlertMessage] = useState<string | null>(null);
-  const [createDialogOpen, setCreateDialogOpen] = useState(false);
-  const [editDialogOpen, setEditDialogOpen] = useState(false);
-  const [editingTask, setEditingTask] = useState<CronTask | null>(null);
+  const createDialog = useCronCreateDialog(accountContextKey);
+  const createDialogOpen = createDialog.open;
+  const {
+    view,
+    selectedTask,
+    editingTask,
+    editDialogOpen,
+    alertMessage,
+    setView,
+    setSelectedTask,
+    setEditingTask,
+    setEditDialogOpen,
+    setAlertMessage,
+  } = useCronDetailState(tasks, accountContextKey);
+
+  const sharedLegacyTasks = useMemo(
+    () => (isTrustedAccount ? tasks.filter(isUnownedLegacyTask) : []),
+    [isTrustedAccount, tasks],
+  );
+  const currentAccountTasks = useMemo(
+    () => (isTrustedAccount ? tasks.filter((task) => !isUnownedLegacyTask(task)) : tasks),
+    [isTrustedAccount, tasks],
+  );
 
   const handleDelete = async (id: string) => {
     await remove(id);
   };
 
   const handleCreateClick = () => {
-    setCreateDialogOpen(true);
+    createDialog.onOpenChange(true);
+  };
+
+  const handleCreateOpenChange = (open: boolean) => {
+    createDialog.onOpenChange(open);
   };
 
   const handleCreateSubmit = async (params: CreateCronTaskParams) => {
@@ -64,7 +105,7 @@ export function CronPageContent() {
     }
   };
 
-  const handleEditSubmit = async (id: string, updates: { name?: string; prompt?: string; cron?: string; agentId?: string }) => {
+  const handleEditSubmit = async (id: string, updates: { name?: string; prompt?: string; cron?: string; agentId?: string; model?: string; modelSelectionId?: string; providerId?: string }) => {
     await cronClient.update(id, updates);
     await load();
   };
@@ -77,14 +118,19 @@ export function CronPageContent() {
   const handleFireNow = async (id: string) => {
     try {
       const result = await fireNow(id);
-      if (result && !result.success && result.message) {
-        setAlertMessage(result.message);
+      if (result && !result.success) {
+        setAlertMessage(t('cron.errorRequestFailed'));
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      setAlertMessage(message);
+      setAlertMessage(getCronClientErrorMessage(err, t));
     }
   };
+
+  const createDisabledReason = createReady
+    ? null
+    : t(createBlockedReason === 'signed-out'
+      ? 'cron.createSignedOutHint'
+      : 'cron.createSyncPendingHint');
 
   return (
     <div className="flex flex-1 flex-col min-h-0">
@@ -133,25 +179,51 @@ export function CronPageContent() {
             <SpinnerGap size={16} className="animate-spin" />
             <p className="text-sm">{t('common.loading')}</p>
           </div>
+        ) : loadError && tasks.length === 0 ? (
+          <div className="flex flex-1 flex-col items-center justify-center py-12 text-center text-muted-foreground">
+            <p className="text-sm font-medium text-foreground">{t('cron.loadFailedTitle')}</p>
+            <p className="text-xs mt-1 max-w-[240px]">{t('cron.loadFailedHint')}</p>
+            <Button variant="outline" size="sm" className="mt-4" onClick={load}>
+              {t('cron.retry')}
+            </Button>
+          </div>
         ) : view === 'history' && selectedTask ? (
           <CronTaskHistory task={selectedTask} onBack={handleHistoryBack} />
         ) : tasks.length === 0 ? (
           <CronEmptyState onCreateClick={handleCreateClick} />
         ) : (
-          <CronTaskList tasks={tasks} unreadTaskIds={unreadTaskIds} onDelete={handleDelete} onViewHistory={handleViewHistory} onEdit={handleEdit} onFireNow={handleFireNow} onToggle={toggle} />
+          <div className="space-y-5">
+            {currentAccountTasks.length > 0 && (
+              <CronTaskList tasks={currentAccountTasks} unreadTaskIds={unreadTaskIds} onDelete={handleDelete} onViewHistory={handleViewHistory} onEdit={handleEdit} onFireNow={handleFireNow} onToggle={toggle} />
+            )}
+            {sharedLegacyTasks.length > 0 && (
+              <section className="space-y-2">
+                <div>
+                  <h4 className="text-sm font-medium">{t('cron.sharedLegacyTitle')}</h4>
+                  <p className="text-xs text-muted-foreground">{t('cron.sharedLegacyHint')}</p>
+                </div>
+                <CronTaskList tasks={sharedLegacyTasks} unreadTaskIds={unreadTaskIds} onDelete={handleDelete} onViewHistory={handleViewHistory} onEdit={handleEdit} onFireNow={handleFireNow} onToggle={toggle} />
+              </section>
+            )}
+          </div>
         )}
       </div>
 
       <CronTaskCreateDialog
+        key={accountContextKey}
         open={createDialogOpen}
-        onOpenChange={setCreateDialogOpen}
+        onOpenChange={handleCreateOpenChange}
         onSubmit={handleCreateSubmit}
+        submitDisabled={!createReady}
+        disabledReason={createDisabledReason}
+        accountContextKey={accountContextKey}
       />
 
       <CronTaskEditDialog
         open={editDialogOpen}
         onOpenChange={setEditDialogOpen}
         task={editingTask}
+        accountContextKey={accountContextKey}
         onSubmit={handleEditSubmit}
       />
 

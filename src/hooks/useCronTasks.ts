@@ -1,27 +1,122 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { cronClient } from '@/lib/cron-client';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { CronAccountMismatchError, CronClientError, cronClient } from '@/lib/cron-client';
+import { filterVisibleCronTasks } from '@/lib/cron/account-visibility';
+import { useCronAccountState } from '@/hooks/useCronAccountState';
+import type { CronAccountState } from '@/hooks/useCronAccountState';
 import type { CronTask, CreateCronTaskParams } from '@/types';
 
+interface LoadedTasks {
+  contextKey: string;
+  tasks: CronTask[];
+}
+
+type CronCreateBlockedReason = 'account-sync' | 'signed-out' | null;
+
+function getCreateBlockedReason(account: CronAccountState): CronCreateBlockedReason {
+  if (!account.ready) return 'account-sync';
+  if (!account.hasAuthBridge) return null;
+  if (!account.authenticated) return 'signed-out';
+  if (!account.syncSettled
+    || !account.syncMatchesAccount
+    || !account.syncVerified
+    || !account.syncAccountKey
+    || account.syncAccountKey !== account.accountKey) {
+    return 'account-sync';
+  }
+  return null;
+}
+
 export function useCronTasks() {
-  const [tasks, setTasks] = useState<CronTask[]>([]);
+  const account = useCronAccountState();
+  const [loaded, setLoaded] = useState<LoadedTasks | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const contextRef = useRef(account);
+  const previousRequestKeyRef = useRef<string | null>(null);
+  const previousContextKeyRef = useRef<string | null>(null);
+  const requestSeqRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
 
   const load = useCallback(async () => {
-    try {
-      setLoading(true);
-      const result = await cronClient.list();
-      setTasks(result);
-    } catch (err) {
-      console.error('[useCronTasks] Failed to load tasks:', err);
-    } finally {
+    const snapshot = contextRef.current;
+    if (!snapshot.ready) return;
+    if (snapshot.hasAuthBridge && !snapshot.authenticated) {
+      requestSeqRef.current += 1;
+      abortRef.current?.abort();
+      abortRef.current = null;
+      setLoaded(null);
+      setLoadError(false);
       setLoading(false);
+      return;
+    }
+
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const seq = ++requestSeqRef.current;
+    setLoadError(false);
+    setLoading(true);
+    try {
+      const result = await cronClient.list({
+        signal: controller.signal,
+        expectedAccountKey: snapshot.accountKey,
+        checkAccountHeader: snapshot.hasAuthBridge,
+      });
+      if (seq !== requestSeqRef.current || controller.signal.aborted) return;
+      if (contextRef.current.contextKey !== snapshot.contextKey) return;
+      if (contextRef.current.syncRevision !== snapshot.syncRevision) return;
+      const tasks = snapshot.hasAuthBridge
+        ? filterVisibleCronTasks(result, snapshot.accountKey)
+        : result;
+      setLoaded({ contextKey: snapshot.contextKey, tasks });
+    } catch (err) {
+      if (seq !== requestSeqRef.current || controller.signal.aborted) return;
+      if (!(err instanceof CronAccountMismatchError)) {
+        console.error('[useCronTasks] Failed to load tasks:', err);
+      }
+      setLoadError(true);
+    } finally {
+      if (seq === requestSeqRef.current) setLoading(false);
     }
   }, []);
 
   const create = useCallback(async (params: CreateCronTaskParams) => {
-    const id = await cronClient.create(params);
+    const snapshot = contextRef.current;
+    const blockedReason = getCreateBlockedReason(snapshot);
+    if (blockedReason) {
+      throw new CronClientError(
+        blockedReason === 'signed-out'
+          ? 'Signed-in account is required to create a Cron task'
+          : 'Account sync must settle before creating a Cron task',
+        blockedReason === 'signed-out' ? 'CRON_ACCOUNT_CONTEXT_MISMATCH' : 'CRON_ACCOUNT_SYNC_PENDING',
+      );
+    }
+    const trusted = snapshot.hasAuthBridge;
+    const id = await cronClient.create(
+      params,
+      trusted
+        ? {
+            trustedAccountContext: true,
+            expectedAccountKey: snapshot.accountKey,
+            checkAccountHeader: true,
+            syncRevision: snapshot.syncRevision,
+          }
+        : undefined,
+    );
+    const current = contextRef.current;
+    if (trusted && (
+      !current.hasAuthBridge
+      || !current.authenticated
+      || current.contextKey !== snapshot.contextKey
+      || current.accountKey !== snapshot.accountKey
+    )) {
+      throw new CronClientError(
+        'Account context changed while creating a Cron task',
+        'CRON_ACCOUNT_CONTEXT_MISMATCH',
+      );
+    }
     await load();
     return id;
   }, [load]);
@@ -39,12 +134,25 @@ export function useCronTasks() {
 
   // 这个函数用于启用或禁用定时任务
   const toggle = useCallback(async (id: string, enabled: boolean) => {
-    setTasks(prev => prev.map(t => t.id === id ? { ...t, enabled } : t));
-    cronClient.toggle(id, enabled).catch(err => {
+    const contextKey = contextRef.current.contextKey;
+    setLoaded((prev) => (
+      prev && prev.contextKey === contextKey
+        ? { ...prev, tasks: prev.tasks.map((task) => task.id === id ? { ...task, enabled } : task) }
+        : prev
+    ));
+    cronClient.toggle(id, enabled).catch((err) => {
       console.error('[useCronTasks] toggle failed:', err);
-      setTasks(prev => prev.map(t => t.id === id ? { ...t, enabled: !enabled } : t));
+      setLoaded((prev) => (
+        prev && prev.contextKey === contextKey
+          ? { ...prev, tasks: prev.tasks.map((task) => task.id === id ? { ...task, enabled: !enabled } : task) }
+          : prev
+      ));
     });
   }, []);
+
+  useEffect(() => {
+    contextRef.current = account;
+  }, [account]);
 
   useEffect(() => {
     const reload = () => { void load(); };
@@ -54,8 +162,6 @@ export function useCronTasks() {
       if (document.visibilityState === 'visible') reload();
     };
 
-    // Subscribe before loading so this snapshot is authoritative from the first render.
-    reload();
     window.addEventListener('focus', handleWindowRestore);
     document.addEventListener('visibilitychange', handleWindowRestore);
     return () => {
@@ -66,5 +172,66 @@ export function useCronTasks() {
     };
   }, [load]);
 
-  return { tasks, loading, load, create, remove, fireNow, toggle };
+  useEffect(() => {
+    if (!account.ready) return;
+    const requestKey = `${account.contextKey}:${account.syncRevision}`;
+    if (previousRequestKeyRef.current === requestKey) return;
+    const contextChanged = previousContextKeyRef.current !== account.contextKey;
+    previousRequestKeyRef.current = requestKey;
+    previousContextKeyRef.current = account.contextKey;
+
+    requestSeqRef.current += 1;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    if (contextChanged) {
+      setLoaded(null);
+      setLoadError(false);
+    }
+    const canLoad = !account.hasAuthBridge || account.authenticated;
+    if (!canLoad) {
+      setLoaded(null);
+      setLoadError(false);
+      setLoading(false);
+      return;
+    }
+    setLoadError(false);
+    setLoading(true);
+    void load();
+  }, [account.ready, account.contextKey, account.syncRevision, account.hasAuthBridge, account.authenticated, load]);
+
+  useEffect(() => () => {
+    requestSeqRef.current += 1;
+    abortRef.current?.abort();
+  }, []);
+
+  const tasks = useMemo(() => {
+    if (!account.ready || !loaded || loaded.contextKey !== account.contextKey) return [];
+    if (!account.hasAuthBridge) return loaded.tasks;
+    return filterVisibleCronTasks(loaded.tasks, account.accountKey);
+  }, [account.ready, account.contextKey, account.hasAuthBridge, account.accountKey, loaded]);
+
+  const canLoad = !account.hasAuthBridge || account.authenticated;
+  const createBlockedReason = getCreateBlockedReason(account);
+  const visibleLoading = !account.ready
+    ? true
+    : !canLoad
+      ? false
+      : loadError
+        ? false
+        : loading || loaded?.contextKey !== account.contextKey;
+
+  return {
+    tasks,
+    loading: visibleLoading,
+    loadError,
+    load,
+    create,
+    remove,
+    fireNow,
+    toggle,
+    accountContextKey: account.contextKey,
+    isTrustedAccount: account.hasAuthBridge && account.authenticated,
+    createReady: createBlockedReason === null,
+    createBlockedReason,
+  };
 }

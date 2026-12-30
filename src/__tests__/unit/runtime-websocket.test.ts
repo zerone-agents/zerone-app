@@ -87,10 +87,27 @@ describe('runtime websocket', () => {
       scheduled_fire_time: 1_774_137_600_000,
     };
 
+    // Self-initialize the cron table row so broadcast ownership checks are deterministic.
+    const db = getDb();
+    db.prepare(`INSERT OR IGNORE INTO cron_tasks (id, cron, prompt, created_at) VALUES ('task-1', '* * * * *', 'Run the task', ?)`)
+      .run(Date.now());
     broadcastCronExecutionChanged(execution);
 
     assert.equal(received(clientA)[0]?.type, 'cron.execution.changed');
     assert.deepEqual(received(clientA)[0]?.payload, execution);
     assert.equal(received(chatOnlyClient).length, 0);
+
+    // Missing task rows and ownership-query failures are skipped, never broadcast unfiltered.
+    const beforeMissing = received(clientA).length;
+    broadcastCronExecutionChanged({ ...execution, id: 'missing-execution', cron_task_id: 'missing-task' });
+    assert.equal(received(clientA).length, beforeMissing);
+
+    db.exec('ALTER TABLE cron_tasks RENAME TO cron_tasks_broadcast_test_backup');
+    try {
+      broadcastCronExecutionChanged(execution);
+      assert.equal(received(clientA).length, beforeMissing);
+    } finally {
+      db.exec('ALTER TABLE cron_tasks_broadcast_test_backup RENAME TO cron_tasks');
+    }
   });
 });

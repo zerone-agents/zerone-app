@@ -68,6 +68,8 @@ export interface ResolveOptions {
   useCase?: 'default' | 'reasoning' | 'small';
   /** If true, returns undefined if no match found (no fallback to DB first) */
   skipFallback?: boolean;
+  /** Keep an invalid global-default selection intact for callers that validate it themselves. */
+  preserveInvalidGlobalDefault?: boolean;
 }
 
 /**
@@ -201,7 +203,7 @@ function buildResolution(
       : undefined;
     if (selected) {
       applicableGlobalDefault = selected.modelId;
-    } else {
+    } else if (!opts.preserveInvalidGlobalDefault) {
       setSetting('global_default_model', '');
       setSetting('global_default_model_selection_id', '');
       setSetting('global_default_model_provider', '');
