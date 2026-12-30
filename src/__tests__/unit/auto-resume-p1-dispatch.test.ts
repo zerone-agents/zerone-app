@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import test from 'node:test';
 import { NextRequest } from 'next/server';
@@ -29,6 +31,7 @@ import { createAppSessionRuntime } from '@/lib/session-store/runtime';
 import { appendSessionMessage } from '@/lib/session-store/operations';
 
 const SHUTDOWN_TOKEN = 'p1-dispatch-e2e-token';
+const repoRoot = fileURLToPath(new URL('../../..', import.meta.url));
 
 function sseText(text: string): Response {
   const payload = [
@@ -71,6 +74,31 @@ async function waitUntil(predicate: () => boolean, message: string, timeoutMs = 
 async function waitCollect(sessionId: string): Promise<void> {
   const pending = getPendingCollect(sessionId);
   if (pending) await pending;
+}
+
+function crossProcessInterrupt(sessionId: string): Record<string, unknown> {
+  const code = `(async () => {
+    const route = require('./src/app/api/chat/interrupt/route.ts');
+    const { NextRequest } = require('next/server');
+    const dbMod = require('./src/lib/db/index.ts');
+    const res = await route.POST(new NextRequest('http://localhost/api/chat/interrupt', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId: ${JSON.stringify(sessionId)} }),
+    }));
+    const body = await res.json();
+    dbMod.closeDb();
+    require('node:fs').writeSync(1, '\\nRESULT:' + JSON.stringify(body));
+    process.exit(0);
+  })().catch(e => { require('node:fs').writeSync(2, String(e && e.stack || e)); process.exit(1); })`;
+  const env: NodeJS.ProcessEnv = { ...process.env, ELECTRON_RUN_AS_NODE: '1' };
+  delete env.ZERONE_TEST_DATA_DIR_OWNER_PID;
+  const result = spawnSync(process.execPath, [
+    './node_modules/tsx/dist/cli.mjs', '--import', './src/__tests__/unit/setup.ts', '--eval', code,
+  ], { cwd: repoRoot, env, encoding: 'utf8', timeout: 30_000 });
+  assert.equal(result.status, 0, result.stderr);
+  const line = result.stdout.split('\n').find(l => l.startsWith('RESULT:'));
+  assert.ok(line, result.stdout);
+  return JSON.parse(line.slice(7)) as Record<string, unknown>;
 }
 
 test.beforeEach(() => {
@@ -353,7 +381,7 @@ test('hide clears stale shutdown overlay on main, preload, and renderer dialog',
   assert.doesNotMatch(dialog, /prompt\.intent === 'quit' && !allowAutoResumeOnce/);
 });
 
-test('P1 #647/#648/#649: lock-before-claim, register-throw orphan convergence, owner-checked runtime_status, and bound_skill_digest gate', { timeout: 30_000 }, async (t) => {
+test('P1 #647/#648/#649: lock-before-claim, register-throw orphan convergence, owner-checked runtime_status, and bound_skill_digest gate', { timeout: 60_000 }, async (t) => {
   const { acquireAutoResumeSessionLock, createAutoResumeDispatcher } = await import('@/lib/auto-resume-dispatcher');
   const { continueGenerationInternal } = await import('@/lib/auto-resume-internal');
   const { releaseSessionLock, setSessionRuntimeStatus, acquireSessionLock } = await import('@/lib/db/locks');
@@ -758,4 +786,138 @@ test('P1 #647/#648/#649: lock-before-claim, register-throw orphan convergence, o
   await waitUntil(() => modelCalls > callsBeforeManual, 'manual continue succeeded after dispatch CAS failure');
   await waitCollect(casFail.sessionId);
   holdCurrentCall = true;
+
+  // 10. #363: after dispatch CAS rollback + manual /continue reopen, the rebuilt
+  //     child must be registered as active_generation_id and bind pending steers
+  //     in the same transaction so an independent process can /interrupt it.
+  const { POST: interruptPOST2 } = await import('@/app/api/chat/interrupt/route');
+  const casStop = await makeDrainedBatch('casstop');
+  db.exec(`CREATE TRIGGER fail_dispatch_cas_stop BEFORE UPDATE OF status ON session_continue_claims
+    WHEN NEW.session_id = '${casStop.sessionId}' AND OLD.status = 'claimed' AND NEW.status = 'dispatched'
+    BEGIN SELECT RAISE(ABORT, 'injected dispatch CAS failure'); END;`);
+  try {
+    const failed = await continueGenerationInternal({
+      db,
+      currentBootId: casStop.bootId,
+      bootRotationSucceeded: true,
+      currentVersion: '2.5.1',
+      currentAccountKey: '["t1","u1"]',
+      serviceReady: true,
+      acquireLockBeforeClaim: (sid) => acquireAutoResumeSessionLock(db, sid),
+      dispatchReserved: createAutoResumeDispatcher(db),
+    });
+    assert.equal(failed.results[0]?.status, 'failed');
+    assert.equal(
+      db.prepare('SELECT active_generation_id FROM stream_session_revisions WHERE session_id = ?').pluck().get(casStop.sessionId),
+      null,
+    );
+  } finally {
+    db.exec('DROP TRIGGER IF EXISTS fail_dispatch_cas_stop');
+  }
+  assert.equal(holdCurrentCall, true);
+  const callsBeforeCrossProcess = modelCalls;
+  const manualStopRes = await continuePOST(new NextRequest('http://localhost/api/chat/continue', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ sessionId: casStop.sessionId, expectedGenerationId: casStop.parentGenId }),
+  }));
+  assert.equal(manualStopRes.status, 200, await manualStopRes.clone().text());
+  await waitUntil(() => modelCalls > callsBeforeCrossProcess, 'manual reopened child request started');
+  const reopenedChildId = db.prepare(`SELECT child_generation_id FROM session_continue_claims
+    WHERE session_id = ? AND parent_generation_id = ?`).pluck().get(casStop.sessionId, casStop.parentGenId) as string;
+  assert.ok(reopenedChildId);
+  assert.equal(
+    db.prepare('SELECT active_generation_id FROM stream_session_revisions WHERE session_id = ?').pluck().get(casStop.sessionId),
+    reopenedChildId,
+    'reopened manual child is registered as the active generation',
+  );
+  assert.equal(db.prepare('SELECT count(*) FROM session_runtime_locks WHERE session_id = ?').pluck().get(casStop.sessionId), 1);
+  assert.equal(db.prepare('SELECT runtime_status FROM chat_sessions WHERE id = ?').pluck().get(casStop.sessionId), 'running');
+  assert.equal(db.prepare('SELECT stop_intent FROM stream_generations WHERE session_id = ? AND generation_id = ?')
+    .pluck().get(casStop.sessionId, reopenedChildId), 'none');
+  const crossProcessBody = crossProcessInterrupt(casStop.sessionId);
+  assert.equal(crossProcessBody.accepted, true, JSON.stringify(crossProcessBody));
+  assert.equal(crossProcessBody.targetGenerationId, reopenedChildId);
+  assert.equal(db.prepare('SELECT stop_intent FROM stream_generations WHERE session_id = ? AND generation_id = ?')
+    .pluck().get(casStop.sessionId, reopenedChildId), 'user_cancel');
+  try {
+    await waitUntil(
+      () => db.prepare('SELECT count(*) FROM session_runtime_locks WHERE session_id = ?').pluck().get(casStop.sessionId) === 0,
+      'cross-process interrupt terminated the reopened child request',
+      8_000,
+    );
+  } finally {
+    releaseAllHeldCalls();
+    await waitCollect(casStop.sessionId);
+  }
+  assert.equal(db.prepare('SELECT runtime_status FROM chat_sessions WHERE id = ?').pluck().get(casStop.sessionId), 'idle');
+  void interruptPOST2;
+
+  // 11. #364: register throws AND writing batch item `failed` is rejected; after
+  //     restoring DB, retry must converge item to `failed`, keep claim `uncertain`,
+  //     and never flip to `consumed` or dispatch another model request.
+  const regBook = await makeDrainedBatch('regbook');
+  const registryBook = getStreamRegistry();
+  const origRegisterBook = registryBook.register.bind(registryBook);
+  registryBook.register = () => { throw new Error('simulated register boom bookkeeping'); };
+  db.exec(`CREATE TRIGGER fail_mark_failed BEFORE UPDATE OF consume_status ON shutdown_batch_items
+    WHEN NEW.shutdown_id = '${regBook.sdId}' AND NEW.consume_status = 'failed'
+    BEGIN SELECT RAISE(ABORT, 'injected failed bookkeeping failure'); END;`);
+  try {
+    await assert.rejects(
+      () => continueGenerationInternal({
+        db,
+        currentBootId: regBook.bootId,
+        bootRotationSucceeded: true,
+        currentVersion: '2.5.1',
+        currentAccountKey: '["t1","u1"]',
+        serviceReady: true,
+        acquireLockBeforeClaim: (sid) => acquireAutoResumeSessionLock(db, sid),
+        dispatchReserved: createAutoResumeDispatcher(db),
+      }),
+      /injected failed bookkeeping failure/,
+    );
+  } finally {
+    registryBook.register = origRegisterBook;
+    db.exec('DROP TRIGGER IF EXISTS fail_mark_failed');
+  }
+  assert.equal(
+    db.prepare('SELECT status FROM session_continue_claims WHERE session_id = ? AND parent_generation_id = ?')
+      .pluck().get(regBook.sessionId, regBook.parentGenId),
+    'uncertain',
+  );
+  assert.equal(
+    db.prepare('SELECT dispatch_attempts FROM session_continue_claims WHERE session_id = ? AND parent_generation_id = ?')
+      .pluck().get(regBook.sessionId, regBook.parentGenId),
+    1,
+  );
+  const callsBeforeRegBookRetry = modelCalls;
+  const regBookRetry = await continueGenerationInternal({
+    db,
+    currentBootId: regBook.bootId,
+    bootRotationSucceeded: true,
+    currentVersion: '2.5.1',
+    currentAccountKey: '["t1","u1"]',
+    serviceReady: true,
+    acquireLockBeforeClaim: (sid) => acquireAutoResumeSessionLock(db, sid),
+    dispatchReserved: createAutoResumeDispatcher(db),
+  });
+  assert.equal(regBookRetry.results[0]?.status, 'failed');
+  assert.equal(regBookRetry.results[0]?.reason, 'dispatch_register_failed');
+  assert.equal(
+    db.prepare('SELECT status FROM session_continue_claims WHERE session_id = ? AND parent_generation_id = ?')
+      .pluck().get(regBook.sessionId, regBook.parentGenId),
+    'uncertain',
+  );
+  assert.equal(
+    db.prepare('SELECT dispatch_attempts FROM session_continue_claims WHERE session_id = ? AND parent_generation_id = ?')
+      .pluck().get(regBook.sessionId, regBook.parentGenId),
+    1,
+  );
+  assert.equal(
+    db.prepare('SELECT consume_status FROM shutdown_batch_items WHERE shutdown_id = ? AND session_id = ?')
+      .pluck().get(regBook.sdId, regBook.sessionId),
+    'failed',
+  );
+  assert.equal(modelCalls, callsBeforeRegBookRetry, 'uncertain reconciliation adds zero model calls');
 });

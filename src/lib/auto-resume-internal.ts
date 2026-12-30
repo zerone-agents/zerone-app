@@ -10,6 +10,7 @@ import {
   type ShutdownBatchRow,
 } from './db/shutdown-batches';
 import { currentContinueClaimOwner } from './db/runtime-owner';
+import { bindUnboundPendingSteersInTransaction } from './db/pending-steers';
 import { ContinueClaimStore, CONTINUE_CLAIM_TTL_MS, type ContinueClaimRow } from './db/continue-claims';
 import { readCurrentSdkBranchId, readGenerationRow, resolveBoundContinuationConfig, validateParentEligibility } from './continuation-guards';
 import { computeCurrentSkillsDigest } from './agent-client/skill-binding-digest';
@@ -85,6 +86,7 @@ export function reopenAutoClaimForManualCAS(
     const existingChild = targetChildId ? readGenerationRow(db, sessionId, targetChildId) : undefined;
     const needsFreshChild = !targetChildId
       || (existingChild?.business_outcome === 'interrupted' && existingChild.stop_intent === 'none');
+    let freshChild: { targetChildId: string; parent: NonNullable<ReturnType<typeof readGenerationRow>> } | undefined;
     if (needsFreshChild) {
       const parent = readGenerationRow(db, sessionId, parentGenerationId);
       if (!parent) return false;
@@ -98,38 +100,12 @@ export function reopenAutoClaimForManualCAS(
       if (!eligibility.ok) return false;
       const bound = resolveBoundContinuationConfig(db, sessionId, parent);
       if (!bound.ok) return false;
-
       targetChildId = randomUUID();
-      const childStartedAt = Math.max(now, parent.started_at + 1);
-      const chainId = parent.chain_id || parent.generation_id;
-      const boundBranchId = parent.bound_branch_id || readCurrentSdkBranchId(db, sessionId);
-      db.prepare(`INSERT INTO stream_generations
-        (session_id, generation_id, state, started_at, origin_kind, stop_intent, business_outcome, continuable,
-         chain_id, auto_continue_used, task_seq, input_version, last_activity_at,
-         bound_provider_id, bound_model, bound_model_selection_id, bound_cwd, bound_agent_id,
-         bound_provider_digest, bound_agent_digest, bound_skill_digest, bound_branch_id)
-        VALUES (?, ?, 'running', ?, 'continuation', 'none', 'running', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(
-          sessionId,
-          targetChildId,
-          childStartedAt,
-          chainId,
-          parent.auto_continue_used,
-          parent.task_seq ?? 1,
-          parent.input_version,
-          now,
-          parent.bound_provider_id,
-          parent.bound_model,
-          parent.bound_model_selection_id,
-          parent.bound_cwd,
-          parent.bound_agent_id,
-          parent.bound_provider_digest,
-          parent.bound_agent_digest,
-          parent.bound_skill_digest ?? null,
-          boundBranchId ?? null,
-        );
+      freshChild = { targetChildId, parent };
     }
 
+    // CAS the claim BEFORE inserting the fresh child/active pointer so a lost
+    // CAS commits no orphan generation or active_generation_id mutation.
     const result = db.prepare(`UPDATE session_continue_claims
       SET reason = 'manual',
           status = 'claimed',
@@ -146,7 +122,46 @@ export function reopenAutoClaimForManualCAS(
         AND dispatch_attempts = 0
         AND (reject_reason IS NULL OR reject_reason NOT IN ('user_cancel', 'stop_requested', 'stop_intent_persist_failed'))`)
       .run(targetChildId, expiresAt, owner, preparationId ?? null, now, sessionId, parentGenerationId);
-    return result.changes === 1;
+    if (result.changes !== 1) return false;
+
+    if (freshChild) {
+      const { targetChildId: childId, parent } = freshChild;
+      const childStartedAt = Math.max(now, parent.started_at + 1);
+      const chainId = parent.chain_id || parent.generation_id;
+      const boundBranchId = parent.bound_branch_id || readCurrentSdkBranchId(db, sessionId);
+      db.prepare(`INSERT INTO stream_generations
+        (session_id, generation_id, state, started_at, origin_kind, stop_intent, business_outcome, continuable,
+         chain_id, auto_continue_used, task_seq, input_version, last_activity_at,
+         bound_provider_id, bound_model, bound_model_selection_id, bound_cwd, bound_agent_id,
+         bound_provider_digest, bound_agent_digest, bound_skill_digest, bound_branch_id)
+        VALUES (?, ?, 'running', ?, 'continuation', 'none', 'running', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(
+          sessionId,
+          childId,
+          childStartedAt,
+          chainId,
+          parent.auto_continue_used,
+          parent.task_seq ?? 1,
+          parent.input_version,
+          now,
+          parent.bound_provider_id,
+          parent.bound_model,
+          parent.bound_model_selection_id,
+          parent.bound_cwd,
+          parent.bound_agent_id,
+          parent.bound_provider_digest,
+          parent.bound_agent_digest,
+          parent.bound_skill_digest ?? null,
+          boundBranchId ?? null,
+        );
+      // Mirror continue-claims.ts prepareManualClaim: register the rebuilt child
+      // as the active generation and bind steers accepted while it was preparing,
+      // so cross-process /interrupt can find and stop the running child.
+      db.prepare('UPDATE stream_session_revisions SET active_generation_id = ?, revision = revision + 1 WHERE session_id = ? AND revision < ?')
+        .run(childId, sessionId, Number.MAX_SAFE_INTEGER);
+      bindUnboundPendingSteersInTransaction(db, sessionId, childId, now);
+    }
+    return true;
   });
   return tx.immediate();
 }
@@ -296,6 +311,53 @@ export async function continueGenerationInternal(
     // completed this claim but failed to mark `consumed`, retry ONLY the item
     // status update — never re-dispatch and never touch collector's lock.
     const existingClaimBeforeChecks = claimStore.getClaim(item.session_id, item.generation_id);
+    const isUncertainOrRegisterFailed = !!existingClaimBeforeChecks && (
+      existingClaimBeforeChecks.status === 'uncertain'
+      || existingClaimBeforeChecks.reject_reason === 'dispatch_register_failed'
+      || existingClaimBeforeChecks.reject_reason === 'DISPATCH_UNCERTAIN'
+    );
+    if (isUncertainOrRegisterFailed) {
+      // Never let dispatch_attempts/dispatched_at alone turn an uncertain or
+      // known register failure into `consumed`: converge to `failed` with zero
+      // redispatch, mirroring settleFailedDispatch's uncertain handling.
+      try {
+        const childGenerationId = existingClaimBeforeChecks.child_generation_id;
+        ctx.db.transaction(() => {
+          if (childGenerationId) {
+            ctx.db.prepare(`UPDATE stream_generations
+              SET interrupted_at = COALESCE(interrupted_at, ?), business_outcome = 'interrupted', continuable = 0
+              WHERE session_id = ? AND generation_id = ? AND business_outcome = 'running'`)
+              .run(now, item.session_id, childGenerationId);
+            ctx.db.prepare('UPDATE stream_session_revisions SET active_generation_id = NULL, revision = revision + 1 WHERE session_id = ? AND active_generation_id = ? AND revision < ?')
+              .run(item.session_id, childGenerationId, Number.MAX_SAFE_INTEGER);
+          }
+          markBatchItemConsumeStatus(ctx.db, {
+            shutdownId: batch.shutdown_id,
+            processId: item.process_id,
+            sessionId: item.session_id,
+            generationId: item.generation_id,
+          }, 'failed', now);
+        }).immediate();
+        results.push({
+          sessionId: item.session_id,
+          generationId: item.generation_id,
+          status: 'failed',
+          reason: existingClaimBeforeChecks.reject_reason ?? 'CLAIM_UNCERTAIN',
+          childGenerationId: childGenerationId ?? undefined,
+        });
+      } catch (error) {
+        bookkeepingPending = true;
+        console.warn('[auto-resume] Failed to reconcile uncertain claim as failed:', error);
+        results.push({
+          sessionId: item.session_id,
+          generationId: item.generation_id,
+          status: 'failed',
+          reason: 'BOOKKEEPING_PENDING',
+          childGenerationId: existingClaimBeforeChecks.child_generation_id ?? undefined,
+        });
+      }
+      continue;
+    }
     if (existingClaimBeforeChecks && (
       existingClaimBeforeChecks.status === 'completed'
       || existingClaimBeforeChecks.status === 'dispatched'
