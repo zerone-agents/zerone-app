@@ -87,6 +87,11 @@ export function ChatInterruptionBanner({
         {skipReasonKey && (
           <p className="text-xs text-muted-foreground">{t(skipReasonKey)}</p>
         )}
+        {interruption.claimNeedsManualVerification && (
+          <p data-testid="chat-interruption-uncertain-hint" className="text-xs text-muted-foreground">
+            {t('chat.interruption.uncertainHint')}
+          </p>
+        )}
         {errorKey && (
           <p role="alert" className="text-xs text-muted-foreground">{t(errorKey)}</p>
         )}

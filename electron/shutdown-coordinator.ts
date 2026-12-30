@@ -105,6 +105,13 @@ export class ShutdownCoordinator {
   private frozenIntent: ShutdownIntent | null = null;
   private vetoedKeys: Set<string> = new Set();
   private finalActionExecuted = false;
+  /**
+   * Authorization snapshot frozen ONCE per shutdownId. Intent escalation
+   * (quit -> restart / update_install) NEVER re-runs confirmation or changes
+   * the pinned account/auto-resume authorization, even if the account switched
+   * while the first candidate fetch was in flight.
+   */
+  private decisionSnapshot: { shutdownId: string; decision: ShutdownConfirmationDecision } | null = null;
 
   constructor(private readonly deps: ShutdownCoordinatorDeps) {}
 
@@ -131,6 +138,7 @@ export class ShutdownCoordinator {
     this.frozenIntent = null;
     this.vetoedKeys = new Set();
     this.finalActionExecuted = false;
+    this.decisionSnapshot = null;
     this.state = 'idle';
   }
 
@@ -165,6 +173,7 @@ export class ShutdownCoordinator {
     this.frozenIntent = null;
     this.vetoedKeys = new Set();
     this.finalActionExecuted = false;
+    this.decisionSnapshot = null;
 
     const promise = this.runFlow(shutdownId, input.source).then(
       (outcome) => {
@@ -197,42 +206,43 @@ export class ShutdownCoordinator {
 
     if (this.deps.confirmShutdown) {
       this.state = 'awaiting_confirmation';
-      while (true) {
-        const promptedIntent = this.activeIntent ?? 'quit';
-        const decision = await this.deps.confirmShutdown({
+      const promptedIntent = this.activeIntent ?? 'quit';
+      // Freeze the authorization decision exactly once per shutdownId.
+      // A concurrent intent escalation while confirmation/candidate-fetch is
+      // in flight MUST reuse this snapshot verbatim (including an unauthorized
+      // account-missing/mismatch result); it must never re-evaluate under a
+      // newly switched account.
+      let decision: ShutdownConfirmationDecision;
+      if (this.decisionSnapshot?.shutdownId === shutdownId) {
+        decision = this.decisionSnapshot.decision;
+      } else {
+        decision = await this.deps.confirmShutdown({
           shutdownId,
           intent: promptedIntent,
           source,
           fromVersion,
         });
-        // Preserve explicit vetoes even if intent escalated while waiting.
-        for (const vetoed of decision.vetoedKeys) {
-          this.vetoedKeys.add(this.keyString(vetoed));
-        }
-        if (decision.action === 'cancel') {
-          this.state = 'idle';
-          return {
-            shutdownId,
-            intent: this.activeIntent ?? promptedIntent,
-            aborted: true,
-            drained: false,
-            intentPersisted: false,
-            alreadyInProgress: false,
-          };
-        }
-        // If intent escalated (e.g. quit -> update_install) while awaiting
-        // confirmation, discard the stale confirmation and re-prompt for the
-        // new action so the user explicitly approves it.
-        const latestIntent = this.activeIntent ?? promptedIntent;
-        if (latestIntent !== promptedIntent) {
-          continue;
-        }
-        vetoedKeys = [...decision.vetoedKeys];
-        approvedKeys = decision.approvedKeys.filter(ref => !this.vetoedKeys.has(this.keyString(ref)));
-        allowAutoResume = decision.allowAutoResume;
-        accountKey = decision.accountKey;
-        break;
+        this.decisionSnapshot = { shutdownId, decision };
       }
+      // Preserve explicit vetoes even if intent escalated while waiting.
+      for (const vetoed of decision.vetoedKeys) {
+        this.vetoedKeys.add(this.keyString(vetoed));
+      }
+      if (decision.action === 'cancel') {
+        this.state = 'idle';
+        return {
+          shutdownId,
+          intent: this.activeIntent ?? promptedIntent,
+          aborted: true,
+          drained: false,
+          intentPersisted: false,
+          alreadyInProgress: false,
+        };
+      }
+      vetoedKeys = [...decision.vetoedKeys];
+      approvedKeys = decision.approvedKeys.filter(ref => !this.vetoedKeys.has(this.keyString(ref)));
+      allowAutoResume = decision.allowAutoResume;
+      accountKey = decision.accountKey;
     }
 
     const requestSentIntent = this.activeIntent ?? 'quit';

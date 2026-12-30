@@ -13,6 +13,7 @@ const zh: Record<TranslationKey, string> = {
   'chat.interruption.autoSkip.ineligible': '上次未自动续跑：该任务未通过自动恢复安全校验。',
   'chat.interruption.autoSkip.drainTimeout': '上次未自动续跑：退出时排空超时，未能确认安全中断。',
   'chat.interruption.autoSkip.failed': '上次自动续跑未成功完成派发；为避免重复执行，已停止自动重试。',
+  'chat.interruption.uncertainHint': '该任务在退出前可能已开始派发。为避免重复执行，一键继续会被拦截；请先核对会话记录，必要时发送新消息继续。',
   'chat.interruption.continue': '一键继续',
   'chat.interruption.continuing': '正在继续…',
   'chat.interruption.error.incomplete': '上次执行未正常结束，缺少完整完成证明，需要人工核实。请查看会话记录，或发送新消息继续。',

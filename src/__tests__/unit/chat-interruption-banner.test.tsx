@@ -17,12 +17,14 @@ const clean: ChatInterruptionState = {
   hasPartialOutput: false,
   manualVerificationRequired: false,
   autoResumeStatus: 'skipped_vetoed',
+  claimNeedsManualVerification: false,
 };
 const partial: ChatInterruptionState = {
   ...clean,
   hasPartialOutput: true,
   manualVerificationRequired: true,
   autoResumeStatus: 'skipped_ineligible',
+  claimNeedsManualVerification: false,
 };
 
 beforeEach(() => {

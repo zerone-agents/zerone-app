@@ -130,6 +130,9 @@ test('banner on uncertain orphan child surfaces real reason without partial copy
   }) as typeof fetch;
 
   const root = renderBanner(parent.id, interruption, () => { throw new Error('must not succeed'); });
+  // Uncertain claim must warn BEFORE any click, not only after 409.
+  assert.equal(interruption.claimNeedsManualVerification, true);
+  assert.ok(textOf(root).includes('可能已开始派发'));
   await act(async () => { buttonOf(root).props.onClick(); });
   await act(async () => { await waitFor(() => textOf(root).includes('上一步未正常封存')); });
   assert.ok(textOf(root).includes('上一步未正常封存'));

@@ -16,6 +16,7 @@ const en = {
   'chat.interruption.autoSkip.ineligible': 'Not resumed automatically: this task did not pass the auto-resume safety checks.',
   'chat.interruption.autoSkip.drainTimeout': 'Not resumed automatically: shutdown drain timed out before a safe interruption was confirmed.',
   'chat.interruption.autoSkip.failed': 'The last auto-resume did not finish dispatching; automatic retries stopped to avoid duplicate execution.',
+  'chat.interruption.uncertainHint': 'This task may already have started before the app exited. Continue will be refused to avoid duplicate execution — review the conversation record first, and send a new message if needed.',
   'chat.interruption.continue': 'Continue',
   'chat.interruption.continuing': 'Continuing…',
   'chat.interruption.error.incomplete': 'The last run did not finish normally and lacks complete completion evidence; it needs manual verification. Check the conversation history or send a new message to continue.',

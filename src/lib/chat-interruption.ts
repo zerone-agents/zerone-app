@@ -33,6 +33,8 @@ export interface ChatInterruptionState {
   manualVerificationRequired: boolean;
   /** Latest shutdown-batch consume outcome for this generation, if any. */
   autoResumeStatus: string | null;
+  /** Claim is uncertain/already-dispatched: continue will be refused, warn before click. */
+  claimNeedsManualVerification: boolean;
 }
 
 /**
@@ -117,11 +119,17 @@ export function readChatInterruptionState(
     WHERE i.session_id = ? AND i.generation_id = ?
     ORDER BY b.batch_seq DESC LIMIT 1`).get(sessionId, target.generation_id) as { status: string } | undefined;
 
+  const uncertainClaim = db.prepare(`SELECT 1 FROM session_continue_claims
+    WHERE session_id=? AND (child_generation_id=? OR parent_generation_id=?)
+      AND (status='uncertain' OR reject_reason='DISPATCH_UNCERTAIN') LIMIT 1`)
+    .get(sessionId, target.generation_id, target.generation_id);
+
   return {
     generationId: target.generation_id,
     interruptedAt: row.interrupted_at ?? null,
     hasPartialOutput: transcript.hasAssistantText && !transcript.hasFinalAnswer,
     manualVerificationRequired: !cleanInterrupted,
     autoResumeStatus: batch?.status ?? null,
+    claimNeedsManualVerification: Boolean(uncertainClaim),
   };
 }

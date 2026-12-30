@@ -20,6 +20,7 @@ test('clean interrupted generation exposes continue target without partial-outpu
   assert.equal(state.manualVerificationRequired, false);
   assert.equal(state.hasPartialOutput, false);
   assert.equal(state.autoResumeStatus, null);
+  assert.equal(state.claimNeedsManualVerification, false);
   assert.ok(state.interruptedAt !== null);
 });
 
@@ -149,6 +150,7 @@ test('CAS-failed zero-dispatch child redirects banner to original parent, which 
   assert.notEqual(state.generationId, childId);
   assert.equal(state.hasPartialOutput, false);
   assert.equal(state.manualVerificationRequired, false);
+  assert.equal(state.claimNeedsManualVerification, false);
 
   // Prove the banner's target really continues via the real route.
   const { POST } = await import('@/app/api/chat/continue/route');
@@ -185,6 +187,7 @@ test('uncertain child claim never redirects to parent and never re-dispatches on
   const state = readChatInterruptionState(parent.db, parent.id);
   assert.ok(state);
   assert.equal(state.generationId, childId, 'uncertain claim must not be bypassed via parent redirect');
+  assert.equal(state.claimNeedsManualVerification, true, 'uncertain claim warns before clicking continue');
 
   const { POST } = await import('@/app/api/chat/continue/route');
   const { NextRequest } = await import('next/server');
