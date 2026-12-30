@@ -39,21 +39,26 @@ export function getDb(): Database.Database {
       fs.mkdirSync(dir, { recursive: true });
     }
 
-    db = new Database(dbPath);
-    db.pragma('journal_mode = WAL');
-    db.pragma('synchronous = FULL');
-    db.pragma('foreign_keys = ON');
-    db.pragma('busy_timeout = 5000');
     try {
+      db = new Database(dbPath);
+      db.pragma('journal_mode = WAL');
+      db.pragma('synchronous = FULL');
+      db.pragma('foreign_keys = ON');
+      db.pragma('busy_timeout = 5000');
       initDb(db);
       const deploymentBinding = resolveServerDeploymentBinding();
       if (deploymentBinding) {
         ensureDeploymentBinding(db, deploymentBinding);
       }
     } catch (error) {
-      db.close();
-      db = null;
-      dbPath = null;
+      try {
+        db?.close();
+      } catch (closeError) {
+        console.warn('[db] Error closing failed database connection:', closeError);
+      } finally {
+        db = null;
+        dbPath = null;
+      }
       throw error;
     }
 
