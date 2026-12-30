@@ -108,6 +108,44 @@ interface ElectronAppAPI {
   restart: () => Promise<{ success: boolean; errorCode?: string }>;
 }
 
+export interface ShutdownCandidateItem {
+  processId: string;
+  sessionId: string;
+  generationId: string;
+  title: string;
+  originKind: string | null;
+  eligibleForAutoResume: boolean;
+  blockReason: string | null;
+}
+
+export interface ShutdownPromptPayload {
+  shutdownId: string;
+  intent: 'quit' | 'restart' | 'update_install';
+  fromVersion: string;
+  defaultSelectSafe: boolean;
+  candidates: ShutdownCandidateItem[];
+}
+
+export interface ShutdownProceedPromptPayload {
+  shutdownId: string;
+  intent: 'quit' | 'restart' | 'update_install';
+}
+
+export interface ShutdownResponseDecision {
+  shutdownId: string;
+  action: 'confirm' | 'cancel';
+  approvedKeys: Array<{ processId: string; sessionId: string; generationId: string }>;
+  vetoedKeys: Array<{ processId: string; sessionId: string; generationId: string }>;
+  allowAutoResume: boolean;
+}
+
+export interface ElectronShutdownAPI {
+  onPrompt: (callback: (payload: ShutdownPromptPayload) => void) => () => void;
+  onProceedPrompt: (callback: (payload: ShutdownProceedPromptPayload) => void) => () => void;
+  respond: (decision: ShutdownResponseDecision) => Promise<void>;
+  respondProceed: (payload: { shutdownId: string; choice: 'proceed' | 'cancel' }) => Promise<void>;
+}
+
 interface ElectronNotificationAPI {
   show: (data: { title: string; body: string; sessionId: string }) => Promise<void>;
   onClick: (callback: (data: { sessionId: string }) => void) => () => void;
@@ -171,6 +209,7 @@ interface ElectronAPI {
   power?: ElectronPowerAPI;
   hardwareAcceleration?: ElectronHardwareAccelerationAPI;
   app?: ElectronAppAPI;
+  shutdown?: ElectronShutdownAPI;
 }
 
 declare global {

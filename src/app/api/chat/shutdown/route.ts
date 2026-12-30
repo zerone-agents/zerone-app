@@ -19,6 +19,7 @@ import {
   type ShutdownResponsePayload,
 } from '@/lib/shutdown-gate';
 import { verifyGenerationDrainProof } from '@/lib/shutdown-proof';
+import { initializeBootStateOnce } from '@/lib/auto-resume-boot';
 
 export const runtime = 'nodejs';
 
@@ -175,6 +176,8 @@ export async function POST(request: Request) {
   if (isStructured && !body.proceedWithoutAutoResume) {
     try {
       const db = getDb();
+      // Ensure fresh DBs rotate boot state once before persisting the first batch.
+      initializeBootStateOnce(db);
       const boot = getAppBootState(db);
       if (!boot?.current_boot_id) {
         throw new Error('Missing current_boot_id');

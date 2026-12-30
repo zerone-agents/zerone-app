@@ -187,6 +187,48 @@ if (isDev) {
 const autoStartManager = new AutoStartManager();
 let isAutoStartMode = false;
 
+function getTrustedAccountKey(): string | null {
+  const state = getAuthState();
+  if (state.status !== 'authenticated') return null;
+  return JSON.stringify([state.user.tenant_id, state.user.id]);
+}
+
+async function consumeAdjacentAutoResumeOnStartup(): Promise<void> {
+  if (!serverPort) return;
+  const accountKey = getTrustedAccountKey();
+  if (!accountKey) return;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const http = require('http');
+    const body = JSON.stringify({
+      currentVersion: app.getVersion(),
+      currentAccountKey: accountKey,
+    });
+    await new Promise<void>((resolve) => {
+      const req = http.request({
+        hostname: '127.0.0.1',
+        port: serverPort,
+        path: '/api/chat/shutdown/consume',
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${cronShutdownToken}`,
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(body),
+        },
+      }, (res: { resume: () => void; on: (event: string, callback: () => void) => void }) => {
+        res.resume();
+        res.on('end', resolve);
+      });
+      req.on('error', resolve);
+      req.setTimeout(5_000, () => { req.destroy(); resolve(); });
+      req.write(body);
+      req.end();
+    });
+  } catch {
+    // Best effort; startup proceeds cleanly even if consume endpoint is unreachable.
+  }
+}
+
 async function initializeAuthenticationAfterServerReady(): Promise<AuthState> {
   if (!authStateSubscribed) {
     await subscribeToAuthState((nextState) => {
@@ -195,13 +237,21 @@ async function initializeAuthenticationAfterServerReady(): Promise<AuthState> {
           ? JSON.stringify([nextState.user.tenant_id, nextState.user.id]) : null;
         if (!account || account !== browserAccount) workspaceBrowser?.reset();
         browserAccount = account;
+        if (nextState.status === 'authenticated') {
+          void consumeAdjacentAutoResumeOnStartup();
+        }
       }
       mainWindow?.webContents.send('auth:state-changed', nextState);
     });
     authStateSubscribed = true;
   }
   if (!authInitializationPromise) {
-    authInitializationPromise = trySilentAuth();
+    authInitializationPromise = trySilentAuth().then((state) => {
+      if (state.status === 'authenticated') {
+        void consumeAdjacentAutoResumeOnStartup();
+      }
+      return state;
+    });
   }
   return authInitializationPromise;
 }
@@ -409,7 +459,9 @@ async function stopActiveChatSessionsForQuit(payload?: {
   approvedGenerationKeys: Array<{ processId?: string; sessionId: string; generationId: string }>;
   vetoedGenerationKeys: Array<{ processId?: string; sessionId: string; generationId: string }>;
   allowAutoResume: boolean;
+  accountKey?: string | null;
   proceedWithoutAutoResume?: boolean;
+  deferActivation?: boolean;
 }): Promise<ShutdownCallResult> {
   if (!serverPort) {
     return { drained: true, intentPersisted: false };
@@ -418,7 +470,10 @@ async function stopActiveChatSessionsForQuit(payload?: {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const http = require('http');
-    const body = payload ? JSON.stringify(payload) : '';
+    const enrichedPayload = payload
+      ? { ...payload, accountKey: payload.accountKey ?? getTrustedAccountKey() }
+      : undefined;
+    const body = enrichedPayload ? JSON.stringify(enrichedPayload) : '';
     return await new Promise<ShutdownCallResult>((resolve) => {
       let settled = false;
       const finish = (result: ShutdownCallResult) => {
@@ -542,6 +597,58 @@ async function finalizeActiveChatShutdownBatch(payload: {
   }
 }
 
+const pendingShutdownConfirmResolvers = new Map<string, (decision: {
+  action: 'confirm' | 'cancel';
+  approvedKeys: Array<{ processId?: string; sessionId: string; generationId: string }>;
+  vetoedKeys: Array<{ processId?: string; sessionId: string; generationId: string }>;
+  allowAutoResume: boolean;
+}) => void>();
+const pendingShutdownProceedResolvers = new Map<string, (choice: 'proceed' | 'cancel') => void>();
+
+async function fetchShutdownCandidates(): Promise<Array<{
+  processId: string;
+  sessionId: string;
+  generationId: string;
+  title: string;
+  originKind: string | null;
+  eligibleForAutoResume: boolean;
+  blockReason: string | null;
+}>> {
+  if (!serverPort) return [];
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const http = require('http');
+    return await new Promise((resolve) => {
+      const req = http.request({
+        hostname: '127.0.0.1',
+        port: serverPort,
+        path: '/api/chat/shutdown/candidates',
+        method: 'GET',
+        headers: { Authorization: `Bearer ${cronShutdownToken}` },
+      }, (res: { on: (event: string, callback: (chunk?: Buffer) => void) => void }) => {
+        let raw = '';
+        res.on('data', (chunk?: Buffer) => { if (chunk) raw += chunk.toString(); });
+        res.on('end', () => {
+          try {
+            const parsed = JSON.parse(raw) as { candidates?: Array<{
+              processId: string; sessionId: string; generationId: string;
+              title: string; originKind: string | null; eligibleForAutoResume: boolean; blockReason: string | null;
+            }> };
+            resolve(Array.isArray(parsed.candidates) ? parsed.candidates : []);
+          } catch {
+            resolve([]);
+          }
+        });
+      });
+      req.on('error', () => resolve([]));
+      req.setTimeout(2_000, () => { req.destroy(); resolve([]); });
+      req.end();
+    });
+  } catch {
+    return [];
+  }
+}
+
 const shutdownCoordinator = new ShutdownCoordinator({
   createId: () => randomUUID(),
   getAppVersion: () => app.getVersion(),
@@ -550,6 +657,35 @@ const shutdownCoordinator = new ShutdownCoordinator({
     mainDiagnosticLog.error('update-install-failed-after-stop-services', error);
     try { app.relaunch(); } catch { /* best effort */ }
     app.exit(1);
+  },
+  confirmShutdown: async ({ shutdownId, intent, fromVersion }) => {
+    const candidates = await fetchShutdownCandidates();
+    const defaultSelectSafe = intent === 'restart' || intent === 'update_install';
+    if (candidates.length === 0) {
+      return { action: 'confirm', approvedKeys: [], vetoedKeys: [], allowAutoResume: false };
+    }
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      return { action: 'confirm', approvedKeys: [], vetoedKeys: [], allowAutoResume: false };
+    }
+    if (!mainWindow.isVisible()) mainWindow.show();
+    return await new Promise((resolve) => {
+      pendingShutdownConfirmResolvers.set(shutdownId, resolve);
+      mainWindow?.webContents.send('shutdown:prompt', {
+        shutdownId,
+        intent,
+        fromVersion,
+        defaultSelectSafe,
+        candidates,
+      });
+    });
+  },
+  confirmProceedWithoutAutoResume: async ({ shutdownId, intent }) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return 'proceed';
+    if (!mainWindow.isVisible()) mainWindow.show();
+    return await new Promise<'proceed' | 'cancel'>((resolve) => {
+      pendingShutdownProceedResolvers.set(shutdownId, resolve);
+      mainWindow?.webContents.send('shutdown:proceed-prompt', { shutdownId, intent });
+    });
   },
   sendShutdownRequest: (payload) => stopActiveChatSessionsForQuit(payload),
   finalizeShutdownBatch: (payload) => finalizeActiveChatShutdownBatch(payload),
@@ -1745,6 +1881,24 @@ app.whenReady().then(async () => {
   ipcMain.handle('updater:download', () => handleDownloadUpdate());
   ipcMain.handle('updater:install', () => {
     return shutdownCoordinator.requestShutdown({ source: 'updater:install', intent: 'update_install' });
+  });
+  ipcMain.handle('shutdown:respond', (_event, decision: {
+    shutdownId: string;
+    action: 'confirm' | 'cancel';
+    approvedKeys: Array<{ processId?: string; sessionId: string; generationId: string }>;
+    vetoedKeys: Array<{ processId?: string; sessionId: string; generationId: string }>;
+    allowAutoResume: boolean;
+  }) => {
+    const resolver = pendingShutdownConfirmResolvers.get(decision.shutdownId);
+    if (!resolver) return;
+    pendingShutdownConfirmResolvers.delete(decision.shutdownId);
+    resolver(decision);
+  });
+  ipcMain.handle('shutdown:proceed-respond', (_event, payload: { shutdownId: string; choice: 'proceed' | 'cancel' }) => {
+    const resolver = pendingShutdownProceedResolvers.get(payload.shutdownId);
+    if (!resolver) return;
+    pendingShutdownProceedResolvers.delete(payload.shutdownId);
+    resolver(payload.choice);
   });
   ipcMain.handle('updater:get-status', () => getUpdaterStatus());
 

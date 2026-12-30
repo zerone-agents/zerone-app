@@ -15,6 +15,7 @@ import { Toaster } from '@/components/ui/toast';
 import { useCronHandler } from "./use-cron-handler";
 import { useSessionNotifications } from "@/hooks/useSessionNotifications";
 import { SessionNotification } from "./SessionNotification";
+import { ShutdownConfirmDialog } from "./ShutdownConfirmDialog";
 import { AntdProvider } from './AntdProvider';
 import { useTranslation } from "@/hooks/useTranslation";
 import { GlobalSessionSearch } from "@/components/search/GlobalSessionSearch";
@@ -401,6 +402,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           <Toaster />
           <GlobalSessionSearch />
+          <ShutdownConfirmDialog />
           <SessionNotificationBridge
             activeSessionId={effectiveSessionId}
             onSessionRead={markSessionRead}
