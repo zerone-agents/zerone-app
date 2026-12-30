@@ -34,6 +34,7 @@ import { isWindowForeground } from './window-foreground';
 import { DEFAULT_MAIN_WINDOW_SIZE, isWindowBoundsVisible, normalizeWindowSize, type WindowBounds, type WindowSize } from './window-size';
 import { createDiagnosticLogger, installDiagnosticConsoleLogger } from '../src/lib/diagnostic-log';
 import { ShutdownCoordinator, type ShutdownCallResult } from './shutdown-coordinator';
+import { ShutdownPromptBroker } from './shutdown-prompt-broker';
 import { requestAgentsApi } from './agents-api-request';
 import { ensureMcpConfigExample } from '../src/lib/mcp-config-example';
 import { ensureSkillExample } from '../src/lib/skill-configuration';
@@ -265,6 +266,7 @@ app.on('select-client-certificate', (event, contents, _url, _certificates, callb
 
 app.on('render-process-gone', (_event, details) => {
   logGpuDiagnostic('render-process-gone', { details });
+  shutdownPromptBroker.cancelForWindowInvalidated();
 });
 app.on('child-process-gone', (_event, details) => {
   logGpuDiagnostic('child-process-gone', { details });
@@ -597,13 +599,15 @@ async function finalizeActiveChatShutdownBatch(payload: {
   }
 }
 
-const pendingShutdownConfirmResolvers = new Map<string, (decision: {
-  action: 'confirm' | 'cancel';
-  approvedKeys: Array<{ processId?: string; sessionId: string; generationId: string }>;
-  vetoedKeys: Array<{ processId?: string; sessionId: string; generationId: string }>;
-  allowAutoResume: boolean;
-}) => void>();
-const pendingShutdownProceedResolvers = new Map<string, (choice: 'proceed' | 'cancel') => void>();
+const shutdownPromptBroker = new ShutdownPromptBroker();
+
+const sendShutdownPromptToWindow = (
+  channel: 'shutdown:prompt' | 'shutdown:proceed-prompt',
+  payload: unknown,
+) => {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.webContents.send(channel, payload);
+};
 
 async function fetchShutdownCandidates(): Promise<Array<{
   processId: string;
@@ -660,7 +664,6 @@ const shutdownCoordinator = new ShutdownCoordinator({
   },
   confirmShutdown: async ({ shutdownId, intent, fromVersion }) => {
     const candidates = await fetchShutdownCandidates();
-    const defaultSelectSafe = intent === 'restart' || intent === 'update_install';
     if (candidates.length === 0) {
       return { action: 'confirm', approvedKeys: [], vetoedKeys: [], allowAutoResume: false };
     }
@@ -668,24 +671,30 @@ const shutdownCoordinator = new ShutdownCoordinator({
       return { action: 'confirm', approvedKeys: [], vetoedKeys: [], allowAutoResume: false };
     }
     if (!mainWindow.isVisible()) mainWindow.show();
-    return await new Promise((resolve) => {
-      pendingShutdownConfirmResolvers.set(shutdownId, resolve);
-      mainWindow?.webContents.send('shutdown:prompt', {
-        shutdownId,
-        intent,
-        fromVersion,
-        defaultSelectSafe,
-        candidates,
-      });
-    });
+    const promptAccountKey = getTrustedAccountKey();
+    const decision = await shutdownPromptBroker.requestConfirm({
+      shutdownId,
+      intent,
+      fromVersion,
+      defaultSelectSafe: false,
+      autoResumeAvailable: false,
+      candidates,
+    }, sendShutdownPromptToWindow);
+    // Reject stale confirmation if the signed-in account switched while open.
+    if (decision.action === 'confirm' && getTrustedAccountKey() !== promptAccountKey) {
+      return { action: 'cancel', approvedKeys: [], vetoedKeys: [], allowAutoResume: false };
+    }
+    return {
+      action: decision.action,
+      approvedKeys: [],
+      vetoedKeys: decision.vetoedKeys,
+      allowAutoResume: false,
+    };
   },
   confirmProceedWithoutAutoResume: async ({ shutdownId, intent }) => {
-    if (!mainWindow || mainWindow.isDestroyed()) return 'proceed';
+    if (!mainWindow || mainWindow.isDestroyed()) return 'cancel';
     if (!mainWindow.isVisible()) mainWindow.show();
-    return await new Promise<'proceed' | 'cancel'>((resolve) => {
-      pendingShutdownProceedResolvers.set(shutdownId, resolve);
-      mainWindow?.webContents.send('shutdown:proceed-prompt', { shutdownId, intent });
-    });
+    return await shutdownPromptBroker.requestProceed({ shutdownId, intent }, sendShutdownPromptToWindow);
   },
   sendShutdownRequest: (payload) => stopActiveChatSessionsForQuit(payload),
   finalizeShutdownBatch: (payload) => finalizeActiveChatShutdownBatch(payload),
@@ -1371,7 +1380,12 @@ function createWindow(url?: string) {
     }
   });
 
+  mainWindow.webContents.on('did-finish-load', () => {
+    shutdownPromptBroker.resendPending(sendShutdownPromptToWindow);
+  });
+
   mainWindow.on('closed', () => {
+    shutdownPromptBroker.cancelForWindowInvalidated();
     workspaceBrowser = null;
     if (mainWindowSizeSaveTimer) {
       clearTimeout(mainWindowSizeSaveTimer);
@@ -1882,23 +1896,12 @@ app.whenReady().then(async () => {
   ipcMain.handle('updater:install', () => {
     return shutdownCoordinator.requestShutdown({ source: 'updater:install', intent: 'update_install' });
   });
-  ipcMain.handle('shutdown:respond', (_event, decision: {
-    shutdownId: string;
-    action: 'confirm' | 'cancel';
-    approvedKeys: Array<{ processId?: string; sessionId: string; generationId: string }>;
-    vetoedKeys: Array<{ processId?: string; sessionId: string; generationId: string }>;
-    allowAutoResume: boolean;
-  }) => {
-    const resolver = pendingShutdownConfirmResolvers.get(decision.shutdownId);
-    if (!resolver) return;
-    pendingShutdownConfirmResolvers.delete(decision.shutdownId);
-    resolver(decision);
+  ipcMain.handle('shutdown:get-pending', () => shutdownPromptBroker.getPending());
+  ipcMain.handle('shutdown:respond', (_event, decision: import('../src/types/electron').ShutdownResponseDecision) => {
+    shutdownPromptBroker.resolveConfirm(decision);
   });
   ipcMain.handle('shutdown:proceed-respond', (_event, payload: { shutdownId: string; choice: 'proceed' | 'cancel' }) => {
-    const resolver = pendingShutdownProceedResolvers.get(payload.shutdownId);
-    if (!resolver) return;
-    pendingShutdownProceedResolvers.delete(payload.shutdownId);
-    resolver(payload.choice);
+    shutdownPromptBroker.resolveProceed(payload);
   });
   ipcMain.handle('updater:get-status', () => getUpdaterStatus());
 

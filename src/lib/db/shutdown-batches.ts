@@ -163,6 +163,10 @@ export function persistShutdownBatch(
   const now = input.now ?? Date.now();
   const expiresAt = now + (input.ttlMs ?? DEFAULT_SHUTDOWN_BATCH_TTL_MS);
   const tx = db.transaction(() => {
+    const currentBoot = getAppBootState(db);
+    if (!currentBoot || currentBoot.current_boot_id !== input.bootId) {
+      throw new Error('Boot identity mismatch: refusing to persist batch under stale or foreign boot_id');
+    }
     db.prepare(`INSERT INTO shutdown_batches
       (shutdown_id, boot_id, intent, source, from_version, status, activated, global_auto_resume, account_key, created_at, updated_at, expires_at)
       VALUES (?, ?, ?, ?, ?, 'intent_persisted', 0, ?, ?, ?, ?, ?)`)
@@ -298,12 +302,23 @@ export function activateShutdownBatch(
   shutdownId: string,
   status: 'completed' | 'degraded',
   now = Date.now(),
+  expectedBootId?: string,
 ): boolean {
-  const result = db.prepare(`UPDATE shutdown_batches
-    SET status = ?, activated = 1, updated_at = ?
-    WHERE shutdown_id = ? AND activated = 0 AND status IN ('intent_persisted', 'draining')`)
-    .run(status, now, shutdownId);
-  return result.changes === 1;
+  const tx = db.transaction(() => {
+    if (expectedBootId !== undefined) {
+      const currentBoot = getAppBootState(db);
+      if (!currentBoot || currentBoot.current_boot_id !== expectedBootId) {
+        return false;
+      }
+    }
+    const result = db.prepare(`UPDATE shutdown_batches
+      SET status = ?, activated = 1, updated_at = ?
+      WHERE shutdown_id = ? AND activated = 0 AND status IN ('intent_persisted', 'draining')
+        ${expectedBootId !== undefined ? 'AND boot_id = ?' : ''}`)
+      .run(...(expectedBootId !== undefined ? [status, now, shutdownId, expectedBootId] : [status, now, shutdownId]));
+    return result.changes === 1;
+  });
+  return tx.immediate();
 }
 
 export function markBatchFailedPersist(db: Database.Database, shutdownId: string, now = Date.now()): void {

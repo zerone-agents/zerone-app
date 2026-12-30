@@ -168,6 +168,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     restart: () => ipcRenderer.invoke('app:restart'),
   },
   shutdown: {
+    getPending: () => ipcRenderer.invoke('shutdown:get-pending'),
     onPrompt: (callback: (payload: import('../src/types/electron').ShutdownPromptPayload) => void) => {
       const listener = (_event: unknown, payload: import('../src/types/electron').ShutdownPromptPayload) => callback(payload);
       ipcRenderer.on('shutdown:prompt', listener);

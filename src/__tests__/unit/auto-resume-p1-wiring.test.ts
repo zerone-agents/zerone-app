@@ -13,6 +13,7 @@ import {
 } from '@/lib/auto-resume-boot';
 import { resetShutdownGateForTests } from '@/lib/shutdown-gate';
 import { ShutdownCoordinator } from '../../../electron/shutdown-coordinator';
+import { ShutdownPromptBroker } from '../../../electron/shutdown-prompt-broker';
 
 test.beforeEach(() => {
   resetAutoResumeBootStateForTests();
@@ -187,4 +188,132 @@ test('wiring smoke: instrumentation hook, preload shutdown API, and bilingual i1
     assert.ok(zh.includes(`'${key}'`), `missing zh key: ${key}`);
     assert.ok(en.includes(`'${key}'`), `missing en key: ${key}`);
   }
+});
+
+test('#322 ShutdownPromptBroker supports pull/resend and fails closed on window invalidation', async () => {
+  const broker = new ShutdownPromptBroker();
+  const sent: Array<{ channel: string; payload: unknown }> = [];
+  const send = (channel: 'shutdown:prompt' | 'shutdown:proceed-prompt', payload: unknown) => {
+    sent.push({ channel, payload });
+  };
+
+  // Late mount pulls pending confirm prompt.
+  const confirmPromise = broker.requestConfirm({
+    shutdownId: 'sd-b1',
+    intent: 'restart',
+    fromVersion: '2.5.1',
+    defaultSelectSafe: false,
+    autoResumeAvailable: false,
+    candidates: [],
+  }, send);
+  assert.equal(broker.getPending()?.kind, 'confirm');
+  assert.equal(broker.resendPending(send), true);
+  assert.equal(sent.length, 2);
+
+  // Window invalidation resolves confirm as cancel (no hang).
+  assert.equal(broker.cancelForWindowInvalidated(), true);
+  const decision = await confirmPromise;
+  assert.equal(decision.action, 'cancel');
+  assert.equal(broker.getPending(), null);
+
+  // Proceed prompt window invalidation resolves as cancel so server aborts back to open.
+  const proceedPromise = broker.requestProceed({ shutdownId: 'sd-b2', intent: 'restart' }, send);
+  assert.equal(broker.cancelForWindowInvalidated(), true);
+  assert.equal(await proceedPromise, 'cancel');
+  assert.equal(broker.getPending(), null);
+});
+
+test('#324 foreign boot_id cannot persist/activate; failed boot B breaks adjacency for C; per-account cache isolation', async () => {
+  const db = new Database(':memory:');
+  db.pragma('foreign_keys = ON');
+  initDb(db);
+  db.prepare(`INSERT INTO chat_sessions (id, title, model, status) VALUES ('s-gap', 'Gap', 'm', 'active')`).run();
+  db.prepare(`INSERT INTO stream_generations (session_id, generation_id, state, started_at, origin_kind, stop_intent, business_outcome, continuable, chain_id, auto_continue_used)
+    VALUES ('s-gap', 'g-gap', 'running', 1000, 'interactive', 'none', 'interrupted', 1, 'g-gap', 0)`).run();
+
+  // Boot A creates valid activated batch.
+  assert.equal(initializeBootStateOnce(db, 'boot-A').rotationSucceeded, true);
+  const now = Date.now();
+  persistShutdownBatch(db, {
+    shutdownId: 'sd-A',
+    bootId: 'boot-A',
+    intent: 'restart',
+    source: 'app:restart',
+    fromVersion: '2.5.1',
+    globalAutoResume: true,
+    accountKey: 'acct-A',
+    items: [{ processId: 'p1', sessionId: 's-gap', generationId: 'g-gap', userDecision: 'approved' }],
+    now: now - 1000,
+    ttlMs: 60_000,
+  });
+  recordShutdownItemDrainResult(db, {
+    shutdownId: 'sd-A', processId: 'p1', sessionId: 's-gap', generationId: 'g-gap',
+    drainStatus: 'drained_with_proof', hasDurableProof: true, now: now - 500,
+  });
+  assert.equal(activateShutdownBatch(db, 'sd-A', 'completed', now - 100, 'boot-A'), true);
+
+  // Attempting to persist under a stale/foreign boot_id MUST throw.
+  assert.throws(() => persistShutdownBatch(db, {
+    shutdownId: 'sd-foreign',
+    bootId: 'boot-foreign',
+    intent: 'restart',
+    source: 'app:restart',
+    fromVersion: '2.5.1',
+    globalAutoResume: true,
+    accountKey: 'acct-A',
+    items: [],
+  }));
+
+  // Boot B fails rotation -> records boot gap deactivating A's batch.
+  resetAutoResumeBootStateForTests();
+  db.exec(`CREATE TEMP TRIGGER block_boot_rot BEFORE UPDATE OF current_boot_id ON app_boot_state
+    BEGIN SELECT RAISE(ABORT, 'injected boot rotation failure'); END;`);
+  const bootB = initializeBootStateOnce(db, 'boot-B');
+  assert.equal(bootB.rotationSucceeded, false);
+  db.exec('DROP TRIGGER block_boot_rot');
+
+  // Boot C recovers -> MUST NOT pick up A's batch as adjacent!
+  resetAutoResumeBootStateForTests();
+  initializeBootStateOnce(db, 'boot-C');
+  const bootCRes = await consumeAdjacentShutdownBatchOnce({
+    db,
+    currentVersion: '2.5.1',
+    currentAccountKey: 'acct-A',
+    dispatchReserved: async () => { throw new Error('must not dispatch across boot gap'); },
+  });
+  assert.equal(bootCRes.skippedReason, 'NO_ELIGIBLE_ADJACENT_BATCH');
+
+  // Per-account cache isolation: B then A never share the same Promise.
+  resetAutoResumeBootStateForTests();
+  initializeBootStateOnce(db, 'boot-iso-1');
+  persistShutdownBatch(db, {
+    shutdownId: 'sd-iso',
+    bootId: 'boot-iso-1',
+    intent: 'restart',
+    source: 'app:restart',
+    fromVersion: '2.5.1',
+    globalAutoResume: true,
+    accountKey: 'acct-A',
+    items: [{ processId: 'p1', sessionId: 's-gap', generationId: 'g-gap', userDecision: 'approved' }],
+    now: now - 500,
+    ttlMs: 60_000,
+  });
+  recordShutdownItemDrainResult(db, {
+    shutdownId: 'sd-iso', processId: 'p1', sessionId: 's-gap', generationId: 'g-gap',
+    drainStatus: 'drained_with_proof', hasDurableProof: true, now: now - 200,
+  });
+  activateShutdownBatch(db, 'sd-iso', 'completed', now - 100, 'boot-iso-1');
+  resetAutoResumeBootStateForTests();
+  initializeBootStateOnce(db, 'boot-iso-2');
+
+  const resB = await consumeAdjacentShutdownBatchOnce({
+    db, currentVersion: '2.5.1', currentAccountKey: 'acct-B',
+    dispatchReserved: async () => ({ started: true }),
+  });
+  const resA = await consumeAdjacentShutdownBatchOnce({
+    db, currentVersion: '2.5.1', currentAccountKey: 'acct-A',
+    dispatchReserved: async () => ({ started: true }),
+  });
+  assert.equal(resB.skippedReason, 'ACCOUNT_MISMATCH');
+  assert.notEqual(resA.skippedReason, 'ACCOUNT_MISMATCH');
 });

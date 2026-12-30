@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -28,33 +28,64 @@ export function ShutdownConfirmDialog() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [allowAutoResumeOnce, setAllowAutoResumeOnce] = useState(false);
   const [proceedPrompt, setProceedPrompt] = useState<ShutdownProceedPromptPayload | null>(null);
+  // Strict single-response lock keyed by `${shutdownId}::${phase}` so button
+  // `onClick` + Radix `onOpenChange(false)` never fire two IPC responses.
+  const respondedKeyRef = useRef<string | null>(null);
+
+  const claimResponseOnce = useCallback((shutdownId: string, phase: 'confirm' | 'proceed'): boolean => {
+    const key = `${shutdownId}::${phase}`;
+    if (respondedKeyRef.current === key) return false;
+    respondedKeyRef.current = key;
+    return true;
+  }, []);
+
+  const showConfirmPrompt = useCallback((payload: ShutdownPromptPayload) => {
+    const key = `${payload.shutdownId}::confirm`;
+    if (respondedKeyRef.current === key) return;
+    respondedKeyRef.current = null;
+    const initial = new Set<string>();
+    if (payload.autoResumeAvailable === true && payload.defaultSelectSafe) {
+      for (const item of payload.candidates) {
+        if (item.eligibleForAutoResume) initial.add(candidateKey(item));
+      }
+    }
+    setSelected(initial);
+    setAllowAutoResumeOnce(payload.autoResumeAvailable === true && payload.defaultSelectSafe);
+    setProceedPrompt(null);
+    setPrompt(payload);
+  }, []);
+
+  const showProceedPrompt = useCallback((payload: ShutdownProceedPromptPayload) => {
+    const key = `${payload.shutdownId}::proceed`;
+    if (respondedKeyRef.current === key) return;
+    respondedKeyRef.current = null;
+    setPrompt(null);
+    setProceedPrompt(payload);
+  }, []);
 
   useEffect(() => {
     const api = window.electronAPI?.shutdown;
     if (!api) return;
 
-    const unsubPrompt = api.onPrompt((payload) => {
-      const initial = new Set<string>();
-      if (payload.defaultSelectSafe) {
-        for (const item of payload.candidates) {
-          if (item.eligibleForAutoResume) initial.add(candidateKey(item));
-        }
-      }
-      setSelected(initial);
-      setAllowAutoResumeOnce(payload.defaultSelectSafe);
-      setPrompt(payload);
-    });
+    let cancelled = false;
+    const unsubPrompt = api.onPrompt(showConfirmPrompt);
+    const unsubProceed = api.onProceedPrompt(showProceedPrompt);
 
-    const unsubProceed = api.onProceedPrompt((payload) => {
-      setPrompt(null);
-      setProceedPrompt(payload);
-    });
+    // Pull any pending prompt that fired before AppShell/AuthGuard mounted.
+    if (typeof api.getPending === 'function') {
+      void api.getPending().then((pending) => {
+        if (cancelled || !pending) return;
+        if (pending.kind === 'confirm') showConfirmPrompt(pending.payload);
+        else showProceedPrompt(pending.payload);
+      }).catch(() => {});
+    }
 
     return () => {
+      cancelled = true;
       unsubPrompt();
       unsubProceed();
     };
-  }, []);
+  }, [showConfirmPrompt, showProceedPrompt]);
 
   const toggleCandidate = (key: string) => {
     setSelected((prev) => {
@@ -67,14 +98,17 @@ export function ShutdownConfirmDialog() {
 
   const handleConfirm = async () => {
     if (!prompt) return;
-    const isQuit = prompt.intent === 'quit';
+    const current = prompt;
+    if (!claimResponseOnce(current.shutdownId, 'confirm')) return;
+    const isQuit = current.intent === 'quit';
     const approvedKeys: Array<{ processId: string; sessionId: string; generationId: string }> = [];
     const vetoedKeys: Array<{ processId: string; sessionId: string; generationId: string }> = [];
 
-    for (const item of prompt.candidates) {
+    const autoAvailable = current.autoResumeAvailable === true;
+    for (const item of current.candidates) {
       const ref = { processId: item.processId, sessionId: item.sessionId, generationId: item.generationId };
       if (!item.eligibleForAutoResume) continue;
-      const checked = selected.has(candidateKey(item));
+      const checked = autoAvailable && selected.has(candidateKey(item));
       if (checked && (!isQuit || allowAutoResumeOnce)) {
         approvedKeys.push(ref);
       } else {
@@ -82,20 +116,20 @@ export function ShutdownConfirmDialog() {
       }
     }
 
-    const current = prompt;
     setPrompt(null);
     await window.electronAPI?.shutdown?.respond({
       shutdownId: current.shutdownId,
       action: 'confirm',
-      approvedKeys,
+      approvedKeys: autoAvailable ? approvedKeys : [],
       vetoedKeys,
-      allowAutoResume: isQuit ? (allowAutoResumeOnce && approvedKeys.length > 0) : approvedKeys.length > 0,
+      allowAutoResume: autoAvailable && (isQuit ? (allowAutoResumeOnce && approvedKeys.length > 0) : approvedKeys.length > 0),
     });
   };
 
   const handleCancel = async () => {
     if (!prompt) return;
     const current = prompt;
+    if (!claimResponseOnce(current.shutdownId, 'confirm')) return;
     setPrompt(null);
     await window.electronAPI?.shutdown?.respond({
       shutdownId: current.shutdownId,
@@ -109,6 +143,7 @@ export function ShutdownConfirmDialog() {
   const handleProceedDecision = async (choice: 'proceed' | 'cancel') => {
     if (!proceedPrompt) return;
     const current = proceedPrompt;
+    if (!claimResponseOnce(current.shutdownId, 'proceed')) return;
     setProceedPrompt(null);
     await window.electronAPI?.shutdown?.respondProceed({
       shutdownId: current.shutdownId,
@@ -135,11 +170,12 @@ export function ShutdownConfirmDialog() {
             </AlertDialogDescription>
           </AlertDialogHeader>
 
-          {prompt && prompt.intent === 'quit' && prompt.candidates.some(c => c.eligibleForAutoResume) && (
+          {prompt && prompt.candidates.some(c => c.eligibleForAutoResume) && (
             <label className="flex items-center gap-2 rounded-md border border-border/60 bg-muted/40 px-3 py-2 text-xs text-foreground">
               <input
                 type="checkbox"
-                checked={allowAutoResumeOnce}
+                disabled={prompt.autoResumeAvailable !== true}
+                checked={prompt.autoResumeAvailable === true && allowAutoResumeOnce}
                 onChange={(e) => {
                   const checked = e.target.checked;
                   setAllowAutoResumeOnce(checked);
@@ -162,7 +198,9 @@ export function ShutdownConfirmDialog() {
             <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
               {prompt.candidates.map((item) => {
                 const key = candidateKey(item);
-                const disabled = !item.eligibleForAutoResume || (prompt.intent === 'quit' && !allowAutoResumeOnce);
+                const disabled = prompt.autoResumeAvailable !== true
+                  || !item.eligibleForAutoResume
+                  || (prompt.intent === 'quit' && !allowAutoResumeOnce);
                 const checked = !disabled && selected.has(key);
                 return (
                   <label

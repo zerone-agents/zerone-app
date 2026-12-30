@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { getDb } from './db/connection';
 import { rotateAppBootState, type AppBootStateRow } from './db/shutdown-batches';
@@ -8,29 +10,67 @@ interface BootStateGlobal {
   initialized: boolean;
   rotationSucceeded: boolean;
   bootState: AppBootStateRow | null;
-  consumePromise: Promise<Awaited<ReturnType<typeof continueGenerationInternal>>> | null;
+  // Isolated per trusted accountKey so switching B->A or A->B never reuses
+  // another account's consumption promise.
+  consumePromises: Map<string, Promise<Awaited<ReturnType<typeof continueGenerationInternal>>>>;
 }
 
 const g = globalThis as typeof globalThis & {
-  __zerone_auto_resume_boot_v1__?: BootStateGlobal;
+  __zerone_auto_resume_boot_v2__?: BootStateGlobal;
 };
 
 function bootGlobal(): BootStateGlobal {
-  if (!g.__zerone_auto_resume_boot_v1__) {
-    g.__zerone_auto_resume_boot_v1__ = {
+  if (!g.__zerone_auto_resume_boot_v2__) {
+    g.__zerone_auto_resume_boot_v2__ = {
       initialized: false,
       rotationSucceeded: false,
       bootState: null,
-      consumePromise: null,
+      consumePromises: new Map(),
     };
   }
-  return g.__zerone_auto_resume_boot_v1__;
+  return g.__zerone_auto_resume_boot_v2__;
+}
+
+function bootGapMarkerPath(db: Database.Database): string | null {
+  if (db.memory || !db.name || db.name === ':memory:') return null;
+  return path.join(path.dirname(db.name), '.zerone-boot-gap');
+}
+
+function hasAndClearBootGapMarker(db: Database.Database): boolean {
+  const marker = bootGapMarkerPath(db);
+  if (!marker) return false;
+  try {
+    if (!fs.existsSync(marker)) return false;
+    try { fs.unlinkSync(marker); } catch { /* keep fail-closed if unlink fails */ }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function recordBootGapBestEffort(db: Database.Database): void {
+  // 1. Deactivate any previously activated batch so a later boot C cannot treat
+  //    A as adjacent across B's failed rotation (even on in-memory DBs).
+  try {
+    db.prepare(`UPDATE shutdown_batches SET activated = 0 WHERE activated = 1`).run();
+  } catch {
+    // DB may be read-only or locked; fall through to file marker.
+  }
+  // 2. Write a durable gap marker beside file-backed SQLite DBs.
+  const marker = bootGapMarkerPath(db);
+  if (!marker) return;
+  try {
+    fs.writeFileSync(marker, String(Date.now()), 'utf-8');
+  } catch {
+    // best effort
+  }
 }
 
 /**
  * Single-flight, idempotent boot_id rotation called once per server process.
  * Hot reloads or duplicate route calls reuse the rotated identity rather than
  * double-rotating (which would invalidate the adjacent `prev_boot_id` match).
+ * Only sets `rotationSucceeded = true` when THIS instance actually rotated.
  */
 export function initializeBootStateOnce(
   db: Database.Database = getDb(),
@@ -42,11 +82,19 @@ export function initializeBootStateOnce(
   }
   state.initialized = true;
   try {
+    const gapDetected = hasAndClearBootGapMarker(db);
     const rotated = rotateAppBootState(db, newBootId ?? randomUUID());
+    if (gapDetected) {
+      // Break adjacency explicitly: B failed rotation, so C MUST NOT treat A as adjacent.
+      db.prepare('UPDATE app_boot_state SET prev_boot_id = NULL WHERE id = 1 AND current_boot_id = ?')
+        .run(rotated.current_boot_id);
+      rotated.prev_boot_id = null;
+    }
     state.bootState = rotated;
     state.rotationSucceeded = true;
     return { bootState: rotated, rotationSucceeded: true };
   } catch {
+    recordBootGapBestEffort(db);
     state.bootState = null;
     state.rotationSucceeded = false;
     return { bootState: null, rotationSucceeded: false };
@@ -59,9 +107,9 @@ export function getInitializedBootState(): { bootState: AppBootStateRow | null; 
 }
 
 /**
- * Single-flight startup consumption of the adjacent shutdown batch.
- * Only executes once `initializeBootStateOnce` succeeded AND a non-empty
- * trusted `currentAccountKey` is supplied.
+ * Single-flight startup consumption of the adjacent shutdown batch, isolated
+ * per `currentAccountKey`. Only caches once a non-empty trusted account key is
+ * supplied; switching accounts never shares another account's promise.
  */
 export async function consumeAdjacentShutdownBatchOnce(params: {
   db?: Database.Database;
@@ -69,30 +117,34 @@ export async function consumeAdjacentShutdownBatchOnce(params: {
   currentAccountKey: string | null;
   dispatchReserved?: InternalAutoResumeContext['dispatchReserved'];
 }): Promise<Awaited<ReturnType<typeof continueGenerationInternal>>> {
-  const state = bootGlobal();
-  if (state.consumePromise) return state.consumePromise;
-
   const db = params.db ?? getDb();
   const { bootState, rotationSucceeded } = initializeBootStateOnce(db);
   if (!rotationSucceeded || !bootState) {
     return { batchId: null, results: [], skippedReason: 'BOOT_ROTATION_NOT_COMPLETED' };
   }
 
+  const accountKey = typeof params.currentAccountKey === 'string' && params.currentAccountKey.length > 0
+    ? params.currentAccountKey
+    : null;
+  if (!accountKey) {
+    return { batchId: null, results: [], skippedReason: 'ACCOUNT_MISSING' };
+  }
+
+  const state = bootGlobal();
+  const cached = state.consumePromises.get(accountKey);
+  if (cached) return cached;
+
   const run = continueGenerationInternal({
     db,
     currentBootId: bootState.current_boot_id,
     bootRotationSucceeded: rotationSucceeded,
     currentVersion: params.currentVersion,
-    currentAccountKey: params.currentAccountKey,
+    currentAccountKey: accountKey,
     serviceReady: true,
     dispatchReserved: params.dispatchReserved,
   });
 
-  // Only cache once an actual signed-in account was evaluated so signing in
-  // later during the same boot can still evaluate the adjacent batch once.
-  if (typeof params.currentAccountKey === 'string' && params.currentAccountKey.length > 0) {
-    state.consumePromise = run;
-  }
+  state.consumePromises.set(accountKey, run);
   return run;
 }
 
@@ -102,5 +154,5 @@ export function resetAutoResumeBootStateForTests(): void {
   state.initialized = false;
   state.rotationSucceeded = false;
   state.bootState = null;
-  state.consumePromise = null;
+  state.consumePromises.clear();
 }

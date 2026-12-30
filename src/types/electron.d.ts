@@ -123,6 +123,7 @@ export interface ShutdownPromptPayload {
   intent: 'quit' | 'restart' | 'update_install';
   fromVersion: string;
   defaultSelectSafe: boolean;
+  autoResumeAvailable?: boolean;
   candidates: ShutdownCandidateItem[];
 }
 
@@ -139,7 +140,12 @@ export interface ShutdownResponseDecision {
   allowAutoResume: boolean;
 }
 
+export type ShutdownPendingPrompt =
+  | { kind: 'confirm'; payload: ShutdownPromptPayload }
+  | { kind: 'proceed'; payload: ShutdownProceedPromptPayload };
+
 export interface ElectronShutdownAPI {
+  getPending: () => Promise<ShutdownPendingPrompt | null>;
   onPrompt: (callback: (payload: ShutdownPromptPayload) => void) => () => void;
   onProceedPrompt: (callback: (payload: ShutdownProceedPromptPayload) => void) => () => void;
   respond: (decision: ShutdownResponseDecision) => Promise<void>;
