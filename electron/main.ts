@@ -5,7 +5,7 @@ import { execFileSync, spawn } from 'child_process';
 import fs from 'fs';
 import net from 'net';
 import os from 'os';
-import { randomBytes } from 'crypto';
+import { randomBytes, randomUUID } from 'crypto';
 import { resolveWebSocketPort } from './server-port';
 import { WorkspaceBrowser } from './workspace-browser';
 import { TerminalManager } from './terminal-manager';
@@ -33,6 +33,7 @@ import { AutoStartManager } from './auto-start';
 import { isWindowForeground } from './window-foreground';
 import { DEFAULT_MAIN_WINDOW_SIZE, isWindowBoundsVisible, normalizeWindowSize, type WindowBounds, type WindowSize } from './window-size';
 import { createDiagnosticLogger, installDiagnosticConsoleLogger } from '../src/lib/diagnostic-log';
+import { ShutdownCoordinator, type ShutdownCallResult } from './shutdown-coordinator';
 import { requestAgentsApi } from './agents-api-request';
 import { ensureMcpConfigExample } from '../src/lib/mcp-config-example';
 import { ensureSkillExample } from '../src/lib/skill-configuration';
@@ -400,41 +401,138 @@ async function postCronPowerAction(action: 'suspend' | 'resume'): Promise<void> 
   });
 }
 
-async function stopActiveChatSessionsForQuit(): Promise<void> {
-  if (!serverPort) return;
+async function stopActiveChatSessionsForQuit(payload?: {
+  shutdownId: string;
+  intent: 'quit' | 'restart' | 'update_install';
+  source: string;
+  fromVersion: string;
+  approvedGenerationKeys: Array<{ processId?: string; sessionId: string; generationId: string }>;
+  vetoedGenerationKeys: Array<{ processId?: string; sessionId: string; generationId: string }>;
+  allowAutoResume: boolean;
+  proceedWithoutAutoResume?: boolean;
+}): Promise<ShutdownCallResult> {
+  if (!serverPort) {
+    return { drained: true, intentPersisted: false };
+  }
 
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const http = require('http');
-    await new Promise<void>((resolve) => {
+    const body = payload ? JSON.stringify(payload) : '';
+    return await new Promise<ShutdownCallResult>((resolve) => {
       let settled = false;
-      const finish = () => {
+      const finish = (result: ShutdownCallResult) => {
         if (settled) return;
         settled = true;
         clearTimeout(timeout);
-        resolve();
+        resolve(result);
       };
       const timeout = setTimeout(() => {
         req.destroy();
-        finish();
-      }, 5_000);
+        finish({ drained: false, intentPersisted: false });
+      }, 6_000);
       const req = http.request({
         hostname: '127.0.0.1',
         port: serverPort,
         path: '/api/chat/shutdown',
         method: 'POST',
-        headers: { Authorization: `Bearer ${cronShutdownToken}` },
-      }, (res: { resume: () => void; on: (event: string, callback: () => void) => void }) => {
-        res.resume();
-        res.on('end', finish);
+        headers: {
+          Authorization: `Bearer ${cronShutdownToken}`,
+          ...(body ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } : {}),
+        },
+      }, (res: { on: (event: string, callback: (chunk?: Buffer) => void) => void }) => {
+        let raw = '';
+        res.on('data', (chunk?: Buffer) => { if (chunk) raw += chunk.toString(); });
+        res.on('end', () => {
+          try {
+            const parsed = raw ? JSON.parse(raw) as Partial<ShutdownCallResult> : {};
+            finish({
+              drained: parsed.drained === true,
+              intentPersisted: parsed.intentPersisted === true,
+              requiresUserChoice: parsed.requiresUserChoice === true,
+              aborted: parsed.aborted === true,
+            });
+          } catch {
+            finish({ drained: false, intentPersisted: false });
+          }
+        });
       });
-      req.on('error', finish);
+      req.on('error', () => finish({ drained: false, intentPersisted: false }));
+      if (body) req.write(body);
       req.end();
     });
   } catch {
     // The local server can already be unavailable; application quit must proceed.
+    return { drained: false, intentPersisted: false };
   }
 }
+
+async function abortActiveChatShutdown(shutdownId: string): Promise<void> {
+  if (!serverPort) return;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const http = require('http');
+    const body = JSON.stringify({ shutdownId });
+    await new Promise<void>((resolve) => {
+      const req = http.request({
+        hostname: '127.0.0.1',
+        port: serverPort,
+        path: '/api/chat/shutdown/abort',
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${cronShutdownToken}`,
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(body),
+        },
+      }, (res: { resume: () => void; on: (event: string, callback: () => void) => void }) => {
+        res.resume();
+        res.on('end', resolve);
+      });
+      req.on('error', resolve);
+      req.setTimeout(2_000, () => { req.destroy(); resolve(); });
+      req.write(body);
+      req.end();
+    });
+  } catch {
+    // best effort
+  }
+}
+
+const shutdownCoordinator = new ShutdownCoordinator({
+  createId: () => randomUUID(),
+  getAppVersion: () => app.getVersion(),
+  sendShutdownRequest: (payload) => stopActiveChatSessionsForQuit(payload),
+  sendShutdownAbort: (shutdownId) => abortActiveChatShutdown(shutdownId),
+  stopServices: async () => {
+    globalShortcut.unregisterAll();
+    terminalManager.killAll();
+    destroyTray();
+    if (mainControlServer) {
+      try { await mainControlServer.close(); } catch { /* ensure quit proceeds */ }
+    }
+    if (serverProcess) {
+      try {
+        await stopBridge();
+        await stopCronRuntime();
+        await killServer();
+      } catch { /* ensure quit proceeds */ }
+    }
+  },
+  onEnterExiting: () => {
+    isQuitting = true;
+    forceQuit = true;
+  },
+  executeQuit: () => {
+    app.exit(0);
+  },
+  executeRestart: () => {
+    app.relaunch();
+    app.exit(0);
+  },
+  executeUpdateInstall: async () => {
+    await handleQuitAndInstall();
+  },
+});
 
 function setApplicationActivityKeepalive(enabled: boolean): void {
   if (enabled && appActivityKeepaliveBlockerId === null) {
@@ -588,15 +686,10 @@ function ensureTray(): void {
     {
       label: t('tray.quit'),
       click: async () => {
-        forceQuit = true;
         if (mainWindow) {
           mainWindow.show();
         }
-        await stopBridge();
-        destroyTray();
-        await stopCronRuntime();
-        await killServer();
-        app.quit();
+        await shutdownCoordinator.requestShutdown({ source: 'tray.quit', intent: 'quit' });
       },
     },
   ]);
@@ -1602,8 +1695,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('updater:is-enabled', () => getDeploymentConfig().updates.enabled);
   ipcMain.handle('updater:download', () => handleDownloadUpdate());
   ipcMain.handle('updater:install', () => {
-    forceQuit = true;
-    return handleQuitAndInstall();
+    return shutdownCoordinator.requestShutdown({ source: 'updater:install', intent: 'update_install' });
   });
   ipcMain.handle('updater:get-status', () => getUpdaterStatus());
 
@@ -1762,10 +1854,9 @@ app.whenReady().then(async () => {
       return { success: false, errorCode: 'development' };
     }
     logGpuDiagnostic('restart-requested');
-    // Let Electron send the IPC reply before starting shutdown.
+    // Let Electron send the IPC reply before starting coordinated shutdown.
     setTimeout(() => {
-      app.relaunch();
-      app.quit();
+      void shutdownCoordinator.requestShutdown({ source: 'app:restart', intent: 'restart' });
     }, 50);
     return { success: true };
   });
@@ -1936,32 +2027,10 @@ app.on('activate', async () => {
   }
 });
 
-app.on('before-quit', async (e) => {
-  if (isQuitting) return;
-
-  if (forceQuit) return;
+app.on('before-quit', (e) => {
+  if (isQuitting || forceQuit || shutdownCoordinator.isExiting()) return;
 
   mainDiagnosticLog.info('app-quit-requested');
-
   e.preventDefault();
-  isQuitting = true;
-  forceQuit = true;
-  globalShortcut.unregisterAll();
-  await stopActiveChatSessionsForQuit();
-  terminalManager.killAll();
-
-  destroyTray();
-  if (mainControlServer) {
-    try { await mainControlServer.close(); } catch { /* ensure quit proceeds */ }
-  }
-
-  if (serverProcess) {
-    try {
-      await stopBridge();
-      await stopCronRuntime();
-      await killServer();
-    } catch { /* ensure quit proceeds */ }
-  }
-
-  app.exit(0);
+  void shutdownCoordinator.requestShutdown({ source: 'before-quit', intent: 'quit' });
 });

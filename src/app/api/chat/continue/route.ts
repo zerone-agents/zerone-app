@@ -37,6 +37,7 @@ import { getPendingQuestions } from '@/lib/question-registry';
 import { collectStreamResponse } from '../_stream-collector';
 import { createRuntimeCallbacks } from '../_runtime-callbacks';
 import type { AgentRuntimeEvent } from '@/types';
+import { isShutdownBlocked } from '@/lib/shutdown-gate';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -830,6 +831,9 @@ function existingClaimResponse(
 }
 
 export async function POST(request: NextRequest) {
+  if (isShutdownBlocked()) {
+    return jsonError(503, 'SHUTDOWN_IN_PROGRESS', 'Application shutdown is in progress', { started: false, retryable: true });
+  }
   let body: {
     sessionId?: string;
     expectedGenerationId?: string;
@@ -901,6 +905,9 @@ export async function POST(request: NextRequest) {
   // Register this in-flight continuation preparation durably so an
   // /interrupt accepted while waiting for context or another continuation lock
   // prevents any claim, child start, model call, or tool side effect.
+  if (isShutdownBlocked()) {
+    return jsonError(503, 'SHUTDOWN_IN_PROGRESS', 'Application shutdown is in progress', { started: false, retryable: true });
+  }
   const preparationId = `continue-prep-${randomUUID()}`;
   claims.beginPreparation(sessionId, expectedGenerationId, preparationId);
   const stopPreparationResponse = () => jsonError(
@@ -1430,6 +1437,10 @@ export async function POST(request: NextRequest) {
         releaseLock();
         return stopPreparationResponse();
       }
+      if (isShutdownBlocked()) {
+        releaseLock();
+        return jsonError(503, 'SHUTDOWN_IN_PROGRESS', 'Application shutdown is in progress', { started: false, retryable: true });
+      }
       if (!stillHoldsSessionLock()) {
         const resp = currentClaimReadOnlyResponse();
         releaseLock();
@@ -1455,6 +1466,12 @@ export async function POST(request: NextRequest) {
         const resp = stopPreparedClaimResponse(lockId);
         releaseLock();
         return resp;
+      }
+      if (isShutdownBlocked()) {
+        // Already claimed (unstarted): reject cleanly inside the lock so no orphan remains.
+        claims.setClaimStatus(sessionId, expectedGenerationId, 'rejected', 'shutdown_before_start');
+        releaseLock();
+        return jsonError(503, 'SHUTDOWN_IN_PROGRESS', 'Application shutdown is in progress', { started: false, retryable: true });
       }
       dispatch = claims.dispatchClaim({
         sessionId,

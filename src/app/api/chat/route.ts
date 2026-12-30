@@ -17,6 +17,7 @@ import { ContinueClaimStore } from '@/lib/db/continue-claims';
 import { randomUUID } from 'node:crypto';
 import { resolveAgentRuntimeSnapshot } from '@/lib/agent-runtime-snapshot';
 import { captureProviderBindingSnapshot } from '@/lib/continuation-config';
+import { isShutdownBlocked } from '@/lib/shutdown-gate';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -30,6 +31,14 @@ export async function POST(request: NextRequest) {
   let rollbackCommittedAttachments: (() => void) | undefined;
 
   try {
+    if (isShutdownBlocked()) {
+      return NextResponse.json({
+        error: 'Application shutdown is in progress',
+        code: 'SHUTDOWN_IN_PROGRESS',
+        started: false,
+        retryable: true,
+      }, { status: 503 });
+    }
     const validation = await validateChatRequestAsync(request);
     if ('error' in validation) return validation.error;
 
@@ -74,6 +83,15 @@ export async function POST(request: NextRequest) {
       releaseResources(sessionId, lockId, 'Stopped before start');
       return stopPreparationResponse();
     }
+    if (isShutdownBlocked()) {
+      releaseResources(sessionId, lockId, 'Shutdown in progress');
+      return NextResponse.json({
+        error: 'Application shutdown is in progress',
+        code: 'SHUTDOWN_IN_PROGRESS',
+        started: false,
+        retryable: true,
+      }, { status: 503 });
+    }
 
     // Terminal delivered/withdrawn steer replays must be answered BEFORE any
     // attachment write, title/session model/provider mutation or prompt work.
@@ -110,6 +128,15 @@ export async function POST(request: NextRequest) {
     if (isPreparationStopped()) {
       releaseResources(sessionId, lockId, 'Stopped before start');
       return stopPreparationResponse();
+    }
+    if (isShutdownBlocked()) {
+      releaseResources(sessionId, lockId, 'Shutdown in progress');
+      return NextResponse.json({
+        error: 'Application shutdown is in progress',
+        code: 'SHUTDOWN_IN_PROGRESS',
+        started: false,
+        retryable: true,
+      }, { status: 503 });
     }
     expireTerminalSdkTasks(sessionId);
 
@@ -206,6 +233,15 @@ export async function POST(request: NextRequest) {
     if (isPreparationStopped()) {
       releaseResources(sessionId, lockId, 'Stopped before start');
       return stopPreparationResponse();
+    }
+    if (isShutdownBlocked()) {
+      releaseResources(sessionId, lockId, 'Shutdown in progress');
+      return NextResponse.json({
+        error: 'Application shutdown is in progress',
+        code: 'SHUTDOWN_IN_PROGRESS',
+        started: false,
+        retryable: true,
+      }, { status: 503 });
     }
     const lateTerminalSteer = terminalSteerResponse();
     if (lateTerminalSteer) return lateTerminalSteer;
@@ -307,6 +343,14 @@ export async function POST(request: NextRequest) {
       releaseResources(sessionId, lockId, error instanceof Error ? error.message : 'Registration failed');
       if (code === 'CHAT_STOPPED_BEFORE_START') {
         return stopPreparationResponse();
+      }
+      if (code === 'SHUTDOWN_IN_PROGRESS') {
+        return NextResponse.json({
+          error: 'Application shutdown is in progress',
+          code: 'SHUTDOWN_IN_PROGRESS',
+          started: false,
+          retryable: true,
+        }, { status: 503 });
       }
       if (code === 'STEER_WITHDRAWN') {
         return withdrawnSteerResponse();

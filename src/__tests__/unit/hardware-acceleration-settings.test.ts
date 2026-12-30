@@ -35,7 +35,7 @@ test('GPU diagnostics record startup and process failures', () => {
   assert.match(mainSource, /logGpuDiagnostic\('child-process-gone'/);
   assert.match(mainSource, /ipcMain\.handle\('app:restart'/);
   assert.match(mainSource, /if \(!app\.isPackaged\) \{[\s\S]*?errorCode: 'development'/);
-  assert.match(mainSource, /setTimeout\(\(\) => \{[\s\S]*?app\.relaunch\(\);[\s\S]*?app\.quit\(\);[\s\S]*?\}, 50\)/);
+  assert.match(mainSource, /setTimeout\(\(\) => \{[\s\S]*?shutdownCoordinator\.requestShutdown\(\{ source: 'app:restart', intent: 'restart' \}\);[\s\S]*?\}, 50\)/);
 });
 
 test('Electron development startup compiles the current main process and preload first', () => {

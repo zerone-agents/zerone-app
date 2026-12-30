@@ -369,6 +369,14 @@ export class StreamRegistry {
     state.abortController.abort();
   }
 
+  /** Abort only the exact `(sessionId, generationId)` active stream. */
+  interruptGeneration(sessionId: string, generationId: string): boolean {
+    const state = this.findState(sessionId, generationId);
+    if (!state || state.snapshot.phase !== 'active') return false;
+    state.abortController.abort();
+    return true;
+  }
+
   /**
    * Interrupt an active runtime, or remember the request until its imminent
    * registration. This hand-off is used by headless HTTP callers because
@@ -531,6 +539,19 @@ export class StreamRegistry {
       .map((state) => state.sessionId);
   }
 
+  /** Return exact active `(sessionId, generationId)` snapshots across all active streams. */
+  getActiveGenerationSnapshots(): Array<{ sessionId: string; generationId: string }> {
+    const result: Array<{ sessionId: string; generationId: string }> = [];
+    for (const generations of this.generations.values()) {
+      for (const state of generations.values()) {
+        if (state.snapshot.phase === 'active') {
+          result.push({ sessionId: state.sessionId, generationId: state.generationId });
+        }
+      }
+    }
+    return result;
+  }
+
   /** Get the current snapshot for a session (or null if unknown). */
   private findState(sessionId: string, generationId?: string): RegisteredStreamState | undefined {
     return generationId === undefined ? this.states.get(sessionId) : this.generations.get(sessionId)?.get(generationId);
@@ -610,9 +631,11 @@ export class StreamRegistry {
    */
   async waitForCompletion(
     sessionId: string,
-    options: { signal?: AbortSignal } = {},
+    options: { signal?: AbortSignal; generationId?: string } = {},
   ): Promise<SessionStreamSnapshot | null> {
-    const state = this.states.get(sessionId);
+    const state = options.generationId !== undefined
+      ? this.findState(sessionId, options.generationId)
+      : this.states.get(sessionId);
     const getTerminalSnapshot = (): SessionStreamSnapshot | null | undefined => {
       const current = state;
       if (!current) return null;

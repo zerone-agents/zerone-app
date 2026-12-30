@@ -7,6 +7,7 @@ import type { AgentRuntimeEvent } from '@/types';
 import { getDb, StreamGenerationStore } from '@/lib/db';
 import { collectStreamResponse } from '@/app/api/chat/_stream-collector';
 import { deletePendingCollect, getPendingCollect, getPendingCollects, setPendingCollect } from '@/lib/pending-collects';
+import { resetShutdownGateForTests } from '@/lib/shutdown-gate';
 import { createAppSessionRuntime } from '@/lib/session-store/runtime';
 import { appendSessionMessage } from '@/lib/session-store/operations';
 
@@ -96,11 +97,13 @@ describe('chat shutdown API', () => {
     });
   }
   beforeEach(() => {
+    resetShutdownGateForTests();
     env.ZERONE_CRON_SHUTDOWN_TOKEN = 'test-shutdown-token';
     getStreamRegistry().dispose();
   });
 
   afterEach(() => {
+    resetShutdownGateForTests();
     getStreamRegistry().dispose();
     if (originalShutdownToken === undefined) {
       delete env.ZERONE_CRON_SHUTDOWN_TOKEN;
