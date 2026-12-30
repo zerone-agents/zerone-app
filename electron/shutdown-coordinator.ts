@@ -56,8 +56,16 @@ export interface ShutdownCoordinatorDeps {
     vetoedGenerationKeys: GenerationRef[];
     allowAutoResume: boolean;
     proceedWithoutAutoResume?: boolean;
+    deferActivation?: boolean;
   }) => Promise<ShutdownCallResult>;
+  finalizeShutdownBatch?: (payload: {
+    shutdownId: string;
+    finalIntent: ShutdownIntent;
+    fromVersion: string;
+    status: 'completed' | 'degraded';
+  }) => Promise<{ activated: boolean }>;
   sendShutdownAbort: (shutdownId: string) => Promise<void>;
+  canInstallUpdate?: () => Promise<boolean> | boolean;
   stopServices: () => Promise<void>;
   onEnterExiting: () => void;
   executeQuit: () => void;
@@ -71,7 +79,9 @@ export interface ShutdownOutcome {
   aborted: boolean;
   drained: boolean;
   intentPersisted: boolean;
+  batchActivated?: boolean;
   alreadyInProgress: boolean;
+  error?: string;
 }
 
 /**
@@ -87,6 +97,7 @@ export class ShutdownCoordinator {
   private inFlightPromise: Promise<ShutdownOutcome> | null = null;
   private activeShutdownId: string | null = null;
   private activeIntent: ShutdownIntent | null = null;
+  private frozenIntent: ShutdownIntent | null = null;
   private vetoedKeys: Set<string> = new Set();
   private finalActionExecuted = false;
 
@@ -97,7 +108,7 @@ export class ShutdownCoordinator {
   }
 
   getActiveIntent(): ShutdownIntent | null {
-    return this.activeIntent;
+    return this.frozenIntent ?? this.activeIntent;
   }
 
   isRunning(): boolean {
@@ -108,7 +119,19 @@ export class ShutdownCoordinator {
     return this.state === 'exiting';
   }
 
+  private resetState(): void {
+    this.inFlightPromise = null;
+    this.activeShutdownId = null;
+    this.activeIntent = null;
+    this.frozenIntent = null;
+    this.vetoedKeys = new Set();
+    this.finalActionExecuted = false;
+    this.state = 'idle';
+  }
+
   private escalateIntent(incoming: ShutdownIntent): ShutdownIntent {
+    // Once final intent is frozen before stopping services, refuse mutation.
+    if (this.frozenIntent) return this.frozenIntent;
     if (!this.activeIntent) {
       this.activeIntent = incoming;
       return incoming;
@@ -121,12 +144,12 @@ export class ShutdownCoordinator {
 
   requestShutdown(input: { source: string; intent: ShutdownIntent }): Promise<ShutdownOutcome> {
     if (this.inFlightPromise) {
-      // Strictly monotonic intent escalation; never starts a second flow or
-      // sends a duplicate `/api/chat/shutdown`.
+      // Strictly monotonic intent escalation only before freeze; never starts
+      // a second flow or sends a duplicate `/api/chat/shutdown`.
       this.escalateIntent(input.intent);
       return this.inFlightPromise.then((outcome) => ({
         ...outcome,
-        intent: this.activeIntent ?? outcome.intent,
+        intent: this.frozenIntent ?? this.activeIntent ?? outcome.intent,
         alreadyInProgress: true,
       }));
     }
@@ -134,18 +157,24 @@ export class ShutdownCoordinator {
     const shutdownId = this.deps.createId();
     this.activeShutdownId = shutdownId;
     this.activeIntent = input.intent;
+    this.frozenIntent = null;
     this.vetoedKeys = new Set();
     this.finalActionExecuted = false;
 
-    const promise = this.runFlow(shutdownId, input.source).finally(() => {
-      if (this.state !== 'exiting') {
-        this.inFlightPromise = null;
-        this.activeShutdownId = null;
-        this.activeIntent = null;
-        this.vetoedKeys = new Set();
-        this.state = 'idle';
-      }
-    });
+    const promise = this.runFlow(shutdownId, input.source).then(
+      (outcome) => {
+        if (outcome.aborted || this.state !== 'exiting') {
+          this.resetState();
+        }
+        return outcome;
+      },
+      (error) => {
+        // Explicit cleanup on failure so subsequent requests NEVER reuse a
+        // rejected promise or stay stuck in `exiting`.
+        this.resetState();
+        throw error;
+      },
+    );
     this.inFlightPromise = promise;
     return promise;
   }
@@ -179,7 +208,6 @@ export class ShutdownCoordinator {
           alreadyInProgress: false,
         };
       }
-      // Track explicitly vetoed keys so no later escalation can re-check them.
       for (const vetoed of decision.vetoedKeys) {
         this.vetoedKeys.add(this.keyString(vetoed));
       }
@@ -188,22 +216,36 @@ export class ShutdownCoordinator {
       allowAutoResume = decision.allowAutoResume;
     }
 
+    const requestSentIntent = this.activeIntent ?? 'quit';
     this.state = 'persisting_intent';
     let callResult = await this.deps.sendShutdownRequest({
       shutdownId,
-      intent: this.activeIntent ?? 'quit',
+      intent: requestSentIntent,
       source,
       fromVersion,
       approvedGenerationKeys: approvedKeys,
       vetoedGenerationKeys: vetoedKeys,
       allowAutoResume,
+      deferActivation: true,
     });
+
+    if (callResult.aborted === true) {
+      this.state = 'idle';
+      return {
+        shutdownId,
+        intent: requestSentIntent,
+        aborted: true,
+        drained: false,
+        intentPersisted: false,
+        alreadyInProgress: false,
+      };
+    }
 
     if (callResult.requiresUserChoice) {
       const choice = this.deps.confirmProceedWithoutAutoResume
         ? await this.deps.confirmProceedWithoutAutoResume({
             shutdownId,
-            intent: this.activeIntent ?? 'quit',
+            intent: this.activeIntent ?? requestSentIntent,
           })
         : 'proceed';
       if (choice === 'cancel') {
@@ -211,7 +253,7 @@ export class ShutdownCoordinator {
         this.state = 'idle';
         return {
           shutdownId,
-          intent: this.activeIntent ?? 'quit',
+          intent: this.activeIntent ?? requestSentIntent,
           aborted: true,
           drained: false,
           intentPersisted: false,
@@ -221,16 +263,75 @@ export class ShutdownCoordinator {
       this.state = 'draining';
       callResult = await this.deps.sendShutdownRequest({
         shutdownId,
-        intent: this.activeIntent ?? 'quit',
+        intent: this.activeIntent ?? requestSentIntent,
         source,
         fromVersion,
         approvedGenerationKeys: [],
         vetoedGenerationKeys: vetoedKeys,
         allowAutoResume: false,
         proceedWithoutAutoResume: true,
+        deferActivation: true,
       });
+      if (callResult.aborted === true) {
+        this.state = 'idle';
+        return {
+          shutdownId,
+          intent: this.activeIntent ?? requestSentIntent,
+          aborted: true,
+          drained: false,
+          intentPersisted: false,
+          alreadyInProgress: false,
+        };
+      }
     } else {
       this.state = 'draining';
+    }
+
+    // Freeze the final exit action BEFORE activation and stopping services.
+    const frozenIntent = this.activeIntent ?? requestSentIntent;
+    this.frozenIntent = frozenIntent;
+
+    // Preflight installability BEFORE stopping services so a non-installable
+    // update never tears down the running server and strands the user.
+    if (frozenIntent === 'update_install' && this.deps.canInstallUpdate) {
+      const installable = await this.deps.canInstallUpdate();
+      if (!installable) {
+        this.state = 'idle';
+        return {
+          shutdownId,
+          intent: frozenIntent,
+          aborted: true,
+          drained: callResult.drained,
+          intentPersisted: callResult.intentPersisted,
+          batchActivated: false,
+          alreadyInProgress: false,
+          error: 'UPDATE_NOT_INSTALLABLE',
+        };
+      }
+    }
+
+    // Activate batch ONLY after final intent is frozen and consistent with DB.
+    // If a late escalation changed intent (e.g. restart -> update_install) and
+    // finalize fails or is unavailable, fail closed with `activated = false`.
+    let batchActivated = false;
+    if (callResult.intentPersisted && allowAutoResume) {
+      if (this.deps.finalizeShutdownBatch) {
+        try {
+          const finalized = await this.deps.finalizeShutdownBatch({
+            shutdownId,
+            finalIntent: frozenIntent,
+            fromVersion,
+            status: callResult.drained ? 'completed' : 'degraded',
+          });
+          batchActivated = finalized.activated;
+        } catch {
+          batchActivated = false;
+        }
+      } else if (frozenIntent === requestSentIntent) {
+        // Without a separate finalize hook, only matching intent may proceed;
+        // mismatched late escalation MUST stay unactivated.
+        batchActivated = false;
+      }
     }
 
     this.state = 'stopping_services';
@@ -239,12 +340,11 @@ export class ShutdownCoordinator {
     this.state = 'exiting';
     this.deps.onEnterExiting();
 
-    const finalIntent = this.activeIntent ?? 'quit';
     if (!this.finalActionExecuted) {
       this.finalActionExecuted = true;
-      if (finalIntent === 'update_install') {
+      if (frozenIntent === 'update_install') {
         await this.deps.executeUpdateInstall();
-      } else if (finalIntent === 'restart') {
+      } else if (frozenIntent === 'restart') {
         this.deps.executeRestart();
       } else {
         this.deps.executeQuit();
@@ -253,10 +353,11 @@ export class ShutdownCoordinator {
 
     return {
       shutdownId,
-      intent: finalIntent,
+      intent: frozenIntent,
       aborted: false,
       drained: callResult.drained,
       intentPersisted: callResult.intentPersisted,
+      batchActivated,
       alreadyInProgress: false,
     };
   }

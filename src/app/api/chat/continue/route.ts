@@ -38,6 +38,7 @@ import { collectStreamResponse } from '../_stream-collector';
 import { createRuntimeCallbacks } from '../_runtime-callbacks';
 import type { AgentRuntimeEvent } from '@/types';
 import { isShutdownBlocked } from '@/lib/shutdown-gate';
+import { reopenAutoClaimForManualCAS } from '@/lib/auto-resume-internal';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -1219,47 +1220,95 @@ export async function POST(request: NextRequest) {
     let dispatch: DispatchClaimResult | undefined;
 
     if (existing) {
-      if (existing.status !== 'claimed') {
-        const resp = existingClaimResponse(db, sessionId, existing, { allowFinalize: true, callerLockId: lockId }).response;
-        releaseLock();
-        return resp;
+      let currentExisting = existing;
+      if (currentExisting.status !== 'claimed') {
+        const reopened = reopenAutoClaimForManualCAS(db, sessionId, expectedGenerationId);
+        if (!reopened) {
+          const resp = existingClaimResponse(db, sessionId, currentExisting, { allowFinalize: true, callerLockId: lockId }).response;
+          releaseLock();
+          return resp;
+        }
+        const refreshed = claims.getClaim(sessionId, expectedGenerationId);
+        if (!refreshed) {
+          const resp = existingClaimResponse(db, sessionId, currentExisting, { allowFinalize: true, callerLockId: lockId }).response;
+          releaseLock();
+          return resp;
+        }
+        currentExisting = refreshed;
       }
       if (!stillHoldsSessionLock()) {
         const resp = currentClaimReadOnlyResponse();
         releaseLock();
         return resp;
       }
-      claims.adoptClaimPreparation(sessionId, expectedGenerationId, preparationId);
-      // A pre-start claimed child (e.g. waiting on approval) can still start
-      // once preconditions clear, but never after parent completion/binding drift.
-      const cleanInterruptedParent = isCleanInterruptedManualResume(db, sessionId, expectedGenerationId);
-      const parentChanged = !cleanInterruptedParent && (parent.terminal_seq !== null
-        || parent.business_outcome === 'completed'
-        || hasDurableHandoff(db, sessionId, expectedGenerationId));
-      if (parentChanged) {
-        claims.setClaimStatus(sessionId, expectedGenerationId, 'rejected', 'parent_completed');
+      if (isShutdownBlocked()) {
+        claims.setClaimStatus(sessionId, expectedGenerationId, 'rejected', 'shutdown_before_start');
         releaseLock();
-        return jsonError(409, 'ALREADY_COMPLETED', 'Parent already completed before dispatch', {
-          manualVerificationRequired: true,
+        return jsonError(503, 'SHUTDOWN_IN_PROGRESS', 'Application shutdown is in progress', {
+          started: false,
+          retryable: true,
         });
       }
-      const boundExisting = resolveBoundContinuationConfig(db, sessionId, parent);
-      if (!boundExisting.ok) {
-        claims.setClaimStatus(sessionId, expectedGenerationId, 'rejected', boundExisting.code.toLowerCase());
+      if (!currentExisting.child_generation_id) {
+        // Reopened undispatched auto claim without a child yet: prepare cleanly
+        // into the normal manual-continue path so it can dispatch once.
+        try {
+          prepared = claims.prepareManualClaim({
+            sessionId,
+            parentGenerationId: expectedGenerationId,
+            preparationId,
+          });
+        } catch (error) {
+          releaseLock();
+          if (error instanceof ContinueClaimError) {
+            return jsonError(error.httpStatus, error.code, error.message, {
+              ...(error.details ?? {}), manualVerificationRequired: true,
+            });
+          }
+          throw error;
+        }
+      } else {
+        claims.adoptClaimPreparation(sessionId, expectedGenerationId, preparationId);
+        // A pre-start claimed child (e.g. waiting on approval) can still start
+        // once preconditions clear, but never after parent completion/binding drift.
+        const cleanInterruptedParent = isCleanInterruptedManualResume(db, sessionId, expectedGenerationId);
+        const parentChanged = !cleanInterruptedParent && (parent.terminal_seq !== null
+          || parent.business_outcome === 'completed'
+          || hasDurableHandoff(db, sessionId, expectedGenerationId));
+        if (parentChanged) {
+          claims.setClaimStatus(sessionId, expectedGenerationId, 'rejected', 'parent_completed');
+          releaseLock();
+          return jsonError(409, 'ALREADY_COMPLETED', 'Parent already completed before dispatch', {
+            manualVerificationRequired: true,
+          });
+        }
+        const boundExisting = resolveBoundContinuationConfig(db, sessionId, parent);
+        if (!boundExisting.ok) {
+          claims.setClaimStatus(sessionId, expectedGenerationId, 'rejected', boundExisting.code.toLowerCase());
+          releaseLock();
+          return jsonError(409, boundExisting.code, boundExisting.message, {
+            ...(boundExisting.details ?? {}), manualVerificationRequired: true,
+          });
+        }
+        if (claims.isPreparationStopped(sessionId, preparationId)) {
+          const resp = stopPreparedClaimResponse(lockId);
+          releaseLock();
+          return resp;
+        }
+        if (!stillHoldsSessionLock()) {
+          const resp = currentClaimReadOnlyResponse();
+          releaseLock();
+          return resp;
+        }
+        prepared = { claim: currentExisting };
+      }
+      if (isShutdownBlocked()) {
+        claims.setClaimStatus(sessionId, expectedGenerationId, 'rejected', 'shutdown_before_start');
         releaseLock();
-        return jsonError(409, boundExisting.code, boundExisting.message, {
-          ...(boundExisting.details ?? {}), manualVerificationRequired: true,
+        return jsonError(503, 'SHUTDOWN_IN_PROGRESS', 'Application shutdown is in progress', {
+          started: false,
+          retryable: true,
         });
-      }
-      if (claims.isPreparationStopped(sessionId, preparationId)) {
-        const resp = stopPreparedClaimResponse(lockId);
-        releaseLock();
-        return resp;
-      }
-      if (!stillHoldsSessionLock()) {
-        const resp = currentClaimReadOnlyResponse();
-        releaseLock();
-        return resp;
       }
       dispatch = claims.dispatchClaim({
         sessionId,
@@ -1269,13 +1318,13 @@ export async function POST(request: NextRequest) {
       });
       if (!dispatch.dispatched) {
         releaseLock();
-        const latestClaim = dispatch.claim ?? existing;
+        const latestClaim = dispatch.claim ?? currentExisting;
         if (latestClaim.status === 'claimed' && dispatch.blockCode) {
           return blockedClaimResponse(db, sessionId, latestClaim, dispatch.blockCode);
         }
         return existingClaimResponse(db, sessionId, latestClaim, { allowFinalize: true, callerLockId: lockId }).response;
       }
-      prepared = { claim: dispatch.claim ?? existing };
+      prepared = { claim: dispatch.claim ?? prepared.claim };
     } else {
       // A real durable handoff is only proof of handoff. Completion additionally
       // requires a real final assistant answer and no failure evidence; never

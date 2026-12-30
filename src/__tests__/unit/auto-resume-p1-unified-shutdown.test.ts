@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import os from 'node:os';
 import Database from 'better-sqlite3';
 import { initDb } from '@/lib/db/migrations';
 import {
@@ -44,7 +45,7 @@ function createTestDb(): Database.Database {
   return db;
 }
 
-function seedSession(db: Database.Database, sessionId: string, cwd = '/tmp/p1-test') {
+function seedSession(db: Database.Database, sessionId: string, cwd = os.tmpdir()) {
   const nowIso = new Date().toISOString();
   db.prepare(`INSERT INTO chat_sessions (id, title, model, working_directory, status)
     VALUES (?, ?, 'test-model', ?, 'active')`)
@@ -97,8 +98,8 @@ function seedGeneration(
   db.prepare(`INSERT INTO stream_generations
     (session_id, generation_id, state, started_at, terminal_seq, commit_token, committed_through_seq,
      interrupted_at, origin_kind, stop_intent, business_outcome, continuable, chain_id, auto_continue_used,
-     last_activity_at, bound_branch_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+     last_activity_at, bound_branch_id, bound_model, bound_cwd)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'test-model', ?)`)
     .run(
       opts.sessionId,
       opts.generationId,
@@ -116,6 +117,7 @@ function seedGeneration(
       opts.autoContinueUsed ?? 0,
       now - 500,
       opts.branchId,
+      os.tmpdir(),
     );
 
   // SDK user message record + effective branch + receipt (for resolveOwnerPromptProof).
@@ -499,8 +501,10 @@ test('P1 continueGenerationInternal enforces update version change, chain budget
     currentBootId: 'boot-2',
     bootRotationSucceeded: true,
     currentVersion: '2.5.1',
+    currentAccountKey: 'acct-1',
     serviceReady: true,
     now: 3100,
+    dispatchReserved: async () => ({ started: true }),
   });
   assert.equal(sameVer.skippedReason, 'VERSION_UNCHANGED');
   assert.equal(sameVer.results.length, 2);
@@ -540,6 +544,7 @@ test('P1 continueGenerationInternal enforces update version change, chain budget
     currentBootId: 'boot-3',
     bootRotationSucceeded: true,
     currentVersion: '2.5.2',
+    currentAccountKey: 'acct-1',
     serviceReady: true,
     now: 5100,
     dispatchReserved: async ({ item }) => {
@@ -550,6 +555,18 @@ test('P1 continueGenerationInternal enforces update version change, chain budget
   assert.equal(bumped.results.length, 2);
   assert.equal(bumped.results[0].status, 'failed', JSON.stringify(bumped.results));
   assert.equal(bumped.results[1].status, 'claimed', JSON.stringify(bumped.results));
+
+  // First item threw: claim must be rejected, child interrupted, item failed (NOT consumed!).
+  const failedClaim = db.prepare('SELECT status FROM session_continue_claims WHERE session_id=? AND parent_generation_id=?')
+    .get('s-3', 'g-3') as { status: string };
+  assert.equal(failedClaim.status, 'rejected');
+  const failedChild = db.prepare('SELECT business_outcome, interrupted_at FROM stream_generations WHERE generation_id=?')
+    .get(bumped.results[0].childGenerationId!) as { business_outcome: string; interrupted_at: number | null };
+  assert.equal(failedChild.business_outcome, 'interrupted');
+  assert.ok(failedChild.interrupted_at !== null);
+  const failedItem = db.prepare('SELECT consume_status FROM shutdown_batch_items WHERE shutdown_id=? AND session_id=?')
+    .get('sd-bump', 's-3') as { consume_status: string };
+  assert.equal(failedItem.consume_status, 'failed');
 
   // Verify chain-wide budget propagated to both children.
   const child4 = db.prepare('SELECT auto_continue_used FROM stream_generations WHERE generation_id = ?')
@@ -608,4 +625,227 @@ test('P1 ShutdownCoordinator dedups all 4 entrypoints and escalates monotonicall
   assert.equal(restarts, 0);
   assert.equal(quits, 0);
   assert.ok(outcomes.every(o => o.intent === 'update_install'));
+});
+
+test('P1 blockers #296: late update_install never reuses restart auth; aborted=true blocks exit; install error resets state', async () => {
+  // 1. Late update_install arriving while restart request is in flight: finalize fails -> batchActivated=false.
+  let releaseShutdown!: () => void;
+  const shutdownBarrier = new Promise<void>(r => { releaseShutdown = r; });
+  let finalizeIntentSeen: string | null = null;
+  const c1 = new ShutdownCoordinator({
+    createId: () => 'sd-late',
+    getAppVersion: () => '2.5.1',
+    confirmShutdown: async () => ({
+      action: 'confirm',
+      approvedKeys: [{ sessionId: 's1', generationId: 'g1' }],
+      vetoedKeys: [],
+      allowAutoResume: true,
+    }),
+    sendShutdownRequest: async (payload) => {
+      assert.equal(payload.intent, 'restart');
+      assert.equal(payload.deferActivation, true);
+      await shutdownBarrier;
+      return { drained: true, intentPersisted: true };
+    },
+    finalizeShutdownBatch: async (payload) => {
+      finalizeIntentSeen = payload.finalIntent;
+      return { activated: false };
+    },
+    sendShutdownAbort: async () => {},
+    stopServices: async () => {},
+    onEnterExiting: () => {},
+    executeQuit: () => {},
+    executeRestart: () => {},
+    executeUpdateInstall: () => {},
+  });
+  const pR = c1.requestShutdown({ source: 'app:restart', intent: 'restart' });
+  await new Promise(r => setImmediate(r));
+  const pU = c1.requestShutdown({ source: 'updater:install', intent: 'update_install' });
+  releaseShutdown();
+  const [o1] = await Promise.all([pR, pU]);
+  assert.equal(finalizeIntentSeen, 'update_install');
+  assert.equal(o1.batchActivated, false);
+
+  // 2. aborted: true blocks stopServices and exit actions completely.
+  let stoppedOnAbort = false;
+  let restartedOnAbort = false;
+  const c2 = new ShutdownCoordinator({
+    createId: () => 'sd-abort',
+    getAppVersion: () => '2.5.1',
+    sendShutdownRequest: async () => ({ drained: false, intentPersisted: false, aborted: true }),
+    sendShutdownAbort: async () => {},
+    stopServices: async () => { stoppedOnAbort = true; },
+    onEnterExiting: () => {},
+    executeQuit: () => {},
+    executeRestart: () => { restartedOnAbort = true; },
+    executeUpdateInstall: () => {},
+  });
+  const abortedOut = await c2.requestShutdown({ source: 'app:restart', intent: 'restart' });
+  assert.equal(abortedOut.aborted, true);
+  assert.equal(stoppedOnAbort, false);
+  assert.equal(restartedOnAbort, false);
+  assert.equal(c2.getState(), 'idle');
+
+  // 3. canInstallUpdate=false aborts before stopServices; throwing install resets coordinator state.
+  let stoppedBeforePreflight = false;
+  const c3 = new ShutdownCoordinator({
+    createId: () => 'sd-preflight',
+    getAppVersion: () => '2.5.1',
+    sendShutdownRequest: async () => ({ drained: true, intentPersisted: false }),
+    sendShutdownAbort: async () => {},
+    canInstallUpdate: () => false,
+    stopServices: async () => { stoppedBeforePreflight = true; },
+    onEnterExiting: () => {},
+    executeQuit: () => {},
+    executeRestart: () => {},
+    executeUpdateInstall: () => { throw new Error('must not run'); },
+  });
+  const preflightOut = await c3.requestShutdown({ source: 'updater:install', intent: 'update_install' });
+  assert.equal(preflightOut.aborted, true);
+  assert.equal(preflightOut.error, 'UPDATE_NOT_INSTALLABLE');
+  assert.equal(stoppedBeforePreflight, false);
+  assert.equal(c3.getState(), 'idle');
+
+  let attempts = 0;
+  const c4 = new ShutdownCoordinator({
+    createId: () => `sd-throw-${++attempts}`,
+    getAppVersion: () => '2.5.1',
+    sendShutdownRequest: async () => ({ drained: true, intentPersisted: false }),
+    sendShutdownAbort: async () => {},
+    stopServices: async () => {},
+    onEnterExiting: () => {},
+    executeQuit: () => {},
+    executeRestart: () => {},
+    executeUpdateInstall: () => {
+      if (attempts === 1) throw new Error('install-boom');
+    },
+  });
+  await assert.rejects(() => c4.requestShutdown({ source: 'updater:install', intent: 'update_install' }), /install-boom/);
+  assert.equal(c4.getState(), 'idle');
+  assert.equal(c4.isRunning(), false);
+  const retryOut = await c4.requestShutdown({ source: 'updater:install', intent: 'update_install' });
+  assert.equal(retryOut.aborted, false);
+  assert.equal(attempts, 2);
+});
+
+test('P1 blockers #300: null or mismatched currentAccountKey claims zero and never calls dispatcher', async () => {
+  resetShutdownGateForTests();
+  const db = createTestDb();
+  rotateAppBootState(db, 'boot-acct-1', 1000);
+  const s = seedSession(db, 's-acct');
+  seedGeneration(db, { sessionId: 's-acct', generationId: 'g-acct', sdkSessionId: s.sdkSessionId, branchId: s.branchId, withHandoff: true, sealed: 1 });
+  persistShutdownBatch(db, {
+    shutdownId: 'sd-acct',
+    bootId: 'boot-acct-1',
+    intent: 'restart',
+    source: 'app:restart',
+    fromVersion: '2.5.1',
+    globalAutoResume: true,
+    accountKey: 'acct-owner',
+    items: [{ processId: 'p1', sessionId: 's-acct', generationId: 'g-acct', userDecision: 'approved' }],
+    now: 2000,
+    ttlMs: 60_000,
+  });
+  recordShutdownItemDrainResult(db, {
+    shutdownId: 'sd-acct', processId: 'p1', sessionId: 's-acct', generationId: 'g-acct',
+    drainStatus: 'drained_with_proof', hasDurableProof: true, now: 2050,
+  });
+  activateShutdownBatch(db, 'sd-acct', 'completed', 2100);
+  rotateAppBootState(db, 'boot-acct-2', 3000);
+
+  let dispatched = 0;
+  const nullRes = await continueGenerationInternal({
+    db, currentBootId: 'boot-acct-2', bootRotationSucceeded: true,
+    currentVersion: '2.5.1', currentAccountKey: null, serviceReady: true, now: 3100,
+    dispatchReserved: async () => { dispatched += 1; return { started: true }; },
+  });
+  assert.equal(nullRes.skippedReason, 'ACCOUNT_MISSING');
+  assert.equal(dispatched, 0);
+
+  const wrongRes = await continueGenerationInternal({
+    db, currentBootId: 'boot-acct-2', bootRotationSucceeded: true,
+    currentVersion: '2.5.1', currentAccountKey: 'acct-other', serviceReady: true, now: 3100,
+    dispatchReserved: async () => { dispatched += 1; return { started: true }; },
+  });
+  assert.equal(wrongRes.skippedReason, 'ACCOUNT_MISMATCH');
+  assert.equal(dispatched, 0);
+  assert.equal(db.prepare('SELECT count(*) FROM session_continue_claims').pluck().get(), 0);
+});
+
+test('P1 blocker #296: late proceed to aborted shutdownId returns 409 SHUTDOWN_ABORTED', async () => {
+  resetShutdownGateForTests();
+  const prevToken = process.env.ZERONE_CRON_SHUTDOWN_TOKEN;
+  process.env.ZERONE_CRON_SHUTDOWN_TOKEN = 'test-p1-tok';
+  try {
+    const { POST: shutdownPOST } = await import('@/app/api/chat/shutdown/route');
+    const { POST: abortPOST } = await import('@/app/api/chat/shutdown/abort/route');
+    assert.equal(beginPreparingShutdown('sd-aborted-http').ok, true);
+    assert.equal(enterAwaitingChoice('sd-aborted-http'), true);
+    const abortRes = await abortPOST(new Request('http://localhost/api/chat/shutdown/abort', {
+      method: 'POST',
+      headers: { authorization: 'Bearer test-p1-tok', 'content-type': 'application/json' },
+      body: JSON.stringify({ shutdownId: 'sd-aborted-http' }),
+    }));
+    assert.equal(abortRes.status, 200);
+    const lateProceedRes = await shutdownPOST(new Request('http://localhost/api/chat/shutdown', {
+      method: 'POST',
+      headers: { authorization: 'Bearer test-p1-tok', 'content-type': 'application/json' },
+      body: JSON.stringify({ shutdownId: 'sd-aborted-http', proceedWithoutAutoResume: true }),
+    }));
+    assert.equal(lateProceedRes.status, 409);
+    const body = await lateProceedRes.json() as { code?: string; aborted?: boolean };
+    assert.equal(body.code, 'SHUTDOWN_ABORTED');
+    assert.equal(body.aborted, true);
+  } finally {
+    if (prevToken === undefined) delete process.env.ZERONE_CRON_SHUTDOWN_TOKEN;
+    else process.env.ZERONE_CRON_SHUTDOWN_TOKEN = prevToken;
+    resetShutdownGateForTests();
+  }
+});
+
+test('P1 blocker #302: session.model drift blocks auto-resume with zero claim, zero budget, zero dispatch', async () => {
+  resetShutdownGateForTests();
+  const db = createTestDb();
+  rotateAppBootState(db, 'boot-m1', 1000);
+  const s = seedSession(db, 's-model');
+  db.prepare(`UPDATE stream_generations SET bound_model = 'test-model' WHERE session_id = 's-model'`).run();
+  seedGeneration(db, {
+    sessionId: 's-model', generationId: 'g-model', sdkSessionId: s.sdkSessionId, branchId: s.branchId,
+    withHandoff: true, sealed: 1,
+  });
+  db.prepare(`UPDATE stream_generations SET bound_model = 'test-model' WHERE session_id = 's-model' AND generation_id = 'g-model'`).run();
+  // Mutate session.model after task generation bound to 'test-model'.
+  db.prepare(`UPDATE chat_sessions SET model = 'other-model' WHERE id = 's-model'`).run();
+
+  persistShutdownBatch(db, {
+    shutdownId: 'sd-model',
+    bootId: 'boot-m1',
+    intent: 'restart',
+    source: 'app:restart',
+    fromVersion: '2.5.1',
+    globalAutoResume: true,
+    accountKey: 'acct-1',
+    items: [{ processId: 'p1', sessionId: 's-model', generationId: 'g-model', userDecision: 'approved' }],
+    now: 2000,
+    ttlMs: 60_000,
+  });
+  recordShutdownItemDrainResult(db, {
+    shutdownId: 'sd-model', processId: 'p1', sessionId: 's-model', generationId: 'g-model',
+    drainStatus: 'drained_with_proof', hasDurableProof: true, now: 2050,
+  });
+  activateShutdownBatch(db, 'sd-model', 'completed', 2100);
+  rotateAppBootState(db, 'boot-m2', 3000);
+
+  let dispatched = 0;
+  const res = await continueGenerationInternal({
+    db, currentBootId: 'boot-m2', bootRotationSucceeded: true,
+    currentVersion: '2.5.1', currentAccountKey: 'acct-1', serviceReady: true, now: 3100,
+    dispatchReserved: async () => { dispatched += 1; return { started: true }; },
+  });
+  assert.equal(dispatched, 0);
+  assert.equal(res.results.length, 1);
+  assert.equal(res.results[0].status, 'skipped');
+  assert.equal(res.results[0].reason, 'BOUND_MODEL_CHANGED');
+  assert.equal(db.prepare('SELECT count(*) FROM session_continue_claims').pluck().get(), 0);
+  assert.equal(db.prepare('SELECT auto_continue_used FROM stream_generations WHERE generation_id = ?').pluck().get('g-model'), 0);
 });

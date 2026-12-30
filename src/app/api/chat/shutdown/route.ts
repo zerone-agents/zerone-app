@@ -38,7 +38,9 @@ interface ShutdownRequestBody {
   approvedGenerationKeys?: GenerationKeyPayload[];
   vetoedGenerationKeys?: GenerationKeyPayload[];
   allowAutoResume?: boolean;
+  accountKey?: string | null;
   proceedWithoutAutoResume?: boolean;
+  deferActivation?: boolean;
   drainTimeoutMs?: number;
 }
 
@@ -127,6 +129,13 @@ export async function POST(request: Request) {
     }, { status: 409 });
   }
   if (prep.reusedTerminal) {
+    if (prep.reusedTerminal.aborted && body.proceedWithoutAutoResume) {
+      return NextResponse.json({
+        error: 'Shutdown was aborted',
+        code: 'SHUTDOWN_ABORTED',
+        aborted: true,
+      }, { status: 409 });
+    }
     return NextResponse.json(prep.reusedTerminal, { status: 200 });
   }
   if (prep.existingDrain) {
@@ -137,13 +146,13 @@ export async function POST(request: Request) {
   const snapshot = collectExactSnapshot(processId);
   const approvedSet = new Set(
     (body.approvedGenerationKeys ?? [])
-      .filter(k => !k.processId || k.processId === processId)
-      .map(k => keyId(processId, k.sessionId, k.generationId)),
+      .filter(k => typeof k.processId === 'string' && k.processId.length > 0 && k.processId === processId)
+      .map(k => keyId(k.processId!, k.sessionId, k.generationId)),
   );
   const vetoedSet = new Set(
     (body.vetoedGenerationKeys ?? [])
-      .filter(k => !k.processId || k.processId === processId)
-      .map(k => keyId(processId, k.sessionId, k.generationId)),
+      .filter(k => typeof k.processId === 'string' && k.processId.length > 0 && k.processId === processId)
+      .map(k => keyId(k.processId!, k.sessionId, k.generationId)),
   );
 
   const itemsWithDecision = snapshot.map((entry) => {
@@ -177,6 +186,7 @@ export async function POST(request: Request) {
         source,
         fromVersion,
         globalAutoResume: body.allowAutoResume === true,
+        accountKey: body.accountKey ?? null,
         items: itemsWithDecision,
       });
       intentPersisted = true;
@@ -304,7 +314,7 @@ export async function POST(request: Request) {
     const itemOutcomes = await Promise.all(drainTasks);
     const drained = legacyCollects && itemOutcomes.every(Boolean);
 
-    if (intentPersisted && body.allowAutoResume === true) {
+    if (intentPersisted && body.allowAutoResume === true && !body.deferActivation) {
       try {
         activateShutdownBatch(getDb(), shutdownId, drained ? 'completed' : 'degraded');
       } catch {

@@ -10,7 +10,7 @@ import {
   type ShutdownBatchRow,
 } from './db/shutdown-batches';
 import { ContinueClaimStore, type ContinueClaimRow } from './db/continue-claims';
-import { readGenerationRow, validateParentEligibility } from './continuation-guards';
+import { readGenerationRow, resolveBoundContinuationConfig, validateParentEligibility } from './continuation-guards';
 import { verifyGenerationDrainProof } from './shutdown-proof';
 import { isShutdownBlocked } from './shutdown-gate';
 
@@ -71,7 +71,10 @@ export function reopenAutoClaimForManualCAS(
   const tx = db.transaction(() => {
     if (!canReopenAutoClaimForManual(db, sessionId, parentGenerationId)) return false;
     const result = db.prepare(`UPDATE session_continue_claims
-      SET reason = 'manual', status = 'pending', reject_reason = NULL, updated_at = ?
+      SET reason = 'manual',
+          status = CASE WHEN child_generation_id IS NOT NULL THEN 'claimed' ELSE 'pending' END,
+          reject_reason = NULL,
+          updated_at = ?
       WHERE session_id = ? AND parent_generation_id = ?
         AND reason != 'manual'
         AND status IN ('pending', 'expired', 'rejected')
@@ -147,6 +150,17 @@ export async function continueGenerationInternal(
   const batch = getEligibleAdjacentShutdownBatch(ctx.db, ctx.currentBootId, now);
   if (!batch) {
     return { batchId: null, results: [], skippedReason: 'NO_ELIGIBLE_ADJACENT_BATCH' };
+  }
+
+  const expectedAccount = batch.account_key ?? null;
+  if (typeof ctx.currentAccountKey !== 'string' || ctx.currentAccountKey.length === 0) {
+    return { batchId: batch.shutdown_id, results: [], skippedReason: 'ACCOUNT_MISSING' };
+  }
+  if (expectedAccount !== null && ctx.currentAccountKey !== expectedAccount) {
+    return { batchId: batch.shutdown_id, results: [], skippedReason: 'ACCOUNT_MISMATCH' };
+  }
+  if (!ctx.dispatchReserved) {
+    return { batchId: batch.shutdown_id, results: [], skippedReason: 'DISPATCHER_MISSING' };
   }
 
   const items = listShutdownBatchItems(ctx.db, batch.shutdown_id);
@@ -229,6 +243,19 @@ export async function continueGenerationInternal(
       continue;
     }
 
+    // Reuse P0 binding verification BEFORE claiming or deducting chain budget.
+    const bound = resolveBoundContinuationConfig(ctx.db, item.session_id, parentEligibility.parent);
+    if (!bound.ok) {
+      markBatchItemConsumeStatus(ctx.db, {
+        shutdownId: batch.shutdown_id,
+        processId: item.process_id,
+        sessionId: item.session_id,
+        generationId: item.generation_id,
+      }, 'skipped_ineligible', now);
+      results.push({ sessionId: item.session_id, generationId: item.generation_id, status: 'skipped', reason: bound.code });
+      continue;
+    }
+
     // Atomic reservation transaction: re-verify current_boot_id, global_auto_resume=1,
     // activated=1, adjacent prev_boot_id, chain-wide MAX_AUTO_RETRIES=1, and claim PK.
     const childGenerationId = `gen-${randomUUID()}`;
@@ -237,11 +264,14 @@ export async function continueGenerationInternal(
       if (!boot || boot.current_boot_id !== ctx.currentBootId || boot.prev_boot_id !== batch.boot_id) {
         return { ok: false as const, skipStatus: 'skipped_ineligible' as const, code: 'BOOT_IDENTITY_CHANGED' };
       }
-      const freshBatch = ctx.db.prepare(`SELECT activated, global_auto_resume, status, expires_at
+      const freshBatch = ctx.db.prepare(`SELECT activated, global_auto_resume, account_key, status, expires_at
         FROM shutdown_batches WHERE shutdown_id = ?`).get(batch.shutdown_id) as
-        { activated: number; global_auto_resume: number; status: string; expires_at: number } | undefined;
+        { activated: number; global_auto_resume: number; account_key: string | null; status: string; expires_at: number } | undefined;
       if (!freshBatch || freshBatch.activated !== 1 || freshBatch.global_auto_resume !== 1 || freshBatch.expires_at <= now) {
         return { ok: false as const, skipStatus: 'skipped_ineligible' as const, code: 'BATCH_NOT_ACTIVE' };
+      }
+      if (freshBatch.account_key !== null && ctx.currentAccountKey !== freshBatch.account_key) {
+        return { ok: false as const, skipStatus: 'skipped_ineligible' as const, code: 'ACCOUNT_MISMATCH' };
       }
       const freshItem = ctx.db.prepare(`SELECT consume_status, user_decision, drain_status, has_durable_proof
         FROM shutdown_batch_items
@@ -314,11 +344,6 @@ export async function continueGenerationInternal(
           parent.bound_branch_id,
         );
 
-      ctx.db.prepare(`UPDATE shutdown_batch_items
-        SET consume_status = 'consumed', consumed_at = ?, updated_at = ?
-        WHERE shutdown_id = ? AND process_id = ? AND session_id = ? AND generation_id = ? AND consume_status = 'pending'`)
-        .run(now, now, batch.shutdown_id, item.process_id, item.session_id, item.generation_id);
-
       const claim = claimStore.getClaim(item.session_id, item.generation_id)!;
       return { ok: true as const, claim };
     });
@@ -335,35 +360,60 @@ export async function continueGenerationInternal(
       continue;
     }
 
-    if (ctx.dispatchReserved) {
-      try {
-        const dispatch = await ctx.dispatchReserved({
-          claim: reserved.claim,
-          childGenerationId,
-          reason,
-          batch,
-          item,
-        });
-        if (!dispatch.started) {
-          results.push({
-            sessionId: item.session_id,
-            generationId: item.generation_id,
-            status: 'failed',
-            reason: dispatch.error ?? 'DISPATCH_NOT_STARTED',
-            childGenerationId,
-          });
-          continue;
-        }
-      } catch (error) {
+    const settleFailedDispatch = (claimStatus: 'rejected' | 'uncertain', rejectReason: string) => {
+      const tx = ctx.db.transaction(() => {
+        ctx.db.prepare(`UPDATE session_continue_claims
+          SET status = ?, reject_reason = ?, updated_at = ?
+          WHERE session_id = ? AND parent_generation_id = ? AND child_generation_id = ?`)
+          .run(claimStatus, rejectReason, now, item.session_id, item.generation_id, childGenerationId);
+        ctx.db.prepare(`UPDATE stream_generations
+          SET interrupted_at = ?, business_outcome = 'interrupted', continuable = 0
+          WHERE session_id = ? AND generation_id = ? AND business_outcome = 'running'`)
+          .run(now, item.session_id, childGenerationId);
+        ctx.db.prepare(`UPDATE shutdown_batch_items
+          SET consume_status = 'failed', consumed_at = ?, updated_at = ?
+          WHERE shutdown_id = ? AND process_id = ? AND session_id = ? AND generation_id = ? AND consume_status = 'pending'`)
+          .run(now, now, batch.shutdown_id, item.process_id, item.session_id, item.generation_id);
+      });
+      tx.immediate();
+    };
+
+    try {
+      const dispatch = await ctx.dispatchReserved({
+        claim: reserved.claim,
+        childGenerationId,
+        reason,
+        batch,
+        item,
+      });
+      if (!dispatch.started) {
+        const isUncertain = dispatch.error === 'DISPATCH_UNCERTAIN';
+        settleFailedDispatch(isUncertain ? 'uncertain' : 'rejected', dispatch.error ?? 'dispatch_not_started');
         results.push({
           sessionId: item.session_id,
           generationId: item.generation_id,
           status: 'failed',
-          reason: error instanceof Error ? error.message : 'DISPATCH_FAILED',
+          reason: dispatch.error ?? 'DISPATCH_NOT_STARTED',
           childGenerationId,
         });
         continue;
       }
+      markBatchItemConsumeStatus(ctx.db, {
+        shutdownId: batch.shutdown_id,
+        processId: item.process_id,
+        sessionId: item.session_id,
+        generationId: item.generation_id,
+      }, 'consumed', now);
+    } catch (error) {
+      settleFailedDispatch('rejected', 'dispatch_failed');
+      results.push({
+        sessionId: item.session_id,
+        generationId: item.generation_id,
+        status: 'failed',
+        reason: error instanceof Error ? error.message : 'DISPATCH_FAILED',
+        childGenerationId,
+      });
+      continue;
     }
 
     results.push({

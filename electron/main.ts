@@ -498,24 +498,67 @@ async function abortActiveChatShutdown(shutdownId: string): Promise<void> {
   }
 }
 
+async function finalizeActiveChatShutdownBatch(payload: {
+  shutdownId: string;
+  finalIntent: 'quit' | 'restart' | 'update_install';
+  fromVersion: string;
+  status: 'completed' | 'degraded';
+}): Promise<{ activated: boolean }> {
+  if (!serverPort) return { activated: false };
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const http = require('http');
+    const body = JSON.stringify(payload);
+    return await new Promise<{ activated: boolean }>((resolve) => {
+      const req = http.request({
+        hostname: '127.0.0.1',
+        port: serverPort,
+        path: '/api/chat/shutdown/finalize',
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${cronShutdownToken}`,
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(body),
+        },
+      }, (res: { on: (event: string, callback: (chunk?: Buffer) => void) => void }) => {
+        let raw = '';
+        res.on('data', (chunk?: Buffer) => { if (chunk) raw += chunk.toString(); });
+        res.on('end', () => {
+          try {
+            const parsed = JSON.parse(raw) as { activated?: boolean };
+            resolve({ activated: parsed.activated === true });
+          } catch {
+            resolve({ activated: false });
+          }
+        });
+      });
+      req.on('error', () => resolve({ activated: false }));
+      req.setTimeout(2_000, () => { req.destroy(); resolve({ activated: false }); });
+      req.write(body);
+      req.end();
+    });
+  } catch {
+    return { activated: false };
+  }
+}
+
 const shutdownCoordinator = new ShutdownCoordinator({
   createId: () => randomUUID(),
   getAppVersion: () => app.getVersion(),
   sendShutdownRequest: (payload) => stopActiveChatSessionsForQuit(payload),
+  finalizeShutdownBatch: (payload) => finalizeActiveChatShutdownBatch(payload),
   sendShutdownAbort: (shutdownId) => abortActiveChatShutdown(shutdownId),
   stopServices: async () => {
-    globalShortcut.unregisterAll();
-    terminalManager.killAll();
-    destroyTray();
+    try { globalShortcut.unregisterAll(); } catch { /* isolate step */ }
+    try { terminalManager.killAll(); } catch { /* isolate step */ }
+    try { destroyTray(); } catch { /* isolate step */ }
     if (mainControlServer) {
-      try { await mainControlServer.close(); } catch { /* ensure quit proceeds */ }
+      try { await mainControlServer.close(); } catch { /* isolate step */ }
     }
     if (serverProcess) {
-      try {
-        await stopBridge();
-        await stopCronRuntime();
-        await killServer();
-      } catch { /* ensure quit proceeds */ }
+      try { await stopBridge(); } catch { /* isolate step */ }
+      try { await stopCronRuntime(); } catch { /* isolate step */ }
+      try { await killServer(); } catch { /* isolate step */ }
     }
   },
   onEnterExiting: () => {

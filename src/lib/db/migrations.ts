@@ -829,6 +829,7 @@ function runMigrations(db: Database.Database): void {
       status TEXT NOT NULL CHECK(status IN ('intent_persisted','draining','completed','degraded','failed_persist','aborted','consumed')),
       activated INTEGER NOT NULL DEFAULT 0 CHECK(activated IN (0, 1)),
       global_auto_resume INTEGER NOT NULL DEFAULT 0 CHECK(global_auto_resume IN (0, 1)),
+      account_key TEXT,
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL,
       expires_at INTEGER NOT NULL

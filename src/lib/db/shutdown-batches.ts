@@ -61,6 +61,7 @@ export interface ShutdownBatchRow {
   status: ShutdownBatchStatus;
   activated: number;
   global_auto_resume: number;
+  account_key?: string | null;
   created_at: number;
   updated_at: number;
   expires_at: number;
@@ -133,6 +134,7 @@ export interface PersistShutdownBatchInput {
   source: string;
   fromVersion: string;
   globalAutoResume: boolean;
+  accountKey?: string | null;
   items: Array<{
     processId: string;
     sessionId: string;
@@ -162,8 +164,8 @@ export function persistShutdownBatch(
   const expiresAt = now + (input.ttlMs ?? DEFAULT_SHUTDOWN_BATCH_TTL_MS);
   const tx = db.transaction(() => {
     db.prepare(`INSERT INTO shutdown_batches
-      (shutdown_id, boot_id, intent, source, from_version, status, activated, global_auto_resume, created_at, updated_at, expires_at)
-      VALUES (?, ?, ?, ?, ?, 'intent_persisted', 0, ?, ?, ?, ?)`)
+      (shutdown_id, boot_id, intent, source, from_version, status, activated, global_auto_resume, account_key, created_at, updated_at, expires_at)
+      VALUES (?, ?, ?, ?, ?, 'intent_persisted', 0, ?, ?, ?, ?, ?)`)
       .run(
         input.shutdownId,
         input.bootId,
@@ -171,6 +173,7 @@ export function persistShutdownBatch(
         input.source,
         input.fromVersion,
         input.globalAutoResume ? 1 : 0,
+        input.accountKey ?? null,
         now,
         now,
         expiresAt,
