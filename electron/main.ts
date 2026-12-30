@@ -167,6 +167,11 @@ async function ensureMainControlServer(): Promise<MainControlServer> {
 let mainWindowSizeSaveTimer: NodeJS.Timeout | null = null;
 let authInitializationPromise: Promise<AuthState> | null = null;
 let authStateSubscribed = false;
+const accountSyncLaunchId = `${Date.now().toString().padStart(13, '0')}-${randomUUID()}`;
+let accountSyncSeq = 0;
+let accountSyncServiceEpoch = 0;
+let activeAccountSyncServiceEpoch = 0;
+let latestAccountSyncRequestedSeq = 0;
 
 // ── Power save blocker state (reference-counted for concurrent streams) ──
 let powerBlockerId: number | null = null;
@@ -194,16 +199,39 @@ function getTrustedAccountKey(): string | null {
   return JSON.stringify([state.user.tenant_id, state.user.id]);
 }
 
-/** Sync Electron's authoritative tenant/account state to the local server DB. */
-function syncTrustedAccountToServer(state: AuthState): Promise<void> {
-  const accountKey = state.status === 'authenticated'
-    ? JSON.stringify([state.user.tenant_id, state.user.id]) : null;
-  if (!serverPort) return Promise.resolve();
+interface TrustedAccountSyncResult {
+  ok: boolean;
+  status: number;
+  applied: boolean;
+  accountKey: string | null;
+  seq: number | null;
+}
+
+function failedAccountSyncResult(status = 0): TrustedAccountSyncResult {
+  return { ok: false, status, applied: false, accountKey: null, seq: null };
+}
+
+function postTrustedAccountSync(
+  accountKey: string | null,
+  metadata: { launchId: string; serviceId: string; seq: number },
+): Promise<TrustedAccountSyncResult> {
+  if (!serverPort) return Promise.resolve(failedAccountSyncResult());
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const http = require('http');
-    const body = JSON.stringify({ accountKey });
-    return new Promise<void>((resolve) => {
+    const http = require('http') as typeof import('http');
+    const body = JSON.stringify({
+      accountKey,
+      launchId: metadata.launchId,
+      serviceId: metadata.serviceId,
+      seq: metadata.seq,
+    });
+    return new Promise<TrustedAccountSyncResult>((resolve) => {
+      let settled = false;
+      const finish = (result: TrustedAccountSyncResult) => {
+        if (settled) return;
+        settled = true;
+        resolve(result);
+      };
       const req = http.request({
         hostname: '127.0.0.1',
         port: serverPort,
@@ -214,18 +242,87 @@ function syncTrustedAccountToServer(state: AuthState): Promise<void> {
           'Content-Type': 'application/json',
           'Content-Length': Buffer.byteLength(body),
         },
-      }, (res: { resume: () => void; on: (event: string, callback: () => void) => void }) => {
-        res.resume();
-        res.on('end', resolve);
+      }, (res) => {
+        let text = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk: string) => { if (text.length < 4096) text += chunk; });
+        res.on('end', () => {
+          let parsed: { ok?: unknown; applied?: unknown; accountKey?: unknown; seq?: unknown } = {};
+          try { parsed = JSON.parse(text) as typeof parsed; } catch { /* invalid body */ }
+          const status = res.statusCode ?? 0;
+          finish({
+            ok: status >= 200 && status < 300 && parsed.ok === true,
+            status,
+            applied: parsed.applied === true,
+            accountKey: parsed.accountKey === null
+              ? null : typeof parsed.accountKey === 'string' ? parsed.accountKey : null,
+            seq: typeof parsed.seq === 'number' && Number.isInteger(parsed.seq) ? parsed.seq : null,
+          });
+        });
       });
-      req.on('error', () => resolve());
-      req.setTimeout(3_000, () => { req.destroy(); resolve(); });
+      req.on('error', () => finish(failedAccountSyncResult()));
+      req.setTimeout(3_000, () => { req.destroy(); finish(failedAccountSyncResult()); });
       req.write(body);
       req.end();
     });
   } catch {
-    return Promise.resolve();
+    return Promise.resolve(failedAccountSyncResult());
   }
+}
+
+async function enforceTrustedAccountSyncBlock(
+  failedSeq: number,
+  metadata: { launchId: string; serviceId: string },
+): Promise<void> {
+  if (failedSeq !== latestAccountSyncRequestedSeq) return;
+  const blockSeq = ++accountSyncSeq;
+  latestAccountSyncRequestedSeq = blockSeq;
+  const result = await postTrustedAccountSync(null, {
+    launchId: metadata.launchId,
+    serviceId: metadata.serviceId,
+    seq: blockSeq,
+  });
+  if (blockSeq === latestAccountSyncRequestedSeq) {
+    const applied = result.ok && result.applied && result.seq === blockSeq && result.accountKey === null;
+    if (!applied) {
+      console.error('[main] Failed to block Cron dispatch after trusted account sync failure');
+    }
+  }
+}
+
+/** Sync Electron's authoritative tenant/account state to the local server DB. */
+async function syncTrustedAccountToServer(state: AuthState): Promise<TrustedAccountSyncResult> {
+  const accountKey = state.status === 'authenticated'
+    ? JSON.stringify([state.user.tenant_id, state.user.id]) : null;
+  const eventSeq = ++accountSyncSeq;
+  latestAccountSyncRequestedSeq = eventSeq;
+  const launchId = accountSyncLaunchId;
+  const serviceId = String(activeAccountSyncServiceEpoch || 1);
+  if (!serverPort) return failedAccountSyncResult();
+  const result = await postTrustedAccountSync(accountKey, { launchId, serviceId, seq: eventSeq });
+  if (eventSeq !== latestAccountSyncRequestedSeq) return result;
+  const verified = result.ok && result.applied && result.seq === eventSeq && result.accountKey === accountKey;
+  if (!verified) {
+    await enforceTrustedAccountSyncBlock(eventSeq, { launchId, serviceId });
+  }
+  return result;
+}
+
+/** Explicit, verified account sync whenever a (re)started server service is ready. */
+async function syncTrustedAccountForServiceReady(): Promise<void> {
+  const first = await syncTrustedAccountToServer(getAuthState());
+  if (first.ok && first.applied) return;
+  // A failed/mismatched readiness sync first blocks dispatch; retry once with a
+  // fresh seq so a transient failure recovers to the current trusted account.
+  const retry = await syncTrustedAccountToServer(getAuthState());
+  if (!retry.ok || !retry.applied) {
+    console.error('[main] Trusted account sync failed after server service ready; Cron dispatch remains blocked');
+  }
+}
+
+function markServerServiceReady(port: number): void {
+  serverPort = port;
+  activeAccountSyncServiceEpoch = ++accountSyncServiceEpoch;
 }
 
 async function consumeAdjacentAutoResumeOnStartup(): Promise<void> {
@@ -302,6 +399,9 @@ async function initializeAuthenticationAfterServerReady(): Promise<AuthState> {
       return state;
     });
   }
+  // Every service readiness explicitly syncs the current account for this
+  // service epoch and verifies the server accepted it (failure blocks dispatch).
+  await syncTrustedAccountForServiceReady();
   return authInitializationPromise;
 }
 
@@ -2139,8 +2239,8 @@ app.whenReady().then(async () => {
 
     if (isDev) {
       port = 3000;
-      serverPort = port;
       await waitForServer(port);
+      markServerServiceReady(port);
       initialServerReady = true;
       void initializeAuthenticationAfterServerReady().catch((error) => {
         console.error('[main] Authentication initialization failed:', error);
@@ -2187,6 +2287,7 @@ app.whenReady().then(async () => {
 
       // Wait for server in background, then navigate to real URL
       await waitForServer(port);
+      markServerServiceReady(port);
       initialServerReady = true;
       console.log('Server is ready');
       void initializeAuthenticationAfterServerReady().catch((error) => {
@@ -2280,8 +2381,11 @@ app.on('activate', async () => {
         // Show loading window immediately
         createWindow();
         await waitForServer(port);
-        serverPort = port;
+        markServerServiceReady(port);
         wsServerPort = wsPort;
+        void initializeAuthenticationAfterServerReady().catch((error) => {
+          console.error('[main] Authentication initialization failed:', error);
+        });
         const win = BrowserWindow.getAllWindows()[0];
         if (win) {
           win.loadURL(`http://127.0.0.1:${port}`);

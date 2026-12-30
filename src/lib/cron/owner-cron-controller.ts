@@ -415,7 +415,9 @@ export class OwnerCronController {
       const row = this.getExecution(executionId);
       if (!row) return { cancelled: false };
       if (opts.claimEpoch !== undefined && opts.claimEpoch !== row.claim_epoch) return { cancelled: false };
-      if (opts.generationId && row.generation_id && opts.generationId !== row.generation_id) return { cancelled: false };
+      // An explicit generationId must strictly match the bound generation (never
+      // treat an unbound row as matching). Omit generationId to cancel by execution id.
+      if (opts.generationId !== undefined && opts.generationId !== row.generation_id) return { cancelled: false };
       if (TERMINAL_SQL.includes(`'${row.status}'`)) return { cancelled: false };
 
       const now = this.now();
@@ -571,6 +573,11 @@ export class OwnerCronController {
     let onAbort: (() => void) | undefined;
     try {
       const runPromise = Promise.resolve().then(() => {
+        // A cancel/requeue can land synchronously right after pump() claims the
+        // row and before this microtask starts; never enter the executor then.
+        if (entry.controller.signal.aborted || !runCtx.isClaimCurrent()) {
+          return undefined;
+        }
         // Final account/binding preflight right before the executor actually starts.
         const preflightRow = getDb().prepare('SELECT * FROM cron_tasks WHERE id = ?').get(task.id) as Record<string, unknown> | undefined;
         const preflightReason = preflightRow ? computeOwnerPauseReason(taskRowBinding(preflightRow)) : null;

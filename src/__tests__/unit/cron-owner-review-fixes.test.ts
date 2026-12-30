@@ -102,6 +102,20 @@ async function waitFor(cond: () => boolean, timeoutMs = 1_000): Promise<void> {
   }
 }
 
+function delayedAccountSyncRequest(payload: { accountKey: string | null; launchId: string; serviceId: string; seq: number }) {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const request = new Request('http://localhost/api/auth/current-account', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` },
+    body: JSON.stringify(payload),
+  });
+  Object.defineProperty(request, 'json', {
+    value: async () => { await gate; return payload; },
+  });
+  return { request, release };
+}
+
 describe('Cron review blockers fixes', () => {
   it('1. merges new due points into an unhanded-off ready window (A×3, B×1, serial, no lost count)', async () => {
     useDb();
@@ -241,11 +255,15 @@ describe('Cron review blockers fixes', () => {
   it('4. trusted Electron account sync drives logout/switchB/restoreA; claim & stream registration re-check account', async () => {
     useDb();
     const { POST: syncAccount } = await import('@/app/api/auth/current-account/route');
-    const callSync = (accountKey: string | null, authorized = true) => syncAccount(new Request('http://localhost/api/auth/current-account', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...(authorized ? { Authorization: `Bearer ${TOKEN}` } : {}) },
-      body: JSON.stringify({ accountKey }),
-    }));
+    let eventSeq = 0;
+    const callSync = (accountKey: string | null, authorized = true) => {
+      const seq = ++eventSeq;
+      return syncAccount(new Request('http://localhost/api/auth/current-account', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(authorized ? { Authorization: `Bearer ${TOKEN}` } : {}) },
+        body: JSON.stringify({ accountKey, launchId: 'review-sync-launch-4', serviceId: '1', seq }),
+      }));
+    };
 
     // Untrusted caller cannot write account state.
     const unauthorized = await callSync(ACCOUNT_B, false);
@@ -404,11 +422,15 @@ describe('Cron review blockers fixes', () => {
   it('4e. account key persisted by a previous launch/boot stays unavailable until re-synced this launch', async () => {
     useDb();
     const { POST: syncAccount } = await import('@/app/api/auth/current-account/route');
-    const callSync = (accountKey: string | null) => syncAccount(new Request('http://localhost/api/auth/current-account', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` },
-      body: JSON.stringify({ accountKey }),
-    }));
+    let eventSeq = 0;
+    const callSync = (accountKey: string | null) => {
+      const seq = ++eventSeq;
+      return syncAccount(new Request('http://localhost/api/auth/current-account', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` },
+        body: JSON.stringify({ accountKey, launchId: 'review-sync-launch-4e', serviceId: '1', seq }),
+      }));
+    };
     const session = makeSession();
     const taskId = seedOwnerTask(session.id);
     const execId = crypto.randomUUID();
@@ -478,6 +500,141 @@ describe('Cron review blockers fixes', () => {
     const fresh = controller.cancelExecution(rec.executionId, { claimEpoch: 5 });
     assert.equal(fresh.cancelled, true);
     assert.equal(signal.aborted, true);
+  });
+
+  it('4g. delayed old A sync after logout is rejected by seq and leaves logout/pause with zero dispatch', async () => {
+    useDb();
+    const { POST: syncAccount } = await import('@/app/api/auth/current-account/route');
+    const session = makeSession();
+    const taskId = seedOwnerTask(session.id);
+    let runs = 0;
+    const controller = makeController(async () => { runs++; return { output: 'ok' }; });
+    const rec = controller.recordDue(taskId, 80_000)!;
+
+    const missingMetadata = await syncAccount(new Request('http://localhost/api/auth/current-account', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify({ accountKey: ACCOUNT_A }),
+    }));
+    assert.equal(missingMetadata.status, 400);
+
+    const old = delayedAccountSyncRequest({ accountKey: ACCOUNT_A, launchId: 'review-order-launch', serviceId: '1', seq: 1 });
+    const oldPromise = syncAccount(old.request);
+    const logout = await syncAccount(new Request('http://localhost/api/auth/current-account', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify({ accountKey: null, launchId: 'review-order-launch', serviceId: '1', seq: 2 }),
+    }));
+    assert.equal(logout.status, 200);
+    assert.equal((await logout.json() as { applied?: boolean }).applied, true);
+    old.release();
+    const stale = await oldPromise;
+    assert.equal(stale.status, 409);
+    assert.equal((await stale.json() as { applied?: boolean; code?: string }).code, 'STALE_ACCOUNT_SYNC');
+    assert.equal(currentOwnerAccountId(), null);
+    await controller.pump();
+    assert.equal(runs, 0, 'stale A sync must not dispatch after logout');
+    assert.equal(controller.getExecution(rec.executionId)?.status, 'pending');
+    const pause = getDb().prepare('SELECT owner_pause_reason FROM cron_tasks WHERE id = ?').get(taskId) as { owner_pause_reason: string | null };
+    assert.match(pause.owner_pause_reason ?? '', /^OWNER_ACCOUNT_UNAVAILABLE/);
+  });
+
+  it('4h. delayed old A sync after switch B is rejected by seq and leaves B/pause with zero dispatch', async () => {
+    useDb();
+    const { POST: syncAccount } = await import('@/app/api/auth/current-account/route');
+    const session = makeSession();
+    const taskId = seedOwnerTask(session.id);
+    let runs = 0;
+    const controller = makeController(async () => { runs++; return { output: 'ok' }; });
+    const rec = controller.recordDue(taskId, 85_000)!;
+
+    const old = delayedAccountSyncRequest({ accountKey: ACCOUNT_A, launchId: 'review-order-launch-b', serviceId: '1', seq: 1 });
+    const oldPromise = syncAccount(old.request);
+    const switched = await syncAccount(new Request('http://localhost/api/auth/current-account', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify({ accountKey: ACCOUNT_B, launchId: 'review-order-launch-b', serviceId: '1', seq: 2 }),
+    }));
+    assert.equal(switched.status, 200);
+    old.release();
+    const stale = await oldPromise;
+    assert.equal(stale.status, 409);
+    assert.equal(currentOwnerAccountId(), ACCOUNT_B);
+    await controller.pump();
+    assert.equal(runs, 0, 'stale A sync must not dispatch after switch B');
+    assert.equal(controller.getExecution(rec.executionId)?.status, 'pending');
+    const pause = getDb().prepare('SELECT owner_pause_reason FROM cron_tasks WHERE id = ?').get(taskId) as { owner_pause_reason: string | null };
+    assert.match(pause.owner_pause_reason ?? '', /^OWNER_ACCOUNT_MISMATCH/);
+  });
+
+  it('4i. explicit generationId must strictly match bound generation; unbound window does not match', () => {
+    useDb();
+    const session = makeSession();
+    const taskId = seedOwnerTask(session.id);
+    const controller = makeController(async () => ({ output: 'ok' }), { isSessionBusy: () => true });
+    const rec = controller.recordDue(taskId, 88_000)!;
+
+    assert.equal(controller.cancelExecution(rec.executionId, { generationId: 'gen-not-bound' }).cancelled, false);
+    let row = controller.getExecution(rec.executionId)!;
+    assert.equal(row.generation_id, null);
+    assert.equal(row.status, 'pending');
+    assert.equal(row.window_state, 'open');
+
+    getDb().prepare(`UPDATE cron_executions SET window_state = 'claimed', status = 'running', claim_epoch = 2,
+      generation_id = 'gen-bound' WHERE id = ?`).run(rec.executionId);
+    assert.equal(controller.cancelExecution(rec.executionId, { generationId: 'gen-other' }).cancelled, false);
+    assert.equal(controller.cancelExecution(rec.executionId, { generationId: '' }).cancelled, false);
+    row = controller.getExecution(rec.executionId)!;
+    assert.equal(row.status, 'running');
+
+    assert.equal(controller.cancelExecution(rec.executionId, { generationId: 'gen-bound' }).cancelled, true);
+    assert.equal(controller.getExecution(rec.executionId)?.status, 'interrupted');
+  });
+
+  it('4j. cancel immediately after pump or a revoked claim never enters the executor', async () => {
+    useDb();
+    const session = makeSession();
+    const taskId = seedOwnerTask(session.id);
+    let calls = 0;
+    const controller = makeController(async () => { calls++; return { output: 'ok' }; });
+
+    const rec = controller.recordDue(taskId, 90_000)!;
+    const pumpPromise = controller.pump();
+    const claimed = controller.getExecution(rec.executionId)!;
+    assert.equal(claimed.window_state, 'claimed');
+    const cancelled = controller.cancelExecution(rec.executionId, { claimEpoch: claimed.claim_epoch });
+    assert.equal(cancelled.cancelled, true);
+    await pumpPromise;
+    await controller.waitForExecution(rec.executionId, 1_000);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(calls, 0, 'cancel right after pump must skip executor');
+    assert.equal(controller.getExecution(rec.executionId)?.status, 'interrupted');
+
+    // Non-current claim (epoch changed before preflight) also skips executor.
+    const rec2 = controller.recordDue(taskId, 95_000)!;
+    const pumpPromise2 = controller.pump();
+    const claimed2 = controller.getExecution(rec2.executionId)!;
+    assert.equal(claimed2.window_state, 'claimed');
+    getDb().prepare('UPDATE cron_executions SET claim_epoch = claim_epoch + 1 WHERE id = ?').run(rec2.executionId);
+    await pumpPromise2;
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(calls, 0, 'revoked claim must skip executor');
+  });
+
+  it('4k. Electron account sync carries launch/service/seq and re-syncs on every service ready', () => {
+    const mainSrc = fs.readFileSync(path.resolve(process.cwd(), 'electron/main.ts'), 'utf8');
+    assert.match(mainSrc, /accountSyncLaunchId/);
+    assert.match(mainSrc, /accountSyncSeq/);
+    assert.match(mainSrc, /activeAccountSyncServiceEpoch/);
+    assert.match(mainSrc, /launchId: metadata\.launchId/);
+    assert.match(mainSrc, /serviceId: metadata\.serviceId/);
+    assert.match(mainSrc, /seq: metadata\.seq/);
+    assert.match(mainSrc, /syncTrustedAccountForServiceReady/);
+    assert.match(mainSrc, /enforceTrustedAccountSyncBlock/);
+    const activateIdx = mainSrc.indexOf("app.on('activate'");
+    const activateBlock = mainSrc.slice(activateIdx, mainSrc.indexOf("app.on('before-quit'", activateIdx));
+    assert.match(activateBlock, /markServerServiceReady\(port\)/);
+    assert.match(activateBlock, /initializeAuthenticationAfterServerReady\(\)/);
   });
 
   it('5. legacy hidden Cron and owner-bound Cron both pass allowCreate=false; ordinary chat allows creation', async () => {
