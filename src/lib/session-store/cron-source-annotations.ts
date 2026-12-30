@@ -26,7 +26,7 @@ export function markCronSourceRecordAnnotation(
   db: Database.Database, sdkSessionId: string, branchId: string, messageId: string, recordId: string,
 ): void {
   db.prepare(`INSERT INTO message_annotations(session_id,branch_id,message_id,record_id,block_id,attributes_json)
-    VALUES (?,?,?,?,'',json_object('${CRON_SOURCE_ATTRIBUTE_KEY}',true))
+    VALUES (?,?,?,?,'',json_object('${CRON_SOURCE_ATTRIBUTE_KEY}',json('true')))
     ON CONFLICT(session_id,branch_id,message_id,record_id,block_id)
     DO UPDATE SET attributes_json=json_set(message_annotations.attributes_json,'$.${CRON_SOURCE_ATTRIBUTE_KEY}',json('true'))`)
     .run(sdkSessionId, branchId, messageId, recordId);
@@ -54,7 +54,7 @@ export function copyCronSourceMarkers(
   targetSessionId: string, targetBranchId: string,
 ): void {
   db.prepare(`INSERT INTO message_annotations(session_id,branch_id,message_id,record_id,block_id,attributes_json)
-    SELECT ?,?,a.message_id,a.record_id,'',json_object('${CRON_SOURCE_ATTRIBUTE_KEY}',true)
+    SELECT ?,?,a.message_id,a.record_id,'',json_object('${CRON_SOURCE_ATTRIBUTE_KEY}',json('true'))
     FROM message_annotations a
     WHERE a.session_id=? AND a.branch_id=? AND a.block_id=''
       AND json_extract(a.attributes_json,'$.${CRON_SOURCE_ATTRIBUTE_KEY}')=1

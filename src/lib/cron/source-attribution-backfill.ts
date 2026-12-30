@@ -14,8 +14,8 @@ export function backfillCronSourceAttribution(db: Database.Database): void {
   );
   for (const table of [
     'stream_generations', 'cron_executions', 'cron_tasks',
-    'session_input_receipts', 'sdk_generation_records', 'message_annotations',
-    'chat_sessions', 'sdk_sessions',
+    'session_input_receipts', 'message_annotations',
+    'sdk_branch_records', 'sdk_message_records', 'sdk_sessions',
   ]) {
     if (!tables.has(table)) return;
   }
@@ -33,24 +33,28 @@ export function backfillCronSourceAttribution(db: Database.Database): void {
             AND e.generation_id = stream_generations.generation_id
             AND t.owner_session_id = stream_generations.session_id
         )`).run();
+    // A record can be retained by multiple branches and by pre-upgrade fork
+    // sessions (fork copies the same record id into a new SDK session). Mark
+    // every actual sdk_branch_records membership, never the current branch
+    // blindly, so later rollback/fork copies carry the marker too.
     db.prepare(`INSERT INTO message_annotations(session_id,branch_id,message_id,record_id,block_id,attributes_json)
-      SELECT c.sdk_session_id,
-             COALESCE(gr.branch_id, s.current_branch_id, 'main'),
-             r.message_id, r.record_id, '',
-             json_object('cronSource', true)
+      SELECT DISTINCT br.session_id, br.branch_id, mr.message_id, br.record_id, '',
+             json_object('cronSource', json('true'))
       FROM session_input_receipts r
       JOIN stream_generations g
         ON g.session_id = r.app_session_id AND g.generation_id = r.generation_id
-      JOIN chat_sessions c ON c.id = r.app_session_id
-      LEFT JOIN sdk_sessions s ON s.session_id = c.sdk_session_id
-      LEFT JOIN sdk_generation_records gr
-        ON gr.app_session_id = r.app_session_id
-       AND gr.generation_id = r.generation_id
-       AND gr.record_id = r.record_id
-       AND gr.session_id = c.sdk_session_id
+      JOIN sdk_message_records mr ON mr.record_id = r.record_id
+      JOIN sdk_branch_records br ON br.record_id = r.record_id
+      JOIN sdk_sessions s ON s.session_id = br.session_id AND s.deleted_at IS NULL
       WHERE g.cron_source_attributed = 1
-        AND c.sdk_session_id IS NOT NULL AND c.sdk_session_id != ''
+        AND NOT EXISTS (
+          SELECT 1 FROM message_annotations a
+          WHERE a.session_id = br.session_id AND a.branch_id = br.branch_id
+            AND a.message_id = mr.message_id AND a.record_id = br.record_id
+            AND a.block_id = '' AND json_type(a.attributes_json, '$.cronSource') = 'true'
+        )
       ON CONFLICT(session_id,branch_id,message_id,record_id,block_id)
-      DO UPDATE SET attributes_json = json_set(message_annotations.attributes_json, '$.cronSource', json('true'))`).run();
+      DO UPDATE SET attributes_json = json_set(message_annotations.attributes_json, '$.cronSource', json('true'))
+      WHERE COALESCE(json_type(message_annotations.attributes_json, '$.cronSource'), '') != 'true'`).run();
   }).immediate();
 }
