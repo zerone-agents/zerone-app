@@ -1,8 +1,26 @@
 import crypto from 'crypto';
 import type { CronTask } from '@zerone-agent/agent-sdk';
 import { getDb } from '@/lib/db';
+import { ensureCronOwnerColumns } from './owner-schema';
 
-type CronTaskWithName = CronTask & { name?: string; modelSelectionId?: string };
+export type OwnerCronTask = CronTask & {
+  name?: string;
+  model?: string;
+  modelSelectionId?: string;
+  providerId?: string;
+  enabled?: boolean;
+  validationError?: string | null;
+  nextRunAt?: number | null;
+  ownerSessionId?: string | null;
+  ownerCreatedGenerationId?: string | null;
+  ownerAccountId?: string | null;
+  ownerWorkspace?: string | null;
+  ownerPauseReason?: string | null;
+  lastEnqueuedFireAt?: number | null;
+  oneShot?: boolean;
+};
+
+type NewCronTask = Omit<OwnerCronTask, 'id' | 'createdAt'>;
 
 type CronTaskRow = {
   id: string;
@@ -18,7 +36,17 @@ type CronTaskRow = {
   enabled: number;
   validation_error: string | null;
   next_run_at: number | null;
+  owner_session_id: string | null;
+  owner_created_generation_id: string | null;
+  owner_account_id: string | null;
+  owner_workspace: string | null;
+  owner_pause_reason: string | null;
+  last_enqueued_fire_at: number | null;
+  one_shot: number;
 };
+
+const SELECT_COLUMNS = `id, name, cron, prompt, created_at, last_fired_at, agent_id, model_id, model_selection_id, provider_id, enabled, validation_error, next_run_at,
+  owner_session_id, owner_created_generation_id, owner_account_id, owner_workspace, owner_pause_reason, last_enqueued_fire_at, one_shot`;
 
 function ensureTable(): void {
   const db = getDb();
@@ -33,41 +61,25 @@ function ensureTable(): void {
     )
   `);
 
-  try {
-    db.exec('ALTER TABLE cron_tasks ADD COLUMN agent_id TEXT');
-  } catch { }
-
-  try {
-    db.exec('ALTER TABLE cron_tasks ADD COLUMN name TEXT');
-  } catch { }
-
-  try {
-    db.exec('ALTER TABLE cron_tasks ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1');
-  } catch { }
-
-  try {
-    db.exec('ALTER TABLE cron_tasks ADD COLUMN model_id TEXT');
-  } catch { }
-
-  try {
-    db.exec('ALTER TABLE cron_tasks ADD COLUMN model_selection_id TEXT');
-  } catch { }
-
-  try {
-    db.exec('ALTER TABLE cron_tasks ADD COLUMN provider_id TEXT');
-  } catch { }
-
-  try {
-    db.exec('ALTER TABLE cron_tasks ADD COLUMN validation_error TEXT');
-  } catch { }
-
-  try {
-    db.exec('ALTER TABLE cron_tasks ADD COLUMN next_run_at INTEGER');
-  } catch { }
+  for (const statement of [
+    'ALTER TABLE cron_tasks ADD COLUMN agent_id TEXT',
+    'ALTER TABLE cron_tasks ADD COLUMN name TEXT',
+    'ALTER TABLE cron_tasks ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1',
+    'ALTER TABLE cron_tasks ADD COLUMN model_id TEXT',
+    'ALTER TABLE cron_tasks ADD COLUMN model_selection_id TEXT',
+    'ALTER TABLE cron_tasks ADD COLUMN provider_id TEXT',
+    'ALTER TABLE cron_tasks ADD COLUMN validation_error TEXT',
+    'ALTER TABLE cron_tasks ADD COLUMN next_run_at INTEGER',
+  ]) {
+    try {
+      db.exec(statement);
+    } catch { /* column already present */ }
+  }
+  ensureCronOwnerColumns(db);
 
   // Legacy one-shot tasks used recurring=0. Cron is now recurring-only, so
   // remove those rows instead of reinterpreting their date-shaped cron as an
-  // annual task after upgrade.
+  // annual task after upgrade. (Owner-window tasks use one_shot, never recurring.)
   try {
     db.exec('DELETE FROM cron_executions WHERE cron_task_id IN (SELECT id FROM cron_tasks WHERE recurring = 0)');
   } catch { }
@@ -76,60 +88,80 @@ function ensureTable(): void {
   } catch { }
 }
 
+function toTask(row: CronTaskRow): OwnerCronTask {
+  return {
+    id: row.id,
+    name: row.name ?? undefined,
+    cron: row.cron,
+    prompt: row.prompt,
+    createdAt: row.created_at,
+    lastFiredAt: row.last_fired_at ?? undefined,
+    agentId: row.agent_id ?? undefined,
+    model: row.model_id ?? undefined,
+    modelSelectionId: row.model_selection_id ?? undefined,
+    providerId: row.provider_id ?? undefined,
+    enabled: row.enabled !== 0,
+    validationError: row.validation_error,
+    nextRunAt: row.next_run_at,
+    ownerSessionId: row.owner_session_id ?? null,
+    ownerCreatedGenerationId: row.owner_created_generation_id ?? null,
+    ownerAccountId: row.owner_account_id ?? null,
+    ownerWorkspace: row.owner_workspace ?? null,
+    ownerPauseReason: row.owner_pause_reason ?? null,
+    lastEnqueuedFireAt: row.last_enqueued_fire_at ?? null,
+    oneShot: row.one_shot === 1,
+  };
+}
+
 export class SqliteCronStorage {
-  async load(): Promise<CronTask[]> {
+  async load(): Promise<OwnerCronTask[]> {
     const db = getDb();
     ensureTable();
     const rows = db
-      .prepare(
-        `SELECT id, name, cron, prompt, created_at, last_fired_at, agent_id, model_id, model_selection_id, provider_id, enabled, validation_error, next_run_at
-         FROM cron_tasks
-         ORDER BY created_at ASC`
-      )
+      .prepare(`SELECT ${SELECT_COLUMNS} FROM cron_tasks ORDER BY created_at ASC`)
       .all() as CronTaskRow[];
 
-    return rows.map((row) => ({
-      id: row.id,
-      name: row.name ?? undefined,
-      cron: row.cron,
-      prompt: row.prompt,
-      createdAt: row.created_at,
-      lastFiredAt: row.last_fired_at ?? undefined,
-      agentId: row.agent_id ?? undefined,
-      model: row.model_id ?? undefined,
-      modelSelectionId: row.model_selection_id ?? undefined,
-      providerId: row.provider_id ?? undefined,
-      enabled: row.enabled !== 0,
-      validationError: row.validation_error,
-      nextRunAt: row.next_run_at,
-    }));
+    return rows.map(toTask);
   }
 
   async save(tasks: CronTask[]): Promise<void> {
     const db = getDb();
     ensureTable();
     const insert = db.prepare(`
-      INSERT INTO cron_tasks (id, name, cron, prompt, created_at, last_fired_at, agent_id, model_id, model_selection_id, provider_id, enabled, validation_error, next_run_at)
-      VALUES (@id, @name, @cron, @prompt, @createdAt, @lastFiredAt, @agentId, @model, @modelSelectionId, @providerId, @enabled, @validationError, @nextRunAt)
+      INSERT INTO cron_tasks (
+        id, name, cron, prompt, created_at, last_fired_at, agent_id, model_id, model_selection_id, provider_id, enabled, validation_error, next_run_at,
+        owner_session_id, owner_created_generation_id, owner_account_id, owner_workspace, owner_pause_reason, last_enqueued_fire_at, one_shot
+      ) VALUES (
+        @id, @name, @cron, @prompt, @createdAt, @lastFiredAt, @agentId, @model, @modelSelectionId, @providerId, @enabled, @validationError, @nextRunAt,
+        @ownerSessionId, @ownerCreatedGenerationId, @ownerAccountId, @ownerWorkspace, @ownerPauseReason, @lastEnqueuedFireAt, @oneShot
+      )
     `);
 
     const saveTasks = db.transaction((nextTasks: CronTask[]) => {
       db.prepare('DELETE FROM cron_tasks').run();
-      for (const task of nextTasks) {
+      for (const item of nextTasks) {
+        const task = item as OwnerCronTask;
         insert.run({
           id: task.id,
-          name: (task as CronTaskWithName).name ?? null,
+          name: task.name ?? null,
           cron: task.cron,
           prompt: task.prompt,
           createdAt: task.createdAt,
           lastFiredAt: task.lastFiredAt ?? null,
           agentId: task.agentId ?? null,
-          model: (task as CronTask & { model?: string }).model ?? null,
-          modelSelectionId: (task as CronTaskWithName).modelSelectionId ?? null,
-          providerId: (task as CronTask & { providerId?: string }).providerId ?? null,
-          enabled: (task as CronTask & { enabled?: boolean }).enabled !== false ? 1 : 0,
-          validationError: (task as CronTask & { validationError?: string | null }).validationError ?? null,
-          nextRunAt: (task as CronTask & { nextRunAt?: number | null }).nextRunAt ?? null,
+          model: task.model ?? null,
+          modelSelectionId: task.modelSelectionId ?? null,
+          providerId: task.providerId ?? null,
+          enabled: task.enabled !== false ? 1 : 0,
+          validationError: task.validationError ?? null,
+          nextRunAt: task.nextRunAt ?? null,
+          ownerSessionId: task.ownerSessionId ?? null,
+          ownerCreatedGenerationId: task.ownerCreatedGenerationId ?? null,
+          ownerAccountId: task.ownerAccountId ?? null,
+          ownerWorkspace: task.ownerWorkspace ?? null,
+          ownerPauseReason: task.ownerPauseReason ?? null,
+          lastEnqueuedFireAt: task.lastEnqueuedFireAt ?? null,
+          oneShot: task.oneShot ? 1 : 0,
         });
       }
     });
@@ -137,7 +169,7 @@ export class SqliteCronStorage {
     saveTasks(tasks);
   }
 
-  async add(task: Omit<CronTask, 'id' | 'createdAt'>): Promise<string> {
+  async add(task: NewCronTask): Promise<string> {
     const db = getDb();
     ensureTable();
     const id = crypto.randomUUID();
@@ -145,21 +177,29 @@ export class SqliteCronStorage {
 
     db
       .prepare(
-        `INSERT INTO cron_tasks (id, name, cron, prompt, created_at, last_fired_at, agent_id, model_id, model_selection_id, provider_id, enabled)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO cron_tasks (
+          id, name, cron, prompt, created_at, last_fired_at, agent_id, model_id, model_selection_id, provider_id, enabled, one_shot,
+          owner_session_id, owner_created_generation_id, owner_account_id, owner_workspace
+        )
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         id,
-        (task as CronTaskWithName).name ?? null,
+        task.name ?? null,
         task.cron,
         task.prompt,
         createdAt,
         task.lastFiredAt ?? null,
         task.agentId ?? null,
-        (task as CronTask & { model?: string }).model ?? null,
-        (task as CronTaskWithName).modelSelectionId ?? null,
-        (task as CronTask & { providerId?: string }).providerId ?? null,
-        (task as CronTask & { enabled?: boolean }).enabled !== false ? 1 : 0,
+        task.model ?? null,
+        task.modelSelectionId ?? null,
+        task.providerId ?? null,
+        task.enabled !== false ? 1 : 0,
+        task.oneShot ? 1 : 0,
+        task.ownerSessionId ?? null,
+        task.ownerCreatedGenerationId ?? null,
+        task.ownerAccountId ?? null,
+        task.ownerWorkspace ?? null,
       );
 
     return id;

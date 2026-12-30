@@ -9,7 +9,8 @@ import { readMemorySettings, resolveMemoryModel } from './memory/settings';
 import { getMemoryService, memoryEvents, restrictMemoryService, promoteWorkspaceMemory, resumeWorkspacePromotions } from './memory/service';
 import type { AgentRuntimeEvent, AgentStreamOptions } from '@/types';
 import { isImageFile } from '@/types';
-import { getSdkCronService } from './cron/cron-service';
+import { createSessionBoundCronService } from './cron/session-cron-service';
+import { currentOwnerAccountId, effectiveSessionWorkspace } from './cron/owner-context';
 import { registerConversation, unregisterConversation, markSessionInterrupted, wasSessionInterrupted, clearSessionInterrupted, getInterruptedTimestamp } from './conversation-registry';
 import { setCachedMcpStatus } from './agent-sdk-capabilities';
 import { getAllSessions, getDb } from './db';
@@ -366,7 +367,15 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
         agentOptions.toolServices = createAgentToolServices(
           createAskUserHandler(sessionId, enqueue),
         );
-        agentOptions.cronService = getSdkCronService();
+        const boundSessionRow = getDb().prepare('SELECT sdk_cwd, working_directory, workspace_directory FROM chat_sessions WHERE id = ?')
+          .get(sessionId) as { sdk_cwd?: string | null; working_directory?: string | null; workspace_directory?: string | null } | undefined;
+        agentOptions.cronService = createSessionBoundCronService({
+          sessionId,
+          generationId,
+          accountId: currentOwnerAccountId(),
+          workspace: (boundSessionRow ? effectiveSessionWorkspace(boundSessionRow) : '') || resolvedWorkingDirectory.path,
+          allowCreate: !options.cronOrigin,
+        });
 
         // ── Step 2: Permission handler ──
         if (!skipPermissions) {

@@ -1263,6 +1263,8 @@ export interface AgentStreamOptions {
   enableFileCheckpointing?: boolean;
   /** When true, this is an auto-trigger turn (invisible to user) — skip rewind point emission */
   autoTrigger?: boolean;
+  /** Trusted Cron handoff identity for a run executing inside its owning session. */
+  cronOrigin?: { executionId: string; taskId: string };
   /** Internal continuation reminder (SDK continueQuery): never submitted as a user prompt. */
   continuationReminder?: string;
   /** Enable generative UI widget guidelines MCP server (default: true) */
@@ -1334,6 +1336,14 @@ export interface CronTask {
   enabled?: boolean;
   validationError?: string | null;
   nextRunAt?: number | null;
+  /** Trusted owning chat session when the task runs in its original session; null/absent = legacy independent mode. */
+  ownerSessionId?: string | null;
+  ownerCreatedGenerationId?: string | null;
+  ownerAccountId?: string | null;
+  ownerWorkspace?: string | null;
+  ownerPauseReason?: string | null;
+  lastEnqueuedFireAt?: number | null;
+  oneShot?: boolean;
 }
 
 export type CronExecutionStatus =
@@ -1354,6 +1364,16 @@ export interface CronExecution {
   completed_at: string | null;
   read_at?: string | null;
   scheduled_fire_time: number | null;
+  window_state?: string | null;
+  window_start_at?: number | null;
+  window_end_at?: number | null;
+  coalesced_count?: number;
+  claim_epoch?: number;
+  generation_id?: string | null;
+  handoff_confirmed_at?: number | null;
+  message_receipt?: string | null;
+  input_client_message_id?: string | null;
+  archived?: number;
 }
 
 export type CreateCronTaskParams = Omit<CronTask, 'id' | 'createdAt'>;

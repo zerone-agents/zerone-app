@@ -30,6 +30,8 @@ export interface GenerationRegistrationMetadata {
   boundBranchId?: string | null;
   /** Chat preparation row checked atomically with G insertion/registration. */
   preparationId?: string;
+  /** Atomically binds this generation to one claimed Cron execution/claim epoch. */
+  cronExecution?: { executionId: string; claimEpoch: number };
   /** Stable queued item delivered by this ordinary input; cleared in the same transaction. */
   queueItemId?: string;
   /** Session model/provider/title updates committed only with accepted registration. */
@@ -212,6 +214,16 @@ export class StreamGenerationStore {
       if (existing) {
         if (existing.started_at !== startedAt) throw new Error('Generation identity conflict');
         return;
+      }
+      const cronBinding = metadata?.cronExecution;
+      if (cronBinding) {
+        const bound = this.db.prepare(`UPDATE cron_executions SET generation_id = ?
+          WHERE id = ? AND session_id = ? AND claim_epoch = ? AND window_state = 'claimed'
+            AND status NOT IN ('succeeded','failed','skipped','interrupted','timeout')`)
+          .run(generationId, cronBinding.executionId, sessionId, cronBinding.claimEpoch);
+        if (bound.changes !== 1) {
+          throw Object.assign(new Error('Cron execution claim is no longer active'), { code: 'CRON_CLAIM_REVOKED' });
+        }
       }
       // A queued item with a durable steer row must be delivered exactly once.
       // Ordinary FIFO items have no row and start normally. Already-delivered

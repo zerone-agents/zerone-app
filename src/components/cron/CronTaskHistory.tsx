@@ -3,7 +3,7 @@
 import { useState, useMemo, useRef, useEffect } from 'react';
 import { useAppRouter } from '@/hooks/useAppRouter';
 import { ArrowLeft, SpinnerGap, Clock, Archive, ChatCircle, Funnel, Lightning } from '@/components/ui/icon';
-import { Checks } from '@phosphor-icons/react';
+import { Checks, XCircle } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -169,8 +169,19 @@ export function CronTaskHistory({ task, onBack }: CronTaskHistoryProps) {
   const fireNow = async () => {
     await cronClient.fireNow(task.id);
   };
+  const cancelExecution = async (executionId: string) => {
+    await cronClient.cancelExecution(executionId);
+    await reload(true);
+  };
   const continueChat = async (execution: CronExecution) => {
     if (!execution.session_id) return;
+    if (task.ownerSessionId) {
+      // Owner-bound execution points at the real chat: open it directly without
+      // un-hiding or mutating workspace state.
+      await cronClient.markExecutionRead(execution.id);
+      router.push(`/chat/${execution.session_id}`);
+      return;
+    }
     const [response] = await Promise.all([
       fetch(`/api/chat/sessions/${execution.session_id}`, {
       method: 'PATCH',
@@ -296,8 +307,23 @@ export function CronTaskHistory({ task, onBack }: CronTaskHistoryProps) {
                               {formatDateTime(exec.started_at)}
                             </span>
                             <StatusBadge status={exec.status} />
+                            {(exec.coalesced_count ?? 1) > 1 && (
+                              <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
+                                {t('cron.coalescedCount', { count: exec.coalesced_count ?? 1 })}
+                              </Badge>
+                            )}
                             {isUnreadTerminalExecution(exec) && !readExecutionIds.has(exec.id) && <span className="h-2 w-2 rounded-full bg-status-warning" aria-label="Unread execution" />}
                             <div className="ml-auto flex items-center gap-1" onClick={(event) => event.stopPropagation()}>
+                              {(exec.status === 'pending' || exec.status === 'running') && (
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <Button type="button" variant="ghost" size="icon" className="size-6 text-muted-foreground hover:text-foreground" aria-label={t('cron.cancelExecution')} onClick={() => { void cancelExecution(exec.id); }}>
+                                      <XCircle size={14} />
+                                    </Button>
+                                  </TooltipTrigger>
+                                  <TooltipContent side="top">{t('cron.cancelExecution')}</TooltipContent>
+                                </Tooltip>
+                              )}
                               {exec.session_id && (
                                 <Tooltip>
                                   <TooltipTrigger asChild>
@@ -344,7 +370,21 @@ export function CronTaskHistory({ task, onBack }: CronTaskHistoryProps) {
         {/* Right: Detail Panel (40%) */}
         <div className="w-[40%] overflow-y-auto bg-muted/20">
           {selectedExecution ? (
-            <div className="p-4">
+            <div className="space-y-3 p-4">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                <StatusBadge status={selectedExecution.status} />
+                {(selectedExecution.coalesced_count ?? 1) > 1 && (
+                  <Badge variant="secondary">{t('cron.coalescedCount', { count: selectedExecution.coalesced_count ?? 1 })}</Badge>
+                )}
+                {selectedExecution.window_start_at ? (
+                  <span>{t('cron.scheduledAt', { time: new Date(selectedExecution.window_start_at).toLocaleString() })}</span>
+                ) : null}
+                {(selectedExecution.status === 'pending' || selectedExecution.status === 'running') && (
+                  <Button type="button" variant="outline" size="sm" className="ml-auto" onClick={() => { void cancelExecution(selectedExecution.id); }}>
+                    {t('cron.cancelExecution')}
+                  </Button>
+                )}
+              </div>
               {/* Output Section Only */}
               <h4 className="text-xs font-medium text-muted-foreground mb-2">{t('cron.executionOutput')}</h4>
               {selectedOutput ? (

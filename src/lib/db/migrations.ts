@@ -6,6 +6,7 @@ import { extractCleanText } from './utils';
 import { getSchemaVersion, setSchemaVersion, CANONICAL_SCHEMA_VERSION } from './schema-version';
 import { installSessionStoreSchema } from '../session-store/schema';
 import { installSessionOrigins } from '../session-store/origins';
+import { ensureCronOwnerColumns } from '../cron/owner-schema';
 
 function initDb(db: Database.Database): void {
   registerSessionStoreWriter(db);
@@ -865,6 +866,7 @@ function runMigrations(db: Database.Database): void {
     WHERE importance NOT IN (25, 50, 75, 100)`).run();
   dropLegacyExtraDirectoriesColumn(db);
   ensureCronExecutionContract(db);
+  ensureCronOwnerColumns(db);
 }
 
 function dropLegacyExtraDirectoriesColumn(db: Database.Database): void {

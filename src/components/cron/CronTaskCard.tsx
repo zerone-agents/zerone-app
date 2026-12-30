@@ -100,6 +100,12 @@ export function CronTaskCard({ task, onDelete, onViewHistory, onEdit, onFireNow,
           <span>{scheduleLabel}</span>
         </div>
 
+        {task.ownerPauseReason && (
+          <div className="text-xs text-status-warning" role="alert">
+            {t('cron.ownerPaused', { reason: task.ownerPauseReason })}
+          </div>
+        )}
+
         {hasValidationError ? (
           <div className="text-xs text-destructive" role="alert">
             {task.validationError}

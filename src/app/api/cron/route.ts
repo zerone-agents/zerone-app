@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { getCronService } from '@/lib/cron/cron-service';
 import { getCronRuntime, validateCronTaskSchedule } from '@/lib/cron/cron-runtime';
-import { setCronTaskValidationError } from '@/lib/db';
+import { setCronTaskValidationError, getSession } from '@/lib/db';
+import { currentOwnerAccountId, effectiveSessionWorkspace } from '@/lib/cron/owner-context';
 
 // GET /api/cron — list all tasks
 export async function GET() {
@@ -27,6 +28,25 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: validationError }, { status: 400 });
   }
 
+  let ownerFields: { ownerSessionId: string; ownerAccountId: string; ownerWorkspace: string } | undefined;
+  const requestedSessionId = typeof body.session_id === 'string' ? body.session_id
+    : typeof body.ownerSessionId === 'string' ? body.ownerSessionId : undefined;
+  if (requestedSessionId) {
+    const session = getSession(requestedSessionId);
+    if (!session || session.status === 'archived') {
+      return NextResponse.json({ error: 'Owner session not found or archived' }, { status: 400 });
+    }
+    const workspace = effectiveSessionWorkspace(session);
+    if (!workspace) {
+      return NextResponse.json({ error: 'Owner session workspace is required' }, { status: 400 });
+    }
+    ownerFields = {
+      ownerSessionId: session.id,
+      ownerAccountId: currentOwnerAccountId(),
+      ownerWorkspace: workspace,
+    };
+  }
+
   const id = await getCronService().createTask({
     name,
     cron,
@@ -35,6 +55,8 @@ export async function POST(request: Request) {
     model,
     modelSelectionId,
     providerId,
+    oneShot: body.oneShot === true,
+    ...ownerFields,
   });
 
   console.log('[cron] API POST /api/cron — created task', id, cron, agentId ? `for agent: ${agentId}` : '');
