@@ -2244,17 +2244,26 @@ app.whenReady().then(async () => {
       });
       // Complete storage upgrade before the server, scheduler or agents can start.
       while (true) {
+        let stage = 'database-open-and-pre-schema-backup';
         try {
           assertExclusiveStartup();
           const directory = resolveDataDirectory();
-          await activateSessionStore(getDb(), {
+          const db = getDb();
+          stage = 'session-store-activation';
+          const activation = await activateSessionStore(db, {
             backupParent: path.join(directory, 'backups'),
             legacyRoot: path.join(process.env.HOME ?? process.env.USERPROFILE ?? os.homedir(), '.agents', 'sessions'),
             assertExclusiveStartup,
           });
+          mainDiagnosticLog.info('session-storage-upgrade-succeeded', { alreadyActive: activation.alreadyActive });
           break;
         } catch (error) {
-          mainDiagnosticLog.error('session-storage-upgrade-failed', error);
+          const failure = error as NodeJS.ErrnoException | null;
+          mainDiagnosticLog.error('session-storage-upgrade-failed', error, {
+            stage,
+            code: failure?.code ?? null,
+            syscall: failure?.syscall ?? null,
+          });
           const result = await dialog.showMessageBox({ type: 'error', title: t('storageUpgrade.title'),
             message: t('storageUpgrade.failed'), detail: t('storageUpgrade.help'),
             buttons: [t('legacy.retry'), t('storageUpgrade.quit')], defaultId: 0, cancelId: 1 });
