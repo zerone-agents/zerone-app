@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { cronClient } from '@/lib/cron-client';
+import { CronAccountMismatchError, cronClient } from '@/lib/cron-client';
 import { filterVisibleCronTasks } from '@/lib/cron/account-visibility';
 import { useCronAccountState } from '@/hooks/useCronAccountState';
 import type { CronTask, CreateCronTaskParams } from '@/types';
@@ -15,8 +15,10 @@ export function useCronTasks() {
   const account = useCronAccountState();
   const [loaded, setLoaded] = useState<LoadedTasks | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const contextRef = useRef(account);
-  const previousContextRef = useRef<string | null>(null);
+  const previousRequestKeyRef = useRef<string | null>(null);
+  const previousContextKeyRef = useRef<string | null>(null);
   const requestSeqRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -28,6 +30,7 @@ export function useCronTasks() {
       abortRef.current?.abort();
       abortRef.current = null;
       setLoaded(null);
+      setLoadError(false);
       setLoading(false);
       return;
     }
@@ -36,18 +39,27 @@ export function useCronTasks() {
     const controller = new AbortController();
     abortRef.current = controller;
     const seq = ++requestSeqRef.current;
+    setLoadError(false);
     setLoading(true);
     try {
-      const result = await cronClient.list({ signal: controller.signal });
+      const result = await cronClient.list({
+        signal: controller.signal,
+        expectedAccountKey: snapshot.accountKey,
+        checkAccountHeader: snapshot.hasAuthBridge,
+      });
       if (seq !== requestSeqRef.current || controller.signal.aborted) return;
       if (contextRef.current.contextKey !== snapshot.contextKey) return;
+      if (contextRef.current.syncRevision !== snapshot.syncRevision) return;
       const tasks = snapshot.hasAuthBridge
         ? filterVisibleCronTasks(result, snapshot.accountKey)
         : result;
       setLoaded({ contextKey: snapshot.contextKey, tasks });
     } catch (err) {
       if (seq !== requestSeqRef.current || controller.signal.aborted) return;
-      console.error('[useCronTasks] Failed to load tasks:', err);
+      if (!(err instanceof CronAccountMismatchError)) {
+        console.error('[useCronTasks] Failed to load tasks:', err);
+      }
+      setLoadError(true);
     } finally {
       if (seq === requestSeqRef.current) setLoading(false);
     }
@@ -112,17 +124,30 @@ export function useCronTasks() {
 
   useEffect(() => {
     if (!account.ready) return;
-    if (previousContextRef.current === account.contextKey) return;
-    previousContextRef.current = account.contextKey;
+    const requestKey = `${account.contextKey}:${account.syncRevision}`;
+    if (previousRequestKeyRef.current === requestKey) return;
+    const contextChanged = previousContextKeyRef.current !== account.contextKey;
+    previousRequestKeyRef.current = requestKey;
+    previousContextKeyRef.current = account.contextKey;
 
     requestSeqRef.current += 1;
     abortRef.current?.abort();
     abortRef.current = null;
-    setLoaded(null);
+    if (contextChanged) {
+      setLoaded(null);
+      setLoadError(false);
+    }
     const canLoad = !account.hasAuthBridge || account.authenticated;
-    setLoading(canLoad);
-    if (canLoad) void load();
-  }, [account.ready, account.contextKey, account.hasAuthBridge, account.authenticated, load]);
+    if (!canLoad) {
+      setLoaded(null);
+      setLoadError(false);
+      setLoading(false);
+      return;
+    }
+    setLoadError(false);
+    setLoading(true);
+    void load();
+  }, [account.ready, account.contextKey, account.syncRevision, account.hasAuthBridge, account.authenticated, load]);
 
   useEffect(() => () => {
     requestSeqRef.current += 1;
@@ -140,18 +165,20 @@ export function useCronTasks() {
     ? true
     : !canLoad
       ? false
-      : loaded?.contextKey === account.contextKey
-        ? loading
-        : true;
+      : loadError
+        ? false
+        : loading || loaded?.contextKey !== account.contextKey;
 
   return {
     tasks,
     loading: visibleLoading,
+    loadError,
     load,
     create,
     remove,
     fireNow,
     toggle,
     accountContextKey: account.contextKey,
+    isTrustedAccount: account.hasAuthBridge && account.authenticated,
   };
 }

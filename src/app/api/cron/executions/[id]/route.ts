@@ -1,13 +1,18 @@
 import { NextRequest } from 'next/server';
 import { updateCronExecution, getCronExecution, deleteCronExecution, markCronExecutionRead, archiveCronExecution } from '@/lib/db';
 import { getCronService } from '@/lib/cron/cron-service';
-import { getVisibleCronTask } from '@/lib/cron/account-scope';
+import { cronAccountResponseHeaders, getVisibleCronTaskSnapshot } from '@/lib/cron/account-scope';
+import { currentOwnerAccountId } from '@/lib/cron/owner-context';
+
+async function getVisibleExecutionSnapshot(id: string) {
+  const execution = getCronExecution(id);
+  if (!execution) return { execution: null, accountKey: currentOwnerAccountId() };
+  const { task, accountKey } = await getVisibleCronTaskSnapshot(execution.cron_task_id);
+  return { execution: task ? execution : null, accountKey };
+}
 
 async function getVisibleExecution(id: string) {
-  const execution = getCronExecution(id);
-  if (!execution) return null;
-  const task = await getVisibleCronTask(execution.cron_task_id);
-  return task ? execution : null;
+  return (await getVisibleExecutionSnapshot(id)).execution;
 }
 
 export async function GET(
@@ -16,11 +21,14 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
-    const execution = await getVisibleExecution(id);
+    const { execution, accountKey } = await getVisibleExecutionSnapshot(id);
     if (!execution) {
-      return Response.json({ error: 'Execution not found' }, { status: 404 });
+      return Response.json(
+        { error: 'CRON_EXECUTION_NOT_FOUND', code: 'CRON_EXECUTION_NOT_FOUND' },
+        { status: 404, headers: cronAccountResponseHeaders(accountKey) },
+      );
     }
-    return Response.json({ execution });
+    return Response.json({ execution }, { headers: cronAccountResponseHeaders(accountKey) });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';
     return Response.json({ error: message }, { status: 500 });

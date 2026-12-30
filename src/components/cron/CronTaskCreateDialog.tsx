@@ -46,7 +46,7 @@ interface CronTaskCreateDialogProps {
   onSubmit: (params: CreateCronTaskParams) => Promise<void>;
 }
 
-export function CronTaskCreateDialog({
+export function CronTaskCreateDialogForm({
   open,
   onOpenChange,
   onSubmit,
@@ -149,13 +149,7 @@ export function CronTaskCreateDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg max-h-[calc(100vh-4rem)] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>{t('cron.createTitle')}</DialogTitle>
-          <DialogDescription>{t('cron.createDesc')}</DialogDescription>
-        </DialogHeader>
-
+    <>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
             <Label className="text-xs font-medium text-muted-foreground">
@@ -291,6 +285,20 @@ export function CronTaskCreateDialog({
             </Button>
           </DialogFooter>
         </form>
+    </>
+  );
+}
+
+export function CronTaskCreateDialog(props: CronTaskCreateDialogProps) {
+  const { t } = useTranslation();
+  return (
+    <Dialog open={props.open} onOpenChange={props.onOpenChange}>
+      <DialogContent className="max-w-lg max-h-[calc(100vh-4rem)] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>{t('cron.createTitle')}</DialogTitle>
+          <DialogDescription>{t('cron.createDesc')}</DialogDescription>
+        </DialogHeader>
+        <CronTaskCreateDialogForm {...props} />
       </DialogContent>
     </Dialog>
   );

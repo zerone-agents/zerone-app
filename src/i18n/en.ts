@@ -1255,6 +1255,12 @@ const en = {
   // ── Cron Tasks ────────────────────────────────────────────────
   'cron.panelTitle': 'Scheduled Tasks',
   'cron.panelDesc': 'Tasks for the current account, including manually created and agent-created scheduled tasks.',
+  'cron.sharedLegacyTitle': 'Shared on this device',
+  'cron.sharedLegacyHint': 'These pre-upgrade tasks are not bound to an account yet; cross-account visibility is pending confirmation.',
+  'cron.loadFailedTitle': 'Failed to load scheduled tasks',
+  'cron.loadFailedHint': 'Check your connection and try again.',
+  'cron.retry': 'Retry',
+  'cron.errorTaskNotFound': 'This task does not exist or is not available for the current account.',
   'cron.createTitle': 'Create Task',
   'cron.createTask': 'Create Task',
   'cron.frequency': 'Frequency',

@@ -153,16 +153,19 @@ export function broadcastCronTaskChanged(task: CronTask): void {
 }
 
 export function broadcastCronExecutionChanged(execution: CronExecution): void {
+  let row: { owner_session_id: string | null; owner_account_id: string | null } | undefined;
   try {
-    const row = getDb().prepare('SELECT owner_session_id, owner_account_id FROM cron_tasks WHERE id = ?')
+    row = getDb().prepare('SELECT owner_session_id, owner_account_id FROM cron_tasks WHERE id = ?')
       .get(execution.cron_task_id) as { owner_session_id: string | null; owner_account_id: string | null } | undefined;
-    if (row && !isCronTaskVisibleToAccount({
-      ownerSessionId: row.owner_session_id,
-      ownerAccountId: row.owner_account_id,
-    }, getCurrentAccountKey())) return;
   } catch {
-    // Isolated unit tests may not initialize the cron schema; keep legacy topic behavior.
+    // Fail closed: if ownership cannot be evaluated, skip the broadcast.
+    return;
   }
+  if (!row) return;
+  if (!isCronTaskVisibleToAccount({
+    ownerSessionId: row.owner_session_id,
+    ownerAccountId: row.owner_account_id,
+  }, getCurrentAccountKey())) return;
   broadcastCronEvent({ type: 'cron.execution.changed', payload: execution });
 }
 

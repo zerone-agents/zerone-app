@@ -21,7 +21,9 @@ export function getCronAccountKeyFromAuthState(state: AuthState | null | undefin
  * - A task with an owner session but no account binding is incomplete and
  *   fails closed (never treated as a shared legacy task).
  * - Legacy independent tasks (no owner session and no owner account) keep
- *   their pre-existing shared visibility semantics.
+ *   their pre-existing shared visibility semantics for now. Whether these
+ *   pre-upgrade unowned tasks should be shared across accounts is still a
+ *   product decision pending CEO confirmation; do not auto-bind them.
  */
 export function isCronTaskVisibleToAccount(task: unknown, accountKey: string | null): boolean {
   const binding = task as CronTaskAccountBinding | null | undefined;
@@ -37,4 +39,32 @@ export function isCronTaskVisibleToAccount(task: unknown, accountKey: string | n
 
 export function filterVisibleCronTasks<T>(tasks: T[], accountKey: string | null): T[] {
   return tasks.filter((task) => isCronTaskVisibleToAccount(task, accountKey));
+}
+
+export const CRON_ACCOUNT_KEY_HEADER = 'X-Zerone-Cron-Account-Key';
+
+/** Safely encode the evaluated account key; `null` is represented explicitly. */
+export function encodeCronAccountHeader(accountKey: string | null): string {
+  return accountKey === null ? 'null' : encodeURIComponent(accountKey);
+}
+
+export function decodeCronAccountHeader(value: string | null): { present: boolean; accountKey: string | null } {
+  if (value === null) return { present: false, accountKey: null };
+  if (value === 'null') return { present: true, accountKey: null };
+  try {
+    return { present: true, accountKey: decodeURIComponent(value) };
+  } catch {
+    return { present: false, accountKey: null };
+  }
+}
+
+export function responseHasMatchingCronAccount(
+  response: Pick<Response, 'headers'>,
+  expectedAccountKey: string | null,
+): boolean {
+  const headerValue = typeof response.headers?.get === 'function'
+    ? response.headers.get(CRON_ACCOUNT_KEY_HEADER)
+    : null;
+  const decoded = decodeCronAccountHeader(headerValue);
+  return decoded.present && decoded.accountKey === expectedAccountKey;
 }

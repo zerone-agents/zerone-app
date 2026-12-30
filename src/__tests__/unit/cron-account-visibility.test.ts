@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { NextRequest } from 'next/server';
+import { NextRequest } from 'next/server';
 import type { WebSocket } from 'ws';
 import type { CronExecution, CronTask } from '@/types';
 import {
@@ -14,6 +14,7 @@ import {
 } from '@/lib/db';
 import { CronService } from '@/lib/cron/cron-service';
 import { CronRuntime } from '@/lib/cron/cron-runtime';
+import { CRON_ACCOUNT_KEY_HEADER, decodeCronAccountHeader } from '@/lib/cron/account-visibility';
 import {
   broadcastCronExecutionChanged,
   broadcastCronTaskChanged,
@@ -303,6 +304,56 @@ describe('Cron task-center account visibility', () => {
       assert.equal(sent.length, 3);
     } finally {
       cleanupClient(ws);
+    }
+  });
+
+  it('binds standalone manual POST tasks to the trusted account (not a session), adds response account headers, and returns stable fireNow 404 codes', async () => {
+    const cronRoute = await import('@/app/api/cron/route');
+    const executionsRoute = await import('@/app/api/cron/executions/route');
+    setCurrentAccountKey(ACCOUNT_A);
+    const created = await cronRoute.POST(new NextRequest('http://localhost/api/cron', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'manual A task', cron: '0 0 1 1 *', prompt: 'standalone prompt' }),
+    }));
+    assert.equal(created.status, 200);
+    assert.deepEqual(decodeCronAccountHeader(created.headers.get(CRON_ACCOUNT_KEY_HEADER)), { present: true, accountKey: ACCOUNT_A });
+    const { id } = await created.json() as { id: string };
+    const row = getDb().prepare('SELECT owner_account_id, owner_session_id, owner_workspace FROM cron_tasks WHERE id = ?').get(id) as Record<string, unknown>;
+    assert.equal(row.owner_account_id, ACCOUNT_A);
+    assert.equal(row.owner_session_id, null);
+    assert.equal(row.owner_workspace, null);
+
+    // Visible to A, hidden from B, and excluded from A list after switching away.
+    const aList = await (await cronRoute.GET()).json() as CronTask[];
+    assert.ok(aList.some((task) => task.id === id));
+    setCurrentAccountKey(ACCOUNT_B);
+    const bList = await (await cronRoute.GET()).json() as CronTask[];
+    assert.ok(!bList.some((task) => task.id === id));
+
+    // Standalone manual creation when signed out remains legacy shared (no session binding).
+    setCurrentAccountKey(null);
+    const signedOutCreated = await cronRoute.POST(new NextRequest('http://localhost/api/cron', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'manual signed out', cron: '0 0 1 1 *', prompt: 'shared prompt' }),
+    }));
+    assert.deepEqual(decodeCronAccountHeader(signedOutCreated.headers.get(CRON_ACCOUNT_KEY_HEADER)), { present: true, accountKey: null });
+    const { id: sharedId } = await signedOutCreated.json() as { id: string };
+    const sharedRow = getDb().prepare('SELECT owner_account_id FROM cron_tasks WHERE id = ?').get(sharedId) as { owner_account_id: string | null };
+    assert.equal(sharedRow.owner_account_id, null);
+
+    // Stable machine-readable fireNow codes for missing or hidden tasks.
+    for (const targetId of ['no-such-task', id]) {
+      const res = await executionsRoute.POST(new NextRequest('http://localhost/api/cron/executions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ cron_task_id: targetId }),
+      }));
+      assert.equal(res.status, 404);
+      const body = await res.json() as { error: string; code: string };
+      assert.equal(body.error, 'CRON_TASK_NOT_FOUND');
+      assert.equal(body.code, 'CRON_TASK_NOT_FOUND');
     }
   });
 });

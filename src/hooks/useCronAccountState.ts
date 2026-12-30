@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import type { AuthState } from '@/types';
+import type { AuthAccountSyncSettled, AuthAccountSyncStateSnapshot, AuthState } from '@/types';
 import { getCronAccountKeyFromAuthState } from '@/lib/cron/account-visibility';
 
 interface RawCronAccountState {
@@ -9,10 +9,12 @@ interface RawCronAccountState {
   hasAuthBridge: boolean;
   authenticated: boolean;
   accountKey: string | null;
+  syncRevision: number;
+  syncVerified: boolean;
 }
 
 export interface CronAccountState extends RawCronAccountState {
-  /** Changes whenever the renderer's trusted account identity changes. */
+  /** Changes whenever the renderer's full trusted account identity changes. */
   contextKey: string;
 }
 
@@ -21,12 +23,14 @@ const INITIAL_RAW_STATE: RawCronAccountState = {
   hasAuthBridge: false,
   authenticated: false,
   accountKey: null,
+  syncRevision: 0,
+  syncVerified: false,
 };
 
 /**
- * Tracks Electron's trusted auth identity in the renderer. Mirrors Electron's
- * account key format so requests and local defensive filtering stay aligned
- * with server-side account scoping even while auth sync is in flight.
+ * Tracks Electron's trusted auth identity and account-sync completion in the
+ * renderer. Mirrors Electron's account key format so requests and local
+ * defensive filtering stay aligned with server-side account scoping.
  */
 export function useCronAccountState(): CronAccountState {
   const [raw, setRaw] = useState<RawCronAccountState>(INITIAL_RAW_STATE);
@@ -35,7 +39,7 @@ export function useCronAccountState(): CronAccountState {
     let disposed = false;
     const scheduleBrowserContext = () => {
       queueMicrotask(() => {
-        if (!disposed) setRaw({ ready: true, hasAuthBridge: false, authenticated: false, accountKey: null });
+        if (!disposed) setRaw({ ...INITIAL_RAW_STATE, ready: true });
       });
     };
     if (typeof window === 'undefined') {
@@ -48,31 +52,94 @@ export function useCronAccountState(): CronAccountState {
       return () => { disposed = true; };
     }
 
-    let eventSeen = false;
-    const apply = (next: AuthState) => {
+    let stateEventSeen = false;
+    let syncEventSeen = false;
+
+    const applyAuth = (next: AuthState) => {
       if (disposed) return;
-      setRaw({
+      setRaw((prev) => ({
+        ...prev,
         ready: true,
         hasAuthBridge: true,
         authenticated: next.status === 'authenticated',
         accountKey: getCronAccountKeyFromAuthState(next),
+      }));
+    };
+
+    const applySync = (notice: AuthAccountSyncSettled) => {
+      if (disposed) return;
+      setRaw((prev) => {
+        if (notice.revision < prev.syncRevision) return prev;
+        return {
+          ...prev,
+          ready: true,
+          hasAuthBridge: true,
+          syncRevision: notice.revision,
+          syncVerified: notice.verified === true,
+        };
       });
     };
+
     const unsubscribe = auth.onStateChanged((next) => {
-      eventSeen = true;
-      apply(next);
+      stateEventSeen = true;
+      applyAuth(next);
     });
-    void auth.getState().then((current) => {
-      // A live state-change event is newer than the initial snapshot request.
-      if (!eventSeen) apply(current);
-    }).catch(() => {
-      if (disposed || eventSeen) return;
-      setRaw({ ready: true, hasAuthBridge: true, authenticated: false, accountKey: null });
+    const unsubscribeSync = auth.onAccountSyncSettled?.((notice) => {
+      syncEventSeen = true;
+      applySync(notice);
     });
+
+    const readSyncState = async (): Promise<AuthAccountSyncStateSnapshot | null> => {
+      if (typeof auth.getAccountSyncState !== 'function') return null;
+      try {
+        return await auth.getAccountSyncState();
+      } catch {
+        return null;
+      }
+    };
+
+    void (async () => {
+      let current: AuthState | null = null;
+      try {
+        current = await auth.getState();
+      } catch {
+        current = { status: 'unavailable', reason: 'auth_server_unavailable' };
+      }
+      if (disposed) return;
+      const syncSnapshot = await readSyncState();
+      if (disposed) return;
+      setRaw((prev) => {
+        let next = prev;
+        if (!stateEventSeen && current) {
+          next = {
+            ...next,
+            ready: true,
+            hasAuthBridge: true,
+            authenticated: current.status === 'authenticated',
+            accountKey: getCronAccountKeyFromAuthState(current),
+          };
+        }
+        if (!syncEventSeen && syncSnapshot) {
+          if (syncSnapshot.latest && syncSnapshot.latest.revision >= next.syncRevision) {
+            next = {
+              ...next,
+              ready: true,
+              hasAuthBridge: true,
+              syncRevision: syncSnapshot.latest.revision,
+              syncVerified: syncSnapshot.latest.verified === true,
+            };
+          } else if (typeof syncSnapshot.revision === 'number' && syncSnapshot.revision > next.syncRevision) {
+            next = { ...next, syncRevision: syncSnapshot.revision };
+          }
+        }
+        return next;
+      });
+    })();
 
     return () => {
       disposed = true;
       unsubscribe();
+      unsubscribeSync?.();
     };
   }, []);
 

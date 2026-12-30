@@ -1252,6 +1252,12 @@ const zh: Record<TranslationKey, string> = {
   // ── Cron Tasks ────────────────────────────────────────────────
   'cron.panelTitle': '定时任务',
   'cron.panelDesc': '这里汇总当前账号下的任务，包括你手动新建或者在聊天中由智能体创建的定时任务。',
+  'cron.sharedLegacyTitle': '本机共享',
+  'cron.sharedLegacyHint': '这些是升级前遗留、暂未绑定账号的定时任务；是否跨账号显示待确认。',
+  'cron.loadFailedTitle': '加载定时任务失败',
+  'cron.loadFailedHint': '请检查连接后重试。',
+  'cron.retry': '重试',
+  'cron.errorTaskNotFound': '任务不存在或当前账号无权访问。',
   'cron.createTitle': '创建任务',
   'cron.createTask': '创建任务',
   'cron.frequency': '执行频率',

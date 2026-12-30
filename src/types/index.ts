@@ -48,6 +48,21 @@ export type LoginCommand =
   | { kind: 'password'; username: string; password: string }
   | { kind: 'browser' };
 
+export interface AuthAccountSyncSettled {
+  revision: number;
+  requestSeq: number;
+  accountKey: string | null;
+  verified: boolean;
+  ok: boolean;
+  applied: boolean;
+  status: number;
+}
+
+export interface AuthAccountSyncStateSnapshot {
+  revision: number;
+  latest: AuthAccountSyncSettled | null;
+}
+
 export type AuthState =
   | { status: 'checking' }
   | { status: 'authenticated'; user: UserInfo }

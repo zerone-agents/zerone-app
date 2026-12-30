@@ -2,7 +2,17 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement, useEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-import { cronClient } from '@/lib/cron-client';
+import { CronAccountMismatchError, cronClient } from '@/lib/cron-client';
+import { translate } from '@/i18n';
+import { I18nContext } from '@/components/layout/I18nProvider';
+import { AppRouterContext } from '@/hooks/useAppRouter';
+import { useCronCreateDialog } from '@/hooks/useCronCreateDialog';
+import { getCronClientErrorTranslationKey } from '@/lib/cron-client';
+import { CronTaskCreateDialogForm } from '@/components/cron/CronTaskCreateDialog';
+import { CronTaskEditDialogForm } from '@/components/cron/CronTaskEditDialog';
+import { CRON_ACCOUNT_KEY_HEADER, encodeCronAccountHeader } from '@/lib/cron/account-visibility';
+import { useCronUnread } from '@/hooks/useCronUnread';
+import type { AuthAccountSyncSettled } from '@/types';
 import { useCronTasks } from '@/hooks/useCronTasks';
 import { useCronDetailState } from '@/hooks/useCronDetailState';
 import type { AuthState, CronTask } from '@/types';
@@ -88,32 +98,68 @@ const originalFireNow = cronClient.fireNow;
 const originalToggle = cronClient.toggle;
 const originalOnChanged = cronClient.onChanged;
 const originalOnRuntimeConnected = cronClient.onRuntimeConnected;
+const originalOnExecutionUpdated = cronClient.onExecutionUpdated;
+const originalFetch = globalThis.fetch;
 const roots: ReactTestRenderer[] = [];
 
-function installAuth(initial: AuthState) {
+function installAuth(initial: AuthState, options?: { initialSync?: AuthAccountSyncSettled }) {
   let current = initial;
-  let listener: ((state: AuthState) => void) | null = null;
+  const listeners = new Set<(state: AuthState) => void>();
+  const syncListeners = new Set<(notice: AuthAccountSyncSettled) => void>();
+  let syncRevision = options?.initialSync?.revision ?? 0;
+  let latestSync = options?.initialSync ?? null;
   const auth = {
     getState: async () => current,
     onStateChanged: (callback: (state: AuthState) => void) => {
-      listener = callback;
-      return () => {
-        if (listener === callback) listener = null;
-      };
+      listeners.add(callback);
+      return () => { listeners.delete(callback); };
+    },
+    getAccountSyncState: async () => ({ revision: syncRevision, latest: latestSync }),
+    onAccountSyncSettled: (callback: (notice: AuthAccountSyncSettled) => void) => {
+      syncListeners.add(callback);
+      return () => { syncListeners.delete(callback); };
     },
   };
-  Object.defineProperty(globalThis, 'window', {
-    configurable: true,
-    value: { electronAPI: { auth }, addEventListener: noop, removeEventListener: noop },
+  const raf = (cb: (time: number) => void) => setTimeout(() => cb(Date.now()), 0);
+  (globalThis as Record<string, unknown>).requestAnimationFrame = raf;
+  (globalThis as Record<string, unknown>).cancelAnimationFrame = clearTimeout;
+  const win = new EventTarget();
+  Object.assign(win, {
+    electronAPI: { auth },
+    clearTimeout,
+    setTimeout,
+    clearInterval,
+    setInterval,
+    requestAnimationFrame: raf as unknown as (callback: FrameRequestCallback) => number,
+    cancelAnimationFrame: ((id: number) => clearTimeout(id)) as unknown as (id: number) => void,
+    location: { href: 'http://localhost/' },
+    innerWidth: 1024,
+    innerHeight: 768,
   });
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: win });
   Object.defineProperty(globalThis, 'document', {
     configurable: true,
-    value: { visibilityState: 'visible', addEventListener: noop, removeEventListener: noop },
+    value: Object.assign(new EventTarget(), { visibilityState: 'visible' }),
   });
   return {
     emit(next: AuthState) {
       current = next;
-      listener?.(next);
+      for (const fn of listeners) fn(next);
+    },
+    emitSync(accountKey: string | null, ok = true) {
+      syncRevision += 1;
+      const notice: AuthAccountSyncSettled = {
+        revision: syncRevision,
+        requestSeq: syncRevision,
+        accountKey,
+        verified: ok,
+        ok,
+        applied: ok,
+        status: ok ? 200 : 500,
+      };
+      latestSync = notice;
+      for (const fn of syncListeners) fn(notice);
+      return notice;
     },
   };
 }
@@ -144,6 +190,7 @@ beforeEach(() => {
   cronClient.toggle = originalToggle;
   cronClient.onChanged = () => noop;
   cronClient.onRuntimeConnected = () => noop;
+  cronClient.onExecutionUpdated = () => noop;
 });
 
 afterEach(async () => {
@@ -157,11 +204,43 @@ afterEach(async () => {
   cronClient.toggle = originalToggle;
   cronClient.onChanged = originalOnChanged;
   cronClient.onRuntimeConnected = originalOnRuntimeConnected;
+  cronClient.onExecutionUpdated = originalOnExecutionUpdated;
+  globalThis.fetch = originalFetch;
+  Reflect.deleteProperty(globalThis, 'requestAnimationFrame');
+  Reflect.deleteProperty(globalThis, 'cancelAnimationFrame');
   if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
   else Reflect.deleteProperty(globalThis, 'window');
   if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
   else Reflect.deleteProperty(globalThis, 'document');
 });
+
+const noopRouter = {
+  back: noop,
+  forward: noop,
+  refresh: noop,
+  push: () => true,
+  replace: () => true,
+  prefetch: noop,
+  confirm: () => null,
+};
+
+function withProviders(element: React.ReactElement): React.ReactElement {
+  return createElement(
+    I18nContext.Provider,
+    { value: { locale: 'en', setLocale: noop, t: (key) => translate('en', key) } },
+    createElement(AppRouterContext.Provider, { value: noopRouter }, element),
+  );
+}
+
+const initialSyncA: AuthAccountSyncSettled = {
+  revision: 1,
+  requestSeq: 1,
+  accountKey: ACCOUNT_A,
+  verified: true,
+  ok: true,
+  applied: true,
+  status: 200,
+};
 
 describe('Cron task center account-scoped UI state', () => {
   it('B cannot see A task names/prompts; switching back to A restores A while legacy stays shared', async () => {
@@ -301,5 +380,215 @@ describe('Cron task center account-scoped UI state', () => {
     assert.equal(detail.selectedTask, null, 'old A detail must not reappear after switching back');
     assert.equal(detail.editingTask, null);
     assert.equal(detail.editDialogOpen, false);
+  });
+
+  it('discards unread/list responses stamped for A while context is B and refreshes both only after B sync settles', async () => {
+    const auth = installAuth(AUTH_A, { initialSync: initialSyncA });
+    cronClient.list = originalList;
+    const preSyncList = deferred<Response>();
+    const preSyncUnread = deferred<Response>();
+    let listCalls = 0;
+    let unreadCalls = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/cron') {
+        listCalls += 1;
+        if (listCalls === 1) {
+          return Response.json([TASK_A], { headers: { [CRON_ACCOUNT_KEY_HEADER]: encodeCronAccountHeader(ACCOUNT_A) } });
+        }
+        if (listCalls === 2) return preSyncList.promise;
+        return Response.json([TASK_B], { headers: { [CRON_ACCOUNT_KEY_HEADER]: encodeCronAccountHeader(ACCOUNT_B) } });
+      }
+      if (url.includes('/api/cron/executions?unread=true')) {
+        unreadCalls += 1;
+        if (unreadCalls === 1) {
+          return Response.json({ taskIds: ['task-a'] }, { headers: { [CRON_ACCOUNT_KEY_HEADER]: encodeCronAccountHeader(ACCOUNT_A) } });
+        }
+        if (unreadCalls === 2) return preSyncUnread.promise;
+        return Response.json({ taskIds: [] }, { headers: { [CRON_ACCOUNT_KEY_HEADER]: encodeCronAccountHeader(ACCOUNT_B) } });
+      }
+      return Response.json({ groups: [] });
+    }) as typeof fetch;
+
+    let latestTasks!: ReturnType<typeof useCronTasks>;
+    let latestUnread!: ReturnType<typeof useCronUnread>;
+    function Harness() {
+      const tasksValue = useCronTasks();
+      const unreadValue = useCronUnread();
+      useEffect(() => {
+        latestTasks = tasksValue;
+        latestUnread = unreadValue;
+      }, [tasksValue, unreadValue]);
+      return null;
+    }
+    let root!: ReactTestRenderer;
+    await act(async () => { root = create(createElement(Harness)); });
+    roots.push(root);
+    await waitFor(() => latestTasks.tasks.some((task) => task.id === 'task-a') && latestUnread.taskIds.has('task-a'));
+
+    // Auth state broadcasts B before server account-sync finishes; requests must not accept A data.
+    await act(async () => { auth.emit(AUTH_B); });
+    await waitFor(() => listCalls >= 2 && unreadCalls >= 2);
+    assert.equal(latestTasks.tasks.length, 0);
+    assert.equal(latestUnread.taskIds.size, 0);
+    await act(async () => {
+      preSyncUnread.resolve(Response.json({ taskIds: ['task-a'] }, { headers: { [CRON_ACCOUNT_KEY_HEADER]: encodeCronAccountHeader(ACCOUNT_A) } }));
+      await preSyncUnread.promise;
+    });
+    await flushAct();
+    assert.equal(latestUnread.taskIds.size, 0, 'A-stamped unread response is discarded for B context');
+
+    // Sync settles for B: list and unread reload together and show only B state.
+    await act(async () => { auth.emitSync(ACCOUNT_B); });
+    await waitFor(() => listCalls >= 3 && unreadCalls >= 3 && latestTasks.tasks.some((task) => task.id === 'task-b') && !latestTasks.loading);
+    assert.equal(latestUnread.taskIds.size, 0);
+
+    await act(async () => {
+      preSyncList.resolve(Response.json([TASK_A], { headers: { [CRON_ACCOUNT_KEY_HEADER]: encodeCronAccountHeader(ACCOUNT_A) } }));
+      await preSyncList.promise;
+    });
+    await flushAct();
+    assert.deepEqual(latestTasks.tasks.map((task) => task.id), ['task-b']);
+    assert.equal(JSON.stringify(latestTasks.tasks).includes('A Secret Task Name'), false);
+    assert.equal(latestUnread.taskIds.has('task-a'), false);
+  });
+
+  it('rejects list responses whose account header does not match the requested context', async () => {
+    globalThis.fetch = (async () => Response.json([TASK_A], {
+      headers: { [CRON_ACCOUNT_KEY_HEADER]: encodeCronAccountHeader(ACCOUNT_A) },
+    })) as typeof fetch;
+    await assert.rejects(
+      cronClient.list({ expectedAccountKey: ACCOUNT_B, checkAccountHeader: true, signal: new AbortController().signal }),
+      (err: unknown) => err instanceof CronAccountMismatchError,
+    );
+  });
+
+  it('ends loading and surfaces a recoverable failure state on the first list failure', async () => {
+    installAuth(AUTH_A);
+    let shouldFail = true;
+    cronClient.list = async () => {
+      if (shouldFail) throw new Error('network down');
+      return [TASK_A];
+    };
+    let latest!: ReturnType<typeof useCronTasks>;
+    function Harness() {
+      const value = useCronTasks();
+      useEffect(() => { latest = value; }, [value]);
+      return null;
+    }
+    let root!: ReactTestRenderer;
+    await act(async () => { root = create(createElement(Harness)); });
+    roots.push(root);
+    await waitFor(() => !latest.loading && latest.loadError === true);
+    assert.equal(latest.tasks.length, 0);
+
+    shouldFail = false;
+    await act(async () => { await latest.load(); });
+    assert.equal(latest.loadError, false);
+    assert.equal(latest.loading, false);
+    assert.deepEqual(latest.tasks.map((task) => task.id), ['task-a']);
+  });
+
+  it('keeps an unsaved edit draft across focus list reloads and closes editing when the task is deleted', async () => {
+    installAuth(AUTH_A);
+    const refreshedTask = { ...TASK_A, name: 'A refreshed from server' };
+    let listCalls = 0;
+    cronClient.list = async () => {
+      listCalls += 1;
+      return listCalls === 1 ? [TASK_A] : [refreshedTask];
+    };
+
+    let detail!: ReturnType<typeof useCronDetailState>;
+    let currentTasks: CronTask[] = [];
+    let firstTask: CronTask | null = null;
+    function Harness() {
+      const { tasks } = useCronTasks();
+      const value = useCronDetailState(tasks, ACCOUNT_A);
+      useEffect(() => {
+        currentTasks = tasks;
+        detail = value;
+      }, [tasks, value]);
+      useEffect(() => {
+        if (!firstTask && tasks.length > 0) {
+          firstTask = tasks[0];
+          value.setEditingTask(tasks[0]);
+          value.setEditDialogOpen(true);
+        }
+      }, [tasks, value]);
+      return value.editingTask
+        ? createElement(CronTaskEditDialogForm, {
+          open: true,
+          onOpenChange: value.setEditDialogOpen,
+          task: value.editingTask,
+          onSubmit: async () => {},
+        })
+        : null;
+    }
+    let root!: ReactTestRenderer;
+    await act(async () => { root = create(withProviders(createElement(Harness))); });
+    roots.push(root);
+    await waitFor(() => firstTask !== null && root.root.findAllByType('textarea').length === 1);
+
+    const draftPrompt = 'my unsaved draft prompt';
+    const textarea = root.root.findByType('textarea');
+    await act(async () => { textarea.props.onChange({ target: { value: draftPrompt } }); });
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await waitFor(() => listCalls >= 2 && currentTasks[0] === refreshedTask);
+    await flushAct();
+    assert.equal(detail.editingTask, firstTask, 'same-account reload retains original snapshot reference');
+    assert.equal(root.root.findByType('textarea').props.value, draftPrompt);
+
+    // Deleting the task removes it from tasks; detail hook closes the edit dialog.
+    cronClient.list = async () => [];
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    await waitFor(() => detail.editDialogOpen === false);
+    assert.equal(detail.editingTask, null);
+  });
+
+  it('closes the create dialog on tenant context change (same user id) and resets the form draft', async () => {
+    installAuth(AUTH_A);
+    const accountAOtherTenant = JSON.stringify(['tenant-a-other', 'user-a']);
+    let dialog!: ReturnType<typeof useCronCreateDialog>;
+    function Harness({ contextKey }: { contextKey: string }) {
+      const value = useCronCreateDialog(contextKey);
+      useEffect(() => { dialog = value; }, [value]);
+      return createElement('div', null,
+        createElement('button', { id: 'open-create', onClick: () => value.onOpenChange(true) }, 'open'),
+        value.open ? createElement(CronTaskCreateDialogForm, {
+          key: contextKey,
+          open: value.open,
+          onOpenChange: value.onOpenChange,
+          onSubmit: async () => {},
+        }) : null,
+      );
+    }
+    let root!: ReactTestRenderer;
+    await act(async () => { root = create(withProviders(createElement(Harness, { contextKey: ACCOUNT_A }))); });
+    roots.push(root);
+    const openButton = () => root.root.findByProps({ id: 'open-create' });
+    await act(async () => { openButton().props.onClick(); });
+    assert.equal(dialog.open, true);
+    const nameInput = root.root.findAllByType('input')[0];
+    await act(async () => { nameInput.props.onChange({ target: { value: 'tenant A draft' } }); });
+    assert.equal(root.root.findAllByType('input')[0].props.value, 'tenant A draft');
+
+    // Same user id, different tenant = full account context change.
+    await act(async () => {
+      root.update(withProviders(createElement(Harness, { contextKey: accountAOtherTenant })));
+    });
+    assert.equal(dialog.open, false, 'create dialog closes on full account context change');
+    assert.equal(root.root.findAllByType('input').length, 0);
+
+    // Reopening mounts a fresh form with no previous tenant draft.
+    await act(async () => { openButton().props.onClick(); });
+    assert.equal(dialog.open, true);
+    assert.equal(root.root.findAllByType('input')[0].props.value, '');
+  });
+
+  it('maps CRON_TASK_NOT_FOUND to bilingual i18n strings instead of raw error codes', () => {
+    assert.equal(translate('zh', getCronClientErrorTranslationKey('CRON_TASK_NOT_FOUND')!), '任务不存在或当前账号无权访问。');
+    assert.equal(translate('en', getCronClientErrorTranslationKey('CRON_TASK_NOT_FOUND')!), 'This task does not exist or is not available for the current account.');
   });
 });

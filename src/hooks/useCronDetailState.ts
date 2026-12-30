@@ -46,8 +46,10 @@ export function useCronDetailState(
   const selectedTask = selected && selected.token === contextToken
     ? tasks.find((task) => task.id === selected.task.id) ?? null
     : null;
+  // Keep the task snapshot captured when editing opened. Same-account list
+  // refreshes must not reset an unsaved draft; only close if the task vanished.
   const editingTask = editing && editing.token === contextToken
-    ? tasks.find((task) => task.id === editing.task.id) ?? null
+    ? (tasks.some((task) => task.id === editing.task.id) ? editing.task : null)
     : null;
 
   return {

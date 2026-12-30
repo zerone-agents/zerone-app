@@ -52,7 +52,7 @@ function extractTitle(prompt: string): string {
   return firstLine.slice(0, 30) + '…';
 }
 
-export function CronTaskEditDialog({
+export function CronTaskEditDialogForm({
   open,
   onOpenChange,
   task,
@@ -154,13 +154,7 @@ export function CronTaskEditDialog({
   if (!task) return null;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg max-h-[calc(100vh-4rem)] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>{t('cron.editTitle')}</DialogTitle>
-          <DialogDescription>{t('cron.editDesc')}</DialogDescription>
-        </DialogHeader>
-
+    <>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
             <Label className="text-xs font-medium text-muted-foreground">
@@ -296,6 +290,21 @@ export function CronTaskEditDialog({
             </Button>
           </DialogFooter>
         </form>
+    </>
+  );
+}
+
+export function CronTaskEditDialog(props: CronTaskEditDialogProps) {
+  const { t } = useTranslation();
+  if (!props.task) return null;
+  return (
+    <Dialog open={props.open} onOpenChange={props.onOpenChange}>
+      <DialogContent className="max-w-lg max-h-[calc(100vh-4rem)] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>{t('cron.editTitle')}</DialogTitle>
+          <DialogDescription>{t('cron.editDesc')}</DialogDescription>
+        </DialogHeader>
+        <CronTaskEditDialogForm {...props} />
       </DialogContent>
     </Dialog>
   );

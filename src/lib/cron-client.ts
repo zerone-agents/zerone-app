@@ -1,7 +1,9 @@
 'use client';
 
 import type { CronTask, CreateCronTaskParams, CronExecution } from '@/types';
+import type { TranslationKey } from '@/i18n';
 import { subscribeCronRuntime, subscribeRuntimeWebSocketOpen } from '@/lib/runtime-websocket-client';
+import { responseHasMatchingCronAccount } from '@/lib/cron/account-visibility';
 
 const BASE = '/api/cron';
 
@@ -10,9 +12,46 @@ async function getJson<T>(input: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+export class CronAccountMismatchError extends Error {
+  constructor() {
+    super('Cron response account does not match the current account');
+    this.name = 'CronAccountMismatchError';
+  }
+}
+
+export class CronClientError extends Error {
+  constructor(message: string, public readonly code?: string) {
+    super(message);
+    this.name = 'CronClientError';
+  }
+}
+
+export interface CronListOptions {
+  signal?: AbortSignal;
+  expectedAccountKey?: string | null;
+  checkAccountHeader?: boolean;
+}
+
+const CRON_ERROR_TRANSLATION_KEYS: Record<string, TranslationKey> = {
+  CRON_TASK_NOT_FOUND: 'cron.errorTaskNotFound',
+};
+
+export function getCronClientErrorTranslationKey(code?: string): TranslationKey | null {
+  if (!code) return null;
+  return CRON_ERROR_TRANSLATION_KEYS[code] ?? null;
+}
+
 export const cronClient = {
-  list: (options?: { signal?: AbortSignal }): Promise<CronTask[]> => {
-    return getJson<CronTask[]>(BASE, options?.signal ? { signal: options.signal } : undefined);
+  list: async (options?: CronListOptions): Promise<CronTask[]> => {
+    const init: RequestInit = {};
+    if (options?.signal) init.signal = options.signal;
+    if (options?.checkAccountHeader) init.cache = 'no-store';
+    const response = await fetch(BASE, Object.keys(init).length > 0 ? init : undefined);
+    if (options?.checkAccountHeader
+      && !responseHasMatchingCronAccount(response, options.expectedAccountKey ?? null)) {
+      throw new CronAccountMismatchError();
+    }
+    return response.json() as Promise<CronTask[]>;
   },
 
   create: async (params: CreateCronTaskParams): Promise<string> => {
@@ -99,8 +138,12 @@ export const cronClient = {
       body: JSON.stringify({ cron_task_id: cronTaskId }),
     });
     if (!response.ok) {
-      const data = await response.json().catch(() => ({}));
-      throw new Error((data as { error?: string }).error || `Request failed with status ${response.status}`);
+      const data = await response.json().catch(() => ({})) as { error?: string; code?: string; message?: string };
+      const code = typeof data.code === 'string'
+        ? data.code
+        : data.error === 'CRON_TASK_NOT_FOUND' ? data.error : undefined;
+      const message = data.message || data.error || `Request failed with status ${response.status}`;
+      throw new CronClientError(message, code);
     }
     return response.json();
   },
