@@ -230,13 +230,24 @@ async function consumeAdjacentAutoResumeOnStartup(): Promise<void> {
   }
 }
 
+function clearPendingShutdownPrompt(): void {
+  shutdownPromptBroker.cancelForWindowInvalidated();
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('shutdown:clear');
+  }
+}
+
 async function initializeAuthenticationAfterServerReady(): Promise<AuthState> {
   if (!authStateSubscribed) {
     await subscribeToAuthState((nextState) => {
       if (nextState.status === 'signed_out' || nextState.status === 'authenticated') {
         const account = nextState.status === 'authenticated'
           ? JSON.stringify([nextState.user.tenant_id, nextState.user.id]) : null;
-        if (!account || account !== browserAccount) workspaceBrowser?.reset();
+        const accountChanged = account !== browserAccount;
+        if (!account || accountChanged) {
+          workspaceBrowser?.reset();
+          clearPendingShutdownPrompt();
+        }
         browserAccount = account;
         if (nextState.status === 'authenticated') {
           void consumeAdjacentAutoResumeOnStartup();
@@ -671,25 +682,31 @@ const shutdownCoordinator = new ShutdownCoordinator({
       return { action: 'confirm', approvedKeys: [], vetoedKeys: [], allowAutoResume: false };
     }
     if (!mainWindow.isVisible()) mainWindow.show();
+    const sendClearToWindow = () => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      mainWindow.webContents.send('shutdown:clear');
+    };
     const promptAccountKey = getTrustedAccountKey();
+    const defaultSelectSafe = intent === 'restart' || intent === 'update_install';
     const decision = await shutdownPromptBroker.requestConfirm({
       promptId: randomUUID(),
       shutdownId,
       intent,
       fromVersion,
-      defaultSelectSafe: false,
-      autoResumeAvailable: false,
+      defaultSelectSafe,
+      autoResumeAvailable: true,
       candidates,
     }, sendShutdownPromptToWindow);
     // Reject stale confirmation if the signed-in account switched while open.
     if (decision.action === 'confirm' && getTrustedAccountKey() !== promptAccountKey) {
+      sendClearToWindow();
       return { action: 'cancel', approvedKeys: [], vetoedKeys: [], allowAutoResume: false };
     }
     return {
       action: decision.action,
-      approvedKeys: [],
+      approvedKeys: decision.approvedKeys,
       vetoedKeys: decision.vetoedKeys,
-      allowAutoResume: false,
+      allowAutoResume: decision.allowAutoResume,
     };
   },
   confirmProceedWithoutAutoResume: async ({ shutdownId, intent }) => {
@@ -1369,6 +1386,10 @@ function createWindow(url?: string) {
     mainWindow.webContents.openDevTools({ mode: 'detach' });
   }
 
+  mainWindow.on('hide', () => {
+    clearPendingShutdownPrompt();
+  });
+
   mainWindow.on('close', (e) => {
     saveMainWindowSize(mainWindow!);
     if (forceQuit) {
@@ -1376,8 +1397,9 @@ function createWindow(url?: string) {
     }
     e.preventDefault();
     // Cancel any pending shutdown confirmation when hiding to tray so a later
-    // tray quit never reuses a hidden stale prompt waiter.
-    shutdownPromptBroker.cancelForWindowInvalidated();
+    // tray quit never reuses a hidden stale prompt waiter, and notify renderer
+    // to dismiss any lingering overlay immediately.
+    clearPendingShutdownPrompt();
     mainWindow?.hide();
     if (shouldShowTrayCloseHint()) {
       new Notification({ title: t('tray.tooltip'), body: t('tray.closeHint') }).show();

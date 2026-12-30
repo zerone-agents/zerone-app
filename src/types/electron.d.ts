@@ -151,6 +151,7 @@ export interface ElectronShutdownAPI {
   getPending: () => Promise<ShutdownPendingPrompt | null>;
   onPrompt: (callback: (payload: ShutdownPromptPayload) => void) => () => void;
   onProceedPrompt: (callback: (payload: ShutdownProceedPromptPayload) => void) => () => void;
+  onClear?: (callback: () => void) => () => void;
   respond: (decision: ShutdownResponseDecision) => Promise<void>;
   respondProceed: (payload: { promptId: string; shutdownId: string; choice: 'proceed' | 'cancel' }) => Promise<void>;
 }

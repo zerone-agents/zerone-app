@@ -179,6 +179,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.on('shutdown:proceed-prompt', listener);
       return () => { ipcRenderer.removeListener('shutdown:proceed-prompt', listener); };
     },
+    onClear: (callback: () => void) => {
+      const listener = () => callback();
+      ipcRenderer.on('shutdown:clear', listener);
+      return () => { ipcRenderer.removeListener('shutdown:clear', listener); };
+    },
     respond: (decision: import('../src/types/electron').ShutdownResponseDecision) =>
       ipcRenderer.invoke('shutdown:respond', decision),
     respondProceed: (payload: { promptId: string; shutdownId: string; choice: 'proceed' | 'cancel' }) =>

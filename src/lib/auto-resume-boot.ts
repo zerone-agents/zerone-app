@@ -128,6 +128,7 @@ export async function consumeAdjacentShutdownBatchOnce(params: {
   db?: Database.Database;
   currentVersion: string;
   currentAccountKey: string | null;
+  acquireLockBeforeClaim?: InternalAutoResumeContext['acquireLockBeforeClaim'];
   dispatchReserved?: InternalAutoResumeContext['dispatchReserved'];
 }): Promise<Awaited<ReturnType<typeof continueGenerationInternal>>> {
   const db = params.db ?? getDb();
@@ -154,7 +155,22 @@ export async function consumeAdjacentShutdownBatchOnce(params: {
     currentVersion: params.currentVersion,
     currentAccountKey: accountKey,
     serviceReady: true,
+    acquireLockBeforeClaim: params.acquireLockBeforeClaim,
     dispatchReserved: params.dispatchReserved,
+  }).then((result) => {
+    // Do not permanently cache a result whose `consumed` bookkeeping failed so
+    // a subsequent `/consume` call can reconcile item & batch status cleanly.
+    if (result.bookkeepingPending && state.consumePromises.get(accountKey) === run) {
+      state.consumePromises.delete(accountKey);
+    }
+    return result;
+  }).catch((error) => {
+    // Never cache a rejected promise permanently so a transient SQLite failure
+    // can be retried after storage recovers.
+    if (state.consumePromises.get(accountKey) === run) {
+      state.consumePromises.delete(accountKey);
+    }
+    throw error;
   });
 
   state.consumePromises.set(accountKey, run);

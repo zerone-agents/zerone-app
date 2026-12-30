@@ -33,6 +33,11 @@ export function ShutdownConfirmDialog() {
   // - a re-prompted round (e.g. quit -> update_install) with a new `promptId`
   //   always renders and can be answered independently.
   const respondedPromptIdRef = useRef<string | null>(null);
+  const activePromptIdRef = useRef<string | null>(null);
+  // Monotonic sequence counter incremented on every prompt/clear/submit event
+  // so a slow initial `getPending()` response can never clobber a newer prompt
+  // or resurrect a cleared dialog.
+  const eventSeqRef = useRef(0);
 
   const claimResponseOnce = useCallback((promptId: string): boolean => {
     if (respondedPromptIdRef.current === promptId) return false;
@@ -42,6 +47,11 @@ export function ShutdownConfirmDialog() {
 
   const showConfirmPrompt = useCallback((payload: ShutdownPromptPayload) => {
     if (respondedPromptIdRef.current === payload.promptId) return;
+    eventSeqRef.current += 1;
+    // Same `promptId` resent (e.g. did-finish-load / getPending replay):
+    // preserve the user's current checkbox and master-toggle selections.
+    if (activePromptIdRef.current === payload.promptId) return;
+    activePromptIdRef.current = payload.promptId;
     respondedPromptIdRef.current = null;
     const initial = new Set<string>();
     if (payload.autoResumeAvailable === true && payload.defaultSelectSafe) {
@@ -57,6 +67,9 @@ export function ShutdownConfirmDialog() {
 
   const showProceedPrompt = useCallback((payload: ShutdownProceedPromptPayload) => {
     if (respondedPromptIdRef.current === payload.promptId) return;
+    eventSeqRef.current += 1;
+    if (activePromptIdRef.current === payload.promptId) return;
+    activePromptIdRef.current = payload.promptId;
     respondedPromptIdRef.current = null;
     setPrompt(null);
     setProceedPrompt(payload);
@@ -69,11 +82,28 @@ export function ShutdownConfirmDialog() {
     let cancelled = false;
     const unsubPrompt = api.onPrompt(showConfirmPrompt);
     const unsubProceed = api.onProceedPrompt(showProceedPrompt);
+    const clearAll = () => {
+      eventSeqRef.current += 1;
+      activePromptIdRef.current = null;
+      respondedPromptIdRef.current = null;
+      setPrompt(null);
+      setProceedPrompt(null);
+      setSelected(new Set());
+      setAllowAutoResumeOnce(false);
+    };
+    const unsubClear = typeof api.onClear === 'function' ? api.onClear(clearAll) : () => {};
 
-    // Pull any pending prompt that fired before AppShell/AuthGuard mounted.
+    // Pull any pending prompt that fired before AppShell/AuthGuard mounted;
+    // if main has no pending prompt, clear any stale overlay left over from hide.
+    // Guard with `eventSeqRef` so stale responses cannot overwrite newer events.
     if (typeof api.getPending === 'function') {
+      const reqSeq = eventSeqRef.current;
       void api.getPending().then((pending) => {
-        if (cancelled || !pending) return;
+        if (cancelled || eventSeqRef.current !== reqSeq) return;
+        if (!pending) {
+          clearAll();
+          return;
+        }
         if (pending.kind === 'confirm') showConfirmPrompt(pending.payload);
         else showProceedPrompt(pending.payload);
       }).catch(() => {});
@@ -83,6 +113,7 @@ export function ShutdownConfirmDialog() {
       cancelled = true;
       unsubPrompt();
       unsubProceed();
+      unsubClear();
     };
   }, [showConfirmPrompt, showProceedPrompt]);
 
@@ -99,16 +130,17 @@ export function ShutdownConfirmDialog() {
     if (!prompt) return;
     const current = prompt;
     if (!claimResponseOnce(current.promptId)) return;
-    const isQuit = current.intent === 'quit';
+    eventSeqRef.current += 1;
+    activePromptIdRef.current = null;
     const approvedKeys: Array<{ processId: string; sessionId: string; generationId: string }> = [];
     const vetoedKeys: Array<{ processId: string; sessionId: string; generationId: string }> = [];
 
     const autoAvailable = current.autoResumeAvailable === true;
+    const allowAll = autoAvailable && allowAutoResumeOnce;
     for (const item of current.candidates) {
       const ref = { processId: item.processId, sessionId: item.sessionId, generationId: item.generationId };
       if (!item.eligibleForAutoResume) continue;
-      const checked = autoAvailable && selected.has(candidateKey(item));
-      if (checked && (!isQuit || allowAutoResumeOnce)) {
+      if (allowAll && selected.has(candidateKey(item))) {
         approvedKeys.push(ref);
       } else {
         vetoedKeys.push(ref);
@@ -120,9 +152,9 @@ export function ShutdownConfirmDialog() {
       promptId: current.promptId,
       shutdownId: current.shutdownId,
       action: 'confirm',
-      approvedKeys: autoAvailable ? approvedKeys : [],
+      approvedKeys: allowAll ? approvedKeys : [],
       vetoedKeys,
-      allowAutoResume: autoAvailable && (isQuit ? (allowAutoResumeOnce && approvedKeys.length > 0) : approvedKeys.length > 0),
+      allowAutoResume: allowAll && approvedKeys.length > 0,
     });
   };
 
@@ -130,6 +162,8 @@ export function ShutdownConfirmDialog() {
     if (!prompt) return;
     const current = prompt;
     if (!claimResponseOnce(current.promptId)) return;
+    eventSeqRef.current += 1;
+    activePromptIdRef.current = null;
     setPrompt(null);
     await window.electronAPI?.shutdown?.respond({
       promptId: current.promptId,
@@ -145,6 +179,8 @@ export function ShutdownConfirmDialog() {
     if (!proceedPrompt) return;
     const current = proceedPrompt;
     if (!claimResponseOnce(current.promptId)) return;
+    eventSeqRef.current += 1;
+    activePromptIdRef.current = null;
     setProceedPrompt(null);
     await window.electronAPI?.shutdown?.respondProceed({
       promptId: current.promptId,
@@ -202,7 +238,7 @@ export function ShutdownConfirmDialog() {
                 const key = candidateKey(item);
                 const disabled = prompt.autoResumeAvailable !== true
                   || !item.eligibleForAutoResume
-                  || (prompt.intent === 'quit' && !allowAutoResumeOnce);
+                  || !allowAutoResumeOnce;
                 const checked = !disabled && selected.has(key);
                 return (
                   <label

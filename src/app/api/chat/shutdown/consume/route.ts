@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { consumeAdjacentShutdownBatchOnce } from '@/lib/auto-resume-boot';
+import { acquireAutoResumeSessionLock, createAutoResumeDispatcher } from '@/lib/auto-resume-dispatcher';
+import { getDb } from '@/lib/db';
 
 export const runtime = 'nodejs';
 
@@ -33,11 +35,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'currentVersion is required' }, { status: 400 });
   }
 
+  const db = getDb();
   const outcome = await consumeAdjacentShutdownBatchOnce({
     currentVersion: body.currentVersion,
     currentAccountKey: typeof body.currentAccountKey === 'string' && body.currentAccountKey.length > 0
       ? body.currentAccountKey
       : null,
+    acquireLockBeforeClaim: (sessionId) => acquireAutoResumeSessionLock(db, sessionId),
+    dispatchReserved: createAutoResumeDispatcher(db),
   });
 
   return NextResponse.json(outcome, { status: 200 });
