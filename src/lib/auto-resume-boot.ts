@@ -157,6 +157,13 @@ export async function consumeAdjacentShutdownBatchOnce(params: {
     serviceReady: true,
     acquireLockBeforeClaim: params.acquireLockBeforeClaim,
     dispatchReserved: params.dispatchReserved,
+  }).catch((error) => {
+    // Never cache a rejected promise permanently so a transient SQLite failure
+    // can be retried after storage recovers.
+    if (state.consumePromises.get(accountKey) === run) {
+      state.consumePromises.delete(accountKey);
+    }
+    throw error;
   });
 
   state.consumePromises.set(accountKey, run);

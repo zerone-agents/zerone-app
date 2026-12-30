@@ -482,12 +482,24 @@ export async function continueGenerationInternal(
           parent.bound_skill_digest ?? null,
           parent.bound_branch_id,
         );
+      // Point session's active_generation_id to the new child so /api/chat/interrupt
+      // immediately finds the resumed generation as an active stop target.
+      ctx.db.prepare('UPDATE stream_session_revisions SET active_generation_id = ?, revision = revision + 1 WHERE session_id = ? AND revision < ?')
+        .run(childGenerationId, item.session_id, Number.MAX_SAFE_INTEGER);
 
       const claim = claimStore.getClaim(item.session_id, item.generation_id)!;
       return { ok: true as const, claim };
     });
 
-    const reserved = reserveTx.immediate();
+    let reserved: { ok: true; claim: ContinueClaimRow } | { ok: false; skipStatus: 'skipped_ineligible' | 'skipped_budget_exhausted' | null; code: string };
+    try {
+      reserved = reserveTx.immediate();
+    } catch (err) {
+      // Pre-handoff failure (e.g. SQLITE_BUSY / trigger on INSERT session_continue_claims):
+      // always release the pre-acquired session lock and reset runtime_status as owner.
+      releasePreLock();
+      throw err;
+    }
     if (!reserved.ok) {
       releasePreLock();
       if (reserved.skipStatus) {
@@ -518,6 +530,8 @@ export async function continueGenerationInternal(
             SET interrupted_at = ?, business_outcome = 'interrupted', continuable = 0
             WHERE session_id = ? AND generation_id = ? AND business_outcome = 'running'`)
             .run(now, item.session_id, childGenerationId);
+          ctx.db.prepare('UPDATE stream_session_revisions SET active_generation_id = NULL, revision = revision + 1 WHERE session_id = ? AND active_generation_id = ? AND revision < ?')
+            .run(item.session_id, childGenerationId, Number.MAX_SAFE_INTEGER);
           ctx.db.prepare(`UPDATE shutdown_batch_items
             SET consume_status = 'failed', consumed_at = ?, updated_at = ?
             WHERE shutdown_id = ? AND process_id = ? AND session_id = ? AND generation_id = ? AND consume_status = 'pending'`)
@@ -581,8 +595,10 @@ export async function continueGenerationInternal(
       return tx.immediate();
     };
 
+    let handedOffToCollector = false;
+    let dispatch: { started: boolean; error?: string };
     try {
-      const dispatch = await ctx.dispatchReserved({
+      dispatch = await ctx.dispatchReserved({
         claim: reserved.claim,
         childGenerationId,
         reason,
@@ -590,21 +606,42 @@ export async function continueGenerationInternal(
         item,
         holderLockId: preLock?.lockId,
       });
-      if (!dispatch.started) {
+    } catch (error) {
+      if (!handedOffToCollector) {
         releasePreLock();
-        const isUncertain = dispatch.error === 'DISPATCH_UNCERTAIN';
-        const outcome = settleFailedDispatch(isUncertain ? 'uncertain' : 'rejected', dispatch.error ?? 'dispatch_not_started');
+        const outcome = settleFailedDispatch('rejected', 'dispatch_failed');
         results.push({
           sessionId: item.session_id,
           generationId: item.generation_id,
           status: outcome.settled ? 'failed' : (outcome.reconciledConsumed ? 'claimed' : 'failed'),
           reason: outcome.settled
-            ? (dispatch.error ?? 'DISPATCH_NOT_STARTED')
+            ? (error instanceof Error ? error.message : 'DISPATCH_FAILED')
             : (outcome.reconciledConsumed ? 'RECONCILED_ALREADY_DISPATCHED_OR_COMPLETED' : 'CLAIM_STATE_UNKNOWN'),
           childGenerationId,
         });
-        continue;
       }
+      continue;
+    }
+
+    if (!dispatch.started) {
+      releasePreLock();
+      const isUncertain = dispatch.error === 'DISPATCH_UNCERTAIN';
+      const outcome = settleFailedDispatch(isUncertain ? 'uncertain' : 'rejected', dispatch.error ?? 'dispatch_not_started');
+      results.push({
+        sessionId: item.session_id,
+        generationId: item.generation_id,
+        status: outcome.settled ? 'failed' : (outcome.reconciledConsumed ? 'claimed' : 'failed'),
+        reason: outcome.settled
+          ? (dispatch.error ?? 'DISPATCH_NOT_STARTED')
+          : (outcome.reconciledConsumed ? 'RECONCILED_ALREADY_DISPATCHED_OR_COMPLETED' : 'CLAIM_STATE_UNKNOWN'),
+        childGenerationId,
+      });
+      continue;
+    }
+
+    // Lock ownership has transferred to `collector`; NEVER release it here.
+    handedOffToCollector = true;
+    try {
       markBatchItemConsumeStatus(ctx.db, {
         shutdownId: batch.shutdown_id,
         processId: item.process_id,
@@ -612,18 +649,7 @@ export async function continueGenerationInternal(
         generationId: item.generation_id,
       }, 'consumed', now);
     } catch (error) {
-      releasePreLock();
-      const outcome = settleFailedDispatch('rejected', 'dispatch_failed');
-      results.push({
-        sessionId: item.session_id,
-        generationId: item.generation_id,
-        status: outcome.settled ? 'failed' : (outcome.reconciledConsumed ? 'claimed' : 'failed'),
-        reason: outcome.settled
-          ? (error instanceof Error ? error.message : 'DISPATCH_FAILED')
-          : (outcome.reconciledConsumed ? 'RECONCILED_ALREADY_DISPATCHED_OR_COMPLETED' : 'CLAIM_STATE_UNKNOWN'),
-        childGenerationId,
-      });
-      continue;
+      console.warn('[auto-resume] Failed to mark batch item consumed after collector handoff:', error);
     }
 
     results.push({

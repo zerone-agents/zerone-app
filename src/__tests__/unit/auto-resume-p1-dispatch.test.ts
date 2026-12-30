@@ -561,4 +561,119 @@ test('P1 #647/#648/#649: lock-before-claim, register-throw orphan convergence, o
   assert.equal(skillRes.results[0]?.reason, 'BOUND_AGENT_CONFIG_CHANGED');
   assert.equal(db.prepare('SELECT count(*) FROM session_continue_claims WHERE session_id = ?').pluck().get(skillDrift.sessionId), 0);
   assert.equal(db.prepare('SELECT auto_continue_used FROM stream_generations WHERE session_id = ? AND generation_id = ?').pluck().get(skillDrift.sessionId, skillDrift.parentGenId), 0);
+
+  // 6. #651 (1): Inject SQLite failure ONLY when marking batch item `consumed` after collector handoff.
+  //    Outer code must NOT release collector's lock or clobber runtime_status; real /interrupt must find active target.
+  const { POST: interruptPOST } = await import('@/app/api/chat/interrupt/route');
+  const markFail = await makeDrainedBatch('markfail');
+  db.exec(`CREATE TRIGGER fail_mark_consumed BEFORE UPDATE OF consume_status ON shutdown_batch_items
+    WHEN NEW.shutdown_id = '${markFail.sdId}' AND NEW.consume_status = 'consumed'
+    BEGIN SELECT RAISE(ABORT, 'injected consume_status failure'); END;`);
+  try {
+    const callsBefore = modelCalls;
+    const res = await continueGenerationInternal({
+      db,
+      currentBootId: markFail.bootId,
+      bootRotationSucceeded: true,
+      currentVersion: '2.5.1',
+      currentAccountKey: '["t1","u1"]',
+      serviceReady: true,
+      acquireLockBeforeClaim: (sid) => acquireAutoResumeSessionLock(db, sid),
+      dispatchReserved: createAutoResumeDispatcher(db),
+    });
+    assert.equal(res.results[0]?.status, 'claimed');
+    await waitUntil(() => modelCalls > callsBefore, 'collector started despite mark consumed failure');
+    assert.equal(db.prepare('SELECT count(*) FROM session_runtime_locks WHERE session_id = ?').pluck().get(markFail.sessionId), 1);
+    assert.equal(db.prepare('SELECT runtime_status FROM chat_sessions WHERE id = ?').pluck().get(markFail.sessionId), 'running');
+    const intRes = await interruptPOST(new NextRequest('http://localhost/api/chat/interrupt', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId: markFail.sessionId }),
+    }));
+    const intBody = await intRes.json() as { accepted?: boolean; reason?: string };
+    assert.equal(intBody.accepted, true, JSON.stringify(intBody));
+    releaseAllHeldCalls();
+    await waitCollect(markFail.sessionId);
+    assert.equal(db.prepare('SELECT runtime_status FROM chat_sessions WHERE id = ?').pluck().get(markFail.sessionId), 'idle');
+  } finally {
+    db.exec('DROP TRIGGER IF EXISTS fail_mark_consumed');
+  }
+
+  // 7. #651 (2): Inject SQLite failure ONLY on `INSERT INTO session_continue_claims`.
+  //    Pre-acquired lock must be released, runtime_status restored to idle, and boot cache must NOT keep rejected promise.
+  const { consumeAdjacentShutdownBatchOnce } = await import('@/lib/auto-resume-boot');
+  const insertFail = await makeDrainedBatch('insertfail');
+  db.exec(`CREATE TRIGGER fail_insert_claim BEFORE INSERT ON session_continue_claims
+    WHEN NEW.session_id = '${insertFail.sessionId}'
+    BEGIN SELECT RAISE(ABORT, 'injected claim insert failure'); END;`);
+  try {
+    await assert.rejects(
+      () => consumeAdjacentShutdownBatchOnce({
+        db,
+        currentVersion: '2.5.1',
+        currentAccountKey: '["t1","u1"]',
+        acquireLockBeforeClaim: (sid) => acquireAutoResumeSessionLock(db, sid),
+        dispatchReserved: createAutoResumeDispatcher(db),
+      }),
+      /injected claim insert failure/,
+    );
+    assert.equal(db.prepare('SELECT count(*) FROM session_runtime_locks WHERE session_id = ?').pluck().get(insertFail.sessionId), 0);
+    assert.equal(db.prepare('SELECT runtime_status FROM chat_sessions WHERE id = ?').pluck().get(insertFail.sessionId), 'idle');
+  } finally {
+    db.exec('DROP TRIGGER IF EXISTS fail_insert_claim');
+  }
+  const callsBeforeRetry = modelCalls;
+  const retryRes = await consumeAdjacentShutdownBatchOnce({
+    db,
+    currentVersion: '2.5.1',
+    currentAccountKey: '["t1","u1"]',
+    acquireLockBeforeClaim: (sid) => acquireAutoResumeSessionLock(db, sid),
+    dispatchReserved: createAutoResumeDispatcher(db),
+  });
+  assert.equal(retryRes.results[0]?.status, 'claimed', JSON.stringify(retryRes));
+  await waitUntil(() => modelCalls > callsBeforeRetry, 'retry after rejected cache eviction started');
+  holdCurrentCall = false;
+  releaseAllHeldCalls();
+  await waitCollect(insertFail.sessionId);
+  holdCurrentCall = true;
+
+  // 8. #651 (3): Inject SQLite failure ONLY on `UPDATE stream_generations SET holder_lock_id = ...` after dispatchClaim CAS.
+  //    Must converge child to interrupted, claim to uncertain, batch item to failed (NEVER consumed), and release lock.
+  const holderFail = await makeDrainedBatch('holderfail');
+  db.exec(`CREATE TRIGGER fail_holder_lock_update BEFORE UPDATE OF holder_lock_id ON stream_generations
+    WHEN NEW.session_id = '${holderFail.sessionId}' AND NEW.origin_kind = 'continuation' AND OLD.holder_lock_id IS NOT NULL
+    BEGIN SELECT RAISE(ABORT, 'injected holder_lock_id failure'); END;`);
+  try {
+    const res = await continueGenerationInternal({
+      db,
+      currentBootId: holderFail.bootId,
+      bootRotationSucceeded: true,
+      currentVersion: '2.5.1',
+      currentAccountKey: '["t1","u1"]',
+      serviceReady: true,
+      acquireLockBeforeClaim: (sid) => acquireAutoResumeSessionLock(db, sid),
+      dispatchReserved: createAutoResumeDispatcher(db),
+    });
+    assert.equal(res.results[0]?.status, 'failed');
+    assert.equal(res.results[0]?.reason, 'DISPATCH_UNCERTAIN');
+    const childId = res.results[0]!.childGenerationId!;
+    assert.equal(
+      db.prepare('SELECT status FROM session_continue_claims WHERE session_id = ? AND parent_generation_id = ?')
+        .pluck().get(holderFail.sessionId, holderFail.parentGenId),
+      'uncertain',
+    );
+    const childRow = db.prepare('SELECT business_outcome, interrupted_at FROM stream_generations WHERE session_id = ? AND generation_id = ?')
+      .get(holderFail.sessionId, childId) as { business_outcome: string; interrupted_at: number | null };
+    assert.equal(childRow.business_outcome, 'interrupted');
+    assert.ok(childRow.interrupted_at !== null);
+    assert.equal(
+      db.prepare('SELECT consume_status FROM shutdown_batch_items WHERE shutdown_id = ? AND session_id = ?')
+        .pluck().get(holderFail.sdId, holderFail.sessionId),
+      'failed',
+    );
+    assert.equal(db.prepare('SELECT count(*) FROM session_runtime_locks WHERE session_id = ?').pluck().get(holderFail.sessionId), 0);
+    assert.equal(db.prepare('SELECT runtime_status FROM chat_sessions WHERE id = ?').pluck().get(holderFail.sessionId), 'idle');
+  } finally {
+    db.exec('DROP TRIGGER IF EXISTS fail_holder_lock_update');
+  }
 });

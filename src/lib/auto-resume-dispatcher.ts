@@ -177,30 +177,34 @@ export function createAutoResumeDispatcher(
         return { started: false, error: dispatch.blockCode ?? 'CONTINUE_NOT_DISPATCHABLE' };
       }
 
-      const ownerAfter = resolveOwnerPromptProof(db, sessionId, parentGenerationId)
-        ?? (claim.owner_prompt_id
-          ? { ownerPromptId: claim.owner_prompt_id, recordId: '', messageId: '' }
-          : null);
-      const ownerPromptId = ownerAfter?.ownerPromptId ?? claim.owner_prompt_id ?? parentGenerationId;
-      const finalReminder = [
-        `Internal continuation of interrupted task (owner_prompt_id=${ownerPromptId}; parent_generation_id=${parentGenerationId}; continuation_generation_id=${childGenerationId}).`,
-        'Resume the original task from durable conversation history without treating this instruction as a new user message.',
-        'Missing tool results in the request context are interrupted/unknown: never assume they succeeded.',
-        'Never repeat or replay a potentially side-effecting external tool whose result is unknown; ask the user to verify manually.',
-      ].join(' ');
-      const effectivePrompt = ownerAfter?.ownerPromptId
-        ? `Continue the interrupted task using owner prompt ${ownerAfter.ownerPromptId} on the current effective branch. Do not repeat already committed tool side effects.`
-        : `Continue the interrupted task ${parentGenerationId} on the current effective branch. Do not repeat already committed tool side effects.`;
-
-      db.prepare('UPDATE stream_generations SET holder_lock_id = COALESCE(holder_lock_id, ?) WHERE session_id = ? AND generation_id = ?')
-        .run(lockId, sessionId, childGenerationId);
-
-      const registry = getStreamRegistry();
-      const store = new StreamGenerationStore(db);
       let collectorStream: ReadableStream<AgentRuntimeEvent>;
       let generation: { generationId: string; terminalObserved: Promise<number> };
 
+      // Wrap the ENTIRE post-CAS window (through `registry.register` returning)
+      // so any failure — including `holder_lock_id` update or proof lookup —
+      // converges the orphan child, marks claim `uncertain`, releases the lock
+      // (restoring `idle` as owner), and never reports `consumed`.
       try {
+        const ownerAfter = resolveOwnerPromptProof(db, sessionId, parentGenerationId)
+          ?? (claim.owner_prompt_id
+            ? { ownerPromptId: claim.owner_prompt_id, recordId: '', messageId: '' }
+            : null);
+        const ownerPromptId = ownerAfter?.ownerPromptId ?? claim.owner_prompt_id ?? parentGenerationId;
+        const finalReminder = [
+          `Internal continuation of interrupted task (owner_prompt_id=${ownerPromptId}; parent_generation_id=${parentGenerationId}; continuation_generation_id=${childGenerationId}).`,
+          'Resume the original task from durable conversation history without treating this instruction as a new user message.',
+          'Missing tool results in the request context are interrupted/unknown: never assume they succeeded.',
+          'Never repeat or replay a potentially side-effecting external tool whose result is unknown; ask the user to verify manually.',
+        ].join(' ');
+        const effectivePrompt = ownerAfter?.ownerPromptId
+          ? `Continue the interrupted task using owner prompt ${ownerAfter.ownerPromptId} on the current effective branch. Do not repeat already committed tool side effects.`
+          : `Continue the interrupted task ${parentGenerationId} on the current effective branch. Do not repeat already committed tool side effects.`;
+
+        db.prepare('UPDATE stream_generations SET holder_lock_id = COALESCE(holder_lock_id, ?) WHERE session_id = ? AND generation_id = ?')
+          .run(lockId, sessionId, childGenerationId);
+
+        const registry = getStreamRegistry();
+        const store = new StreamGenerationStore(db);
         const registered = registry.register(
           sessionId,
           (abortController, generationId) => streamChat({
@@ -258,6 +262,8 @@ export function createAutoResumeDispatcher(
               SET interrupted_at = ?, business_outcome = 'interrupted', continuable = 0
               WHERE session_id = ? AND generation_id = ? AND business_outcome = 'running'`)
               .run(now, sessionId, childGenerationId);
+            db.prepare('UPDATE stream_session_revisions SET active_generation_id = NULL, revision = revision + 1 WHERE session_id = ? AND active_generation_id = ? AND revision < ?')
+              .run(sessionId, childGenerationId, Number.MAX_SAFE_INTEGER);
           }).immediate();
         } catch { /* best effort */ }
         releaseLock();
