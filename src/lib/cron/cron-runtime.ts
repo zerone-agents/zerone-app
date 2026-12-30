@@ -15,7 +15,7 @@ import { executeHeadless } from './headless-executor';
 import { CronScheduler } from './cron-scheduler';
 import { SqliteCronStorage } from './cron-storage';
 import { OwnerCronController, type OwnerCronExecutor, type OwnerCronControllerOptions } from './owner-cron-controller';
-import { registerOwnerCronWakeHandler } from './owner-wake';
+import { registerOwnerCronWakeHandler, unregisterOwnerCronWakeHandler } from './owner-wake';
 import {
   broadcastCronExecutionChanged,
   broadcastCronTaskChanged,
@@ -58,6 +58,7 @@ export class CronRuntime {
   private started = false;
   private closing = false;
   private publishEvents = false;
+  private ownerWakeHandler: (() => void | Promise<void>) | null = null;
 
   constructor(options: CronRuntimeOptions = {}) {
     this.options = options;
@@ -191,7 +192,9 @@ export class CronRuntime {
       return;
     }
 
-    registerOwnerCronWakeHandler(null);
+    const wakeHandler = this.ownerWakeHandler;
+    this.ownerWakeHandler = null;
+    if (wakeHandler) unregisterOwnerCronWakeHandler(wakeHandler);
     await this.scheduler?.stop();
     await this.ownerController?.stop(drainMs);
     await this.coordinator?.stop({ drainMs });
@@ -217,40 +220,48 @@ export class CronRuntime {
       isSessionBusy: this.options.isOwnerSessionBusy,
     });
     this.ownerController = ownerController;
-    registerOwnerCronWakeHandler(() => ownerController.pump());
-    await ownerController.recoverOwnedWindows();
+    const wakeHandler = () => ownerController.pump();
+    this.ownerWakeHandler = wakeHandler;
+    registerOwnerCronWakeHandler(wakeHandler);
+    try {
+      await ownerController.recoverOwnedWindows();
 
-    const coordinator = new CronExecutionCoordinator({
-      executor: this.executor,
-      publish: (event) => {
-        if (this.publishEvents) this.publish(event);
-      },
-    });
-    const scheduler = new CronScheduler({
-      storage: this.storage,
-      onDue: async (task, scheduledFireTime) => {
-        if (ownerController && this.isOwnerTask(task)) {
-          ownerController.recordDue(task, scheduledFireTime);
-          await ownerController.pump();
-          return;
-        }
-        await coordinator.submit(task, scheduledFireTime);
-      },
-      onTaskChanged: (task) => this.publishTaskChanged(task),
-      refreshTasks: (tasks) => {
-        const reasons = ownerController.refreshTaskPauseReasons();
-        return tasks.map((task) => {
-          const reason = reasons.get(task.id);
-          return reason !== undefined || (task as { ownerPauseReason?: string | null }).ownerPauseReason !== undefined
-            ? ({ ...task, ownerPauseReason: reason ?? null } as CronTask)
-            : task;
-        });
-      },
-    });
+      const coordinator = new CronExecutionCoordinator({
+        executor: this.executor,
+        publish: (event) => {
+          if (this.publishEvents) this.publish(event);
+        },
+      });
+      const scheduler = new CronScheduler({
+        storage: this.storage,
+        onDue: async (task, scheduledFireTime) => {
+          if (ownerController && this.isOwnerTask(task)) {
+            ownerController.recordDue(task, scheduledFireTime);
+            await ownerController.pump();
+            return;
+          }
+          await coordinator.submit(task, scheduledFireTime);
+        },
+        onTaskChanged: (task) => this.publishTaskChanged(task),
+        refreshTasks: (tasks) => {
+          const reasons = ownerController.refreshTaskPauseReasons();
+          return tasks.map((task) => {
+            const reason = reasons.get(task.id);
+            return reason !== undefined || (task as { ownerPauseReason?: string | null }).ownerPauseReason !== undefined
+              ? ({ ...task, ownerPauseReason: reason ?? null } as CronTask)
+              : task;
+          });
+        },
+      });
 
-    this.coordinator = coordinator;
-    this.scheduler = scheduler;
-    await scheduler.start();
+      this.coordinator = coordinator;
+      this.scheduler = scheduler;
+      await scheduler.start();
+    } catch (error) {
+      unregisterOwnerCronWakeHandler(wakeHandler);
+      if (this.ownerWakeHandler === wakeHandler) this.ownerWakeHandler = null;
+      throw error;
+    }
   }
 
   private async validateTasks(tasks: CronTask[]): Promise<void> {

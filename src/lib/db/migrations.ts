@@ -8,6 +8,7 @@ import { getSchemaVersion, setSchemaVersion, CANONICAL_SCHEMA_VERSION } from './
 import { installSessionStoreSchema } from '../session-store/schema';
 import { installSessionOrigins } from '../session-store/origins';
 import { ensureCronOwnerColumns } from '../cron/owner-schema';
+import { backfillCronSourceAttribution } from '../cron/source-attribution-backfill';
 
 export interface InitDbOptions {
   legacyRoot?: string;
@@ -35,6 +36,7 @@ function initDb(db: Database.Database, options: InitDbOptions = {}): void {
     runMigrations(db);
     ensureFtsIntegrity(db);
     installSessionStoreSchema(db);
+    backfillCronSourceAttribution(db);
     db.exec(`
       CREATE TRIGGER IF NOT EXISTS legacy_import_frozen_insert BEFORE INSERT ON messages
       WHEN EXISTS(SELECT 1 FROM sdk_imports WHERE app_session_id=new.session_id AND state!='deleted')
@@ -760,6 +762,9 @@ function runMigrations(db: Database.Database): void {
   // Durable pending-steer handoff marker: blocks old-generation manual resume
   // until the queued steering instruction is delivered or withdrawn.
   addColumnIfMissing(db, 'stream_generations', 'pending_steer INTEGER NOT NULL DEFAULT 0');
+  // Durable per-generation proof that a trusted owner Cron claim CAS created
+  // this input; independent of cron_tasks / cron_executions row retention.
+  addColumnIfMissing(db, 'stream_generations', 'cron_source_attributed INTEGER NOT NULL DEFAULT 0');
   db.exec(`
     CREATE TABLE IF NOT EXISTS session_continue_claims (
       session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,

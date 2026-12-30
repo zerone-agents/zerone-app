@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { readBranchSnapshot } from './sqlite-store';
 import { createAppOperationRuntime } from './runtime';
 import { appendSessionMessage } from './operations';
+import { getDb } from '../db/connection';
+import { readCronOwnedRecordIds, stripCronSourcePrefixFromContent } from '../cron/source-tag-display';
 import type { MessageIdentity } from './types';
 import type { Message } from '@/types';
 
@@ -26,9 +28,18 @@ export async function rollbackAppMessage(appSessionId: string, identity: Message
       const plan = previous
         ? rebuildRollback(identity.sessionId, branch, records, previous.messageId)
         : { logs: [], effective: [], context: { segments: [] } };
+      // Draft restore is a display projection like history: strip the Cron
+      // system envelope only when this exact record has reliable durable
+      // attribution (record marker or still-live legacy task/execution join).
+      // SDK records, rollback semantics and hand-written tags stay untouched.
+      const cronOwned = readCronOwnedRecordIds(getDb(), appSessionId, identity.sessionId, [identity.recordId])
+        .has(identity.recordId);
+      const restoreContent = cronOwned
+        ? stripCronSourcePrefixFromContent(selected.message.content)
+        : selected.message.content;
       const result = {
         deletedCount: branch.effective.length - plan.effective.length,
-        promptToRestore: typeof selected.message.content === 'string' ? selected.message.content : JSON.stringify(selected.message.content),
+        promptToRestore: typeof restoreContent === 'string' ? restoreContent : JSON.stringify(restoreContent),
         filesChanged: false as const,
       };
       if (!dryRun) await runtime.coordinator.execute(identity.sessionId, {

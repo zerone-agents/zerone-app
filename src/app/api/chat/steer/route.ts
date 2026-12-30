@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { getStreamRegistry } from '@/lib/stream-registry';
 import { getDb, getSession, setSessionRuntimeStatus } from '@/lib/db';
 import { ContinueClaimStore } from '@/lib/db/continue-claims';
+import { wakeOwnerCronTasks } from '@/lib/cron/owner-wake';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -50,6 +51,11 @@ export async function POST(request: NextRequest) {
         }
       }
       if (session.runtime_status !== 'idle') setSessionRuntimeStatus(sessionId, 'running');
+      // Withdrawing steer (especially the last pending item) removes the busy
+      // condition; nudge the shared lightweight hook so owner Cron windows run
+      // now instead of waiting for the next timer tick. pump() itself re-checks
+      // session busy/lock state and never preempts an active generation.
+      wakeOwnerCronTasks();
       // Preserve the legacy JSON body shape exactly; communicate per-item
       // terminal state out-of-band in a header for withdrawal reconciliation.
       return NextResponse.json({ pending: false }, { headers: { 'x-steer-item-state': itemState } });

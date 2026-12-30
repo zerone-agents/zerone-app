@@ -14,6 +14,7 @@ import { requireRecord } from './reads';
 import type { MessageIdentity } from './types';
 import { readInlineCompactRecordIds } from './history-compaction';
 import { groupRuntimeEvents, interleaveRuntimeEvents, runtimeEventGroupId } from './history-runtime-events';
+import { readCronOwnedRecordIds, stripCronSourcePrefixFromContent } from '../cron/source-tag-display';
 
 export class HistoryReloadRequired extends Error {}
 export type ProjectedMessage = Message & { sources: MessageIdentity[] };
@@ -27,9 +28,16 @@ function recordBlocks(record: MessageRecord): unknown[] {
 }
 
 export function projectAppRecords(db:Database.Database,appId:string,sid:string,bid:string,records:MessageRecord[],inlineSummaryIds:ReadonlySet<string>=readInlineCompactRecordIds(db,sid,bid)):ProjectedMessage[] {
-  const attributes = new Map(records.map(record => [record.recordId, readAnnotation(db,appId,{sessionId:sid,branchId:bid,messageId:record.messageId,recordId:record.recordId})]));
-  const summaries = new Set(records.filter(record => record.kind === 'summary' && db.prepare('SELECT 1 FROM sdk_summary_records WHERE record_id=?').get(record.recordId)).map(record => record.recordId));
-  return projectRecordSnapshot(appId,sid,bid,records,attributes,summaries,inlineSummaryIds).map(message=>{
+  const userRecords = records.filter(record => record.kind === 'message' && record.message.role === 'user').map(record => record.recordId);
+  const cronRecords = readCronOwnedRecordIds(db, appId, sid, userRecords);
+  // Display projection only: SDK records and the model-facing transcript keep
+  // the complete Cron delivery prefix.
+  const displayRecords = cronRecords.size ? records.map(record => cronRecords.has(record.recordId) && record.kind === 'message' && record.message.role === 'user'
+    ? { ...record, message: { ...record.message, content: stripCronSourcePrefixFromContent(record.message.content) } }
+    : record) : records;
+  const attributes = new Map(displayRecords.map(record => [record.recordId, readAnnotation(db,appId,{sessionId:sid,branchId:bid,messageId:record.messageId,recordId:record.recordId})]));
+  const summaries = new Set(displayRecords.filter(record => record.kind === 'summary' && db.prepare('SELECT 1 FROM sdk_summary_records WHERE record_id=?').get(record.recordId)).map(record => record.recordId));
+  return projectRecordSnapshot(appId,sid,bid,displayRecords,attributes,summaries,inlineSummaryIds).map(message=>{
     const boundary=message.sources.findLastIndex(source=>summaries.has(source.recordId));
     if(boundary<0)return message;
     // A provider sample from before the last successful compact no longer
