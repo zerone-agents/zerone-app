@@ -427,17 +427,41 @@ export async function continueGenerationInternal(
       continue;
     }
 
-    const settleFailedDispatch = (claimStatus: 'rejected' | 'uncertain', rejectReason: string): boolean => {
+    const settleFailedDispatch = (claimStatus: 'rejected' | 'uncertain', rejectReason: string): { settled: boolean; reconciledConsumed: boolean } => {
       const tx = ctx.db.transaction(() => {
         // CAS: only rewrite a provably undispatched `claimed` row; if the child
-        // already dispatched or completed (e.g. lost callback result), preserve
-        // its original outcome rather than clobbering it with `rejected`.
+        // already dispatched or completed (e.g. lost callback result), re-read
+        // actual claim & child state rather than clobbering or leaving pending.
         const claimUpdate = ctx.db.prepare(`UPDATE session_continue_claims
           SET status = ?, reject_reason = ?, updated_at = ?
           WHERE session_id = ? AND parent_generation_id = ? AND child_generation_id = ?
             AND status = 'claimed' AND dispatched_at IS NULL AND dispatch_attempts = 0`)
           .run(claimStatus, rejectReason, now, item.session_id, item.generation_id, childGenerationId);
-        if (claimUpdate.changes !== 1) return false;
+        if (claimUpdate.changes !== 1) {
+          const freshClaim = ctx.db.prepare(`SELECT status, dispatched_at, dispatch_attempts
+            FROM session_continue_claims
+            WHERE session_id = ? AND parent_generation_id = ? AND child_generation_id = ?`)
+            .get(item.session_id, item.generation_id, childGenerationId) as
+            { status: string; dispatched_at: number | null; dispatch_attempts: number } | undefined;
+          const freshChild = ctx.db.prepare(`SELECT business_outcome FROM stream_generations
+            WHERE session_id = ? AND generation_id = ?`)
+            .get(item.session_id, childGenerationId) as { business_outcome: string } | undefined;
+          const actuallyDispatchedOrCompleted = !!freshClaim && (
+            freshClaim.status === 'completed'
+            || freshClaim.status === 'dispatched'
+            || freshClaim.dispatched_at !== null
+            || Number(freshClaim.dispatch_attempts ?? 0) > 0
+            || freshChild?.business_outcome === 'completed'
+          );
+          if (actuallyDispatchedOrCompleted) {
+            ctx.db.prepare(`UPDATE shutdown_batch_items
+              SET consume_status = 'consumed', consumed_at = ?, updated_at = ?
+              WHERE shutdown_id = ? AND process_id = ? AND session_id = ? AND generation_id = ? AND consume_status = 'pending'`)
+              .run(now, now, batch.shutdown_id, item.process_id, item.session_id, item.generation_id);
+            return { settled: false, reconciledConsumed: true };
+          }
+          return { settled: false, reconciledConsumed: false };
+        }
         ctx.db.prepare(`UPDATE stream_generations
           SET interrupted_at = ?, business_outcome = 'interrupted', continuable = 0
           WHERE session_id = ? AND generation_id = ? AND business_outcome = 'running'`)
@@ -446,7 +470,7 @@ export async function continueGenerationInternal(
           SET consume_status = 'failed', consumed_at = ?, updated_at = ?
           WHERE shutdown_id = ? AND process_id = ? AND session_id = ? AND generation_id = ? AND consume_status = 'pending'`)
           .run(now, now, batch.shutdown_id, item.process_id, item.session_id, item.generation_id);
-        return true;
+        return { settled: true, reconciledConsumed: false };
       });
       return tx.immediate();
     };
@@ -461,12 +485,14 @@ export async function continueGenerationInternal(
       });
       if (!dispatch.started) {
         const isUncertain = dispatch.error === 'DISPATCH_UNCERTAIN';
-        const settled = settleFailedDispatch(isUncertain ? 'uncertain' : 'rejected', dispatch.error ?? 'dispatch_not_started');
+        const outcome = settleFailedDispatch(isUncertain ? 'uncertain' : 'rejected', dispatch.error ?? 'dispatch_not_started');
         results.push({
           sessionId: item.session_id,
           generationId: item.generation_id,
-          status: settled ? 'failed' : 'claimed',
-          reason: settled ? (dispatch.error ?? 'DISPATCH_NOT_STARTED') : 'ALREADY_DISPATCHED_OR_COMPLETED',
+          status: outcome.settled ? 'failed' : (outcome.reconciledConsumed ? 'claimed' : 'failed'),
+          reason: outcome.settled
+            ? (dispatch.error ?? 'DISPATCH_NOT_STARTED')
+            : (outcome.reconciledConsumed ? 'RECONCILED_ALREADY_DISPATCHED_OR_COMPLETED' : 'CLAIM_STATE_UNKNOWN'),
           childGenerationId,
         });
         continue;
@@ -478,12 +504,14 @@ export async function continueGenerationInternal(
         generationId: item.generation_id,
       }, 'consumed', now);
     } catch (error) {
-      const settled = settleFailedDispatch('rejected', 'dispatch_failed');
+      const outcome = settleFailedDispatch('rejected', 'dispatch_failed');
       results.push({
         sessionId: item.session_id,
         generationId: item.generation_id,
-        status: settled ? 'failed' : 'claimed',
-        reason: settled ? (error instanceof Error ? error.message : 'DISPATCH_FAILED') : 'ALREADY_DISPATCHED_OR_COMPLETED',
+        status: outcome.settled ? 'failed' : (outcome.reconciledConsumed ? 'claimed' : 'failed'),
+        reason: outcome.settled
+          ? (error instanceof Error ? error.message : 'DISPATCH_FAILED')
+          : (outcome.reconciledConsumed ? 'RECONCILED_ALREADY_DISPATCHED_OR_COMPLETED' : 'CLAIM_STATE_UNKNOWN'),
         childGenerationId,
       });
       continue;

@@ -15,6 +15,10 @@ import {
 } from '../../lib/db';
 import { ContinueClaimStore } from '../../lib/db/continue-claims';
 import { getPendingCollect } from '../../lib/pending-collects';
+import { resetShutdownGateForTests } from '../../lib/shutdown-gate';
+
+test.beforeEach(() => resetShutdownGateForTests());
+test.afterEach(() => resetShutdownGateForTests());
 import { getStreamRegistry } from '../../lib/stream-registry';
 import { stopMemoryService } from '../../lib/memory/service';
 import { useMessageQueue } from '../../hooks/useMessageQueue';
@@ -581,6 +585,7 @@ test('#226/#228 late delivered, withdrawn, and unrecorded queueItemId have zero 
   }));
   assert.equal(shutdown.status, 200, await shutdown.clone().text());
   await waitCollect(id);
+  resetShutdownGateForTests(); // simulate restarted process after shutdown drain
   mode = 'normal';
 
   const beforeSession = db.prepare('SELECT model, provider_id, model_selection_id FROM chat_sessions WHERE id=?').get(id) as Record<string, unknown>;

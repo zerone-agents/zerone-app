@@ -938,4 +938,22 @@ test('P1 blockers #305: NULL->B account rejected; lost callback preserves comple
     .get() as { status: string; reject_reason: string | null };
   assert.equal(finalClaim.status, 'completed');
   assert.equal(finalClaim.reject_reason, null);
+  const reconciledItem = db.prepare(`SELECT consume_status FROM shutdown_batch_items
+    WHERE shutdown_id = 'sd-cb-completed' AND session_id = 's-completed-cb'`)
+    .get() as { consume_status: string };
+  assert.equal(reconciledItem.consume_status, 'consumed');
+  const reconciledBatch = db.prepare(`SELECT status FROM shutdown_batches WHERE shutdown_id = 'sd-cb-completed'`)
+    .get() as { status: string };
+  assert.equal(reconciledBatch.status, 'consumed');
+  // Re-consuming MUST NOT record skipped_ineligible.
+  const reconsume = await continueGenerationInternal({
+    db, currentBootId: 'boot-n3', bootRotationSucceeded: true,
+    currentVersion: '2.5.1', currentAccountKey: 'acct-1', serviceReady: true, now: 5200,
+    dispatchReserved: async () => { throw new Error('must not dispatch again'); },
+  });
+  assert.equal(reconsume.batchId, null);
+  assert.equal(
+    (db.prepare(`SELECT consume_status FROM shutdown_batch_items WHERE shutdown_id = 'sd-cb-completed' AND session_id = 's-completed-cb'`).pluck().get()),
+    'consumed',
+  );
 });
