@@ -26,7 +26,7 @@ import { SqliteCronStorage } from '@/lib/cron/cron-storage';
 import { createSessionBoundCronService } from '@/lib/cron/session-cron-service';
 import { currentOwnerAccountId, effectiveSessionWorkspace } from '@/lib/cron/owner-context';
 import { getOwnerPauseReasonTranslationKey } from '@/lib/cron/owner-pause-reason';
-import { wakeOwnerCronTasks } from '@/lib/cron/owner-wake';
+import { registerOwnerCronWakeHandler, wakeOwnerCronTasks } from '@/lib/cron/owner-wake';
 import { CronRuntime } from '@/lib/cron/cron-runtime';
 import { getStreamRegistry } from '@/lib/stream-registry';
 import { createCanUseToolHandler } from '@/lib/permission-policy';
@@ -828,6 +828,23 @@ describe('Cron review blockers fixes', () => {
     await new Promise((r) => setTimeout(r, 30));
     assert.equal(runs, 2);
     assert.equal(controller.getExecution(rec3.executionId)?.status, 'pending');
+  });
+
+  it('6c. CronRuntime.stop removes only its own registered wake handler', async () => {
+    useDb();
+    const runtime = new CronRuntime({ isOwnerSessionBusy: () => false });
+    cleanups.push(() => runtime.stop({ drainMs: 50 }));
+    await runtime.start();
+    let replacementCalls = 0;
+    const replacement = () => { replacementCalls++; };
+    try {
+      registerOwnerCronWakeHandler(replacement);
+      await runtime.stop({ drainMs: 50 });
+      wakeOwnerCronTasks();
+      assert.equal(replacementCalls, 1);
+    } finally {
+      registerOwnerCronWakeHandler(null);
+    }
   });
 
   it('7. CronTaskCard pause reason codes map to bilingual i18n strings without raw English details', () => {
