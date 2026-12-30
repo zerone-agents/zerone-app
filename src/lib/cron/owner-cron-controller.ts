@@ -142,6 +142,12 @@ export interface OwnerCronControllerOptions {
   isSessionBusy?: (sessionId: string) => boolean;
   fetchImpl?: typeof fetch;
   baseUrl?: string;
+  /**
+   * Bounded wait for in-flight runs without local handoff evidence to receive
+   * and parse a pre-start shutdown 503 before aborting. Defaults to
+   * min(1500, drainMs), or 0 when drainMs <= 0. Explicit value overrides for tests.
+   */
+  shutdownReceiptGraceMs?: number;
 }
 
 function sqlNow(ms: number): string {
@@ -520,19 +526,46 @@ export class OwnerCronController {
 
   async stop(drainMs = 1500): Promise<void> {
     this.accepting = false;
-    for (const entry of this.activeRuns.values()) {
+    const graceMs = this.options.shutdownReceiptGraceMs !== undefined
+      ? Math.max(0, this.options.shutdownReceiptGraceMs)
+      : (drainMs > 0 ? Math.min(1500, drainMs) : 0);
+
+    // Runs already holding a local generation/handoff/receipt belong to an
+    // accepted turn: abort immediately and never redispatch. Runs with no such
+    // evidence may be waiting for the chat route's pre-start shutdown 503, so
+    // leave them un-aborted for a bounded grace window to parse and requeue.
+    const graceEntries: ActiveRun[] = [];
+    for (const entry of [...this.activeRuns.values()]) {
+      if (this.hasLocalHandoffEvidence(entry.executionId, entry.claimEpoch)) {
+        entry.controller.abort('Cron runtime stopped');
+        this.interruptBoundGeneration(entry.executionId, entry.claimEpoch, entry.sessionId);
+      } else {
+        graceEntries.push(entry);
+      }
+    }
+    if (graceEntries.length > 0 && graceMs > 0) {
+      await Promise.race([
+        Promise.allSettled(graceEntries.map((entry) => entry.promise)),
+        new Promise((resolve) => setTimeout(resolve, graceMs)),
+      ]);
+    }
+    for (const entry of graceEntries) {
+      // Settled/requeued entries are removed from activeRuns; only still-open
+      // claims are aborted and closed after the grace deadline.
+      if (this.activeRuns.get(entry.executionId) !== entry) continue;
       entry.controller.abort('Cron runtime stopped');
       this.interruptBoundGeneration(entry.executionId, entry.claimEpoch, entry.sessionId);
-    }
-    if (this.activeRuns.size > 0 && drainMs > 0) {
-      await Promise.race([
-        Promise.allSettled([...this.activeRuns.values()].map((entry) => entry.promise)),
-        new Promise((resolve) => setTimeout(resolve, drainMs)),
-      ]);
     }
     for (const entry of [...this.activeRuns.values()]) {
       this.closeExecutionIfOpen(entry.executionId, 'interrupted', 'Cron runtime stopped', undefined, entry.claimEpoch);
     }
+  }
+
+  private hasLocalHandoffEvidence(executionId: string, claimEpoch: number): boolean {
+    return !!getDb().prepare(`SELECT 1 FROM cron_executions
+      WHERE id = ? AND claim_epoch = ? AND window_state = 'claimed'
+        AND (generation_id IS NOT NULL OR handoff_confirmed_at IS NOT NULL OR message_receipt IS NOT NULL)`)
+      .get(executionId, claimEpoch);
   }
 
   private confirmBoundHandoff = (claimEpoch: number, executionId: string, info?: { generationId?: string | null; messageReceipt?: string | null }): boolean =>
@@ -674,7 +707,7 @@ export class OwnerCronController {
     if (claimEpoch !== undefined) params.push(claimEpoch);
     getDb().prepare(`UPDATE cron_executions
       SET status = ?, output = COALESCE(?, output), error = ?, completed_at = COALESCE(completed_at, ?), window_state = 'closed'
-      WHERE id = ? AND status IN ('pending','running')${epochClause}`).run(...params);
+      WHERE id = ? AND window_state = 'claimed' AND status IN ('pending','running')${epochClause}`).run(...params);
   }
 }
 

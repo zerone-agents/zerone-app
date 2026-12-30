@@ -7,6 +7,7 @@ import { getSchemaVersion, setSchemaVersion, CANONICAL_SCHEMA_VERSION } from './
 import { installSessionStoreSchema } from '../session-store/schema';
 import { installSessionOrigins } from '../session-store/origins';
 import { ensureCronOwnerColumns } from '../cron/owner-schema';
+import { backfillCronSourceAttribution } from '../cron/source-attribution-backfill';
 
 function initDb(db: Database.Database): void {
   registerSessionStoreWriter(db);
@@ -28,6 +29,7 @@ function initDb(db: Database.Database): void {
     runMigrations(db);
     ensureFtsIntegrity(db);
     installSessionStoreSchema(db);
+    backfillCronSourceAttribution(db);
     db.exec(`
       CREATE TRIGGER IF NOT EXISTS legacy_import_frozen_insert BEFORE INSERT ON messages
       WHEN EXISTS(SELECT 1 FROM sdk_imports WHERE app_session_id=new.session_id AND state!='deleted')
