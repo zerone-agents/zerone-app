@@ -32,6 +32,10 @@ function updateProviderModelsCache(update: Partial<ProviderModelsCache>): void {
   };
 }
 
+export function clearProviderModelsCache(): void {
+  providerModelsCache = null;
+}
+
 export interface UseProviderModelsReturn {
   providerGroups: ProviderModelGroup[];
   currentProviderIdValue: string;

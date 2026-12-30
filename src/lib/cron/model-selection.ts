@@ -1,3 +1,172 @@
+import type { ProviderModelGroup } from '@/types';
+
+export interface CronModelSelection {
+  providerId: string;
+  model: string;
+  selectionId: string;
+}
+
+export interface ResolvedCronModelSelection extends CronModelSelection {
+  /** True only for the unconfirmed catalogue-first display candidate. */
+  provisional: boolean;
+}
+
+export interface CronModelBinding {
+  providerId?: string;
+  model?: string;
+  modelSelectionId?: string;
+}
+
+export interface CronModelDefault {
+  providerId?: string;
+  model?: string;
+  selectionId?: string;
+}
+
+export interface ResolveCronModelSelectionOptions {
+  providerGroups: ProviderModelGroup[];
+  manual?: CronModelSelection | null;
+  taskBinding?: CronModelBinding | null;
+  defaultSetting?: CronModelDefault | null;
+}
+
+function normalize(value: string | undefined): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function hasSelection(value: { providerId?: string; model?: string; selectionId?: string } | null | undefined): boolean {
+  if (!value) return false;
+  return Boolean(normalize(value.providerId) || normalize(value.model) || normalize(value.selectionId));
+}
+
 export function getCronModelSelectionValue(providerId: string, selectionId: string): string {
   return JSON.stringify([providerId, selectionId]);
+}
+
+function findCatalogSelection(
+  providerGroups: ProviderModelGroup[],
+  target: { providerId?: string; model?: string; selectionId?: string },
+  strictProvider: boolean,
+): CronModelSelection | null {
+  const providerId = normalize(target.providerId);
+  const model = normalize(target.model);
+  const selectionId = normalize(target.selectionId);
+  if (!providerId && !model && !selectionId) return null;
+
+  const searchGroups = providerId
+    ? providerGroups.filter((group) => group.provider_id === providerId)
+    : providerGroups;
+  if (providerId && strictProvider && searchGroups.length === 0) return null;
+
+  const candidates = searchGroups.flatMap((group) => group.models.map((entry) => ({
+    providerId: group.provider_id,
+    model: entry.value,
+    selectionId: entry.selectionId,
+  })));
+
+  if (model) {
+    const exact = candidates.find((candidate) => (
+      candidate.model === model
+      && (!selectionId || candidate.selectionId === selectionId)
+    ));
+    if (exact) return exact;
+    const byModel = candidates.find((candidate) => candidate.model === model);
+    if (byModel) return byModel;
+  } else if (selectionId) {
+    const bySelection = candidates.find((candidate) => candidate.selectionId === selectionId);
+    if (bySelection) return bySelection;
+  } else if (providerId) {
+    return candidates[0] ?? null;
+  }
+
+  if (providerId && !strictProvider) {
+    // Saved defaults may point at a retired provider while the same model is
+    // still available elsewhere in the confirmed catalogue.
+    return findCatalogSelection(providerGroups, { model, selectionId }, false);
+  }
+  return null;
+}
+
+/**
+ * Resolve the effective Cron task model with one deterministic priority:
+ * manual selection > task's original binding > confirmed settings default >
+ * provisional catalogue-first fallback. The returned triple always comes from
+ * a single source (or a matching catalogue entry), so provider/model/selection
+ * id can never be mixed across sources.
+ */
+export function resolveCronModelSelection({
+  providerGroups,
+  manual,
+  taskBinding,
+  defaultSetting,
+}: ResolveCronModelSelectionOptions): ResolvedCronModelSelection | null {
+  if (hasSelection(manual)) {
+    const manualSelection = manual as CronModelSelection;
+    return {
+      providerId: normalize(manualSelection.providerId),
+      model: normalize(manualSelection.model),
+      selectionId: normalize(manualSelection.selectionId),
+      provisional: false,
+    };
+  }
+
+  if (hasSelection(taskBinding)) {
+    const resolved = findCatalogSelection(providerGroups, {
+      providerId: taskBinding?.providerId,
+      model: taskBinding?.model,
+      selectionId: taskBinding?.modelSelectionId,
+    }, true);
+    if (resolved) return { ...resolved, provisional: false };
+    return {
+      providerId: normalize(taskBinding?.providerId),
+      model: normalize(taskBinding?.model),
+      selectionId: normalize(taskBinding?.modelSelectionId),
+      provisional: false,
+    };
+  }
+
+  if (hasSelection(defaultSetting)) {
+    const resolved = findCatalogSelection(providerGroups, {
+      providerId: defaultSetting?.providerId,
+      model: defaultSetting?.model,
+      selectionId: defaultSetting?.selectionId,
+    }, false);
+    if (resolved) return { ...resolved, provisional: false };
+    return {
+      providerId: normalize(defaultSetting?.providerId),
+      model: normalize(defaultSetting?.model),
+      selectionId: normalize(defaultSetting?.selectionId),
+      provisional: false,
+    };
+  }
+
+  for (const group of providerGroups) {
+    const first = group.models[0];
+    if (first) {
+      return {
+        providerId: group.provider_id,
+        model: first.value,
+        selectionId: first.selectionId,
+        provisional: true,
+      };
+    }
+  }
+  return null;
+}
+
+export function getCronModelSubmitFields(selection: CronModelSelection | null): {
+  providerId?: string;
+  model?: string;
+  modelSelectionId?: string;
+} {
+  if (!selection) return {};
+  const providerId = normalize(selection.providerId);
+  const model = normalize(selection.model);
+  const modelSelectionId = normalize(selection.selectionId);
+  if (!providerId || !model) return {};
+  return {
+    providerId,
+    model,
+    ...(modelSelectionId ? { modelSelectionId } : {}),
+  };
 }

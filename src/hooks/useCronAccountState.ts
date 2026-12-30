@@ -9,9 +9,13 @@ interface RawCronAccountState {
   hasAuthBridge: boolean;
   authenticated: boolean;
   accountKey: string | null;
+  /** Monotonic generation bumped on every trusted auth identity change. */
+  identityGeneration: number;
   syncRevision: number;
   syncVerified: boolean;
   syncAccountKey: string | null;
+  /** Identity generation whose own post-switch sync receipt verified it. */
+  syncConfirmedGeneration: number | null;
 }
 
 export interface CronAccountState extends RawCronAccountState {
@@ -26,9 +30,11 @@ const INITIAL_RAW_STATE: RawCronAccountState = {
   hasAuthBridge: false,
   authenticated: false,
   accountKey: null,
+  identityGeneration: 0,
   syncRevision: 0,
   syncVerified: false,
   syncAccountKey: null,
+  syncConfirmedGeneration: null,
 };
 
 /**
@@ -61,26 +67,53 @@ export function useCronAccountState(): CronAccountState {
 
     const applyAuth = (next: AuthState) => {
       if (disposed) return;
-      setRaw((prev) => ({
-        ...prev,
-        ready: true,
-        hasAuthBridge: true,
-        authenticated: next.status === 'authenticated',
-        accountKey: getCronAccountKeyFromAuthState(next),
-      }));
+      setRaw((prev) => {
+        const authenticated = next.status === 'authenticated';
+        const accountKey = getCronAccountKeyFromAuthState(next);
+        const identityChanged = !prev.ready
+          || !prev.hasAuthBridge
+          || prev.authenticated !== authenticated
+          || prev.accountKey !== accountKey;
+        return {
+          ...prev,
+          ready: true,
+          hasAuthBridge: true,
+          authenticated,
+          accountKey,
+          identityGeneration: identityChanged
+            ? prev.identityGeneration + 1
+            : prev.identityGeneration,
+          syncConfirmedGeneration: identityChanged ? null : prev.syncConfirmedGeneration,
+        };
+      });
     };
 
     const applySync = (notice: AuthAccountSyncSettled) => {
       if (disposed) return;
       setRaw((prev) => {
         if (notice.revision < prev.syncRevision) return prev;
+        const verified = notice.verified === true;
+        const isNewReceipt = notice.revision > prev.syncRevision;
+        const matchesIdentity = verified
+          && prev.ready
+          && prev.hasAuthBridge
+          && prev.identityGeneration > 0
+          && (!prev.authenticated || notice.accountKey !== null)
+          && notice.accountKey === prev.accountKey;
+        let syncConfirmedGeneration = prev.syncConfirmedGeneration;
+        if (isNewReceipt && matchesIdentity) {
+          syncConfirmedGeneration = prev.identityGeneration;
+        } else if (!verified || notice.accountKey !== prev.accountKey) {
+          syncConfirmedGeneration = null;
+        }
         return {
           ...prev,
           ready: true,
           hasAuthBridge: true,
           syncRevision: notice.revision,
-          syncVerified: notice.verified === true,
+          syncVerified: verified,
           syncAccountKey: notice.accountKey,
+          syncConfirmedGeneration,
         };
       });
     };
@@ -116,23 +149,52 @@ export function useCronAccountState(): CronAccountState {
       setRaw((prev) => {
         let next = prev;
         if (!stateEventSeen && current) {
+          const authenticated = current.status === 'authenticated';
+          const accountKey = getCronAccountKeyFromAuthState(current);
+          const identityChanged = !next.ready
+            || !next.hasAuthBridge
+            || next.authenticated !== authenticated
+            || next.accountKey !== accountKey;
+          const identityGeneration = identityChanged
+            ? next.identityGeneration + 1
+            : next.identityGeneration;
+          const canAdoptObservedSync = identityChanged
+            && syncEventSeen
+            && next.syncRevision > 0
+            && next.syncVerified
+            && next.syncAccountKey === accountKey
+            && (!authenticated || accountKey !== null);
           next = {
             ...next,
             ready: true,
             hasAuthBridge: true,
-            authenticated: current.status === 'authenticated',
-            accountKey: getCronAccountKeyFromAuthState(current),
+            authenticated,
+            accountKey,
+            identityGeneration,
+            syncConfirmedGeneration: identityChanged
+              ? (canAdoptObservedSync ? identityGeneration : null)
+              : next.syncConfirmedGeneration,
           };
         }
         if (!syncEventSeen && syncSnapshot) {
           if (syncSnapshot.latest && syncSnapshot.latest.revision >= next.syncRevision) {
+            const verified = syncSnapshot.latest.verified === true;
+            const matchesIdentity = verified
+              && next.ready
+              && next.hasAuthBridge
+              && next.identityGeneration > 0
+              && (!next.authenticated || syncSnapshot.latest.accountKey !== null)
+              && syncSnapshot.latest.accountKey === next.accountKey;
             next = {
               ...next,
               ready: true,
               hasAuthBridge: true,
               syncRevision: syncSnapshot.latest.revision,
-              syncVerified: syncSnapshot.latest.verified === true,
+              syncVerified: verified,
               syncAccountKey: syncSnapshot.latest.accountKey,
+              syncConfirmedGeneration: matchesIdentity
+                ? next.identityGeneration
+                : null,
             };
           } else if (typeof syncSnapshot.revision === 'number' && syncSnapshot.revision > next.syncRevision) {
             next = { ...next, syncRevision: syncSnapshot.revision };
@@ -153,15 +215,19 @@ export function useCronAccountState(): CronAccountState {
     const contextKey = !raw.ready
       ? 'pending'
       : raw.hasAuthBridge
-        ? `auth:${raw.authenticated ? '1' : '0'}:${raw.accountKey ?? ''}`
+        ? `auth:${raw.identityGeneration}:${raw.authenticated ? '1' : '0'}:${raw.accountKey ?? ''}`
         : 'local';
+    const syncMatchesAccount = raw.hasAuthBridge
+      && raw.identityGeneration > 0
+      && raw.syncConfirmedGeneration === raw.identityGeneration
+      && raw.syncVerified
+      && raw.syncAccountKey === raw.accountKey
+      && (!raw.authenticated || raw.accountKey !== null);
     return {
       ...raw,
       contextKey,
-      syncSettled: raw.syncRevision > 0,
-      syncMatchesAccount: raw.syncRevision > 0
-        && raw.syncVerified
-        && raw.syncAccountKey === raw.accountKey,
+      syncSettled: raw.hasAuthBridge ? syncMatchesAccount : raw.syncRevision > 0,
+      syncMatchesAccount,
     };
   }, [raw]);
 }

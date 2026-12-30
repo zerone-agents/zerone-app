@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useAppRouter } from '@/hooks/useAppRouter';
 import {
   Dialog,
@@ -36,7 +36,13 @@ import { useProviderModels } from '@/hooks/useProviderModels';
 import { CronSchedulePicker } from './CronSchedulePicker';
 import { useRemoteAgents } from '@/hooks/useRemoteAgents';
 import { useAgentActivationStates } from '@/hooks/useAgentActivationStates';
-import { getCronModelSelectionValue } from '@/lib/cron/model-selection';
+import { getActivatedDefaultAgent } from '@/lib/agent-selection';
+import {
+  getCronModelSelectionValue,
+  getCronModelSubmitFields,
+  resolveCronModelSelection,
+  type CronModelSelection,
+} from '@/lib/cron/model-selection';
 import { getCronClientErrorMessage } from '@/lib/cron-client';
 import type { CronTask } from '@/types';
 
@@ -77,90 +83,67 @@ export function CronTaskEditDialogForm({
   const [errors, setErrors] = useState<{ prompt?: boolean; name?: boolean }>({});
 
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [selectedModel, setSelectedModel] = useState('');
-  const [selectedModelSelectionId, setSelectedModelSelectionId] = useState('');
-  const [selectedProviderId, setSelectedProviderId] = useState('');
+  const [manualSelection, setManualSelection] = useState<CronModelSelection | null>(null);
   const initTargetRef = useRef<string | null>(null);
-  const modelTouchedRef = useRef(false);
+  const agentTouchedRef = useRef(false);
 
   const { providerGroups, globalDefaultModel, globalDefaultSelectionId, globalDefaultProvider } = useProviderModels();
+  const activatedDefaultAgent = getActivatedDefaultAgent(agents, activationStates);
+  const defaultAgentId = activatedDefaultAgent?.id ?? activatedAgents[0]?.id ?? '';
+  const selectedModel = useMemo(() => resolveCronModelSelection({
+    providerGroups,
+    manual: manualSelection,
+    taskBinding: task ? {
+      providerId: task.providerId,
+      model: task.model,
+      modelSelectionId: task.modelSelectionId,
+    } : null,
+    defaultSetting: {
+      providerId: globalDefaultProvider,
+      model: globalDefaultModel,
+      selectionId: globalDefaultSelectionId,
+    },
+  }), [
+    providerGroups,
+    manualSelection,
+    task,
+    globalDefaultProvider,
+    globalDefaultModel,
+    globalDefaultSelectionId,
+  ]);
 
   useEffect(() => {
     if (!open || !task) {
       initTargetRef.current = null;
-      modelTouchedRef.current = false;
+      agentTouchedRef.current = false;
       return;
     }
     const targetKey = `${accountContextKey ?? ''}:${task.id}`;
     if (initTargetRef.current === targetKey) return;
     initTargetRef.current = targetKey;
-    modelTouchedRef.current = false;
+    agentTouchedRef.current = false;
     setName(task.name || extractTitle(task.prompt));
     setScheduleValue(task.cron);
     setPrompt(task.prompt);
-    setAgentId(task.agentId ?? agents[0]?.id ?? '');
+    setAgentId(task.agentId ?? defaultAgentId);
+    setManualSelection(null);
     setSubmitting(false);
     setSubmitError(null);
     setErrors({});
     setAdvancedOpen(!!task.model || !!task.providerId);
-    const preferredModel = task.model || globalDefaultModel || '';
-    const pid = task.providerId || globalDefaultProvider || providerGroups[0]?.provider_id || '';
-    setSelectedProviderId(pid);
-    const models = providerGroups.find(g => g.provider_id === pid)?.models ?? [];
-    const selected = models.find((model) => (
-      model.value === preferredModel
-      && (!(task.modelSelectionId || globalDefaultSelectionId)
-        || model.selectionId === (task.modelSelectionId || globalDefaultSelectionId))
-    )) || models.find((model) => model.value === preferredModel);
-    setSelectedModel(selected?.value || preferredModel);
-    setSelectedModelSelectionId(
-      selected?.selectionId || task.modelSelectionId || globalDefaultSelectionId || '',
-    );
-  }, [open, task, accountContextKey, globalDefaultModel, globalDefaultSelectionId, globalDefaultProvider, providerGroups, agents]);
+  }, [open, task, accountContextKey, defaultAgentId]);
 
-  // A late-arriving model catalogue may resolve the stored model's selection id
-  // or fill an initially empty default, but must never reset the user's draft.
+  // Fill the default agent when the list arrives late for unbound tasks,
+  // unless the user already picked one. Never touch prompt/name drafts.
   useEffect(() => {
-    if (!open || !task || modelTouchedRef.current || providerGroups.length === 0) return;
-    const group = providerGroups.find(g => g.provider_id === selectedProviderId)
-      ?? providerGroups.find(g => g.provider_id === task.providerId)
-      ?? providerGroups.find(g => g.provider_id === globalDefaultProvider)
-      ?? providerGroups[0];
-    if (!group) return;
-    const matched = group.models.find((model) => (
-      model.value === selectedModel
-      && (!selectedModelSelectionId || model.selectionId === selectedModelSelectionId)
-    )) ?? (selectedModel ? group.models.find((model) => model.value === selectedModel) : undefined);
-    if (matched) {
-      if (selectedProviderId !== group.provider_id) setSelectedProviderId(group.provider_id);
-      if (selectedModel !== matched.value) setSelectedModel(matched.value);
-      if (!selectedModelSelectionId || selectedModelSelectionId !== matched.selectionId) {
-        setSelectedModelSelectionId(matched.selectionId);
-      }
-      return;
-    }
-    if (selectedModel) return;
-    const defaultPid = globalDefaultProvider || group.provider_id;
-    const defaultGroup = providerGroups.find(g => g.provider_id === defaultPid) ?? group;
-    const fallback = defaultGroup.models.find((model) => (
-      model.value === globalDefaultModel
-      && (!globalDefaultSelectionId || model.selectionId === globalDefaultSelectionId)
-    )) ?? defaultGroup.models[0];
-    if (!fallback) return;
-    setSelectedProviderId(defaultGroup.provider_id);
-    setSelectedModel(fallback.value);
-    setSelectedModelSelectionId(fallback.selectionId);
-  }, [
-    open,
-    task,
-    providerGroups,
-    globalDefaultModel,
-    globalDefaultSelectionId,
-    globalDefaultProvider,
-    selectedProviderId,
-    selectedModel,
-    selectedModelSelectionId,
-  ]);
+    if (!open || !task || task.agentId || agentTouchedRef.current || agentId || !defaultAgentId) return;
+    setAgentId(defaultAgentId);
+  }, [open, task, agentId, defaultAgentId]);
+
+  const handleAgentSelect = useCallback((value: string) => {
+    agentTouchedRef.current = true;
+    setAgentId(value);
+  }, []);
 
   const handleModelSelect = useCallback((value: string) => {
     if (value === '__manage__') {
@@ -172,10 +155,11 @@ export function CronTaskEditDialogForm({
         getCronModelSelectionValue(group.provider_id, m.selectionId) === value
       ));
       if (model) {
-        modelTouchedRef.current = true;
-        setSelectedProviderId(group.provider_id);
-        setSelectedModel(model.value);
-        setSelectedModelSelectionId(model.selectionId);
+        setManualSelection({
+          providerId: group.provider_id,
+          model: model.value,
+          selectionId: model.selectionId,
+        });
         return;
       }
     }
@@ -205,9 +189,7 @@ export function CronTaskEditDialogForm({
         prompt: prompt.trim(),
         cron: scheduleValue,
         agentId: agentId || undefined,
-        providerId: selectedProviderId || undefined,
-        model: selectedModel || undefined,
-        modelSelectionId: selectedModelSelectionId || undefined,
+        ...getCronModelSubmitFields(selectedModel),
       });
       onOpenChange(false);
     } catch (error) {
@@ -254,7 +236,7 @@ export function CronTaskEditDialogForm({
             </Label>
             <Select
               value={agentId}
-              onValueChange={setAgentId}
+              onValueChange={handleAgentSelect}
             >
               <SelectTrigger className="h-8 text-sm">
                 <SelectValue />
@@ -312,8 +294,8 @@ export function CronTaskEditDialogForm({
                   {t('cron.selectModel')}
                 </Label>
                 <Select
-                  value={selectedProviderId && selectedModelSelectionId
-                    ? getCronModelSelectionValue(selectedProviderId, selectedModelSelectionId)
+                  value={selectedModel?.providerId && selectedModel.selectionId
+                    ? getCronModelSelectionValue(selectedModel.providerId, selectedModel.selectionId)
                     : ''}
                   onValueChange={handleModelSelect}
                 >

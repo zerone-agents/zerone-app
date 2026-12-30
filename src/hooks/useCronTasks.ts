@@ -19,6 +19,7 @@ function getCreateBlockedReason(account: CronAccountState): CronCreateBlockedRea
   if (!account.hasAuthBridge) return null;
   if (!account.authenticated) return 'signed-out';
   if (!account.syncSettled
+    || !account.syncMatchesAccount
     || !account.syncVerified
     || !account.syncAccountKey
     || account.syncAccountKey !== account.accountKey) {
@@ -108,6 +109,7 @@ export function useCronTasks() {
     if (trusted && (
       !current.hasAuthBridge
       || !current.authenticated
+      || current.contextKey !== snapshot.contextKey
       || current.accountKey !== snapshot.accountKey
     )) {
       throw new CronClientError(
