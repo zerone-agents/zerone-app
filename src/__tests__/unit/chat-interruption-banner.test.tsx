@@ -138,6 +138,37 @@ test('ALREADY_COMPLETED refreshes authoritative state instead of retrying blindl
   assert.ok(text(root).includes('该任务已完成'));
 });
 
+test('non-partial incomplete error never claims partial output and gives real next step', async () => {
+  globalThis.fetch = (async () => new Response(
+    JSON.stringify({ code: 'PARENT_INCOMPLETE_MANUAL_REQUIRED' }), { status: 409 },
+  )) as typeof fetch;
+  const root = renderBanner(clean, 'zh'); // hasPartialOutput: false
+  await act(async () => { continueButton(root).props.onClick(); });
+  assert.ok(!text(root).includes('部分内容'));
+  assert.ok(text(root).includes('缺少完整完成证明'));
+  assert.ok(text(root).includes('发送新消息'));
+});
+
+test('missing receipt and branch drift map to their real causes, never partial copy', async () => {
+  let code = 'ORIGINAL_INPUT_RECEIPT_MISSING';
+  globalThis.fetch = (async () => new Response(JSON.stringify({ code }), { status: 409 })) as typeof fetch;
+  const root = renderBanner(clean, 'zh');
+  await act(async () => { continueButton(root).props.onClick(); });
+  assert.ok(text(root).includes('找不到原始输入'));
+  assert.ok(!text(root).includes('部分内容'));
+
+  code = 'PARENT_BRANCH_CHANGED_MANUAL_REQUIRED';
+  await act(async () => { continueButton(root).props.onClick(); });
+  assert.ok(text(root).includes('会话分支或最新指令已变化'));
+  assert.ok(!text(root).includes('部分内容'));
+});
+
+test('partial banner shows review guidance up front (before clicking)', () => {
+  const root = renderBanner(partial, 'zh');
+  assert.ok(text(root).includes('请先核对已生成内容'));
+  assert.ok(text(root).includes('可发送新消息继续'));
+});
+
 test('network failure shows a generic retry hint and re-enables the button', async () => {
   globalThis.fetch = (async () => { throw new Error('offline'); }) as typeof fetch;
   const root = renderBanner(clean, 'en');

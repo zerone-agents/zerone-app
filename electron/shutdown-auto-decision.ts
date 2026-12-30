@@ -1,3 +1,5 @@
+import type { GenerationRef } from './shutdown-coordinator';
+
 /**
  * CEO policy (#310 follow-up): normal quit, explicit restart, update install
  * and tray quit never show a shutdown confirmation UI and never wait for one.
@@ -21,9 +23,11 @@ export interface AutoShutdownCandidate {
 
 export interface AutomaticShutdownDecision {
   action: 'confirm';
-  approvedKeys: Array<{ processId: string; sessionId: string; generationId: string }>;
-  vetoedKeys: Array<{ processId: string; sessionId: string; generationId: string }>;
-  allowAutoResume: true;
+  approvedKeys: Array<Required<GenerationRef>>;
+  vetoedKeys: Array<Required<GenerationRef>>;
+  allowAutoResume: boolean;
+  /** Fixed account snapshot; null forces an unauthorized silent drain. */
+  accountKey?: string | null;
 }
 
 export function decideAutomaticShutdown(
@@ -37,4 +41,27 @@ export function decideAutomaticShutdown(
     vetoedKeys: [],
     allowAutoResume: true,
   };
+}
+
+/**
+ * Pin the trusted account BEFORE fetching candidates and re-verify it right
+ * before returning the decision that will be persisted. If the user signed
+ * out or switched accounts (A -> B) while candidate fetch was in flight,
+ * fall back to an unauthorized silent drain: drain still runs, no dialog is
+ * shown, nothing is approved, and no auto-resume batch can be activated.
+ */
+export async function decideAutomaticShutdownForAccount(options: {
+  getAccountKey: () => string | null;
+  fetchCandidates: () => Promise<AutoShutdownCandidate[]>;
+}): Promise<AutomaticShutdownDecision & { accountKey: string | null }> {
+  const accountKeyBefore = options.getAccountKey();
+  if (!accountKeyBefore) {
+    return { ...decideAutomaticShutdown([]), approvedKeys: [], allowAutoResume: false, accountKey: null };
+  }
+  const candidates = await options.fetchCandidates();
+  const accountKeyAfter = options.getAccountKey();
+  if (!accountKeyAfter || accountKeyAfter !== accountKeyBefore) {
+    return { ...decideAutomaticShutdown([]), approvedKeys: [], allowAutoResume: false, accountKey: null };
+  }
+  return { ...decideAutomaticShutdown(candidates), accountKey: accountKeyAfter };
 }

@@ -25,6 +25,8 @@ export interface ShutdownConfirmationDecision {
   approvedKeys: GenerationRef[];
   vetoedKeys: GenerationRef[];
   allowAutoResume: boolean;
+  /** Account pinned before candidate fetch; null explicitly means unauthorized drain. */
+  accountKey?: string | null;
 }
 
 export interface ShutdownCallResult {
@@ -55,6 +57,8 @@ export interface ShutdownCoordinatorDeps {
     approvedGenerationKeys: GenerationRef[];
     vetoedGenerationKeys: GenerationRef[];
     allowAutoResume: boolean;
+    /** Explicit account key (null disables auto-resume ownership), never refilled on switch. */
+    accountKey?: string | null;
     proceedWithoutAutoResume?: boolean;
     deferActivation?: boolean;
   }) => Promise<ShutdownCallResult>;
@@ -189,6 +193,7 @@ export class ShutdownCoordinator {
     let approvedKeys: GenerationRef[] = [];
     let vetoedKeys: GenerationRef[] = [];
     let allowAutoResume = false;
+    let accountKey: string | null | undefined;
 
     if (this.deps.confirmShutdown) {
       this.state = 'awaiting_confirmation';
@@ -225,6 +230,7 @@ export class ShutdownCoordinator {
         vetoedKeys = [...decision.vetoedKeys];
         approvedKeys = decision.approvedKeys.filter(ref => !this.vetoedKeys.has(this.keyString(ref)));
         allowAutoResume = decision.allowAutoResume;
+        accountKey = decision.accountKey;
         break;
       }
     }
@@ -259,6 +265,7 @@ export class ShutdownCoordinator {
       approvedGenerationKeys: approvedKeys,
       vetoedGenerationKeys: vetoedKeys,
       allowAutoResume,
+      accountKey,
       deferActivation: true,
     });
 
@@ -302,6 +309,7 @@ export class ShutdownCoordinator {
         approvedGenerationKeys: [],
         vetoedGenerationKeys: vetoedKeys,
         allowAutoResume: false,
+        accountKey: null,
         proceedWithoutAutoResume: true,
         deferActivation: true,
       });

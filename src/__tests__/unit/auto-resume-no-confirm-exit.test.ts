@@ -83,7 +83,9 @@ test('main process exit paths never open or wait on the shutdown prompt broker',
     mainSource.indexOf('confirmShutdown: async'),
     mainSource.indexOf('sendShutdownRequest:'),
   );
-  assert.ok(confirmBlock.includes('decideAutomaticShutdown(candidates)'));
+  assert.ok(confirmBlock.includes('decideAutomaticShutdownForAccount({'));
+  assert.ok(confirmBlock.includes('getAccountKey: getTrustedAccountKey'));
+  assert.ok(confirmBlock.includes('fetchCandidates: fetchShutdownCandidates'));
   assert.ok(!confirmBlock.includes('shutdownPromptBroker.requestConfirm'), 'no confirm dialog on exit');
   assert.ok(!confirmBlock.includes('shutdownPromptBroker.requestProceed'), 'no proceed dialog on exit');
   assert.ok(!confirmBlock.includes('mainWindow.show()'), 'exit must not raise a window for confirmation');

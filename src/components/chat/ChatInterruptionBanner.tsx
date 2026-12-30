@@ -6,7 +6,7 @@ import { SpinnerGap, WarningCircle } from '@/components/ui/icon';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { TranslationKey } from '@/i18n';
 import type { ChatInterruptionState } from '@/lib/chat-interruption';
-import { continuationErrorKey, shouldRefreshAfterContinuationError } from '@/lib/continuation-error';
+import { autoResumeSkipKey, continuationErrorKey, shouldRefreshAfterContinuationError } from '@/lib/continuation-error';
 
 interface ChatInterruptionBannerProps {
   sessionId: string;
@@ -58,7 +58,7 @@ export function ChatInterruptionBanner({
         return;
       }
       const code = data?.code;
-      setErrorKey(continuationErrorKey(code));
+      setErrorKey(continuationErrorKey(code, { hasPartialOutput: interruption.hasPartialOutput }));
       if (shouldRefreshAfterContinuationError(code)) onRefresh();
     } catch {
       setErrorKey('chat.interruption.error.generic');
@@ -66,11 +66,12 @@ export function ChatInterruptionBanner({
       inFlightRef.current = false;
       setPending(false);
     }
-  }, [sessionId, interruption.generationId, onContinued, onRefresh]);
+  }, [sessionId, interruption.generationId, interruption.hasPartialOutput, onContinued, onRefresh]);
 
   // Only claim "partial output" when assistant text actually exists; other
   // manual-verification cases keep the generic not-auto-resumed explanation.
   const needsReview = interruption.hasPartialOutput;
+  const skipReasonKey = autoResumeSkipKey(interruption.autoResumeStatus);
 
   return (
     <div
@@ -83,6 +84,9 @@ export function ChatInterruptionBanner({
         <p className="text-xs text-muted-foreground">
           {t(needsReview ? 'chat.interruption.partialDescription' : 'chat.interruption.description')}
         </p>
+        {skipReasonKey && (
+          <p className="text-xs text-muted-foreground">{t(skipReasonKey)}</p>
+        )}
         {errorKey && (
           <p role="alert" className="text-xs text-muted-foreground">{t(errorKey)}</p>
         )}

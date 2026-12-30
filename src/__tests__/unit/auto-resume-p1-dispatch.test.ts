@@ -372,7 +372,7 @@ test('hide clears stale shutdown overlay on main, preload, and renderer dialog',
   assert.match(main, /const accountChanged = account !== browserAccount;[\s\S]*?clearPendingShutdownPrompt\(\);/);
   assert.match(main, /clearPendingShutdownPrompt\(\);[\s\S]*?mainWindow\?\.hide\(\);/);
   // CEO policy (#310): exit no longer prompts; safe tasks are auto-approved.
-  assert.match(main, /decideAutomaticShutdown\(candidates\)/);
+  assert.match(main, /decideAutomaticShutdownForAccount\(\{/);
   assert.match(main, /confirmProceedWithoutAutoResume: async \(\) => 'proceed'/);
   assert.match(preload, /onClear:/);
   assert.match(preload, /shutdown:clear/);

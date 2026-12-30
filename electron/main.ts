@@ -35,7 +35,7 @@ import { DEFAULT_MAIN_WINDOW_SIZE, isWindowBoundsVisible, normalizeWindowSize, t
 import { createDiagnosticLogger, installDiagnosticConsoleLogger } from '../src/lib/diagnostic-log';
 import { ShutdownCoordinator, type ShutdownCallResult } from './shutdown-coordinator';
 import { ShutdownPromptBroker } from './shutdown-prompt-broker';
-import { decideAutomaticShutdown } from './shutdown-auto-decision';
+import { decideAutomaticShutdownForAccount } from './shutdown-auto-decision';
 import { requestAgentsApi } from './agents-api-request';
 import { ensureMcpConfigExample } from '../src/lib/mcp-config-example';
 import { ensureSkillExample } from '../src/lib/skill-configuration';
@@ -484,8 +484,10 @@ async function stopActiveChatSessionsForQuit(payload?: {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const http = require('http');
+    // Preserve an explicit null accountKey (unauthorized drain); never refill
+    // with whichever account happens to be signed in at send time.
     const enrichedPayload = payload
-      ? { ...payload, accountKey: payload.accountKey ?? getTrustedAccountKey() }
+      ? { ...payload, accountKey: payload.accountKey !== undefined ? payload.accountKey : getTrustedAccountKey() }
       : undefined;
     const body = enrichedPayload ? JSON.stringify(enrichedPayload) : '';
     return await new Promise<ShutdownCallResult>((resolve) => {
@@ -678,10 +680,10 @@ const shutdownCoordinator = new ShutdownCoordinator({
   // (quit / restart / update install / tray quit). Every eligible safe task is
   // approved by default and resumes silently; the server still enforces all
   // eligibility guards, so unsafe tasks are never auto-dispatched.
-  confirmShutdown: async () => {
-    const candidates = await fetchShutdownCandidates();
-    return decideAutomaticShutdown(candidates);
-  },
+  confirmShutdown: async () => decideAutomaticShutdownForAccount({
+    getAccountKey: getTrustedAccountKey,
+    fetchCandidates: fetchShutdownCandidates,
+  }),
   confirmProceedWithoutAutoResume: async () => 'proceed',
   sendShutdownRequest: (payload) => stopActiveChatSessionsForQuit(payload),
   finalizeShutdownBatch: (payload) => finalizeActiveChatShutdownBatch(payload),

@@ -1,36 +1,81 @@
 import type { TranslationKey } from '@/i18n';
 
-const CONTINUATION_ERROR_KEYS: Record<string, TranslationKey> = {
-  PARENT_INCOMPLETE_MANUAL_REQUIRED: 'chat.interruption.error.incomplete',
-  PARENT_UNSEALED_MANUAL_REQUIRED: 'chat.interruption.error.incomplete',
-  PARENT_TAIL_WRITE_UNRESOLVED_MANUAL_REQUIRED: 'chat.interruption.error.incomplete',
-  PARENT_FAILED_MANUAL_REQUIRED: 'chat.interruption.error.incomplete',
-  PARENT_BRANCH_CHANGED_MANUAL_REQUIRED: 'chat.interruption.error.incomplete',
-  NEWER_USER_INSTRUCTION_MANUAL_REQUIRED: 'chat.interruption.error.incomplete',
-  ORIGINAL_INPUT_RECEIPT_MISSING: 'chat.interruption.error.incomplete',
-  PARENT_STEER_PENDING_MANUAL_REQUIRED: 'chat.interruption.error.incomplete',
-  CONTINUE_CHILD_UNSEALED_MANUAL_REQUIRED: 'chat.interruption.error.incomplete',
-  CONTINUE_CHILD_NOT_STARTED_MANUAL_REQUIRED: 'chat.interruption.error.incomplete',
-  CONTINUE_CLAIM_OWNER_EXITED_MANUAL_REQUIRED: 'chat.interruption.error.incomplete',
-  PARENT_NOT_CONTINUABLE: 'chat.interruption.error.notContinuable',
-  PARENT_NOT_INTERRUPTED: 'chat.interruption.error.notContinuable',
-  PARENT_ORIGIN_INELIGIBLE: 'chat.interruption.error.notContinuable',
-  PARENT_HANDOFF_PENDING: 'chat.interruption.error.notContinuable',
-  PARENT_USER_CANCELLED: 'chat.interruption.error.userCancelled',
-  CONTINUE_REVOKED_BY_STOP: 'chat.interruption.error.userCancelled',
-  ALREADY_COMPLETED: 'chat.interruption.error.alreadyCompleted',
-  STALE_EXPECTED_GENERATION: 'chat.interruption.error.stale',
-  PARENT_NOT_FOUND: 'chat.interruption.error.stale',
-  PENDING_PERMISSION: 'chat.interruption.error.pendingPermission',
-  PENDING_QUESTIONS: 'chat.interruption.error.pendingQuestions',
-  SESSION_BUSY: 'chat.interruption.error.busy',
-  SHUTDOWN_IN_PROGRESS: 'chat.interruption.error.busy',
-};
+export interface ContinuationErrorContext {
+  /** True ONLY when durable transcript inspection found assistant fragment text. */
+  hasPartialOutput?: boolean;
+}
 
-/** Map a /api/chat/continue error code to a localized, actionable hint. */
-export function continuationErrorKey(code: unknown): TranslationKey {
-  if (typeof code === 'string' && CONTINUATION_ERROR_KEYS[code]) return CONTINUATION_ERROR_KEYS[code];
-  return 'chat.interruption.error.generic';
+/**
+ * Map a /api/chat/continue error code to a localized hint that matches the
+ * REAL reason. Partial-output copy is selected exclusively when the caller
+ * observed hasPartialOutput=true — missing receipts, branch drift, unsealed
+ * parents or side-effect uncertainty must never claim the reply was partial.
+ */
+export function continuationErrorKey(
+  code: unknown,
+  context: ContinuationErrorContext = {},
+): TranslationKey {
+  switch (code) {
+    case 'PARENT_INCOMPLETE_MANUAL_REQUIRED':
+      return context.hasPartialOutput
+        ? 'chat.interruption.error.incompletePartial'
+        : 'chat.interruption.error.incomplete';
+    case 'PARENT_UNSEALED_MANUAL_REQUIRED':
+      return 'chat.interruption.error.unsealed';
+    case 'PARENT_TAIL_WRITE_UNRESOLVED_MANUAL_REQUIRED':
+    case 'CONTINUE_CHILD_UNSEALED_MANUAL_REQUIRED':
+    case 'CONTINUE_CHILD_HANDOFF_PENDING':
+    case 'CONTINUE_CHILD_NOT_STARTED_MANUAL_REQUIRED':
+    case 'CONTINUE_CLAIM_OWNER_EXITED_MANUAL_REQUIRED':
+      return 'chat.interruption.error.manualVerify';
+    case 'PARENT_FAILED_MANUAL_REQUIRED':
+      return 'chat.interruption.error.failed';
+    case 'PARENT_BRANCH_CHANGED_MANUAL_REQUIRED':
+    case 'NEWER_USER_INSTRUCTION_MANUAL_REQUIRED':
+      return 'chat.interruption.error.branchChanged';
+    case 'ORIGINAL_INPUT_RECEIPT_MISSING':
+      return 'chat.interruption.error.missingReceipt';
+    case 'PARENT_STEER_PENDING_MANUAL_REQUIRED':
+      return 'chat.interruption.error.pendingSteer';
+    case 'PARENT_NOT_CONTINUABLE':
+    case 'PARENT_NOT_INTERRUPTED':
+    case 'PARENT_ORIGIN_INELIGIBLE':
+    case 'PARENT_HANDOFF_PENDING':
+      return 'chat.interruption.error.notContinuable';
+    case 'PARENT_USER_CANCELLED':
+    case 'CONTINUE_REVOKED_BY_STOP':
+      return 'chat.interruption.error.userCancelled';
+    case 'ALREADY_COMPLETED':
+      return 'chat.interruption.error.alreadyCompleted';
+    case 'STALE_EXPECTED_GENERATION':
+    case 'PARENT_NOT_FOUND':
+      return 'chat.interruption.error.stale';
+    case 'PENDING_PERMISSION':
+      return 'chat.interruption.error.pendingPermission';
+    case 'PENDING_QUESTIONS':
+      return 'chat.interruption.error.pendingQuestions';
+    case 'SESSION_BUSY':
+    case 'SHUTDOWN_IN_PROGRESS':
+      return 'chat.interruption.error.busy';
+    default:
+      return 'chat.interruption.error.generic';
+  }
+}
+
+/** Explain a non-auto-resumed status already loaded with the interruption. */
+export function autoResumeSkipKey(status: string | null): TranslationKey | null {
+  switch (status) {
+    case 'skipped_vetoed':
+      return 'chat.interruption.autoSkip.vetoed';
+    case 'skipped_ineligible':
+      return 'chat.interruption.autoSkip.ineligible';
+    case 'skipped_drain_timeout':
+      return 'chat.interruption.autoSkip.drainTimeout';
+    case 'failed':
+      return 'chat.interruption.autoSkip.failed';
+    default:
+      return null;
+  }
 }
 
 /** Codes after which the banner should re-read the authoritative state. */

@@ -1,51 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { NormalizedMessageParam } from '@zerone-agent/agent-sdk';
-import { createProvider, createSession, getDb, StreamGenerationStore } from '@/lib/db';
 import {
   activateShutdownBatch,
   persistShutdownBatch,
   recordShutdownItemDrainResult,
   rotateAppBootState,
 } from '@/lib/db/shutdown-batches';
-import { createAppSessionRuntime } from '@/lib/session-store/runtime';
-import { appendSessionMessage } from '@/lib/session-store/operations';
 import { readChatInterruptionState } from '@/lib/chat-interruption';
 
-/** Real durable parent generation (sealed control, receipts, effective branch). */
-async function makeParent(messages: NormalizedMessageParam[] = []) {
-  const db = getDb();
-  db.exec("UPDATE sdk_store_control SET cutover_state='active'");
-  const provider = createProvider({
-    name: 'interruption-' + crypto.randomUUID(), protocol: 'openai', api_key: 'test-only',
-    base_url: 'https://interruption-test.invalid/v1',
-  });
-  const cwd = process.env.ZERONE_DATA_DIR!;
-  const { id } = createSession('Interruption parent', 'test-model', undefined, cwd);
-  db.prepare('UPDATE chat_sessions SET provider_id=?, model=? WHERE id=?').run(provider.id, 'test-model', id);
-  const generationId = crypto.randomUUID();
-  new StreamGenerationStore(db).registerStreamGeneration(id, generationId, Date.now(), {
-    clientMessageId: 'temp-' + crypto.randomUUID(), content: '原始指令A',
-  }, { originKind: 'interactive' });
-  const runtime = await createAppSessionRuntime(id, generationId);
-  const sdkSessionId = runtime.agentOptions.sessionId!;
-  const binding = { appSessionId: id, sessionId: sdkSessionId, rootSessionId: sdkSessionId };
-  try {
-    await runtime.run(() => appendSessionMessage(runtime.store, runtime.coordinator, binding,
-      { role: 'user', content: '原始指令A' }, true));
-    for (const message of messages) {
-      await runtime.run(() => appendSessionMessage(runtime.store, runtime.coordinator, binding, message, true));
-    }
-  } finally {
-    await runtime.close();
-  }
-  return { db, id, generationId };
-}
-
-function markInterrupted(db: ReturnType<typeof getDb>, id: string, generationId: string): void {
-  db.prepare(`UPDATE stream_generations SET interrupted_at=?, business_outcome='interrupted', continuable=1
-    WHERE session_id=? AND generation_id=?`).run(Date.now(), id, generationId);
-}
+import { makeInterruptionParent as makeParent, markInterrupted, attachUnstartedChild } from './chat-interruption-test-helper';
 
 test('clean interrupted generation exposes continue target without partial-output warning', async () => {
   const parent = await makeParent();
@@ -173,4 +136,80 @@ test('GET /interruption returns the durable generation state for the chat view',
     params: Promise.resolve({ id: 'nope' }),
   });
   assert.equal(missing.status, 404);
+});
+
+test('CAS-failed zero-dispatch child redirects banner to original parent, which really continues', async t => {
+  const parent = await makeParent();
+  markInterrupted(parent.db, parent.id, parent.generationId);
+  const childId = attachUnstartedChild(parent.db, parent.id, parent.generationId, { status: 'rejected' });
+
+  const state = readChatInterruptionState(parent.db, parent.id);
+  assert.ok(state);
+  assert.equal(state.generationId, parent.generationId, 'banner must point at parent P, not orphan child C');
+  assert.notEqual(state.generationId, childId);
+  assert.equal(state.hasPartialOutput, false);
+  assert.equal(state.manualVerificationRequired, false);
+
+  // Prove the banner's target really continues via the real route.
+  const { POST } = await import('@/app/api/chat/continue/route');
+  const { NextRequest } = await import('next/server');
+  let modelCalls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    modelCalls += 1;
+    const chunk = { id: 'c', object: 'chat.completion.chunk', created: 1, model: 'test-model',
+      choices: [{ index: 0, delta: { role: 'assistant', content: '手动恢复完成' }, finish_reason: null }] };
+    const end = { id: 'c', object: 'chat.completion.chunk', created: 1, model: 'test-model',
+      choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] };
+    return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: ${JSON.stringify(end)}\n\ndata: [DONE]\n\n`, {
+      headers: { 'content-type': 'text/event-stream' },
+    });
+  });
+  const res = await POST(new NextRequest('http://localhost/api/chat/continue', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ sessionId: parent.id, expectedGenerationId: state.generationId }),
+  }));
+  assert.equal(res.status, 200, await res.clone().text());
+  assert.equal((await res.json() as { started: boolean }).started, true);
+  const deadline = Date.now() + 5000;
+  while (modelCalls < 1 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 15));
+  assert.equal(modelCalls, 1);
+});
+
+test('uncertain child claim never redirects to parent and never re-dispatches on continue', async t => {
+  const parent = await makeParent();
+  markInterrupted(parent.db, parent.id, parent.generationId);
+  const childId = attachUnstartedChild(parent.db, parent.id, parent.generationId, {
+    status: 'uncertain', rejectReason: 'DISPATCH_UNCERTAIN',
+  });
+
+  const state = readChatInterruptionState(parent.db, parent.id);
+  assert.ok(state);
+  assert.equal(state.generationId, childId, 'uncertain claim must not be bypassed via parent redirect');
+
+  const { POST } = await import('@/app/api/chat/continue/route');
+  const { NextRequest } = await import('next/server');
+  let modelCalls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    modelCalls += 1;
+    throw new Error('model must never be called for uncertain orphan child');
+  });
+  const res = await POST(new NextRequest('http://localhost/api/chat/continue', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ sessionId: parent.id, expectedGenerationId: childId }),
+  }));
+  assert.equal(res.status, 409);
+  assert.equal(modelCalls, 0);
+  assert.equal(
+    parent.db.prepare('SELECT status FROM session_continue_claims WHERE session_id=? AND parent_generation_id=?')
+      .pluck().get(parent.id, parent.generationId),
+    'uncertain',
+  );
+});
+
+test('claimed (not yet rejected) child is never redirected to parent', async () => {
+  const parent = await makeParent();
+  markInterrupted(parent.db, parent.id, parent.generationId);
+  const childId = attachUnstartedChild(parent.db, parent.id, parent.generationId, { status: 'claimed', rejectReason: null });
+  const state = readChatInterruptionState(parent.db, parent.id);
+  assert.equal(state?.generationId, childId);
 });
