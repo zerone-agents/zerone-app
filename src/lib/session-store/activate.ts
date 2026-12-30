@@ -5,12 +5,14 @@ import { readCutoverState } from './cutover';
 import { assertCutoverQuiescent, prepareSessionStoreCutover } from './backup';
 import { backupSessionBundle, verifySessionBackupBundle } from './backup-bundle';
 import { installSessionStoreWriteBarrier } from './write-barrier';
+import type { DirectorySyncOptions } from './directory-sync';
 
 export interface ActivationOptions {
   backupParent: string;
   legacyRoot: string;
   /** Must prove supported host exclusivity; absence of database leases alone is insufficient. */
   assertExclusiveStartup(): void;
+  directorySync?: DirectorySyncOptions;
 }
 function assertExclusive(options: ActivationOptions): void {
   const result: unknown = options.assertExclusiveStartup();
@@ -27,7 +29,7 @@ export async function activateSessionStore(db: Database.Database, options: Activ
     return {backupPath,alreadyActive:true};
   }
   prepareSessionStoreCutover(db);
-  const backupPath=await backupSessionBundle(db,options.backupParent,options.legacyRoot);
+  const backupPath=await backupSessionBundle(db,options.backupParent,options.legacyRoot,options.directorySync);
   assertExclusive(options);
   const verified=await verifySessionBackupBundle(backupPath,{db,legacyRoot:options.legacyRoot});
   const bytes=await readFile(backupPath);

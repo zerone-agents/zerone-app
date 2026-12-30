@@ -1,5 +1,6 @@
 import Database from 'better-sqlite3';
 import { backupBeforeSessionSchema } from '../session-store/pre-schema-backup';
+import type { DirectorySyncOptions } from '../session-store/directory-sync';
 import { registerSessionStoreWriter } from '../session-store/write-barrier';
 import { createDiagnosticLogger } from '../diagnostic-log';
 import { extractCleanText } from './utils';
@@ -7,9 +8,15 @@ import { getSchemaVersion, setSchemaVersion, CANONICAL_SCHEMA_VERSION } from './
 import { installSessionStoreSchema } from '../session-store/schema';
 import { installSessionOrigins } from '../session-store/origins';
 
-function initDb(db: Database.Database): void {
+export interface InitDbOptions {
+  legacyRoot?: string;
+  backupParent?: string;
+  directorySync?: DirectorySyncOptions;
+}
+
+function initDb(db: Database.Database, options: InitDbOptions = {}): void {
   registerSessionStoreWriter(db);
-  backupBeforeSessionSchema(db, CANONICAL_SCHEMA_VERSION);
+  backupBeforeSessionSchema(db, CANONICAL_SCHEMA_VERSION, options);
   // BEGIN IMMEDIATE serializes initializers and releases the write lock on crash.
   // A committed legacy flag can survive a crash, so never use it to skip migration.
   db.transaction(() => {

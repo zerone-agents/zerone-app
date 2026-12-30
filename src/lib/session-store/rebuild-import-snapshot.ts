@@ -7,10 +7,10 @@ import { acquireRootLease, assertRootAuthorization, releaseRootLease } from './l
 import { validateLegacyTranscript, validateLegacyTodos } from './legacy-import';
 import { readLegacyFileBytes } from './backup-bundle';
 import { trackRuntimeCreation } from './lifecycle';
+import { syncDirectory } from './directory-sync';
 
 function sha(bytes:Buffer):string{return createHash('sha256').update(bytes).digest('hex');}
 async function durable(path:string,bytes:Buffer|string):Promise<void>{const file=await open(path,'wx',0o600);try{await file.writeFile(bytes);await file.sync();}finally{await file.close();}}
-async function sync(path:string):Promise<void>{const dir=await open(path,'r');try{await dir.sync();}finally{await dir.close();}}
 function assertUnprepared(db:Database.Database,appId:string,sid:string):void {
   const source=db.prepare('SELECT origin,deleted FROM sdk_session_origins WHERE app_session_id=?').get(appId) as {origin:string;deleted:number}|undefined;
   if(!source || source.origin!=='pending' || source.deleted || db.prepare('SELECT 1 FROM sdk_deleted_scopes WHERE app_scope_id=?').get(appId)
@@ -57,7 +57,7 @@ async function rebuild(db:Database.Database,appId:string,legacyRoot:string):Prom
     }
     const manifest=Buffer.from(JSON.stringify({version:1,sessions:[{appSessionId:appId,sessionId:sid}],files}));
     const manifestPath=join(/* turbopackIgnore: true */ directory,'backup-manifest.json');await durable(manifestPath,manifest);
-    await sync(folder);await sync(dirname(folder));await sync(directory);await sync(dirname(directory));
+    await syncDirectory(folder);await syncDirectory(dirname(folder));await syncDirectory(directory);await syncDirectory(dirname(directory));
     db.transaction(()=>{
       assertRootAuthorization(db,sid,grant.auth,Date.now());assertUnprepared(db,appId,sid);
       if(db.prepare('SELECT sdk_session_id FROM chat_sessions WHERE id=?').pluck().get(appId)!==sid)throw new Error('Session identity changed');

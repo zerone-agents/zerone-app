@@ -4,6 +4,7 @@ import { lstat, mkdir, open, readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { backupSessionDatabase, verifySessionDatabaseBackup, type SessionDatabaseBackup } from './backup';
 import { readCutoverState } from './cutover';
+import { syncDirectory, type DirectorySyncOptions } from './directory-sync';
 
 // Archive and manifest paths are runtime data, including nested path operations.
 type LegacyName = 'transcript.json' | 'todos.json';
@@ -41,13 +42,9 @@ async function durableWrite(path: string, bytes: Buffer | string): Promise<void>
   const file=await open(path,'wx',0o600);
   try {await file.writeFile(bytes);await file.sync();} finally {await file.close();}
 }
-async function syncDirectory(path: string): Promise<void> {
-  const dir=await open(path,'r');try {await dir.sync();} finally {await dir.close();}
-}
-
 /** Copies original bytes, including invalid JSON, without treating read errors as absence. */
-export async function backupSessionBundle(db: Database.Database, backupParent: string, legacyRoot: string): Promise<string> {
-  const database=await backupSessionDatabase(db,backupParent);
+export async function backupSessionBundle(db: Database.Database, backupParent: string, legacyRoot: string, directorySync?: DirectorySyncOptions): Promise<string> {
+  const database=await backupSessionDatabase(db,backupParent,directorySync);
   const directory=dirname(database.databasePath);
   const copy=new Database(database.databasePath,{readonly:true,fileMustExist:true});
   let sessions:SessionReference[];
@@ -62,13 +59,13 @@ export async function backupSessionBundle(db: Database.Database, backupParent: s
     const folder=join(/* turbopackIgnore: true */ directory,'legacy',entry.sessionId);
     await mkdir(folder,{recursive:true,mode:0o700});
     await durableWrite(join(/* turbopackIgnore: true */ folder,entry.name),bytes);
-    await syncDirectory(folder);
+    await syncDirectory(folder,directorySync);
   }
-  await syncDirectory(join(/* turbopackIgnore: true */ directory,'legacy'));
+  await syncDirectory(join(/* turbopackIgnore: true */ directory,'legacy'),directorySync);
   const bundle:SessionBackupBundle={version:1,database,legacyRoot:root,sessions,files};
   const manifestPath=join(/* turbopackIgnore: true */ directory,'backup-manifest.json');
   await durableWrite(manifestPath,JSON.stringify(bundle));
-  await syncDirectory(directory);
+  await syncDirectory(directory,directorySync);
   await verifySessionBackupBundle(manifestPath,{db,legacyRoot:root});
   return manifestPath;
 }

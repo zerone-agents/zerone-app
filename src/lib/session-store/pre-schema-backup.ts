@@ -3,6 +3,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, openSync, closeSync, fsyncSync, writeFileSync, readFileSync, readSync, lstatSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
+import { syncDirectorySync, type DirectorySyncOptions } from './directory-sync';
+import { hasBlockingRuntimeLocks } from './runtime-locks';
 
 function hash(bytes: Buffer): string {return createHash('sha256').update(bytes).digest('hex');}
 /** Verify durable bytes without allocating another whole database image. */
@@ -18,7 +20,6 @@ function writeDurable(path: string, bytes: Buffer | string): void {
   const fd=openSync(path,'wx',0o600);
   try {writeFileSync(fd,bytes);fsyncSync(fd);} finally {closeSync(fd);}
 }
-function syncDir(path:string):void {const fd=openSync(path,'r');try{fsyncSync(fd);}finally{closeSync(fd);}}
 function optionalBytes(path:string):Buffer|null {
   let stat;
   try{stat=lstatSync(path);}catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return null;throw error;}
@@ -27,7 +28,7 @@ function optionalBytes(path:string):Buffer|null {
 }
 
 /** Runs before any schema mutation. Retains the original user_version for rollback. */
-export function backupBeforeSessionSchema(db: Database.Database, targetVersion:number, options:{legacyRoot?:string;backupParent?:string}={}):string|null {
+export function backupBeforeSessionSchema(db: Database.Database, targetVersion:number, options:{legacyRoot?:string;backupParent?:string;directorySync?:DirectorySyncOptions}={}):string|null {
   const version=db.pragma('user_version',{simple:true}) as number;
   if(version>=targetVersion || db.name===':memory:' || !db.name) return null;
   if(!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_sessions'").get()
@@ -39,8 +40,7 @@ export function backupBeforeSessionSchema(db: Database.Database, targetVersion:n
   const root=resolve(/* turbopackIgnore: true */ options.legacyRoot??join(/* turbopackIgnore: true */ process.env.HOME??homedir(),'.agents','sessions'));
   const directory=join(/* turbopackIgnore: true */ parent,`pre-schema-${version}-${randomUUID()}`);
   return db.transaction(()=>{
-    if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='session_runtime_locks'").get()
-      && db.prepare("SELECT 1 FROM session_runtime_locks WHERE expires_at>datetime('now') LIMIT 1").get()) throw new Error('Close running writers before schema upgrade');
+    if(hasBlockingRuntimeLocks(db)) throw new Error('Close running writers before schema upgrade');
     const columns=db.prepare('PRAGMA table_info(chat_sessions)').all() as {name:string}[];
     const references=columns.some(column=>column.name==='sdk_session_id')
       ? db.prepare('SELECT id,sdk_session_id FROM chat_sessions ORDER BY id').all() as {id:string;sdk_session_id:string}[] : [];
@@ -65,16 +65,16 @@ export function backupBeforeSessionSchema(db: Database.Database, targetVersion:n
       const folder=join(/* turbopackIgnore: true */ directory,'legacy',sessionId);mkdirSync(folder,{recursive:true,mode:0o700});
       writeDurable(join(/* turbopackIgnore: true */ folder,name),bytes);
       if(hashFile(join(/* turbopackIgnore: true */ folder,name))!==sha256)throw new Error('Pre-upgrade file verification failed');
-      syncDir(folder);
+      syncDirectorySync(folder,options.directorySync);
     }
     for(const file of files) {
       const bytes=optionalBytes(join(/* turbopackIgnore: true */ root,file.sessionId,file.name));
       if((bytes===null?null:hash(bytes))!==file.sha256)throw new Error('Legacy source changed during pre-upgrade backup');
     }
     if(hashFile(databasePath)!==databaseSha256)throw new Error('Pre-upgrade database digest mismatch');
-    if(files.some(file=>file.sha256!==null))syncDir(join(/* turbopackIgnore: true */ directory,'legacy'));
+    if(files.some(file=>file.sha256!==null))syncDirectorySync(join(/* turbopackIgnore: true */ directory,'legacy'),options.directorySync);
     writeDurable(join(/* turbopackIgnore: true */ directory,'pre-schema-manifest.json'),JSON.stringify({version:1,sourcePath,schemaVersion:version,targetVersion,databaseSha256,legacyRoot:root,references,files}));
-    syncDir(directory);syncDir(parent);
+    syncDirectorySync(directory,options.directorySync);syncDirectorySync(parent,options.directorySync);
     return directory;
   }).immediate();
 }
