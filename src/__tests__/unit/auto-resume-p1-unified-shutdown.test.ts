@@ -390,10 +390,15 @@ test('P1 post-dispatch stop rejected claim cannot be reopened; undispatched non-
             'rejected', NULL, 'shutdown_before_start', NULL, 0, 1600)`).run();
 
   assert.equal(canReopenAutoClaimForManual(db, 's-safe', 'g-safe'), true);
-  assert.equal(reopenAutoClaimForManualCAS(db, 's-safe', 'g-safe'), true);
-  const updated = db.prepare('SELECT reason, status FROM session_continue_claims WHERE session_id=? AND parent_generation_id=?')
-    .get('s-safe', 'g-safe') as { reason: string; status: string };
-  assert.deepEqual(updated, { reason: 'manual', status: 'pending' });
+  assert.equal(reopenAutoClaimForManualCAS(db, 's-safe', 'g-safe', Date.now(), 'prep-manual-1'), true);
+  const updated = db.prepare('SELECT reason, status, child_generation_id FROM session_continue_claims WHERE session_id=? AND parent_generation_id=?')
+    .get('s-safe', 'g-safe') as { reason: string; status: string; child_generation_id: string | null };
+  assert.equal(updated.reason, 'manual');
+  assert.equal(updated.status, 'claimed');
+  assert.ok(updated.child_generation_id !== null);
+  const childRow = db.prepare('SELECT origin_kind FROM stream_generations WHERE session_id=? AND generation_id=?')
+    .get('s-safe', updated.child_generation_id!) as { origin_kind: string } | undefined;
+  assert.equal(childRow?.origin_kind, 'continuation');
 });
 
 test('P1 awaiting_choice mutex: abort restores open gate and blocks late proceed; proceed drains once', async () => {
@@ -485,6 +490,7 @@ test('P1 continueGenerationInternal enforces update version change, chain budget
     source: 'updater:install',
     fromVersion: '2.5.1',
     globalAutoResume: true,
+    accountKey: 'acct-1',
     items: [
       { processId: 'p1', sessionId: 's-1', generationId: 'g-1', userDecision: 'approved' },
       { processId: 'p1', sessionId: 's-2', generationId: 'g-2', userDecision: 'approved' },
@@ -521,6 +527,7 @@ test('P1 continueGenerationInternal enforces update version change, chain budget
     source: 'updater:install',
     fromVersion: '2.5.1',
     globalAutoResume: true,
+    accountKey: 'acct-1',
     items: [
       { processId: 'p1', sessionId: 's-3', generationId: 'g-3', userDecision: 'approved' },
       { processId: 'p1', sessionId: 's-4', generationId: 'g-4', userDecision: 'approved' },
@@ -686,12 +693,13 @@ test('P1 blockers #296: late update_install never reuses restart auth; aborted=t
   assert.equal(restartedOnAbort, false);
   assert.equal(c2.getState(), 'idle');
 
-  // 3. canInstallUpdate=false aborts before stopServices; throwing install resets coordinator state.
+  // 3. canInstallUpdate=false aborts BEFORE sendShutdownRequest (server never enters draining).
+  let sentShutdownBeforePreflight = false;
   let stoppedBeforePreflight = false;
   const c3 = new ShutdownCoordinator({
     createId: () => 'sd-preflight',
     getAppVersion: () => '2.5.1',
-    sendShutdownRequest: async () => ({ drained: true, intentPersisted: false }),
+    sendShutdownRequest: async () => { sentShutdownBeforePreflight = true; return { drained: true, intentPersisted: false }; },
     sendShutdownAbort: async () => {},
     canInstallUpdate: () => false,
     stopServices: async () => { stoppedBeforePreflight = true; },
@@ -703,15 +711,18 @@ test('P1 blockers #296: late update_install never reuses restart auth; aborted=t
   const preflightOut = await c3.requestShutdown({ source: 'updater:install', intent: 'update_install' });
   assert.equal(preflightOut.aborted, true);
   assert.equal(preflightOut.error, 'UPDATE_NOT_INSTALLABLE');
+  assert.equal(sentShutdownBeforePreflight, false);
   assert.equal(stoppedBeforePreflight, false);
   assert.equal(c3.getState(), 'idle');
 
   let attempts = 0;
+  let fallbackCalled = 0;
   const c4 = new ShutdownCoordinator({
     createId: () => `sd-throw-${++attempts}`,
     getAppVersion: () => '2.5.1',
     sendShutdownRequest: async () => ({ drained: true, intentPersisted: false }),
     sendShutdownAbort: async () => {},
+    onInstallFailureFallback: () => { fallbackCalled += 1; },
     stopServices: async () => {},
     onEnterExiting: () => {},
     executeQuit: () => {},
@@ -721,6 +732,7 @@ test('P1 blockers #296: late update_install never reuses restart auth; aborted=t
     },
   });
   await assert.rejects(() => c4.requestShutdown({ source: 'updater:install', intent: 'update_install' }), /install-boom/);
+  assert.equal(fallbackCalled, 1);
   assert.equal(c4.getState(), 'idle');
   assert.equal(c4.isRunning(), false);
   const retryOut = await c4.requestShutdown({ source: 'updater:install', intent: 'update_install' });
@@ -848,4 +860,82 @@ test('P1 blocker #302: session.model drift blocks auto-resume with zero claim, z
   assert.equal(res.results[0].reason, 'BOUND_MODEL_CHANGED');
   assert.equal(db.prepare('SELECT count(*) FROM session_continue_claims').pluck().get(), 0);
   assert.equal(db.prepare('SELECT auto_continue_used FROM stream_generations WHERE generation_id = ?').pluck().get('g-model'), 0);
+});
+
+test('P1 blockers #305: NULL->B account rejected; lost callback preserves completed claim', async () => {
+  resetShutdownGateForTests();
+  const db = createTestDb();
+  rotateAppBootState(db, 'boot-n1', 1000);
+  const s = seedSession(db, 's-null-acct');
+  seedGeneration(db, { sessionId: 's-null-acct', generationId: 'g-null-acct', sdkSessionId: s.sdkSessionId, branchId: s.branchId, withHandoff: true, sealed: 1 });
+  persistShutdownBatch(db, {
+    shutdownId: 'sd-null-acct',
+    bootId: 'boot-n1',
+    intent: 'restart',
+    source: 'app:restart',
+    fromVersion: '2.5.1',
+    globalAutoResume: true,
+    accountKey: null,
+    items: [{ processId: 'p1', sessionId: 's-null-acct', generationId: 'g-null-acct', userDecision: 'approved' }],
+    now: 2000,
+    ttlMs: 60_000,
+  });
+  recordShutdownItemDrainResult(db, {
+    shutdownId: 'sd-null-acct', processId: 'p1', sessionId: 's-null-acct', generationId: 'g-null-acct',
+    drainStatus: 'drained_with_proof', hasDurableProof: true, now: 2050,
+  });
+  activateShutdownBatch(db, 'sd-null-acct', 'completed', 2100);
+  rotateAppBootState(db, 'boot-n2', 3000);
+
+  let dispatched = 0;
+  const nullToB = await continueGenerationInternal({
+    db, currentBootId: 'boot-n2', bootRotationSucceeded: true,
+    currentVersion: '2.5.1', currentAccountKey: 'B', serviceReady: true, now: 3100,
+    dispatchReserved: async () => { dispatched += 1; return { started: true }; },
+  });
+  assert.equal(nullToB.skippedReason, 'ACCOUNT_MISSING');
+  assert.equal(dispatched, 0);
+  assert.equal(db.prepare('SELECT count(*) FROM session_continue_claims').pluck().get(), 0);
+
+  // Completed claim with dispatch_attempts=1 MUST NOT be overwritten when callback throws.
+  const s2 = seedSession(db, 's-completed-cb');
+  seedGeneration(db, { sessionId: 's-completed-cb', generationId: 'g-completed-cb', sdkSessionId: s2.sdkSessionId, branchId: s2.branchId, withHandoff: true, sealed: 1 });
+  persistShutdownBatch(db, {
+    shutdownId: 'sd-cb-completed',
+    bootId: 'boot-n2',
+    intent: 'restart',
+    source: 'app:restart',
+    fromVersion: '2.5.1',
+    globalAutoResume: true,
+    accountKey: 'acct-1',
+    items: [{ processId: 'p1', sessionId: 's-completed-cb', generationId: 'g-completed-cb', userDecision: 'approved' }],
+    now: 4000,
+    ttlMs: 60_000,
+  });
+  recordShutdownItemDrainResult(db, {
+    shutdownId: 'sd-cb-completed', processId: 'p1', sessionId: 's-completed-cb', generationId: 'g-completed-cb',
+    drainStatus: 'drained_with_proof', hasDurableProof: true, now: 4050,
+  });
+  activateShutdownBatch(db, 'sd-cb-completed', 'completed', 4100);
+  rotateAppBootState(db, 'boot-n3', 5000);
+
+  const cbRes = await continueGenerationInternal({
+    db, currentBootId: 'boot-n3', bootRotationSucceeded: true,
+    currentVersion: '2.5.1', currentAccountKey: 'acct-1', serviceReady: true, now: 5100,
+    dispatchReserved: async ({ childGenerationId }) => {
+      db.prepare(`UPDATE session_continue_claims
+        SET status = 'completed', dispatched_at = 5150, dispatch_attempts = 1
+        WHERE session_id = 's-completed-cb' AND parent_generation_id = 'g-completed-cb'`).run();
+      db.prepare(`UPDATE stream_generations
+        SET business_outcome = 'completed'
+        WHERE session_id = 's-completed-cb' AND generation_id = ?`).run(childGenerationId);
+      throw new Error('lost-callback-result');
+    },
+  });
+  assert.equal(cbRes.results[0].status, 'claimed');
+  const finalClaim = db.prepare(`SELECT status, reject_reason FROM session_continue_claims
+    WHERE session_id = 's-completed-cb' AND parent_generation_id = 'g-completed-cb'`)
+    .get() as { status: string; reject_reason: string | null };
+  assert.equal(finalClaim.status, 'completed');
+  assert.equal(finalClaim.reject_reason, null);
 });

@@ -9,8 +9,9 @@ import {
   type ShutdownBatchItemRow,
   type ShutdownBatchRow,
 } from './db/shutdown-batches';
-import { ContinueClaimStore, type ContinueClaimRow } from './db/continue-claims';
-import { readGenerationRow, resolveBoundContinuationConfig, validateParentEligibility } from './continuation-guards';
+import { currentContinueClaimOwner } from './db/runtime-owner';
+import { ContinueClaimStore, CONTINUE_CLAIM_TTL_MS, type ContinueClaimRow } from './db/continue-claims';
+import { readCurrentSdkBranchId, readGenerationRow, resolveBoundContinuationConfig, validateParentEligibility } from './continuation-guards';
 import { verifyGenerationDrainProof } from './shutdown-proof';
 import { isShutdownBlocked } from './shutdown-gate';
 
@@ -67,13 +68,71 @@ export function reopenAutoClaimForManualCAS(
   sessionId: string,
   parentGenerationId: string,
   now = Date.now(),
+  preparationId?: string | null,
 ): boolean {
   const tx = db.transaction(() => {
     if (!canReopenAutoClaimForManual(db, sessionId, parentGenerationId)) return false;
+    const claim = db.prepare('SELECT * FROM session_continue_claims WHERE session_id = ? AND parent_generation_id = ?')
+      .get(sessionId, parentGenerationId) as ContinueClaimRow | undefined;
+    if (!claim) return false;
+
+    const owner = currentContinueClaimOwner();
+    const expiresAt = now + CONTINUE_CLAIM_TTL_MS;
+    let targetChildId = claim.child_generation_id;
+
+    if (!targetChildId) {
+      const parent = readGenerationRow(db, sessionId, parentGenerationId);
+      if (!parent) return false;
+      const eligibility = validateParentEligibility(db, {
+        sessionId,
+        parentGenerationId,
+        now,
+        requireLatest: true,
+        requireReceipt: true,
+      });
+      if (!eligibility.ok) return false;
+      const bound = resolveBoundContinuationConfig(db, sessionId, parent);
+      if (!bound.ok) return false;
+
+      targetChildId = randomUUID();
+      const childStartedAt = Math.max(now, parent.started_at + 1);
+      const chainId = parent.chain_id || parent.generation_id;
+      const boundBranchId = parent.bound_branch_id || readCurrentSdkBranchId(db, sessionId);
+      db.prepare(`INSERT INTO stream_generations
+        (session_id, generation_id, state, started_at, origin_kind, stop_intent, business_outcome, continuable,
+         chain_id, auto_continue_used, task_seq, input_version, last_activity_at,
+         bound_provider_id, bound_model, bound_model_selection_id, bound_cwd, bound_agent_id,
+         bound_provider_digest, bound_agent_digest, bound_skill_digest, bound_branch_id)
+        VALUES (?, ?, 'running', ?, 'continuation', 'none', 'running', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(
+          sessionId,
+          targetChildId,
+          childStartedAt,
+          chainId,
+          parent.auto_continue_used,
+          parent.task_seq ?? 1,
+          parent.input_version,
+          now,
+          parent.bound_provider_id,
+          parent.bound_model,
+          parent.bound_model_selection_id,
+          parent.bound_cwd,
+          parent.bound_agent_id,
+          parent.bound_provider_digest,
+          parent.bound_agent_digest,
+          parent.bound_skill_digest ?? null,
+          boundBranchId ?? null,
+        );
+    }
+
     const result = db.prepare(`UPDATE session_continue_claims
       SET reason = 'manual',
-          status = CASE WHEN child_generation_id IS NOT NULL THEN 'claimed' ELSE 'pending' END,
+          status = 'claimed',
+          child_generation_id = ?,
           reject_reason = NULL,
+          expires_at = ?,
+          owner = ?,
+          preparation_id = ?,
           updated_at = ?
       WHERE session_id = ? AND parent_generation_id = ?
         AND reason != 'manual'
@@ -81,7 +140,7 @@ export function reopenAutoClaimForManualCAS(
         AND dispatched_at IS NULL
         AND dispatch_attempts = 0
         AND (reject_reason IS NULL OR reject_reason NOT IN ('user_cancel', 'stop_requested', 'stop_intent_persist_failed'))`)
-      .run(now, sessionId, parentGenerationId);
+      .run(targetChildId, expiresAt, owner, preparationId ?? null, now, sessionId, parentGenerationId);
     return result.changes === 1;
   });
   return tx.immediate();
@@ -152,12 +211,18 @@ export async function continueGenerationInternal(
     return { batchId: null, results: [], skippedReason: 'NO_ELIGIBLE_ADJACENT_BATCH' };
   }
 
-  const expectedAccount = batch.account_key ?? null;
-  if (typeof ctx.currentAccountKey !== 'string' || ctx.currentAccountKey.length === 0) {
-    return { batchId: batch.shutdown_id, results: [], skippedReason: 'ACCOUNT_MISSING' };
-  }
-  if (expectedAccount !== null && ctx.currentAccountKey !== expectedAccount) {
-    return { batchId: batch.shutdown_id, results: [], skippedReason: 'ACCOUNT_MISMATCH' };
+  const expectedAccount = batch.account_key;
+  if (typeof expectedAccount !== 'string' || expectedAccount.length === 0
+    || typeof ctx.currentAccountKey !== 'string' || ctx.currentAccountKey.length === 0
+    || expectedAccount !== ctx.currentAccountKey) {
+    return {
+      batchId: batch.shutdown_id,
+      results: [],
+      skippedReason: (typeof expectedAccount !== 'string' || expectedAccount.length === 0
+        || typeof ctx.currentAccountKey !== 'string' || ctx.currentAccountKey.length === 0)
+        ? 'ACCOUNT_MISSING'
+        : 'ACCOUNT_MISMATCH',
+    };
   }
   if (!ctx.dispatchReserved) {
     return { batchId: batch.shutdown_id, results: [], skippedReason: 'DISPATCHER_MISSING' };
@@ -270,7 +335,9 @@ export async function continueGenerationInternal(
       if (!freshBatch || freshBatch.activated !== 1 || freshBatch.global_auto_resume !== 1 || freshBatch.expires_at <= now) {
         return { ok: false as const, skipStatus: 'skipped_ineligible' as const, code: 'BATCH_NOT_ACTIVE' };
       }
-      if (freshBatch.account_key !== null && ctx.currentAccountKey !== freshBatch.account_key) {
+      if (typeof freshBatch.account_key !== 'string' || freshBatch.account_key.length === 0
+        || typeof ctx.currentAccountKey !== 'string' || ctx.currentAccountKey.length === 0
+        || ctx.currentAccountKey !== freshBatch.account_key) {
         return { ok: false as const, skipStatus: 'skipped_ineligible' as const, code: 'ACCOUNT_MISMATCH' };
       }
       const freshItem = ctx.db.prepare(`SELECT consume_status, user_decision, drain_status, has_durable_proof
@@ -360,12 +427,17 @@ export async function continueGenerationInternal(
       continue;
     }
 
-    const settleFailedDispatch = (claimStatus: 'rejected' | 'uncertain', rejectReason: string) => {
+    const settleFailedDispatch = (claimStatus: 'rejected' | 'uncertain', rejectReason: string): boolean => {
       const tx = ctx.db.transaction(() => {
-        ctx.db.prepare(`UPDATE session_continue_claims
+        // CAS: only rewrite a provably undispatched `claimed` row; if the child
+        // already dispatched or completed (e.g. lost callback result), preserve
+        // its original outcome rather than clobbering it with `rejected`.
+        const claimUpdate = ctx.db.prepare(`UPDATE session_continue_claims
           SET status = ?, reject_reason = ?, updated_at = ?
-          WHERE session_id = ? AND parent_generation_id = ? AND child_generation_id = ?`)
+          WHERE session_id = ? AND parent_generation_id = ? AND child_generation_id = ?
+            AND status = 'claimed' AND dispatched_at IS NULL AND dispatch_attempts = 0`)
           .run(claimStatus, rejectReason, now, item.session_id, item.generation_id, childGenerationId);
+        if (claimUpdate.changes !== 1) return false;
         ctx.db.prepare(`UPDATE stream_generations
           SET interrupted_at = ?, business_outcome = 'interrupted', continuable = 0
           WHERE session_id = ? AND generation_id = ? AND business_outcome = 'running'`)
@@ -374,8 +446,9 @@ export async function continueGenerationInternal(
           SET consume_status = 'failed', consumed_at = ?, updated_at = ?
           WHERE shutdown_id = ? AND process_id = ? AND session_id = ? AND generation_id = ? AND consume_status = 'pending'`)
           .run(now, now, batch.shutdown_id, item.process_id, item.session_id, item.generation_id);
+        return true;
       });
-      tx.immediate();
+      return tx.immediate();
     };
 
     try {
@@ -388,12 +461,12 @@ export async function continueGenerationInternal(
       });
       if (!dispatch.started) {
         const isUncertain = dispatch.error === 'DISPATCH_UNCERTAIN';
-        settleFailedDispatch(isUncertain ? 'uncertain' : 'rejected', dispatch.error ?? 'dispatch_not_started');
+        const settled = settleFailedDispatch(isUncertain ? 'uncertain' : 'rejected', dispatch.error ?? 'dispatch_not_started');
         results.push({
           sessionId: item.session_id,
           generationId: item.generation_id,
-          status: 'failed',
-          reason: dispatch.error ?? 'DISPATCH_NOT_STARTED',
+          status: settled ? 'failed' : 'claimed',
+          reason: settled ? (dispatch.error ?? 'DISPATCH_NOT_STARTED') : 'ALREADY_DISPATCHED_OR_COMPLETED',
           childGenerationId,
         });
         continue;
@@ -405,12 +478,12 @@ export async function continueGenerationInternal(
         generationId: item.generation_id,
       }, 'consumed', now);
     } catch (error) {
-      settleFailedDispatch('rejected', 'dispatch_failed');
+      const settled = settleFailedDispatch('rejected', 'dispatch_failed');
       results.push({
         sessionId: item.session_id,
         generationId: item.generation_id,
-        status: 'failed',
-        reason: error instanceof Error ? error.message : 'DISPATCH_FAILED',
+        status: settled ? 'failed' : 'claimed',
+        reason: settled ? (error instanceof Error ? error.message : 'DISPATCH_FAILED') : 'ALREADY_DISPATCHED_OR_COMPLETED',
         childGenerationId,
       });
       continue;

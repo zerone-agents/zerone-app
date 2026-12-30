@@ -66,6 +66,7 @@ export interface ShutdownCoordinatorDeps {
   }) => Promise<{ activated: boolean }>;
   sendShutdownAbort: (shutdownId: string) => Promise<void>;
   canInstallUpdate?: () => Promise<boolean> | boolean;
+  onInstallFailureFallback?: (error: unknown) => Promise<void> | void;
   stopServices: () => Promise<void>;
   onEnterExiting: () => void;
   executeQuit: () => void;
@@ -217,6 +218,26 @@ export class ShutdownCoordinator {
     }
 
     const requestSentIntent = this.activeIntent ?? 'quit';
+
+    // Preflight installability BEFORE sending `/api/chat/shutdown` so a
+    // non-installable update never enters `draining` or locks the server gate.
+    if (requestSentIntent === 'update_install' && this.deps.canInstallUpdate) {
+      const installable = await this.deps.canInstallUpdate();
+      if (!installable) {
+        this.state = 'idle';
+        return {
+          shutdownId,
+          intent: requestSentIntent,
+          aborted: true,
+          drained: false,
+          intentPersisted: false,
+          batchActivated: false,
+          alreadyInProgress: false,
+          error: 'UPDATE_NOT_INSTALLABLE',
+        };
+      }
+    }
+
     this.state = 'persisting_intent';
     let callResult = await this.deps.sendShutdownRequest({
       shutdownId,
@@ -288,27 +309,18 @@ export class ShutdownCoordinator {
     }
 
     // Freeze the final exit action BEFORE activation and stopping services.
-    const frozenIntent = this.activeIntent ?? requestSentIntent;
-    this.frozenIntent = frozenIntent;
+    let frozenIntent = this.activeIntent ?? requestSentIntent;
 
-    // Preflight installability BEFORE stopping services so a non-installable
-    // update never tears down the running server and strands the user.
-    if (frozenIntent === 'update_install' && this.deps.canInstallUpdate) {
+    // If a late `update_install` escalation arrived after draining started and
+    // is NOT installable, retain the original executable intent rather than
+    // leaving the server stranded in `draining`.
+    if (frozenIntent === 'update_install' && frozenIntent !== requestSentIntent && this.deps.canInstallUpdate) {
       const installable = await this.deps.canInstallUpdate();
       if (!installable) {
-        this.state = 'idle';
-        return {
-          shutdownId,
-          intent: frozenIntent,
-          aborted: true,
-          drained: callResult.drained,
-          intentPersisted: callResult.intentPersisted,
-          batchActivated: false,
-          alreadyInProgress: false,
-          error: 'UPDATE_NOT_INSTALLABLE',
-        };
+        frozenIntent = requestSentIntent;
       }
     }
+    this.frozenIntent = frozenIntent;
 
     // Activate batch ONLY after final intent is frozen and consistent with DB.
     // If a late escalation changed intent (e.g. restart -> update_install) and
@@ -343,7 +355,14 @@ export class ShutdownCoordinator {
     if (!this.finalActionExecuted) {
       this.finalActionExecuted = true;
       if (frozenIntent === 'update_install') {
-        await this.deps.executeUpdateInstall();
+        try {
+          await this.deps.executeUpdateInstall();
+        } catch (error) {
+          if (this.deps.onInstallFailureFallback) {
+            await this.deps.onInstallFailureFallback(error);
+          }
+          throw error;
+        }
       } else if (frozenIntent === 'restart') {
         this.deps.executeRestart();
       } else {

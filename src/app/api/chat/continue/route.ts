@@ -1222,7 +1222,7 @@ export async function POST(request: NextRequest) {
     if (existing) {
       let currentExisting = existing;
       if (currentExisting.status !== 'claimed') {
-        const reopened = reopenAutoClaimForManualCAS(db, sessionId, expectedGenerationId);
+        const reopened = reopenAutoClaimForManualCAS(db, sessionId, expectedGenerationId, Date.now(), preparationId);
         if (!reopened) {
           const resp = existingClaimResponse(db, sessionId, currentExisting, { allowFinalize: true, callerLockId: lockId }).response;
           releaseLock();

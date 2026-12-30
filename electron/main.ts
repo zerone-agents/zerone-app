@@ -545,6 +545,12 @@ async function finalizeActiveChatShutdownBatch(payload: {
 const shutdownCoordinator = new ShutdownCoordinator({
   createId: () => randomUUID(),
   getAppVersion: () => app.getVersion(),
+  canInstallUpdate: () => getUpdaterStatus().status === 'downloaded',
+  onInstallFailureFallback: (error) => {
+    mainDiagnosticLog.error('update-install-failed-after-stop-services', error);
+    try { app.relaunch(); } catch { /* best effort */ }
+    app.exit(1);
+  },
   sendShutdownRequest: (payload) => stopActiveChatSessionsForQuit(payload),
   finalizeShutdownBatch: (payload) => finalizeActiveChatShutdownBatch(payload),
   sendShutdownAbort: (shutdownId) => abortActiveChatShutdown(shutdownId),
