@@ -958,39 +958,36 @@ test('P1 blockers #305: NULL->B account rejected; lost callback preserves comple
   );
 });
 
-test('#329 escalation during confirmShutdown discards stale quit confirmation and re-prompts update_install', async () => {
+test('#329/#400 escalation during confirmShutdown freezes the FIRST decision and never re-evaluates authorization', async () => {
   const promptedIntents: string[] = [];
   let installed = 0;
+  let sendCalls = 0;
   let releaseFirstPrompt!: () => void;
   const firstPromptGate = new Promise<void>(r => { releaseFirstPrompt = r; });
 
   const coordinator = new ShutdownCoordinator({
-    createId: () => 'sd-reprompt',
+    createId: () => 'sd-frozen-decision',
     getAppVersion: () => '2.5.1',
     confirmShutdown: async ({ intent }) => {
       promptedIntents.push(intent);
-      if (intent === 'quit') {
-        await firstPromptGate;
-        // User clicks "confirm quit" while update_install already escalated intent.
-        return {
-          action: 'confirm',
-          approvedKeys: [{ sessionId: 's1', generationId: 'g1' }],
-          vetoedKeys: [{ sessionId: 's2', generationId: 'g2' }],
-          allowAutoResume: false,
-        };
-      }
-      // Second prompt must be update_install; approve only once user confirms it.
+      await firstPromptGate;
+      // Decision taken under the initial quit (possibly unauthorized). Once
+      // update_install escalates mid-flight it MUST be reused verbatim.
       return {
         action: 'confirm',
-        approvedKeys: [{ sessionId: 's1', generationId: 'g1' }, { sessionId: 's2', generationId: 'g2' }],
-        vetoedKeys: [],
+        approvedKeys: [{ sessionId: 's1', generationId: 'g1' }],
+        vetoedKeys: [{ sessionId: 's2', generationId: 'g2' }],
         allowAutoResume: false,
+        accountKey: null,
       };
     },
     sendShutdownRequest: async (payload) => {
+      sendCalls += 1;
       assert.equal(payload.intent, 'update_install');
-      // Veto from first prompt must be preserved across escalation.
+      // Frozen snapshot: same approved/vetoed keys, no re-prompt, no new authorization.
       assert.deepEqual(payload.approvedGenerationKeys, [{ sessionId: 's1', generationId: 'g1' }]);
+      assert.equal(payload.allowAutoResume, false);
+      assert.equal(payload.accountKey, null);
       return { drained: true, intentPersisted: true };
     },
     sendShutdownAbort: async () => {},
@@ -1007,7 +1004,8 @@ test('#329 escalation during confirmShutdown discards stale quit confirmation an
   releaseFirstPrompt();
   const [o1, o2] = await Promise.all([pQuit, pUpdate]);
 
-  assert.deepEqual(promptedIntents, ['quit', 'update_install']);
+  assert.deepEqual(promptedIntents, ['quit']);
+  assert.equal(sendCalls, 1);
   assert.equal(installed, 1);
   assert.equal(o1.intent, 'update_install');
   assert.equal(o2.intent, 'update_install');

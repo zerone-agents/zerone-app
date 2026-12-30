@@ -43,6 +43,8 @@ import { SearchFindBar } from '@/components/search/SearchFindBar';
 import { useSessionSearchStateBroadcast } from '@/hooks/useSessionSearchStateBroadcast';
 import { useLastConversationConfig } from '@/hooks/useLastConversationConfig';
 import { SessionTodoCapsule } from './SessionTodoCapsule';
+import { ChatInterruptionBanner } from './ChatInterruptionBanner';
+import type { ChatInterruptionState } from '@/lib/chat-interruption';
 
 interface InSessionMatch { messageId: string; rowid: number }
 
@@ -173,6 +175,32 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
   const permissionResolved = streamSnapshot?.permissionResolved ?? null;
 
   const pendingImageNoticesRef = useRef<string[]>([]);
+
+  // Durable interruption state (latest generation), projected by the server.
+  // History messages alone cannot distinguish a blank interrupted answer from
+  // a final one, so the recovery entry point is driven by this projection.
+  const [interruption, setInterruption] = useState<ChatInterruptionState | null>(null);
+  const loadInterruption = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/chat/sessions/${sessionId}/interruption`, { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json() as { interruption?: ChatInterruptionState | null };
+      setInterruption(data.interruption ?? null);
+    } catch { /* keep the conversation usable if the projection is unavailable */ }
+  }, [sessionId]);
+  useEffect(() => {
+    if (!ready) return;
+    if (isStreaming) {
+      // A live stream (including a just-started continuation) owns the UI.
+      setInterruption(null);
+      return;
+    }
+    void loadInterruption();
+  }, [ready, isStreaming, loadInterruption]);
+  const handleContinued = useCallback(() => {
+    setInterruption(null);
+    window.dispatchEvent(new CustomEvent('session-updated'));
+  }, []);
 
   const handleSelectFolder = useCallback(async () => {
     if (isElectron) {
@@ -535,6 +563,14 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
           searchQuery={sessionSearchQuery}
         />}
       </motion.div>
+      {interruption && !isStreaming && (
+        <ChatInterruptionBanner
+          sessionId={sessionId}
+          interruption={interruption}
+          onContinued={handleContinued}
+          onRefresh={() => { void loadInterruption(); }}
+        />
+      )}
       <SessionTodoCapsule
         sessionId={sessionId}
         hidden={!ready || pendingPermission !== null || pendingQuestions.length > 0}
