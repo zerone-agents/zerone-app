@@ -11,8 +11,8 @@ async function getJson<T>(input: string, init?: RequestInit): Promise<T> {
 }
 
 export const cronClient = {
-  list: (): Promise<CronTask[]> => {
-    return getJson<CronTask[]>(BASE);
+  list: (options?: { signal?: AbortSignal }): Promise<CronTask[]> => {
+    return getJson<CronTask[]>(BASE, options?.signal ? { signal: options.signal } : undefined);
   },
 
   create: async (params: CreateCronTaskParams): Promise<string> => {

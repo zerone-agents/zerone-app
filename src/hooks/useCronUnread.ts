@@ -1,26 +1,77 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { cronClient } from '@/lib/cron-client';
+import { useCronAccountState } from '@/hooks/useCronAccountState';
+
+const EMPTY_SET = new Set<string>();
+
+interface LoadedUnread {
+  contextKey: string;
+  taskIds: Set<string>;
+}
 
 export function useCronUnread() {
-  const [taskIds, setTaskIds] = useState<Set<string>>(new Set());
+  const account = useCronAccountState();
+  const [loaded, setLoaded] = useState<LoadedUnread | null>(null);
+  const contextRef = useRef(account);
+  const previousContextRef = useRef<string | null>(null);
+  const requestSeqRef = useRef(0);
+
   const reload = useCallback(async () => {
+    const snapshot = contextRef.current;
+    if (!snapshot.ready) return;
+    if (snapshot.hasAuthBridge && !snapshot.authenticated) {
+      requestSeqRef.current += 1;
+      setLoaded(null);
+      return;
+    }
+    const seq = ++requestSeqRef.current;
     const response = await fetch('/api/cron/executions?unread=true');
-    if (!response.ok) return;
+    if (seq !== requestSeqRef.current || !response.ok) return;
     const data = await response.json() as { taskIds?: string[] };
-    setTaskIds(new Set(data.taskIds ?? []));
+    if (seq !== requestSeqRef.current) return;
+    if (contextRef.current.contextKey !== snapshot.contextKey) return;
+    setLoaded({ contextKey: snapshot.contextKey, taskIds: new Set(data.taskIds ?? []) });
   }, []);
+
   useEffect(() => {
-    const initialReload = window.setTimeout(() => { void reload(); }, 0);
+    contextRef.current = account;
+  }, [account]);
+
+  useEffect(() => {
     const unsubscribe = cronClient.onExecutionUpdated(() => { void reload(); });
     const handleUnreadChanged = () => { void reload(); };
     window.addEventListener('cron-unread-changed', handleUnreadChanged);
     return () => {
-      window.clearTimeout(initialReload);
       unsubscribe();
       window.removeEventListener('cron-unread-changed', handleUnreadChanged);
     };
   }, [reload]);
+
+  useEffect(() => {
+    if (!account.ready) return;
+    if (previousContextRef.current === account.contextKey) return;
+    previousContextRef.current = account.contextKey;
+
+    requestSeqRef.current += 1;
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) void reload();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [account.ready, account.contextKey, account.hasAuthBridge, account.authenticated, reload]);
+
+  useEffect(() => () => {
+    requestSeqRef.current += 1;
+  }, []);
+
+  const taskIds = useMemo(() => {
+    if (!account.ready || !loaded || loaded.contextKey !== account.contextKey) return EMPTY_SET;
+    return loaded.taskIds;
+  }, [account.ready, account.contextKey, loaded]);
+
   return { taskIds, reload };
 }

@@ -13,6 +13,7 @@ import {
   AlertDialogAction,
 } from '@/components/ui/alert-dialog';
 import { useCronTasks } from '@/hooks/useCronTasks';
+import { useCronDetailState } from '@/hooks/useCronDetailState';
 import { useTranslation } from '@/hooks/useTranslation';
 import { cronClient } from '@/lib/cron-client';
 import { useCronUnread } from '@/hooks/useCronUnread';
@@ -21,20 +22,34 @@ import { CronEmptyState } from './CronEmptyState';
 import { CronTaskHistory } from './CronTaskHistory';
 import { CronTaskCreateDialog } from './CronTaskCreateDialog';
 import { CronTaskEditDialog } from './CronTaskEditDialog';
-import type { CronTask, CreateCronTaskParams } from '@/types';
-
-type CronView = 'list' | 'history';
+import type { CreateCronTaskParams } from '@/types';
 
 export function CronPageContent() {
   const { t } = useTranslation();
-  const { tasks, loading, load, create, remove, fireNow, toggle } = useCronTasks();
+  const {
+    tasks,
+    loading,
+    load,
+    create,
+    remove,
+    fireNow,
+    toggle,
+    accountContextKey,
+  } = useCronTasks();
   const { taskIds: unreadTaskIds } = useCronUnread();
-  const [view, setView] = useState<CronView>('list');
-  const [selectedTask, setSelectedTask] = useState<CronTask | null>(null);
-  const [alertMessage, setAlertMessage] = useState<string | null>(null);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
-  const [editDialogOpen, setEditDialogOpen] = useState(false);
-  const [editingTask, setEditingTask] = useState<CronTask | null>(null);
+  const {
+    view,
+    selectedTask,
+    editingTask,
+    editDialogOpen,
+    alertMessage,
+    setView,
+    setSelectedTask,
+    setEditingTask,
+    setEditDialogOpen,
+    setAlertMessage,
+  } = useCronDetailState(tasks, accountContextKey);
 
   const handleDelete = async (id: string) => {
     await remove(id);

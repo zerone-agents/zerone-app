@@ -3,10 +3,11 @@ import { getCronService } from '@/lib/cron/cron-service';
 import { getCronRuntime, validateCronTaskSchedule } from '@/lib/cron/cron-runtime';
 import { setCronTaskValidationError, getSession } from '@/lib/db';
 import { currentOwnerAccountId, effectiveSessionWorkspace } from '@/lib/cron/owner-context';
+import { getVisibleCronTask, isCurrentAccountCronTask, listVisibleCronTasks } from '@/lib/cron/account-scope';
 
-// GET /api/cron — list all tasks
+// GET /api/cron — list tasks visible to the trusted current account
 export async function GET() {
-  const tasks = await getCronService().listTasks();
+  const tasks = await listVisibleCronTasks();
   return NextResponse.json(tasks);
 }
 
@@ -96,6 +97,9 @@ export async function PATCH(request: Request) {
   }
 
   const currentTask = (await getCronRuntime().storage.load()).find((task) => task.id === id);
+  if (currentTask && !isCurrentAccountCronTask(currentTask)) {
+    return NextResponse.json({ error: 'Task not found' }, { status: 404 });
+  }
   let clearValidationError = false;
   if (currentTask) {
     const effectiveCron = typeof cron === 'string' ? cron : currentTask.cron;
@@ -123,6 +127,12 @@ export async function DELETE(request: Request) {
   const id = searchParams.get('id');
   if (!id) {
     return NextResponse.json({ error: 'id query param required' }, { status: 400 });
+  }
+
+  const task = await getVisibleCronTask(id);
+  const existingTask = task ?? (await getCronService().getTask(id));
+  if (existingTask && !task) {
+    return NextResponse.json({ error: 'Task not found' }, { status: 404 });
   }
 
   await getCronService().deleteTask(id);

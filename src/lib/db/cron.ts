@@ -327,9 +327,10 @@ function confirmCoveredWindowWatermark(db: ReturnType<typeof getDb>, executionId
     WHERE id = (SELECT cron_task_id FROM cron_executions WHERE id = ?)`).run(executionId, executionId);
 }
 
-export function getCronUnreadCounts(): { total: number; taskIds: string[] } {
+export function getCronUnreadCounts(visibleTaskIds?: Set<string>): { total: number; taskIds: string[] } {
   const rows = getDb().prepare("SELECT e.cron_task_id FROM cron_executions e INNER JOIN cron_tasks t ON t.id = e.cron_task_id LEFT JOIN chat_sessions s ON s.id = e.session_id WHERE (e.session_id IS NULL OR s.status = 'active') AND COALESCE(e.archived, 0) = 0 AND e.read_at IS NULL AND e.status IN ('succeeded', 'failed', 'interrupted', 'timeout')").all() as Array<{ cron_task_id: string }>;
-  return { total: rows.length, taskIds: [...new Set(rows.map((row) => row.cron_task_id))] };
+  const visibleRows = visibleTaskIds ? rows.filter((row) => visibleTaskIds.has(row.cron_task_id)) : rows;
+  return { total: visibleRows.length, taskIds: [...new Set(visibleRows.map((row) => row.cron_task_id))] };
 }
 
 export function deleteCronExecutionsForTask(cronTaskId: string): void {

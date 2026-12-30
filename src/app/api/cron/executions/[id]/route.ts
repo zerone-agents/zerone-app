@@ -1,6 +1,14 @@
 import { NextRequest } from 'next/server';
 import { updateCronExecution, getCronExecution, deleteCronExecution, markCronExecutionRead, archiveCronExecution } from '@/lib/db';
 import { getCronService } from '@/lib/cron/cron-service';
+import { getVisibleCronTask } from '@/lib/cron/account-scope';
+
+async function getVisibleExecution(id: string) {
+  const execution = getCronExecution(id);
+  if (!execution) return null;
+  const task = await getVisibleCronTask(execution.cron_task_id);
+  return task ? execution : null;
+}
 
 export async function GET(
   _request: NextRequest,
@@ -8,7 +16,7 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
-    const execution = getCronExecution(id);
+    const execution = await getVisibleExecution(id);
     if (!execution) {
       return Response.json({ error: 'Execution not found' }, { status: 404 });
     }
@@ -27,6 +35,11 @@ export async function PATCH(
     const { id } = await params;
     const body = await request.json();
     const { status, output, error, read, archived, cancel, claimEpoch, generationId } = body;
+
+    const visibleExecution = await getVisibleExecution(id);
+    if (!visibleExecution) {
+      return Response.json({ error: 'Execution not found' }, { status: 404 });
+    }
 
     if (cancel === true) {
       const service = getCronService();
@@ -66,7 +79,7 @@ export async function DELETE(
 ) {
   try {
     const { id } = await params;
-    const execution = getCronExecution(id);
+    const execution = await getVisibleExecution(id);
     if (!execution) {
       return Response.json({ error: 'Execution not found' }, { status: 404 });
     }
