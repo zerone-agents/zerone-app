@@ -143,7 +143,7 @@ export async function processMessage(options: ProcessMessageOptions): Promise<Co
         try { setSessionRuntimeStatus(sessionId, status); } catch { /* best effort */ }
       },
       });
-    },{sdkSessionId:session?.sdk_session_id||'',lifecycle:new StreamGenerationStore(getDb())});
+    },{sdkSessionId:session?.sdk_session_id||'',lifecycle:new StreamGenerationStore(getDb()),originKind:'bridge'});
     const completion=(async()=>{
       const result=await consumeStream({stream:collectorStream,sessionId,callbacks});
       try {

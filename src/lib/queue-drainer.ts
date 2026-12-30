@@ -1,5 +1,5 @@
 import { isStreamActive, recoverStaleStream } from '@/lib/stream-session-manager';
-import { peekMessage, removeMessage, setQueueSending } from '@/lib/message-queue';
+import { getQueueWithdrawalIntent, peekMessage, removeMessage, setQueueSending } from '@/lib/message-queue';
 import { subscribeSessionLifecycle } from '@/lib/session-stream-store';
 import type { SendMessageFn as Send } from '@/types';
 
@@ -51,6 +51,8 @@ function wakeRuntimeWaiters(sessionId: string): void {
 
 async function waitForBackendIdle(sessionId: string): Promise<boolean> {
   while (peekMessage(sessionId) && sendFns.has(sessionId)) {
+    const queuedHead = peekMessage(sessionId);
+    if (queuedHead && getQueueWithdrawalIntent(sessionId, queuedHead.id)) return false;
     try {
       const response = await fetch(
         `/api/chat/sessions/${encodeURIComponent(sessionId)}/stream-status`,
@@ -80,7 +82,7 @@ async function waitForBackendIdle(sessionId: string): Promise<boolean> {
 async function drainSession(sessionId: string): Promise<void> {
   if (drainingSessions.has(sessionId)) return;
   const next = peekMessage(sessionId);
-  if (!next || !sendFns.has(sessionId)) return;
+  if (!next || !sendFns.has(sessionId) || getQueueWithdrawalIntent(sessionId, next.id)) return;
 
   drainingSessions.add(sessionId);
   let sendingId: string | undefined;
@@ -92,7 +94,8 @@ async function drainSession(sessionId: string): Promise<void> {
     // The queue may have been reordered while this drain was waiting for the
     // old stream. Always send the current head: rejecting it here loses the
     // queue notification because this session is already marked as draining.
-    if (!current || !fn || (current.skillName && !current.skillSourceId)) return;
+    if (!current || !fn || getQueueWithdrawalIntent(sessionId, current.id)
+      || (current.skillName && !current.skillSourceId)) return;
 
     sendingId = current.id;
     setQueueSending(sendingId, true);
@@ -106,8 +109,9 @@ async function drainSession(sessionId: string): Promise<void> {
       current.skillName && current.skillSourceId
         ? { skillName: current.skillName, skillSourceId: current.skillSourceId }
         : undefined,
+      current.id,
     );
-    if (started) removeMessage(sessionId, current.id);
+    if (started && !getQueueWithdrawalIntent(sessionId, current.id)) removeMessage(sessionId, current.id);
   } catch (error) {
     console.error('[queue-drainer] drain failed:', error);
   } finally {
@@ -126,6 +130,11 @@ export function initQueueDrainer(): void {
     wakeRuntimeWaiters(event.sessionId);
     void drainSession(event.sessionId);
   });
+}
+
+export function notifyQueueItemWithdrawal(sessionId: string): void {
+  wakeRuntimeWaiters(sessionId);
+  void drainSession(sessionId);
 }
 
 export function tryDrainNow(sessionId: string): void {

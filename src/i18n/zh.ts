@@ -259,6 +259,9 @@ const zh: Record<TranslationKey, string> = {
   'chat.queue.edit': '编辑',
   'chat.queue.steer': '插入',
   'chat.queue.steering': '待插入',
+  'chat.queue.withdrawDelivered': '该消息已交付，将继续运行。',
+  'chat.queue.withdrawFailed': '撤回未确认，请从队列重试。',
+  'chat.queue.editRetained': '暂无法打开草稿，消息仍保留在队列中。',
 
   // ── Message input ───────────────────────────────────────────
   'messageInput.attachFiles': '附加文件',
@@ -1181,6 +1184,12 @@ const zh: Record<TranslationKey, string> = {
   'streamError.connectionFailed': '网络连接失败，请检查网络后重试。\n\n原始错误：{message}',
   'streamError.generationStopped': '生成已停止。',
   'streamError.sessionBusy': '会话正在处理其他请求，请稍后重试。',
+  'streamError.boundAgentConfigChanged': '专家配置在请求开始前发生变化，请重试。',
+  'streamError.boundProviderConfigChanged': '提供方配置在请求开始前发生变化，请重试。',
+  'streamError.chatStoppedBeforeStart': '消息在开始前已停止，未发送模型请求。',
+  'streamError.steerWithdrawn': '排队消息在开始前已撤回，未发送模型请求。',
+  'streamError.attachmentStorageFailed': '附件保存失败，请重试',
+  'streamError.attachmentStorageFailedQueued': '附件保存失败，消息仍在队列中，请重试',
   'streamError.reconnecting': '连接中断，正在重新连接...',
   'streamError.reconnectFailed': '重新连接失败，请重试。',
 

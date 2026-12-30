@@ -10,9 +10,9 @@ import { getMemoryService, memoryEvents, restrictMemoryService, promoteWorkspace
 import type { AgentRuntimeEvent, AgentStreamOptions } from '@/types';
 import { isImageFile } from '@/types';
 import { getSdkCronService } from './cron/cron-service';
-import { registerConversation, unregisterConversation, wasSessionInterrupted, clearSessionInterrupted, getInterruptedTimestamp } from './conversation-registry';
+import { registerConversation, unregisterConversation, markSessionInterrupted, wasSessionInterrupted, clearSessionInterrupted, getInterruptedTimestamp } from './conversation-registry';
 import { setCachedMcpStatus } from './agent-sdk-capabilities';
-import { getAllSessions } from './db';
+import { getAllSessions, getDb } from './db';
 import { createCanUseToolHandler, SessionApprovedRegistry } from './permission-policy';
 import { rejectPendingQuestionsForSession } from './question-registry';
 import { resolveForAgentRuntime } from './provider-resolver';
@@ -22,8 +22,15 @@ import { createDiagnosticLogger } from './diagnostic-log';
 import { DreamScheduler, DEFAULT_GLOBAL_DREAM_PROMPT } from './dreaming';
 import type { PreparedSkillQuery } from './skill-resolver';
 import { resolveAgentStreamConfig } from './agent-client/resolve-config';
+import { resolveAgentRuntimeSnapshot } from './agent-runtime-snapshot';
+import { computeCurrentSkillsDigest } from './agent-client/skill-binding-digest';
 import { buildFinalPrompt } from './agent-client/build-prompt';
 import { createAgentToolServices, createAskUserHandler } from './agent-client/tool-services';
+import { installRequestGuard, installToolResultProjection, ToolResultProjectionBlockedError } from './agent-client/tool-result-projection';
+import { installSubagentToolGuards } from './agent-client/subagent-tool-guard';
+import { isGenerationStopRequested, isOwnerInstructionStillCurrent, readGenerationRow, resolveBoundContinuationConfig, resolveBoundOrdinaryConfig } from './continuation-guards';
+import { recordSessionError } from './session-store/events';
+import { hasCommittedModelOrToolOutput } from './session-store/generation';
 import { installDevLlmRequestTrace, traceLlmRequestSession } from './agent-client/llm-request-trace';
 import {
   assistantHandler,
@@ -224,9 +231,11 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
     async start(controller) {
       let sdkAgent: Agent | null = null;
       let sessionRuntime: SessionRuntime | undefined;
+      let receivedModelOutput = false;
       let conversationRegistered = false;
       let forceClosed = false;
       let interruptCheckInterval: ReturnType<typeof setInterval> | undefined;
+      let stopIntentPollInterval: ReturnType<typeof setInterval> | undefined;
       let sessionStartedAt: number | null = null;
       let sessionOutcome: 'completed' | 'aborted' | 'interrupted' | 'error' = 'completed';
 
@@ -265,7 +274,93 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
         const config = await resolveAgentStreamConfig(options, requestMemoryProvider, enqueue, prepared);
         const { agentOptions, resolvedWorkingDirectory, skipPermissions, telegramOpts } = config;
         if (!options.generationId) throw new Error('Agent generation identity is required');
-        sessionRuntime = await createAppSessionRuntime(sessionId, options.generationId);
+        const generationId = options.generationId;
+        const isContinuation = options.continuationReminder !== undefined;
+        const isStopRequested = () => isGenerationStopRequested(getDb(), sessionId, generationId);
+        const rejectContinuationClaim = (code: string) => {
+          if (!isContinuation || receivedModelOutput) return;
+          try {
+            const db = getDb();
+            // Once C has actually committed SDK operations, a later session or
+            // binding refusal must not be settled through the lossy pre-start
+            // refusal path. Keep the claim/journals available for normal
+            // handoff (records + commit_token) instead of rewriting C to an
+            // operation-free reconciled child.
+            const hasCommittedOperations = hasCommittedModelOrToolOutput(db, { appSessionId: sessionId, generationId });
+            if (hasCommittedOperations) return;
+            db.prepare(`UPDATE session_continue_claims
+              SET status='rejected', reject_reason=?, updated_at=?
+              WHERE session_id=? AND child_generation_id=? AND status IN ('claimed','dispatched')`)
+              .run(code.toLowerCase(), Date.now(), sessionId, generationId);
+          } catch { /* claim retry still fails closed on C evidence */ }
+        };
+        const assertOwnerInstruction = () => {
+          if (!isContinuation) return;
+          if (!isOwnerInstructionStillCurrent(getDb(), sessionId, generationId)) {
+            throw Object.assign(new Error('NEWER_USER_INSTRUCTION_MANUAL_REQUIRED: newer user instruction on effective branch'), {
+              code: 'NEWER_USER_INSTRUCTION_MANUAL_REQUIRED',
+            });
+          }
+        };
+        const assertBoundContinuationCurrent = () => {
+          const db = getDb();
+          const row = readGenerationRow(db, sessionId, generationId);
+          if (!row) {
+            rejectContinuationClaim('PARENT_NOT_FOUND');
+            throw Object.assign(new Error('CONTINUATION_GENERATION_MISSING'), { code: 'PARENT_NOT_FOUND' });
+          }
+          // Re-resolve continuation provider/model/cwd/agent/branch/session
+          // lifecycle binding from SQLite-fresh state at the root lease and
+          // before every outbound call. The outbound fetch guard also runs
+          // this before SDK-internal image-retry HTTP requests.
+          const bound = resolveBoundContinuationConfig(db, sessionId, row);
+          if (!bound.ok) {
+            rejectContinuationClaim(bound.code);
+            throw Object.assign(new Error(`${bound.code}: ${bound.message}`), { code: bound.code });
+          }
+        };
+        const assertCurrentSkillBinding = async () => {
+          const db = getDb();
+          const currentRow = readGenerationRow(db, sessionId, generationId);
+          const boundSkillDigest = currentRow?.bound_skill_digest;
+          if (!boundSkillDigest) return;
+          const boundAgentId = currentRow?.bound_agent_id || options.agentId || undefined;
+          const runtimeConfig = boundAgentId
+            ? resolveAgentRuntimeSnapshot(db, boundAgentId).runtimeConfig
+            : undefined;
+          // Always re-resolve the live filesystem + DB snapshot. A DB-only
+          // fingerprint misses local/project skill body edits or uninstalls,
+          // while unrelated skill-preference writes could accidentally refresh
+          // a stale cached value and mask a disk change.
+          const currentDigest = await computeCurrentSkillsDigest({
+            cwd: resolvedWorkingDirectory.path,
+            mainAgentId: boundAgentId,
+            runtimeConfig,
+          });
+          if (currentDigest !== boundSkillDigest) {
+            if (isContinuation) rejectContinuationClaim('BOUND_AGENT_CONFIG_CHANGED');
+            throw Object.assign(
+              new Error('BOUND_AGENT_CONFIG_CHANGED: current effective mounted skills differ from the registered binding digest'),
+              { code: 'BOUND_AGENT_CONFIG_CHANGED' },
+            );
+          }
+        };
+        const assertBoundGenerationCurrent = async () => {
+          await assertCurrentSkillBinding();
+          if (isContinuation) {
+            assertBoundContinuationCurrent();
+            return;
+          }
+          const ordinary = resolveBoundOrdinaryConfig(getDb(), sessionId, generationId);
+          if (!ordinary.ok) {
+            throw Object.assign(new Error(`${ordinary.code}: ${ordinary.message}`), { code: ordinary.code });
+          }
+        };
+        sessionRuntime = await createAppSessionRuntime(sessionId, generationId);
+        // Root lease is now held: re-verify that B/config/branch/session drift
+        // between CAS and lease acquisition is blocked before any model request.
+        if (isContinuation) assertOwnerInstruction();
+        await assertBoundGenerationCurrent();
         Object.assign(agentOptions, sessionRuntime.agentOptions);
         resolved = config.resolved;
         agentOptions.toolServices = createAgentToolServices(
@@ -303,14 +398,115 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
         }
 
         // ── Step 3: Build prompt ──
-        const finalPrompt = await buildFinalPrompt({
+        const finalPrompt = isContinuation ? '' : await buildFinalPrompt({
           prompt,
           files,
           imageAgentMode: options.imageAgentMode,
           useHistory: false,
           workingDirectory: resolvedWorkingDirectory.path,
         });
+        // Apply durable stop-intent checks to ordinary turns and continuations
+        // alike. Cross-process /interrupt may not reach our local registry, so
+        // G's persisted stop_intent must block tool execution (Write/Edit/etc.).
+        const guardToolExecution = async (): Promise<{ block: true; message: string } | undefined> => {
+          try {
+            if (isStopRequested()) {
+              markSessionInterrupted(sessionId);
+              if (!abortController?.signal.aborted) {
+                abortController?.abort(new Error('Stopped by persisted user stop intent'));
+              }
+              void sdkAgent?.interrupt().catch(() => {});
+              return { block: true, message: 'USER_STOPPED: user stop intent persisted before tool execution' };
+            }
+            assertOwnerInstruction();
+            // Tool execution is an outbound side effect too: archive/delete,
+            // provider/endpoint, expert binding or mounted-skill drift after
+            // the in-flight model response must block the tool with zero writes.
+            await assertBoundGenerationCurrent();
+          } catch (error) {
+            const code = (error as { code?: string })?.code;
+            if (code === 'NEWER_USER_INSTRUCTION_MANUAL_REQUIRED') {
+              if (!abortController?.signal.aborted) abortController?.abort(error);
+              return { block: true, message: 'NEWER_USER_INSTRUCTION_MANUAL_REQUIRED' };
+            }
+            if (code && (code === 'SESSION_FORBIDDEN' || code === 'SESSION_NOT_FOUND'
+              || code === 'PARENT_NOT_FOUND' || code === 'PARENT_BRANCH_CHANGED_MANUAL_REQUIRED'
+              || code.startsWith('BOUND_'))) {
+              // Let the SDK record the blocked tool_result pair (keeping the
+              // transcript valid) without executing the tool. The very next
+              // outbound request guard still refuses network access for this
+              // lifecycle/binding refusal, so zero further requests go out.
+              return {
+                block: true,
+                message: error instanceof Error ? error.message : `TOOL_GUARD_BLOCKED: ${code}`,
+              };
+            }
+            return { block: true, message: 'STOP_CHECK_FAILED: unable to verify persisted stop state before tool execution' };
+          }
+          return undefined;
+        };
+        const existingHooks = agentOptions.hooks;
+        agentOptions.hooks = {
+          ...(existingHooks ?? {}),
+          PreToolUse: [
+            ...(existingHooks?.PreToolUse ?? []),
+            {
+              hooks: [guardToolExecution],
+            },
+          ],
+        };
+        // Subagents re-check the same lifecycle/stop/binding guard before each
+        // delegated tool call (Task/MultiTask child engines do not inherit hooks).
+        installSubagentToolGuards(agentOptions, () => guardToolExecution());
         sdkAgent = createAgent(agentOptions);
+        if (isContinuation) {
+          const installed = installToolResultProjection(sdkAgent, {
+            beforeRequest: async () => {
+              if (isStopRequested()) {
+                markSessionInterrupted(sessionId);
+                if (!abortController?.signal.aborted) {
+                  abortController?.abort(new Error('Stopped by persisted user stop intent'));
+                }
+                throw Object.assign(new Error('CONTINUE_STOPPED: stop intent persisted before model request'), {
+                  code: 'CONTINUE_STOPPED',
+                });
+              }
+              // Executed before every outbound model request under the held SDK
+              // root lease; B/config/branch/skill drift after CAS/lease cannot
+              // join A's prompt or use the old resolved/mounted config.
+              assertOwnerInstruction();
+              await assertBoundGenerationCurrent();
+            },
+          });
+          if (!installed) {
+            throw Object.assign(new Error('CONTINUATION_PROJECTION_UNAVAILABLE: tool-result projection could not be installed'), {
+              code: 'CONTINUATION_PROJECTION_UNAVAILABLE',
+            });
+          }
+        } else {
+          // Ordinary turns must also observe durable cross-process stops and
+          // re-verify their frozen provider/preset/session binding
+          // before every actual outbound request (including later tool rounds
+          // and SDK-internal image fallback retries).
+          const installed = installRequestGuard(sdkAgent, async () => {
+            if (isStopRequested()) {
+              markSessionInterrupted(sessionId);
+              if (!abortController?.signal.aborted) {
+                abortController?.abort(new Error('Stopped by persisted user stop intent'));
+              }
+              void sdkAgent?.interrupt().catch(() => {});
+              throw Object.assign(new Error('CHAT_STOPPED: stop intent persisted before model request'), {
+                code: 'CHAT_STOPPED_BEFORE_REQUEST',
+              });
+            }
+            await assertBoundGenerationCurrent();
+          });
+          if (!installed) {
+            throw Object.assign(new Error('CHAT_REQUEST_GUARD_UNAVAILABLE: pre-request stop guard could not be installed'), {
+              code: 'CHAT_REQUEST_GUARD_UNAVAILABLE',
+            });
+          }
+        }
         sessionRuntime.attach(sdkAgent);
         const activeAgent = sdkAgent;
         const pendingMcpStatus = Object.keys(agentOptions.mcpServers || {}).map((name) => ({
@@ -328,7 +524,35 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
           sessionId,
           sdkVersion: process.env.AGENT_SDK_VERSION || 'unknown',
         });
-        const conversation = traceLlmRequestSession(sessionId, activeAgent.query(finalPrompt));
+        // A stop that landed before SDK startup must produce zero model calls.
+        if (abortController?.signal.aborted) {
+          sessionOutcome = 'aborted';
+          return;
+        }
+        if (isStopRequested()) {
+          sessionOutcome = 'aborted';
+          abortController?.abort(new Error('Stopped by persisted user stop intent'));
+          return;
+        }
+        stopIntentPollInterval = setInterval(() => {
+          try {
+            if (!isStopRequested()) return;
+            markSessionInterrupted(sessionId);
+            if (!abortController?.signal.aborted) {
+              abortController?.abort(new Error('Stopped by persisted user stop intent'));
+            }
+            // Cross-process stop: the holder must really interrupt its SDK
+            // agent, not merely flip a local flag.
+            void sdkAgent?.interrupt().catch(() => {});
+          } catch { /* retry on next poll */ }
+        }, 250);
+        stopIntentPollInterval.unref?.();
+        const conversation = traceLlmRequestSession(
+          sessionId,
+          isContinuation
+            ? activeAgent.continueQuery({ reminder: options.continuationReminder })
+            : activeAgent.query(finalPrompt),
+        );
 
         let pendingToolUseCounts = new Map<string, number>();
 
@@ -359,6 +583,19 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
 
         await sessionRuntime.run(async () => {
         streamLoop: for await (const message of conversation) {
+          if ((message as { type?: string }).type === 'assistant') receivedModelOutput = true;
+          // Check durable stop intent before delivering the first packet and
+          // subsequent model/tool packets (cross-process interrupts included).
+          try {
+            if (isStopRequested()) {
+              sessionOutcome = 'aborted';
+              if (!abortController?.signal.aborted) {
+                abortController?.abort(new Error('Stopped by persisted user stop intent'));
+              }
+              void activeAgent.interrupt?.().catch(() => {});
+              break streamLoop;
+            }
+          } catch { /* unreadable stop row must not bypass abort signal */ }
           if (abortController?.signal.aborted) {
             sessionOutcome = 'aborted';
             break;
@@ -449,6 +686,46 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
         }
 
       } catch (error) {
+        const errorCode = (error as { code?: string } | null)?.code;
+        const finalizeRefusedGeneration = async (reasonCode: string) => {
+          // Persist pre-start refusal before closing runtime; after model output
+          // exists, normal settlement/handoff handles C instead.
+          if (options.continuationReminder !== undefined && options.generationId && !receivedModelOutput) {
+            try {
+              getDb().prepare(`UPDATE session_continue_claims SET status='rejected', reject_reason=?, updated_at=?
+                WHERE session_id=? AND child_generation_id=? AND status IN ('claimed','dispatched')`)
+                .run(reasonCode.toLowerCase(), Date.now(), sessionId, options.generationId);
+            } catch { /* collector/claim retry still fails closed on C evidence */ }
+          }
+          try { await sessionRuntime?.close(); } catch { /* best effort */ }
+        };
+        if (errorCode === 'NEWER_USER_INSTRUCTION_MANUAL_REQUIRED') {
+          sessionOutcome = 'aborted';
+          await finalizeRefusedGeneration('newer_user_instruction_manual_required');
+          if (!abortController?.signal.aborted) abortController?.abort(error);
+          return;
+        }
+        if (errorCode && (errorCode.startsWith('BOUND_') || errorCode === 'PARENT_BRANCH_CHANGED_MANUAL_REQUIRED'
+          || errorCode === 'PARENT_NOT_FOUND' || errorCode === 'SESSION_FORBIDDEN'
+          || errorCode === 'SESSION_NOT_FOUND' || errorCode === 'PARENT_STEER_PENDING_MANUAL_REQUIRED')) {
+          // Lifecycle/config/branch drift detected after acceptance, at the root
+          // lease, or mid-stream/before a retry: refuse without outbound calls
+          // and finalize C locally at settlement (no commit/handoff).
+          sessionOutcome = 'aborted';
+          await finalizeRefusedGeneration(errorCode);
+          if (!abortController?.signal.aborted) abortController?.abort(error);
+          return;
+        }
+        if (errorCode === 'CHAT_STOPPED_BEFORE_REQUEST') {
+          sessionOutcome = 'aborted';
+          if (!abortController?.signal.aborted) abortController?.abort();
+          return;
+        }
+        if (error instanceof ToolResultProjectionBlockedError || errorCode === 'CONTINUE_STOPPED') {
+          sessionOutcome = 'aborted';
+          abortController?.abort();
+          return;
+        }
         if (error instanceof DOMException && error.name === 'AbortError') {
           sessionOutcome = 'aborted';
           console.info('[agent-client] Stream aborted by client (stop button)');
@@ -474,6 +751,11 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
 
         const rawMessage = error instanceof Error ? error.message : 'Unknown error';
         sessionOutcome = 'error';
+        try {
+          if (sessionId && options.generationId) {
+            recordSessionError(getDb(), sessionId, options.generationId, rawMessage);
+          }
+        } catch { /* best effort durable failure evidence */ }
         const stderrContent = error instanceof Error ? (error as { stderr?: string }).stderr : undefined;
         console.error('[agent-client] Stream error:', {
           message: rawMessage,
@@ -519,6 +801,7 @@ export function streamChat(options: AgentStreamOptions, prepared?: PreparedSkill
           });
         }
         if (interruptCheckInterval) clearInterval(interruptCheckInterval);
+        if (stopIntentPollInterval) clearInterval(stopIntentPollInterval);
         if (sessionId) {
           clearSessionInterrupted(sessionId);
           rejectPendingQuestionsForSession(sessionId);

@@ -14,6 +14,7 @@ import { projectionKey, projectionTime, type ProjectionClock } from '../live-str
 
 export interface ActiveStream {
   sessionId: string;
+  queueItemId?: string;
   abortController: AbortController;
   snapshot: SessionStreamSnapshot;
   idleCheckTimer: ReturnType<typeof setInterval> | null;
@@ -56,6 +57,7 @@ export type StreamCore = {
 export interface StartStreamParams {
   sessionId: string;
   clientMessageId?: string;
+  queueItemId?: string;
   content: string;
   mode: string;
   model: string;

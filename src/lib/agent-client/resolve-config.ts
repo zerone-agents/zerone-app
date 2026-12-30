@@ -1,12 +1,13 @@
-import type { AgentDefinition, AgentOptions } from '@zerone-agent/agent-sdk';
+import type { AgentDefinition, AgentOptions, SkillDefinition } from '@zerone-agent/agent-sdk';
 import { getContextWindowSize } from '@zerone-agent/agent-sdk';
 import type { AgentRuntimeEvent, AgentStreamOptions } from '@/types';
-import { getAgentConfig, getSetting } from '../db';
+import { getSetting } from '../db';
 import { resolveForAgentRuntime } from '../provider-resolver';
 import type { ResolvedProvider } from '../provider-resolver';
 import { resolveWorkingDirectory } from '../working-directory';
 import type { PreparedSkillQuery } from '../skill-resolver';
 import { bindSkills, resolveSessionSkills, SDK_SKILL_DISCOVERY_OPTIONS } from './skill-adapter';
+import { computeResolvedSkillsDigest } from './skill-binding-digest';
 import { buildMcpConfigurationPromptBlock, loadMcpConfig, toSdkMcpConfig } from '../mcp-config';
 import path from 'path';
 import os from 'os';
@@ -17,16 +18,19 @@ import type { TelegramNotifyOptions } from '../telegram-bot';
 import { buildToolSubprocessEnv } from '../tool-subprocess-env';
 import { buildSkillConfigurationPromptBlock } from '../skill-configuration';
 import { createSdkDiagnostics } from './diagnostics';
-
-const SUBAGENT_DISALLOWED_TOOLS = ['Task', 'MultiTask', 'AskUserQuestion', 'TodoWrite', 'Memory', 'MemorySearch', 'SessionSearch'];
-const SUBAGENT_TODO_GUIDANCE = 'You are a spawned subagent. TodoWrite is not available to you. Do not call or try to discover TodoWrite, even if inherited instructions or skills ask you to use it. Organize your assigned work without TodoWrite and report progress and results to the parent agent; the parent manages the task list.';
+import { canDelegateToSubagents } from '../continuation-config';
+import {
+  resolveAgentConfig,
+  resolveAgentRuntimeSnapshot,
+  type PersistedAgentRuntimeConfig,
+} from '../agent-runtime-snapshot';
+import { buildSubagentDefinitions } from './subagent-policy';
 export const MEMORY_AGENT_GUIDANCE = [
   'Memory records written by this app are limited to 500 weighted characters per record.',
   'ASCII characters count as 1; all other Unicode characters count as 2.',
   'Keep each record to one independently searchable idea in 1–3 sentences.',
   'Record only durable information with genuine future value; do not store activity logs, temporary status, or details that are cheap to rediscover.',
 ].join('\n');
-const SUBAGENT_DELEGATION_TOOLS = new Set(['Task', 'MultiTask']);
 
 export interface ResolvedAgentConfig {
   agentOptions: AgentOptions;
@@ -35,6 +39,7 @@ export interface ResolvedAgentConfig {
   resolved: ResolvedProvider;
   skipPermissions: boolean;
   telegramOpts: TelegramNotifyOptions;
+  mountedSkillDigest: string;
 }
 
 export function resolveSelectedModelContextWindow(
@@ -97,68 +102,8 @@ export function resolveReasoningOptions(
   return { thinking };
 }
 
-function resolveDbSubagentDefs(subagentIds: string[]): Record<string, AgentDefinition> | undefined {
-  const defs: Record<string, AgentDefinition> = {};
-  for (const subId of subagentIds) {
-    let sub: { id: string; config: unknown } | null | undefined;
-    try {
-      sub = getAgentConfig(subId);
-    } catch {
-      console.warn(`[agent-client] Error loading sub-agent "${subId}" — skipping`);
-      continue;
-    }
-    if (!sub) {
-      continue;
-    }
-    const cfg = sub.config as Record<string, unknown>;
-    const desc = cfg.description as Record<string, string> | undefined;
-    defs[sub.id] = {
-      description: desc?.en || desc?.zh || sub.id,
-      prompt: String(cfg.systemPrompt ?? ''),
-      ...(Array.isArray(cfg.allowedTools) && (cfg.allowedTools as string[]).length > 0
-        ? { capabilities: { allowedTools: cfg.allowedTools as string[] } }
-        : {}),
-      ...(cfg.maxTurns ? { maxTurns: Number(cfg.maxTurns) } : {}),
-    };
-  }
-  return Object.keys(defs).length > 0 ? defs : undefined;
-}
-
-interface PersistedAgentRuntimeConfig {
-  defaultSkills?: unknown;
-  description: string;
-  systemPrompt: string;
-  allowedTools: string[];
-  permissionMode: string;
-  maxTurns: number;
-  subagentDefs?: Record<string, AgentDefinition>;
-}
-
-export function resolveAgentConfig(agentId: string | undefined): PersistedAgentRuntimeConfig | undefined {
-  if (!agentId) return undefined;
-  let dbConfig: { config: unknown; subagents?: string[] } | null | undefined;
-  try {
-    dbConfig = getAgentConfig(agentId);
-  } catch {
-    console.warn(`[agent-client] Error loading agent "${agentId}" config from DB`);
-    return undefined;
-  }
-  if (!dbConfig?.config) return undefined;
-  const cfg = dbConfig.config as Record<string, unknown>;
-  const desc = cfg.description as Record<string, string> | undefined;
-  const allowedTools = Array.isArray(cfg.allowedTools) ? cfg.allowedTools as string[] : [];
-  return {
-    defaultSkills: cfg.defaultSkills,
-    description: desc?.en || desc?.zh || String(cfg.title || agentId),
-    systemPrompt: String(cfg.systemPrompt ?? ''),
-    allowedTools,
-    permissionMode: String(cfg.permissionMode ?? 'auto'),
-    maxTurns: Number(cfg.maxTurns ?? 50),
-    ...(Array.isArray(dbConfig.subagents) && dbConfig.subagents.length > 0
-      ? { subagentDefs: resolveDbSubagentDefs(dbConfig.subagents) }
-      : {}),
-  };
-}
+export { resolveAgentConfig, resolveAgentRuntimeSnapshot };
+export type { PersistedAgentRuntimeConfig };
 
 export async function resolveAgentStreamConfig(
   options: AgentStreamOptions,
@@ -261,7 +206,7 @@ export async function resolveAgentStreamConfig(
     path.join(os.homedir(), '.zerone', 'skills'),
   ];
 
-  const resolvedRemoteConfig = resolveAgentConfig(agentId);
+  const resolvedRemoteConfig = options.frozenAgentConfig ?? resolveAgentConfig(agentId);
   if (resolvedRemoteConfig && !skipPermissions && !permissionMode) {
     agentOptions.permissionMode = (resolvedRemoteConfig.permissionMode || 'auto') as AgentOptions['permissionMode'];
   }
@@ -324,9 +269,11 @@ export async function resolveAgentStreamConfig(
   bindSkills(mainDefinition, sessionSkills.mainSkills);
   agentOptions.agent = mainDefinition;
 
+  const mountedSubagentSkills = new Map<string, SkillDefinition[]>();
   if (subagentDefinitions) {
     for (const [id, definition] of Object.entries(subagentDefinitions)) {
       bindSkills(definition, sessionSkills.skillsForSubagent(id));
+      mountedSubagentSkills.set(id, definition.capabilities?.skills ?? []);
     }
     agentOptions.subAgents = subagentDefinitions;
   }
@@ -360,6 +307,11 @@ export async function resolveAgentStreamConfig(
     resolved,
     skipPermissions,
     telegramOpts,
+    mountedSkillDigest: computeResolvedSkillsDigest({
+      mainSkills: mainDefinition.capabilities?.skills ?? [],
+      skillsForSubagent: id => mountedSubagentSkills.get(id) ?? [],
+      subagentIds: Object.keys(subagentDefinitions ?? {}),
+    }),
   };
 }
 
@@ -369,33 +321,8 @@ export function wrapMemorySnapshot(snapshot: string): string {
 }
 
 export { bindSkills } from './skill-adapter';
-
-export function canDelegateToSubagents(
-  allowedTools: string[] | undefined,
-  hasExplicitToolConfig: boolean,
-): boolean {
-  if (!hasExplicitToolConfig) return true;
-  return allowedTools?.some((tool) => tool === '*' || [...SUBAGENT_DELEGATION_TOOLS].some(
-    (name) => name === tool || (tool.endsWith('*') && name.startsWith(tool.slice(0, -1))),
-  )) ?? false;
-}
-
-export function buildSubagentDefinitions(
-  defs: Record<string, AgentDefinition>,
-  mainDefinition: AgentDefinition,
-  agentId?: string,
-): Record<string, AgentDefinition> | undefined {
-  const result: Record<string, AgentDefinition> = {};
-  for (const [key, def] of Object.entries(defs)) {
-    result[key] = applySubagentPolicy(def, mainDefinition.capabilities?.allowedTools);
-  }
-
-  if (agentId) {
-    result[agentId] = applySubagentPolicy(mainDefinition, mainDefinition.capabilities?.allowedTools);
-  }
-
-  return Object.keys(result).length > 0 ? result : undefined;
-}
+export { buildSubagentDefinitions } from './subagent-policy';
+export { canDelegateToSubagents };
 
 function normalizeSubagentDefinitions(
   defs: AgentStreamOptions['subAgents'],
@@ -411,29 +338,4 @@ function normalizeSubagentDefinitions(
       },
     ]),
   );
-}
-
-function applySubagentPolicy(
-  definition: AgentDefinition,
-  inheritedAllowedTools?: string[],
-): AgentDefinition {
-  return {
-    ...definition,
-    // The SDK appends this after inherited AGENTS.md instructions, including older defaults.
-    appendPrompt: [definition.appendPrompt, SUBAGENT_TODO_GUIDANCE].filter(Boolean).join('\n\n'),
-    capabilities: {
-      ...definition.capabilities,
-      ...(definition.capabilities?.allowedTools && definition.capabilities.allowedTools.length > 0
-        ? {}
-        : inheritedAllowedTools
-          ? { allowedTools: inheritedAllowedTools }
-          : {}),
-      disallowedTools: [
-        ...new Set([
-          ...(definition.capabilities?.disallowedTools ?? []),
-          ...SUBAGENT_DISALLOWED_TOOLS,
-        ]),
-      ],
-    },
-  };
 }

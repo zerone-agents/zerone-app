@@ -1175,7 +1175,7 @@ export interface SkillSelection {
 
 export type SendMessageFn<Result = Promise<boolean>> = (
   content: string, files?: FileAttachment[], userPromptAppend?: string,
-  displayOverride?: string, skill?: SkillSelection,
+  displayOverride?: string, skill?: SkillSelection, queueItemId?: string,
 ) => Result;
 
 export interface EditableDraft {
@@ -1198,6 +1198,8 @@ export interface QueuedMessage {
   skillSourceId?: string;
   /** Set when the user chooses this item as the next steering message. */
   steerOrder?: number;
+  /** True once a /steer request was attempted; withdrawal must revoke any persisted pending row. */
+  steerRequested?: boolean;
   createdAt: number;
 }
 
@@ -1255,10 +1257,14 @@ export interface AgentStreamOptions {
   }>;
   /** Agent ID — triggers agent-specific systemPrompt, tools, permissionMode, maxTurns */
   agentId?: string;
+  /** Frozen expert config resolved at request admission for this outbound call. */
+  frozenAgentConfig?: import('../lib/agent-client/resolve-config').PersistedAgentRuntimeConfig;
   /** Enable file checkpointing for rewind support */
   enableFileCheckpointing?: boolean;
   /** When true, this is an auto-trigger turn (invisible to user) — skip rewind point emission */
   autoTrigger?: boolean;
+  /** Internal continuation reminder (SDK continueQuery): never submitted as a user prompt. */
+  continuationReminder?: string;
   /** Enable generative UI widget guidelines MCP server (default: true) */
   generativeUI?: boolean;
 }

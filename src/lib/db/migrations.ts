@@ -719,6 +719,98 @@ function runMigrations(db: Database.Database): void {
   addColumnIfMissing(db, 'stream_generations', 'interrupted_at INTEGER');
   addColumnIfMissing(db, 'stream_generations', 'terminal_at INTEGER');
 
+  // Continuation metadata is deliberately separate from the four-state
+  // persistence/reconciliation machine. Legacy rows keep NULL origin_kind and
+  // continuable=0 so they never become auto-resume candidates by default.
+  addColumnIfMissing(db, 'stream_generations', 'origin_kind TEXT');
+  addColumnIfMissing(db, 'stream_generations', "stop_intent TEXT NOT NULL DEFAULT 'none'");
+  addColumnIfMissing(db, 'stream_generations', "business_outcome TEXT NOT NULL DEFAULT 'running'");
+  addColumnIfMissing(db, 'stream_generations', 'continuable INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing(db, 'stream_generations', 'chain_id TEXT');
+  // Reserved for P2 crash-recovery budgeting; P0 never triggers automatic resume.
+  addColumnIfMissing(db, 'stream_generations', 'auto_continue_used INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing(db, 'stream_generations', 'task_seq INTEGER');
+  addColumnIfMissing(db, 'stream_generations', 'input_version INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing(db, 'stream_generations', 'last_activity_at INTEGER');
+  // Immutable binding snapshot used to preserve expert/provider/model/cwd on
+  // manual continuation and reject silent fallback after configuration drift.
+  addColumnIfMissing(db, 'stream_generations', 'bound_provider_id TEXT');
+  addColumnIfMissing(db, 'stream_generations', 'bound_model TEXT');
+  addColumnIfMissing(db, 'stream_generations', 'bound_model_selection_id TEXT');
+  addColumnIfMissing(db, 'stream_generations', 'bound_cwd TEXT');
+  addColumnIfMissing(db, 'stream_generations', 'bound_agent_id TEXT');
+  // Non-sensitive canonical configuration digests; credentials are excluded.
+  addColumnIfMissing(db, 'stream_generations', 'bound_provider_digest TEXT');
+  addColumnIfMissing(db, 'stream_generations', 'bound_agent_digest TEXT');
+  addColumnIfMissing(db, 'stream_generations', 'bound_skill_digest TEXT');
+  // Durable end-of-stream evidence persisted before the terminal write so a
+  // crash or rejected terminal write cannot later infer completion from last text.
+  addColumnIfMissing(db, 'stream_generations', 'stream_end_evidence TEXT');
+  addColumnIfMissing(db, 'stream_generations', 'holder_lock_id TEXT');
+  // Original trusted-input branch; rollback/branch-switch changes this pointer.
+  addColumnIfMissing(db, 'stream_generations', 'bound_branch_id TEXT');
+  // Durable pending-steer handoff marker: blocks old-generation manual resume
+  // until the queued steering instruction is delivered or withdrawn.
+  addColumnIfMissing(db, 'stream_generations', 'pending_steer INTEGER NOT NULL DEFAULT 0');
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS session_continue_claims (
+      session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+      parent_generation_id TEXT NOT NULL,
+      chain_id TEXT NOT NULL,
+      owner_prompt_id TEXT,
+      reason TEXT NOT NULL CHECK(reason IN ('manual','update_restart','graceful_restart','crash_recovery')),
+      from_version TEXT,
+      armed_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
+      status TEXT NOT NULL CHECK(status IN ('pending','claimed','dispatched','completed','expired','rejected','uncertain')),
+      child_generation_id TEXT,
+      reject_reason TEXT,
+      dispatched_at INTEGER,
+      dispatch_attempts INTEGER NOT NULL DEFAULT 0,
+      updated_at INTEGER,
+      PRIMARY KEY(session_id, parent_generation_id),
+      FOREIGN KEY(session_id, parent_generation_id) REFERENCES stream_generations(session_id, generation_id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_continue_claims_status ON session_continue_claims(status, expires_at);
+    CREATE INDEX IF NOT EXISTS idx_continue_claims_session_status ON session_continue_claims(session_id, status);
+    CREATE TABLE IF NOT EXISTS session_continue_stop_failures (
+      session_id TEXT PRIMARY KEY,
+      unresolved_at INTEGER NOT NULL
+    );
+  `);
+  addColumnIfMissing(db, 'session_continue_claims', 'dispatch_attempts INTEGER NOT NULL DEFAULT 0');
+  // Process-local claim owner identity lets stale reconciliation distinguish a
+  // just-approved pre-start child awaiting dispatch from an orphaned claim.
+  addColumnIfMissing(db, 'session_continue_claims', 'owner TEXT');
+  // Process identity that actually won dispatch CAS and owns child settlement.
+  // Distinct from the process that originally prepared/claimed the continuation.
+  addColumnIfMissing(db, 'session_continue_claims', 'dispatcher TEXT');
+  // Preparation request that currently owns an unstarted claimed row. Stop
+  // revocation is CAS-scoped to this preparation so a stale expired request
+  // can never overwrite a handed-off/completed child owned by another request.
+  addColumnIfMissing(db, 'session_continue_claims', 'preparation_id TEXT');
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS session_continue_preparations (
+      preparation_id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+      parent_generation_id TEXT NOT NULL,
+      started_at INTEGER NOT NULL,
+      stop_requested_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_continue_preparations_session ON session_continue_preparations(session_id, started_at);
+    CREATE TABLE IF NOT EXISTS session_pending_steers (
+      session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+      item_id TEXT NOT NULL,
+      generation_id TEXT,
+      state TEXT NOT NULL CHECK(state IN ('pending','delivered','withdrawn')),
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      delivered_generation_id TEXT,
+      PRIMARY KEY(session_id, item_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_pending_steers_session_state ON session_pending_steers(session_id, state, created_at);
+  `);
+
   addColumnIfMissing(db, 'cron_tasks', 'validation_error TEXT');
   addColumnIfMissing(db, 'cron_tasks', 'next_run_at INTEGER');
   addColumnIfMissing(db, 'memory_audit_events', "scope TEXT NOT NULL DEFAULT 'global'");

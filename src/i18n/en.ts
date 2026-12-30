@@ -262,6 +262,9 @@ const en = {
   'chat.queue.edit': 'Edit',
   'chat.queue.steer': 'Steer',
   'chat.queue.steering': 'Steering',
+  'chat.queue.withdrawDelivered': 'Already delivered; it will keep running.',
+  'chat.queue.withdrawFailed': 'Withdrawal not confirmed; retry from queue.',
+  'chat.queue.editRetained': 'Could not open draft; message kept in queue.',
 
   // ── Message input ───────────────────────────────────────────
   'messageInput.attachFiles': 'Attach files',
@@ -1184,6 +1187,12 @@ const en = {
   'streamError.connectionFailed': 'Network connection failed. Check your connection and try again.\n\nOriginal error: {message}',
   'streamError.generationStopped': 'Generation stopped.',
   'streamError.sessionBusy': 'Session is busy processing another request. Please try again in a moment.',
+  'streamError.boundAgentConfigChanged': 'Expert configuration changed before the request started. Please retry.',
+  'streamError.boundProviderConfigChanged': 'Provider configuration changed before the request started. Please retry.',
+  'streamError.chatStoppedBeforeStart': 'The message was stopped before it started. No model request was sent.',
+  'streamError.steerWithdrawn': 'The queued message was withdrawn before it started. No model request was sent.',
+  'streamError.attachmentStorageFailed': 'Attachment save failed. Please retry.',
+  'streamError.attachmentStorageFailedQueued': 'Attachment save failed. The message is still in the queue. Please retry.',
   'streamError.reconnecting': 'Connection interrupted, reconnecting...',
   'streamError.reconnectFailed': 'Reconnect failed, please retry.',
 

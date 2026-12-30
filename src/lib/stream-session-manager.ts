@@ -244,22 +244,33 @@ function attachWebSocketStream(stream: ActiveStream, params?: StartStreamParams)
   websocketSubscriptions.set(stream.sessionId, unsubscribe);
 }
 
+const START_ERROR_I18N_KEYS: Record<string, string> = {
+  SKILL_CHANGED: 'agents.skills.reselect',
+  SESSION_BUSY: 'streamError.sessionBusy',
+  BOUND_AGENT_CONFIG_CHANGED: 'streamError.boundAgentConfigChanged',
+  BOUND_PROVIDER_CONFIG_CHANGED: 'streamError.boundProviderConfigChanged',
+  CHAT_STOPPED_BEFORE_START: 'streamError.chatStoppedBeforeStart',
+  STEER_WITHDRAWN: 'streamError.steerWithdrawn',
+  ATTACHMENT_STORAGE_FAILED: 'streamError.attachmentStorageFailed',
+  'compact.noHistory': 'compact.noHistory',
+};
+
 function failToStart(stream: ActiveStream, error: unknown): void {
   const message = error instanceof Error ? error.message : 'Unknown error';
   const code = (error as { code?: string })?.code;
-  const isSessionBusy = code === 'SESSION_BUSY';
-  const errorCode = code === 'SKILL_CHANGED' ? 'agents.skills.reselect' : code === 'compact.noHistory'
-    ? code
-    : isSessionBusy
-      ? 'streamError.sessionBusy'
-      : 'streamError.general';
+  const mapped = code === 'ATTACHMENT_STORAGE_FAILED' && stream.queueItemId
+    ? 'streamError.attachmentStorageFailedQueued'
+    : code ? START_ERROR_I18N_KEYS[code] : undefined;
+  const errorCode = mapped ?? 'streamError.general';
   stream.snapshot = {
     ...buildSnapshot(stream),
     phase: 'error',
     completedAt: Date.now(),
-    error: message,
+    // Mapped codes render locale-specific copy; keep raw filesystem details
+    // out of the persisted error payload.
+    error: code === 'ATTACHMENT_STORAGE_FAILED' ? null : message,
     errorCode,
-    errorParams: isSessionBusy || code === 'SKILL_CHANGED' || code === 'compact.noHistory' ? null : { message },
+    errorParams: mapped ? null : { message },
     finalMessageContent: null,
     statusText: undefined,
   };
@@ -280,6 +291,7 @@ async function startBackendStream(stream: ActiveStream, params: StartStreamParam
       body: JSON.stringify({
         session_id: params.sessionId,
         clientMessageId: params.clientMessageId,
+        ...(params.queueItemId ? { queueItemId: params.queueItemId } : {}),
         content: effectiveContent,
         mode: params.mode,
         model: params.model,
@@ -297,7 +309,7 @@ async function startBackendStream(stream: ActiveStream, params: StartStreamParam
     if (!response.ok) {
       const body = await response.json().catch(() => ({ error: response.statusText }));
       const error = new Error(body.error || `Failed to send message (${response.status})`);
-      if (body.code === 'SESSION_BUSY' || body.code === 'SKILL_CHANGED') Object.assign(error, { code: body.code });
+      if (body.code) Object.assign(error, { code: body.code });
       throw error;
     }
     refreshLiveSession();
@@ -359,12 +371,36 @@ export function startStream(params: StartStreamParams): Promise<boolean> {
   }
 
   const stream = createLocalStream(params.sessionId, 'active', Date.now(), params.sendMessageFn);
+  stream.queueItemId = params.queueItemId;
   getStreamsMap().set(params.sessionId, stream);
   setSessionSnapshot(params.sessionId, 0, stream.snapshot);
   startPowerBlocker(params.sessionId);
   resetLiveSession(params.sessionId, stream.snapshot.startedAt);
   attachWebSocketStream(stream, params);
   return startBackendStream(stream, params);
+}
+
+/**
+ * Abort only the local HTTP/stream connection for a queued item without
+ * interrupting any other running generation in the session.
+ */
+export function isQueuedStreamActive(sessionId: string, queueItemId: string): boolean {
+  const stream = getStreamsMap().get(sessionId);
+  return !!stream && stream.queueItemId === queueItemId;
+}
+
+export function cancelQueuedStream(sessionId: string, queueItemId: string): boolean {
+  const stream = getStreamsMap().get(sessionId);
+  if (!stream || stream.queueItemId !== queueItemId) return false;
+  stream.isUserStopped = true;
+  stream.abortController.abort(new Error('Queued item withdrawn'));
+  cleanupTimers(stream);
+  stopPowerBlocker(sessionId);
+  websocketSubscriptions.get(sessionId)?.();
+  websocketSubscriptions.delete(sessionId);
+  if (getStreamsMap().get(sessionId) === stream) getStreamsMap().delete(sessionId);
+  discardSessionStream(sessionId);
+  return true;
 }
 
 export function resumeWebSocketStream(sessionId: string, startedAt?: number): boolean {

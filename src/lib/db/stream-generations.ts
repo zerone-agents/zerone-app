@@ -1,5 +1,8 @@
 import { withSessionWrite } from '../session-store/origins';
 import { recordSessionError } from '../session-store/events';
+import { computeProviderBindingDigest, computeAgentBindingDigest } from '../continuation-config';
+import { isRuntimeOwnerDead } from './runtime-owner';
+import { bindUnboundPendingSteersInTransaction, getPendingSteerInTransaction, recordQueueItemDeliveredInTransaction } from './pending-steers';
 import type Database from 'better-sqlite3';
 import { realpathSync } from 'node:fs';
 import type { GenerationDescriptor, PersistedProof, StreamGenerationInventory, StreamReconciledAck } from '../live-stream/protocol';
@@ -8,6 +11,33 @@ export interface ChatInput {
   clientMessageId: string;
   content: string;
   hasAttachments?: boolean;
+}
+
+export type GenerationOriginKind = 'interactive' | 'cron' | 'bridge' | 'compact' | 'continuation';
+
+export interface GenerationRegistrationMetadata {
+  originKind?: GenerationOriginKind;
+  chainId?: string;
+  boundProviderId?: string | null;
+  boundModel?: string | null;
+  boundModelSelectionId?: string | null;
+  boundCwd?: string | null;
+  boundAgentId?: string | null;
+  boundProviderDigest?: string | null;
+  boundAgentDigest?: string | null;
+  boundSkillDigest?: string | null;
+  boundBranchId?: string | null;
+  /** Chat preparation row checked atomically with G insertion/registration. */
+  preparationId?: string;
+  /** Stable queued item delivered by this ordinary input; cleared in the same transaction. */
+  queueItemId?: string;
+  /** Session model/provider/title updates committed only with accepted registration. */
+  sessionUpdates?: {
+    model?: string;
+    providerName?: string;
+    providerId?: string;
+    title?: string;
+  };
 }
 
 interface GenerationRow {
@@ -21,6 +51,20 @@ interface GenerationRow {
   reconciled_at: number | null;
   interrupted_at: number | null;
   recovered_input_id?: string | null;
+  origin_kind?: string | null;
+  stop_intent?: string;
+  business_outcome?: string;
+  continuable?: number;
+  chain_id?: string | null;
+  bound_provider_id?: string | null;
+  bound_model?: string | null;
+  bound_model_selection_id?: string | null;
+  bound_cwd?: string | null;
+  bound_agent_id?: string | null;
+  bound_provider_digest?: string | null;
+  bound_agent_digest?: string | null;
+  bound_branch_id?: string | null;
+  stream_end_evidence?: 'completed' | 'failed' | 'interrupted' | null;
 }
 
 function identifier(value: string): void {
@@ -139,17 +183,113 @@ export class StreamGenerationStore {
     });
   }
 
-  registerStreamGeneration(sessionId: string, generationId: string, startedAt: number, input?: ChatInput): void {
+  /** Run continuation metadata writes under the same outermost transaction + inventory publication. */
+  mutateMetadata<T>(sessionId: string, mutation: () => T): T {
+    return this.mutate(sessionId, mutation);
+  }
+
+  registerStreamGeneration(sessionId: string, generationId: string, startedAt: number, input?: ChatInput, metadata?: GenerationRegistrationMetadata): void {
     identifier(sessionId); identifier(generationId); sequence(startedAt);
     this.mutate(sessionId, () => {
+      if (metadata?.preparationId) {
+        // Serialized with recordUserStopIntent's preparation-stop transaction:
+        // either stop wins before this insert (rejected here), or G exists when
+        // stop runs and becomes the explicit user_cancel target.
+        const prep = this.db.prepare(`SELECT stop_requested_at FROM session_continue_preparations
+          WHERE session_id=? AND preparation_id=?`).get(sessionId, metadata.preparationId) as
+          { stop_requested_at: number | null } | undefined;
+        if (!prep || prep.stop_requested_at !== null) {
+          throw Object.assign(new Error('Chat send was stopped before start'), { code: 'CHAT_STOPPED_BEFORE_START' });
+        }
+      }
       const existing = this.row(sessionId, generationId);
       if (existing) {
         if (existing.started_at !== startedAt) throw new Error('Generation identity conflict');
         return;
       }
+      // A queued item with a durable steer row must be delivered exactly once.
+      // Ordinary FIFO items have no row and start normally. Already-delivered
+      // or withdrawn items must never start a second generation or execute
+      // their content late; this check shares the registration transaction.
+      const queuedSteer = metadata?.queueItemId
+        ? getPendingSteerInTransaction(this.db, sessionId, metadata.queueItemId)
+        : undefined;
+      if (queuedSteer?.state === 'delivered') {
+        throw Object.assign(new Error('Queued message was already delivered'), {
+          code: 'STEER_ALREADY_DELIVERED',
+          queueItemId: metadata?.queueItemId,
+          deliveredGenerationId: queuedSteer.delivered_generation_id,
+        });
+      }
+      if (queuedSteer?.state === 'withdrawn') {
+        throw Object.assign(new Error('Queued message was withdrawn before delivery'), {
+          code: 'STEER_WITHDRAWN',
+          queueItemId: metadata?.queueItemId,
+        });
+      }
       this.db.prepare('INSERT OR IGNORE INTO stream_session_revisions(session_id, revision) VALUES (?, 0)').run(sessionId);
-      this.db.prepare("INSERT INTO stream_generations(session_id, generation_id, state, started_at) VALUES (?, ?, 'running', ?)")
-        .run(sessionId, generationId, startedAt);
+      const session = this.db.prepare(`SELECT provider_id, model, model_selection_id, sdk_cwd, working_directory,
+          workspace_directory, agent_id FROM chat_sessions WHERE id=?`).get(sessionId) as {
+          provider_id?: string; model?: string; model_selection_id?: string; sdk_cwd?: string;
+          working_directory?: string; workspace_directory?: string; agent_id?: string;
+        } | undefined;
+      const sessionCwd = session ? (session.sdk_cwd || session.working_directory || session.workspace_directory || '') : '';
+      const boundProviderId = metadata?.boundProviderId !== undefined ? metadata.boundProviderId : (session?.provider_id || null);
+      const boundModel = metadata?.boundModel !== undefined ? metadata.boundModel : (session?.model || null);
+      const boundModelSelectionId = metadata?.boundModelSelectionId !== undefined
+        ? metadata.boundModelSelectionId : (session?.model_selection_id || null);
+      const boundCwd = metadata?.boundCwd !== undefined ? metadata.boundCwd : (sessionCwd || null);
+      const boundAgentId = metadata?.boundAgentId !== undefined ? metadata.boundAgentId : (session?.agent_id || null);
+      const boundProviderDigest = metadata?.boundProviderDigest !== undefined
+        ? metadata.boundProviderDigest
+        : computeProviderBindingDigest(this.db, boundProviderId);
+      const boundAgentDigest = metadata?.boundAgentDigest !== undefined
+        ? metadata.boundAgentDigest
+        : computeAgentBindingDigest(this.db, boundAgentId);
+      const currentBranchId = this.db.prepare(`SELECT s.current_branch_id FROM chat_sessions c
+        JOIN sdk_sessions s ON s.session_id=c.sdk_session_id WHERE c.id=?`).pluck().get(sessionId) as string | null | undefined;
+      const boundBranchId = metadata?.boundBranchId !== undefined
+        ? metadata.boundBranchId
+        : (currentBranchId ?? null);
+      // Re-verify the frozen resolution snapshot at registration: if config
+      // changed between resolving the outbound request and this write, fail
+      // closed instead of registering a mismatched digest.
+      if (metadata?.boundProviderDigest !== undefined && boundProviderId) {
+        const current = computeProviderBindingDigest(this.db, boundProviderId);
+        if (!boundProviderDigest || current !== boundProviderDigest) {
+          throw Object.assign(new Error('Provider configuration changed between resolve and registration'), {
+            code: 'BOUND_PROVIDER_CONFIG_CHANGED',
+          });
+        }
+      }
+      if (metadata?.boundAgentDigest !== undefined && boundAgentId) {
+        const current = computeAgentBindingDigest(this.db, boundAgentId);
+        if (!boundAgentDigest || current !== boundAgentDigest) {
+          throw Object.assign(new Error('Expert configuration changed between resolve and registration'), {
+            code: 'BOUND_AGENT_CONFIG_CHANGED',
+          });
+        }
+      }
+      const sessionUpdates = metadata?.sessionUpdates;
+      if (sessionUpdates?.model !== undefined) {
+        this.db.prepare('UPDATE chat_sessions SET model=? WHERE id=?').run(sessionUpdates.model, sessionId);
+      }
+      if (sessionUpdates?.providerName !== undefined) {
+        this.db.prepare('UPDATE chat_sessions SET provider_name=? WHERE id=?').run(sessionUpdates.providerName, sessionId);
+      }
+      if (sessionUpdates?.providerId !== undefined) {
+        this.db.prepare('UPDATE chat_sessions SET provider_id=? WHERE id=?').run(sessionUpdates.providerId, sessionId);
+      }
+      if (sessionUpdates?.title !== undefined) {
+        this.db.prepare('UPDATE chat_sessions SET title=? WHERE id=?').run(sessionUpdates.title, sessionId);
+      }
+      this.db.prepare(`INSERT INTO stream_generations(session_id, generation_id, state, started_at, origin_kind, chain_id,
+          last_activity_at, bound_provider_id, bound_model, bound_model_selection_id, bound_cwd, bound_agent_id,
+          bound_provider_digest, bound_agent_digest, bound_skill_digest, bound_branch_id)
+        VALUES (?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(sessionId, generationId, startedAt, metadata?.originKind ?? null, metadata?.chainId ?? generationId, startedAt,
+          boundProviderId, boundModel, boundModelSelectionId, boundCwd, boundAgentId,
+          boundProviderDigest, boundAgentDigest, metadata?.boundSkillDigest ?? null, boundBranchId);
       if (input) {
         // Keep the input and its send boundary atomically, before the SDK starts.
         this.db.prepare(`INSERT INTO session_input_recovery
@@ -161,8 +301,36 @@ export class StreamGenerationStore {
           .run(sessionId, generationId, input.clientMessageId, input.content, Number(!!input.hasAttachments), sessionId);
       }
       this.db.prepare('UPDATE stream_session_revisions SET active_generation_id = ? WHERE session_id = ?').run(generationId, sessionId);
+      // Delivery/clear and preparation-time binding share this registration
+      // transaction. Ordinary FIFO items (no steer row yet) also get a durable
+      // delivered record so cancellation after start reports delivered instead
+      // of writing a false withdrawn tombstone. If recording fails, the
+      // generation row, settings, active pointer, and stream all roll back.
+      if (metadata?.queueItemId) {
+        const delivered = recordQueueItemDeliveredInTransaction(this.db, sessionId, metadata.queueItemId, generationId, startedAt);
+        if (!delivered) {
+          throw Object.assign(new Error('Queued message could not be delivered atomically'), {
+            code: 'STEER_DELIVERY_FAILED',
+          });
+        }
+      }
+      bindUnboundPendingSteersInTransaction(this.db, sessionId, generationId, startedAt);
       this.recordActivity(sessionId, startedAt);
       this.advance(sessionId);
+    });
+  }
+
+  /**
+   * Persist interruption/completion evidence BEFORE any terminal transition.
+   * Deliberately does not advance inventory revision: it is evidence, not a
+   * lifecycle state change, and must survive a crash at markGenerationTerminal.
+   */
+  recordStreamEndEvidence(sessionId: string, generationId: string, evidence: 'completed' | 'failed' | 'interrupted'): void {
+    identifier(sessionId); identifier(generationId);
+    if (!['completed', 'failed', 'interrupted'].includes(evidence)) throw new Error('Invalid stream end evidence');
+    withSessionWrite(this.db, () => {
+      this.db.prepare('UPDATE stream_generations SET stream_end_evidence=COALESCE(stream_end_evidence, ?) WHERE session_id=? AND generation_id=? AND commit_token IS NULL')
+        .run(evidence, sessionId, generationId);
     });
   }
 
@@ -184,7 +352,7 @@ export class StreamGenerationStore {
     });
   }
 
-  commitGenerationMessages(proof: PersistedProof, writeMessages: (db: Database.Database) => string[]): void {
+  commitGenerationMessages(proof: PersistedProof, writeMessages: (db: Database.Database) => string[], outcome: 'completed' | 'failed' = 'completed'): void {
     identifier(proof.commitToken); sequence(proof.committedThroughSeq);
     this.mutate(proof.sessionId, () => {
       const row = this.row(proof.sessionId, proof.generationId);
@@ -204,8 +372,11 @@ export class StreamGenerationStore {
         this.db.prepare('INSERT INTO stream_generation_messages(session_id, generation_id, message_id, ordinal) VALUES (?, ?, ?, ?)')
           .run(proof.sessionId, proof.generationId, messageId, ordinal);
       });
-      this.db.prepare("UPDATE stream_generations SET state = 'persisted-awaiting-reconciliation', commit_token = ?, committed_through_seq = ? WHERE session_id = ? AND generation_id = ?")
-        .run(proof.commitToken, proof.committedThroughSeq, proof.sessionId, proof.generationId);
+      this.db.prepare(`UPDATE stream_generations SET state = 'persisted-awaiting-reconciliation', commit_token = ?, committed_through_seq = ?,
+        business_outcome = CASE WHEN ? = 'failed' THEN 'failed' WHEN stop_intent = 'user_cancel' THEN 'interrupted' ELSE 'completed' END,
+        continuable = 0
+        WHERE session_id = ? AND generation_id = ?`)
+        .run(proof.commitToken, proof.committedThroughSeq, outcome, proof.sessionId, proof.generationId);
       this.advance(proof.sessionId);
     });
   }
@@ -221,17 +392,32 @@ export class StreamGenerationStore {
   /** A failed handoff is not a persistence proof. Only close this collector's own turn. */
   interruptUncommittedInput(sessionId: string, generationId: string): void {
     this.mutate(sessionId, () => {
-      const result = this.db.prepare(`UPDATE stream_generations SET interrupted_at=?
+      const result = this.db.prepare(`UPDATE stream_generations SET interrupted_at=?,
+          business_outcome = CASE WHEN business_outcome = 'completed' THEN business_outcome ELSE 'interrupted' END,
+          continuable = CASE WHEN stop_intent = 'none' AND business_outcome != 'completed'
+            AND origin_kind IN ('interactive', 'continuation') AND auto_continue_used = 0 THEN 1 ELSE 0 END
         WHERE session_id=? AND generation_id=? AND commit_token IS NULL AND interrupted_at IS NULL
+          AND (
+            (state = 'terminal-awaiting-persist' AND COALESCE(origin_kind,'') != 'continuation')
+            OR (state = 'running' AND terminal_seq IS NULL
+              AND NOT EXISTS (SELECT 1 FROM session_continue_claims cc
+                WHERE cc.session_id=stream_generations.session_id AND cc.child_generation_id=stream_generations.generation_id
+                  AND cc.status='dispatched'))
+          )
           AND (EXISTS (SELECT 1 FROM session_input_recovery WHERE app_session_id=? AND generation_id=?)
-            OR EXISTS (SELECT 1 FROM session_input_receipts WHERE app_session_id=? AND generation_id=?))`)
+            OR EXISTS (SELECT 1 FROM session_input_receipts WHERE app_session_id=? AND generation_id=?)
+            OR stream_generations.origin_kind = 'continuation')`)
         .run(Date.now(), sessionId, generationId, sessionId, generationId, sessionId, generationId);
       if (result.changes) this.advance(sessionId);
     });
   }
 
   /** Mark every generation whose live producer vanished before durable commit. */
-  commitGenerationReferences(proof: PersistedProof, finalize: (db: Database.Database) => void): void {
+  commitGenerationReferences(
+    proof: PersistedProof,
+    finalize: (db: Database.Database) => void,
+    outcome: 'completed' | 'failed' | 'interrupted' = 'completed',
+  ): void {
     identifier(proof.commitToken); sequence(proof.committedThroughSeq);
     this.mutate(proof.sessionId, () => {
       const row = this.row(proof.sessionId, proof.generationId);
@@ -242,27 +428,59 @@ export class StreamGenerationStore {
         return;
       }
       finalize(this.db);
-      this.db.prepare("UPDATE stream_generations SET state='persisted-awaiting-reconciliation',commit_token=?,committed_through_seq=? WHERE session_id=? AND generation_id=?")
-        .run(proof.commitToken,proof.committedThroughSeq,proof.sessionId,proof.generationId);
+      this.db.prepare(`UPDATE stream_generations SET state='persisted-awaiting-reconciliation',commit_token=?,committed_through_seq=?,
+        business_outcome = CASE WHEN ? = 'failed' THEN 'failed' WHEN ? = 'interrupted' OR stop_intent = 'user_cancel' THEN 'interrupted' ELSE 'completed' END,
+        continuable = 0
+        WHERE session_id=? AND generation_id=?`)
+        .run(proof.commitToken,proof.committedThroughSeq,outcome,outcome,proof.sessionId,proof.generationId);
       this.advance(proof.sessionId);
     });
   }
 
   /** Mark every generation whose live producer vanished before durable commit. */
-  interruptUncommittedGenerations(interruptedAt: number, staleOnly = false): number {
+  interruptUncommittedGenerations(
+    interruptedAt: number,
+    staleOnly = false,
+    options: { preserveTerminal?: boolean; protectSameProcessClaims?: boolean } = {},
+  ): number {
     sequence(interruptedAt);
     const filter = staleOnly ? ` AND NOT EXISTS (SELECT 1 FROM session_runtime_locks l WHERE l.session_id=stream_generations.session_id AND l.expires_at>?)
       AND NOT EXISTS (SELECT 1 FROM sdk_session_bindings b JOIN sdk_root_leases l ON l.root_session_id=b.root_session_id WHERE b.app_session_id=stream_generations.session_id AND l.expires_at_ms>?)` : '';
     const params = staleOnly ? [new Date(interruptedAt).toISOString().replace('T',' ').split('.')[0], interruptedAt] : [];
-    const sessions = this.db.prepare("SELECT DISTINCT session_id FROM stream_generations WHERE interrupted_at IS NULL AND commit_token IS NULL AND state IN ('running', 'terminal-awaiting-persist')" + filter)
+    const states = options.preserveTerminal ? "('running')" : "('running', 'terminal-awaiting-persist')";
+    const sessions = this.db.prepare(`SELECT DISTINCT session_id FROM stream_generations WHERE interrupted_at IS NULL AND commit_token IS NULL AND state IN ${states}` + filter)
       .all(...params) as { session_id: string }[];
     let changed = 0;
     for (const { session_id: sessionId } of sessions) {
       changed += this.mutate(sessionId, () => {
-        const interrupted = this.db.prepare(`UPDATE stream_generations SET interrupted_at = ?
+        // A live, unexpired claim legitimately waiting for a valid pending
+        // approval is not an orphaned pre-start child. Only stale claim expiry
+        // or process death may interrupt it.
+        const protectedIds = new Set<string>();
+        if (staleOnly) {
+          // Protect unexpired pre-start claims whose owning PROCESS is still
+          // alive, regardless of which process opens SQLite or whether approval
+          // was already granted. Only a provably dead owner (ESRCH) is reclaimed.
+          const candidates = this.db.prepare(`SELECT cc.child_generation_id AS id, cc.owner AS owner
+            FROM session_continue_claims cc
+            JOIN stream_generations g ON g.session_id=cc.session_id AND g.generation_id=cc.child_generation_id
+            WHERE cc.session_id=? AND cc.status='claimed' AND cc.expires_at>?
+              AND g.interrupted_at IS NULL AND g.commit_token IS NULL AND g.state='running'`)
+            .all(sessionId, interruptedAt) as Array<{ id: string; owner: string | null }>;
+          for (const row of candidates) {
+            if (!row.owner || !isRuntimeOwnerDead(row.owner)) protectedIds.add(row.id);
+          }
+        }
+        const protectSql = protectedIds.size
+          ? ` AND generation_id NOT IN (${[...protectedIds].map(() => '?').join(',')})`
+          : '';
+        const interrupted = this.db.prepare(`UPDATE stream_generations SET interrupted_at = ?,
+            business_outcome = CASE WHEN business_outcome = 'completed' THEN business_outcome ELSE 'interrupted' END,
+            continuable = CASE WHEN stop_intent = 'none' AND business_outcome != 'completed'
+              AND origin_kind IN ('interactive', 'continuation') AND auto_continue_used = 0 THEN 1 ELSE 0 END
           WHERE session_id = ? AND interrupted_at IS NULL AND commit_token IS NULL
-            AND state IN ('running', 'terminal-awaiting-persist')${filter}
-          RETURNING generation_id`).pluck().all(interruptedAt, sessionId, ...params) as string[];
+            AND state IN ${states}${filter}${protectSql}
+          RETURNING generation_id`).pluck().all(interruptedAt, sessionId, ...params, ...protectedIds) as string[];
         // A checkpointed input is recovered through history, not a restart signal.
         // Record the missing failure before publishing inventory; the generation's
         // stable error ID preserves a more specific error written by the collector.

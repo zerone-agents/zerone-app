@@ -80,7 +80,7 @@ export async function POST(request: NextRequest) {
         cwd:session.working_directory||session.workspace_directory||process.cwd(),
         settingSources:[],
       }, undefined, command)),
-      { sdkSessionId: session.sdk_session_id, lifecycle: new StreamGenerationStore(getDb()) },
+      { sdkSessionId: session.sdk_session_id, lifecycle: new StreamGenerationStore(getDb()), originKind: 'compact' },
     );
 
     collectCompactStream(collectorStream, sessionId, lockId, generation);

@@ -1,16 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { prepareSkillQuery } from '@/lib/skill-resolver';
+import { prepareSkillQuery, resolveSkillSnapshot, type PreparedSkillQuery } from '@/lib/skill-resolver';
+import { computePreparedSkillDigest, resolveSkillSubagentIds } from '@/lib/agent-client/skill-binding-digest';
+import { resolveWorkingDirectory } from '@/lib/working-directory';
 import { streamChat } from '@/lib/agent-client';
-import { expireTerminalSdkTasks, getSession, updateSessionModel, updateSessionProvider, updateSessionProviderId, getSetting, renewSessionLock, releaseSessionLock, setSessionRuntimeStatus } from '@/lib/db';
+import { expireTerminalSdkTasks, getSession, getSetting, renewSessionLock, releaseSessionLock, setSessionRuntimeStatus } from '@/lib/db';
 import { createRuntimeCallbacks } from './_runtime-callbacks';
 import { resolveProvider as resolveProviderUnified } from '@/lib/provider-resolver';
 import { getStreamRegistry } from '@/lib/stream-registry';
 import { notifySessionStart } from '@/lib/telegram-bot';
-import type { AgentStreamOptions } from '@/types';
+import type { AgentStreamOptions, AgentRuntimeEvent } from '@/types';
 import { validateChatRequestAsync, releaseResources } from './_request-validator';
-import { processFileAttachments, resolveStreamFiles } from './_file-attachments';
+import { processFileAttachments, resolveStreamFiles, commitStagedAttachments, cleanupStagedAttachments, type ProcessedFileResult } from './_file-attachments';
 import { collectStreamResponse } from './_stream-collector';
 import { getDb, StreamGenerationStore } from '@/lib/db';
+import { ContinueClaimStore } from '@/lib/db/continue-claims';
+import { randomUUID } from 'node:crypto';
+import { resolveAgentRuntimeSnapshot } from '@/lib/agent-runtime-snapshot';
+import { captureProviderBindingSnapshot } from '@/lib/continuation-config';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -18,22 +24,92 @@ export const dynamic = 'force-dynamic';
 export async function POST(request: NextRequest) {
   let activeSessionId: string | undefined;
   let activeLockId: string | undefined;
+  let preparationSessionId: string | undefined;
+  let preparationId: string | undefined;
+  let stagedAttachments: ProcessedFileResult | undefined;
+  let rollbackCommittedAttachments: (() => void) | undefined;
 
   try {
     const validation = await validateChatRequestAsync(request);
     if ('error' in validation) return validation.error;
 
-    const { sessionId, body, session, lockId } = validation;
+    const { sessionId, body, session, lockId, preparationId: lockedPreparationId } = validation;
     activeSessionId = sessionId;
     activeLockId = lockId;
 
+    const prepClaims = new ContinueClaimStore(getDb());
+    preparationSessionId = sessionId;
+    preparationId = lockedPreparationId ?? `chat-prep-${randomUUID()}`;
+    // The real validator already inserted lock + preparation in one transaction;
+    // beginPreparation is idempotent and remains the test/legacy hook point.
+    prepClaims.beginPreparation(sessionId, prepClaims.getLatestGenerationId(sessionId) ?? '', preparationId);
+    const stopPreparationResponse = () => NextResponse.json({
+      error: 'Chat send was stopped before start; no model call or tool execution occurred',
+      code: 'CHAT_STOPPED_BEFORE_START',
+      started: false,
+      stopped: true,
+      manualVerificationRequired: false,
+    }, { status: 409 });
+    const isPreparationStopped = () => prepClaims.isPreparationStopped(sessionId, preparationId!);
+    const queueItemId = typeof body.queueItemId === 'string' && body.queueItemId.trim().length > 0 && body.queueItemId.length <= 200
+      ? body.queueItemId : undefined;
+    const duplicateSteerResponse = (deliveredGenerationId: string | null) => NextResponse.json({
+      sessionId,
+      started: true,
+      duplicate: true,
+      alreadyDelivered: true,
+      queueItemId,
+      generationId: deliveredGenerationId,
+      deliveredGenerationId,
+    }, { status: 200 });
+    const withdrawnSteerResponse = () => NextResponse.json({
+      error: 'Queued message was withdrawn before delivery; no model call or tool execution occurred',
+      code: 'STEER_WITHDRAWN',
+      started: false,
+      withdrawn: true,
+      retryable: false,
+    }, { status: 409 });
+
+    if (isPreparationStopped()) {
+      releaseResources(sessionId, lockId, 'Stopped before start');
+      return stopPreparationResponse();
+    }
+
+    // Terminal delivered/withdrawn steer replays must be answered BEFORE any
+    // attachment write, title/session model/provider mutation or prompt work.
+    // The registration transaction still re-verifies this atomically.
+    // A steer-prompted queue send whose durable steer row was never recorded
+    // is a late/ambiguous steer, not an ordinary FIFO item. Refuse before
+    // attachment/model/settings side effects (FIFO items have no steer prompt).
+    const looksLikeSteer = typeof body.userPromptAppend === 'string'
+      && body.userPromptAppend.includes('The following message is supplemental information from the user.');
+    const terminalSteerResponse = (): NextResponse | null => {
+      if (!queueItemId) return null;
+      const existingSteer = prepClaims.getPendingSteer(sessionId, queueItemId);
+      if (existingSteer?.state === 'delivered') {
+        releaseResources(sessionId, lockId);
+        return duplicateSteerResponse(existingSteer.delivered_generation_id ?? null);
+      }
+      if (existingSteer?.state === 'withdrawn' || (!existingSteer && looksLikeSteer)) {
+        releaseResources(sessionId, lockId);
+        return withdrawnSteerResponse();
+      }
+      return null;
+    };
+    const earlyTerminalSteer = terminalSteerResponse();
+    if (earlyTerminalSteer) return earlyTerminalSteer;
+
     const workingDirectory = session.sdk_cwd || session.working_directory || session.workspace_directory || undefined;
-    const prepared = body.skillName && body.skillSourceId
+    let prepared: PreparedSkillQuery | undefined = body.skillName && body.skillSourceId
       ? await prepareSkillQuery(workingDirectory, session.agent_id || undefined, body.skillName, body.skillSourceId)
       : undefined;
     if ((body.skillName || body.skillSourceId) && !prepared) {
       releaseResources(sessionId, lockId);
       return NextResponse.json({ code: 'SKILL_CHANGED' }, { status: 409 });
+    }
+    if (isPreparationStopped()) {
+      releaseResources(sessionId, lockId, 'Stopped before start');
+      return stopPreparationResponse();
     }
     expireTerminalSdkTasks(sessionId);
 
@@ -45,18 +121,33 @@ export async function POST(request: NextRequest) {
       sessionTitle: session.title !== 'New Chat' ? session.title : content.slice(0, 50),
       workingDirectory: session.working_directory,
     };
-    notifySessionStart(telegramNotifyOpts).catch(() => { });
 
-    const { fileMeta, promptContent, savedContent } = processFileAttachments(content, displayOverride, files, session,
-      prepared ? { skillName: body.skillName!, skillSourceId: body.skillSourceId! } : undefined);
+    const attachmentStorageFailedResponse = (error: unknown) => {
+      // Persist only a path-free summary; keep the original filesystem error in
+      // local server diagnostics. The client renders bilingual copy from code.
+      console.error('[chat] Attachment storage failed:', error);
+      releaseResources(sessionId, lockId, 'Attachment storage failed');
+      return NextResponse.json({
+        error: 'Attachment storage failed',
+        code: 'ATTACHMENT_STORAGE_FAILED',
+        started: false,
+        retryable: true,
+      }, { status: 500 });
+    };
+
+    let processedAttachments: ProcessedFileResult;
+    try {
+      processedAttachments = processFileAttachments(content, displayOverride, files, session,
+        prepared ? { skillName: body.skillName!, skillSourceId: body.skillSourceId! } : undefined,
+        { stageUploads: true, deferTitleUpdate: true });
+    } catch (error) {
+      return attachmentStorageFailedResponse(error);
+    }
+    stagedAttachments = processedAttachments;
     const { clientMessageId } = body;
-    const input = !autoTrigger && typeof clientMessageId === 'string' && /^temp-[a-f0-9-]{36}$/.test(clientMessageId)
-      ? { clientMessageId, content: savedContent, hasAttachments: !!fileMeta?.length } : undefined;
+    let input: { clientMessageId: string; content: string; hasAttachments: boolean } | undefined;
 
     const effectiveModel = model || session.model || getSetting('default_model') || undefined;
-    if (effectiveModel && effectiveModel !== session.model) {
-      updateSessionModel(sessionId, effectiveModel);
-    }
 
     const effectiveProviderId = provider_id || session.provider_id || '';
     const resolved = resolveProviderUnified({
@@ -66,17 +157,44 @@ export async function POST(request: NextRequest) {
       sessionModel: session.model || undefined,
     });
     const resolvedProvider = resolved.provider;
-
+    // Freeze the actual model (including provider default when omitted) and
+    // the non-sensitive provider/expert resolution snapshot before any await.
+    const actualModel = resolved.model || effectiveModel || undefined;
     const providerName = resolvedProvider?.name || '';
-    if (providerName !== (session.provider_name || '')) {
-      updateSessionProvider(sessionId, providerName);
-    }
     const actualProviderId = resolvedProvider?.id || '';
-    if (actualProviderId && actualProviderId !== (session.provider_id || '')) {
-      updateSessionProviderId(sessionId, actualProviderId);
+    const sessionUpdates: { model?: string; providerName?: string; providerId?: string; title?: string } = {};
+    if (actualModel && actualModel !== session.model) sessionUpdates.model = actualModel;
+    if (providerName !== (session.provider_name || '')) sessionUpdates.providerName = providerName;
+    if (actualProviderId && actualProviderId !== (session.provider_id || '')) sessionUpdates.providerId = actualProviderId;
+    if (processedAttachments.pendingTitle) sessionUpdates.title = processedAttachments.pendingTitle;
+    const db = getDb();
+    const providerBindingSnapshot = captureProviderBindingSnapshot(db, resolvedProvider);
+    const agentSnapshot = session.agent_id
+      ? resolveAgentRuntimeSnapshot(db, session.agent_id)
+      : { runtimeConfig: undefined, bindingSnapshot: null };
+    const frozenAgentConfig = agentSnapshot.runtimeConfig;
+    const agentBindingSnapshot = agentSnapshot.bindingSnapshot;
+    const agentId = session.agent_id || undefined;
+    const skillSubagentIds = resolveSkillSubagentIds(frozenAgentConfig, agentId);
+    if (!prepared) {
+      const directory = resolveWorkingDirectory([{ path: workingDirectory, source: 'requested' }]);
+      const skillSnapshot = await resolveSkillSnapshot({
+        cwd: directory.path,
+        agentIds: [agentId, ...skillSubagentIds],
+        purpose: 'query',
+      });
+      prepared = {
+        directory,
+        inventory: skillSnapshot.inventory,
+        main: skillSnapshot.resolveAgent(agentId),
+        resolveAgent: skillSnapshot.resolveAgent,
+      };
     }
+    // Freeze the exact skill resolution snapshot before registration so A's
+    // digest, SDK binding and first outbound all observe the same skill set.
+    const boundSkillDigest = computePreparedSkillDigest(prepared, agentId, frozenAgentConfig);
 
-    const fileAttachments = resolveStreamFiles(files, fileMeta);
+    let fileAttachments: ReturnType<typeof resolveStreamFiles> | undefined;
 
     let finalSystemPrompt = '';
     try {
@@ -85,11 +203,38 @@ export async function POST(request: NextRequest) {
       finalSystemPrompt = (cliToolsCtx || '');
     } catch { /* CLI tools context injection failed — don't block chat */ }
 
+    if (isPreparationStopped()) {
+      releaseResources(sessionId, lockId, 'Stopped before start');
+      return stopPreparationResponse();
+    }
+    const lateTerminalSteer = terminalSteerResponse();
+    if (lateTerminalSteer) return lateTerminalSteer;
+
     // Steering/skill guidance applies to this request; it is not authored user
     // content. Keeping it out of the transcript also preserves the pending echo.
     if (userPromptAppend) {
       finalSystemPrompt = [finalSystemPrompt, userPromptAppend].filter(Boolean).join('\n\n');
     }
+
+    // Move staged bytes into the official uploads directory BEFORE the
+    // registration/delivery transaction. Any storage failure leaves the
+    // pending queue item retryable, never marks it delivered, and cleans all
+    // partial output; a rejected registration rolls back these moves too.
+    // Read promptContent/savedContent and construct input only AFTER promotion
+    // settles fileMeta paths (EEXIST retries can move a file to a fresh name).
+    try {
+      rollbackCommittedAttachments = commitStagedAttachments(processedAttachments);
+      const promotedMeta = processedAttachments.fileMeta;
+      fileAttachments = resolveStreamFiles(files, promotedMeta);
+      input = !autoTrigger && typeof clientMessageId === 'string' && /^temp-[a-f0-9-]{36}$/.test(clientMessageId)
+        ? { clientMessageId, content: processedAttachments.savedContent, hasAttachments: !!promotedMeta?.length }
+        : undefined;
+    } catch (error) {
+      rollbackCommittedAttachments?.();
+      rollbackCommittedAttachments = undefined;
+      return attachmentStorageFailedResponse(error);
+    }
+    const { promptContent } = processedAttachments;
 
     const registry = getStreamRegistry();
 
@@ -97,34 +242,87 @@ export async function POST(request: NextRequest) {
     // owns the AbortController — renderer disconnect does NOT abort the agent.
     // The registry tees the agent stream internally and returns a collector
     // branch that route.ts uses for DB persistence.
-    const { collectorStream, generation } = registry.register(
-      sessionId,
-      (abortController, generationId) => streamChat({
-        prompt: promptContent,
+    let collectorStream: ReadableStream<AgentRuntimeEvent>;
+    let generation: { generationId: string; terminalObserved: Promise<number> };
+    try {
+      const registered = registry.register(
         sessionId,
-        generationId,
-        sdkSessionId: session.sdk_session_id || undefined,
-        model: resolved.model || effectiveModel,
-        modelSelectionId: session.model_selection_id || undefined,
-        appendSystemPrompt: finalSystemPrompt,
-        workingDirectory,
-        abortController,
-        permissionMode: 'acceptEdits',
-        files: fileAttachments,
-        toolTimeoutSeconds: toolTimeout || 300,
-        provider: resolvedProvider,
-        providerId: effectiveProviderId || undefined,
-        sessionProviderId: session.provider_id || undefined,
-        getPermissionProfile: () => (getSession(sessionId)?.permission_profile as 'default' | 'relaxed' | 'full_access') || 'default',
-        thinking: effectiveThinking as AgentStreamOptions['thinking'],
-        effort: effort as AgentStreamOptions['effort'],
-        enableFileCheckpointing: enableFileCheckpointing ?? true,
-        autoTrigger: !!autoTrigger,
-        agentId: session.agent_id || undefined,
-        ...createRuntimeCallbacks(sessionId),
-      }, prepared),
-      { sdkSessionId: session.sdk_session_id || '', lifecycle: new StreamGenerationStore(getDb()), input },
-    );
+        (abortController, generationId) => streamChat({
+          prompt: promptContent,
+          sessionId,
+          generationId,
+          sdkSessionId: session.sdk_session_id || undefined,
+          model: actualModel,
+          modelSelectionId: session.model_selection_id || undefined,
+          appendSystemPrompt: finalSystemPrompt,
+          workingDirectory,
+          abortController,
+          permissionMode: 'acceptEdits',
+          files: fileAttachments,
+          toolTimeoutSeconds: toolTimeout || 300,
+          provider: resolvedProvider,
+          providerId: effectiveProviderId || undefined,
+          sessionProviderId: session.provider_id || undefined,
+          frozenAgentConfig,
+          getPermissionProfile: () => (getSession(sessionId)?.permission_profile as 'default' | 'relaxed' | 'full_access') || 'default',
+          thinking: effectiveThinking as AgentStreamOptions['thinking'],
+          effort: effort as AgentStreamOptions['effort'],
+          enableFileCheckpointing: enableFileCheckpointing ?? true,
+          autoTrigger: !!autoTrigger,
+          agentId: session.agent_id || undefined,
+          ...createRuntimeCallbacks(sessionId),
+        }, prepared),
+        {
+          sdkSessionId: session.sdk_session_id || '',
+          lifecycle: new StreamGenerationStore(db),
+          input,
+          originKind: autoTrigger ? 'cron' : 'interactive',
+          boundProviderId: actualProviderId || null,
+          boundModel: actualModel ?? null,
+          boundModelSelectionId: session.model_selection_id || null,
+          boundCwd: workingDirectory || null,
+          boundAgentId: session.agent_id || null,
+          boundProviderDigest: providerBindingSnapshot?.digest ?? null,
+          boundAgentDigest: agentBindingSnapshot?.digest ?? null,
+          boundSkillDigest,
+          preparationId,
+          queueItemId,
+          sessionUpdates: Object.keys(sessionUpdates).length > 0 ? sessionUpdates : undefined,
+        },
+      );
+      collectorStream = registered.collectorStream;
+      generation = registered.generation;
+    } catch (error) {
+      rollbackCommittedAttachments?.();
+      rollbackCommittedAttachments = undefined;
+      const code = (error as { code?: string }).code;
+      if (code === 'STEER_ALREADY_DELIVERED') {
+        // Lost 200 response retry: the original delivery already owns the one
+        // generation/execution. Return the original delivery identity without
+        // starting another model/tool turn or writing input rows.
+        releaseResources(sessionId, lockId);
+        const deliveredGenerationId = (error as { deliveredGenerationId?: string | null }).deliveredGenerationId ?? null;
+        return duplicateSteerResponse(deliveredGenerationId);
+      }
+      releaseResources(sessionId, lockId, error instanceof Error ? error.message : 'Registration failed');
+      if (code === 'CHAT_STOPPED_BEFORE_START') {
+        return stopPreparationResponse();
+      }
+      if (code === 'STEER_WITHDRAWN') {
+        return withdrawnSteerResponse();
+      }
+      if (code === 'BOUND_PROVIDER_CONFIG_CHANGED' || code === 'BOUND_AGENT_CONFIG_CHANGED') {
+        return NextResponse.json({
+          error: error instanceof Error ? error.message : 'Binding changed before registration',
+          code,
+          manualVerificationRequired: true,
+        }, { status: 409 });
+      }
+      throw error;
+    }
+
+    rollbackCommittedAttachments = undefined;
+    notifySessionStart(telegramNotifyOpts).catch(() => { });
 
     // DB collector consumes independently — agent keeps running even if the
     // renderer disconnects mid-stream. The lock is only released when the
@@ -145,6 +343,8 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ sessionId, started: true });
   } catch (error) {
+    rollbackCommittedAttachments?.();
+    rollbackCommittedAttachments = undefined;
     if (activeSessionId && activeLockId) {
       releaseResources(activeSessionId, activeLockId, error instanceof Error ? error.message : 'Unknown error');
     }
@@ -154,5 +354,10 @@ export async function POST(request: NextRequest) {
       status: 500,
       headers: { 'Content-Type': 'application/json' },
     });
+  } finally {
+    cleanupStagedAttachments(stagedAttachments);
+    if (preparationSessionId && preparationId) {
+      try { new ContinueClaimStore(getDb()).endPreparation(preparationSessionId, preparationId); } catch { /* best effort */ }
+    }
   }
 }

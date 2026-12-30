@@ -50,7 +50,7 @@ export function useChatSendMessage({
   }), [sessionId, setMessages]);
 
   const sendMessage = useCallback<SendMessageFn>(
-    async (content, files, userPromptAppend, displayOverride, skill) => {
+    async (content, files, userPromptAppend, displayOverride, skill, queueItemId) => {
       const skillName = skill?.skillName;
       if (!enabledRef.current || pendingRollback(sessionId) || isStreamActive(sessionId)) return false;
 
@@ -113,6 +113,7 @@ export function useChatSendMessage({
       const started = await startStream({
         sessionId,
         clientMessageId: userMessage.id,
+        queueItemId,
         content,
         mode,
         model: currentModel,

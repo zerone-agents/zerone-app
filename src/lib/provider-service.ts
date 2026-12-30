@@ -38,25 +38,13 @@ import {
   getVendorPresets,
   getPreset,
   getDefaultModelsForProvider,
+  mergeBuiltinProvider,
 } from './provider-catalog-sync';
 import type { CatalogModel } from './provider-catalog';
 
 // ── Builtin Provider Merge ─────────────────────────────────────────
 
-function mergeBuiltinProvider(provider: ApiProvider): ApiProvider {
-  if (!provider.is_builtin || !provider.preset_key) return provider;
-
-  const preset = getPreset(provider.preset_key);
-  if (!preset) return provider;
-
-  return {
-    ...provider,
-    name: provider.name || preset.name,
-    protocol: preset.protocol,
-    base_url: preset.baseUrl || null,
-    api_key: preset.lockedApiKey || null,
-  };
-}
+export { mergeBuiltinProvider };
 
 // ── Masking ────────────────────────────────────────────────────────
 

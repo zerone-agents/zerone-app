@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 /** The nonce keeps SDK lease identities unique; the PID permits conservative crash detection. */
 export function runtimeOwner(identity: string): string {
   return `process:${process.pid}:${identity}`;
@@ -14,4 +16,13 @@ export function isRuntimeOwnerDead(owner: string): boolean {
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === 'ESRCH';
   }
+}
+
+/** Stable within one process/bundle; changes across real process restarts. */
+export function currentContinueClaimOwner(): string {
+  const g = globalThis as typeof globalThis & { __zeroneContinueClaimOwner?: string };
+  if (!g.__zeroneContinueClaimOwner) {
+    g.__zeroneContinueClaimOwner = runtimeOwner(`continue-claim:${randomUUID()}`);
+  }
+  return g.__zeroneContinueClaimOwner;
 }

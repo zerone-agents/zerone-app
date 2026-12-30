@@ -21,6 +21,10 @@ interface CollectorState {
   tokenUsage: TokenUsage | undefined;
   assistantSdkUuid: string | null;
   compactFailures: { error: string; createdAt: string }[];
+  sawAssistantComplete: boolean;
+  sawSuccessfulResult: boolean;
+  sawTerminalEvent: boolean;
+  requestedOutcome?: 'interrupted';
 }
 
 function createState(): CollectorState {
@@ -34,6 +38,9 @@ function createState(): CollectorState {
     tokenUsage: undefined,
     assistantSdkUuid: null,
     compactFailures: [],
+    sawAssistantComplete: false,
+    sawSuccessfulResult: false,
+    sawTerminalEvent: false,
   };
 }
 
@@ -57,6 +64,7 @@ function flushText(state: CollectorState): void {
 
 function handleTextEvent(state: CollectorState, event: AgentRuntimeEvent): void {
   closeReasoningBlock(state);
+  if (state.sawAssistantComplete) state.sawAssistantComplete = false;
   state.currentText += event.data;
 }
 
@@ -72,6 +80,7 @@ function handleReasoningEvent(state: CollectorState, event: AgentRuntimeEvent): 
 }
 
 function handleToolUseEvent(state: CollectorState, event: AgentRuntimeEvent): void {
+  state.sawAssistantComplete = false;
   closeReasoningBlock(state);
   flushText(state);
   try {
@@ -88,6 +97,7 @@ function handleToolUseEvent(state: CollectorState, event: AgentRuntimeEvent): vo
 }
 
 function handleToolResultEvent(state: CollectorState, event: AgentRuntimeEvent): void {
+  state.sawAssistantComplete = false;
   try {
     const resultData = JSON.parse(event.data);
     const newBlock = {
@@ -156,6 +166,9 @@ function handleCompactEvent(state: CollectorState, event: AgentRuntimeEvent): vo
 function handleStatusEvent(sessionId: string, state: CollectorState, event: AgentRuntimeEvent): void {
   try {
     const statusData = JSON.parse(event.data);
+    if (statusData._internal && statusData.type === 'assistant_complete') {
+      state.sawAssistantComplete = true;
+    }
     if (statusData.model) {
       updateSessionModel(sessionId, statusData.model);
     }
@@ -179,6 +192,8 @@ function handleResultEvent(sessionId: string, state: CollectorState, event: Agen
       state.hasError = true;
       state.errorMessage = getSdkResultErrorContent(resultData);
       flushText(state);
+    } else if (resultData.subtype === 'success') {
+      state.sawSuccessfulResult = true;
     }
     if (resultData.usage) {
       state.tokenUsage = {
@@ -237,7 +252,10 @@ function processRuntimeEvent(sessionId: string, state: CollectorState, event: Ag
         state.assistantSdkUuid = event.data || null;
         break;
       case 'stopped':
+        state.sawTerminalEvent = true;
+        return true;
       case 'done':
+        state.sawTerminalEvent = true;
         return true;
     }
   return false;
@@ -259,6 +277,8 @@ function readWithTimeout(reader: ReadableStreamDefaultReader<AgentRuntimeEvent>,
 async function persistGenerationWithRetry(sessionId: string, state: CollectorState, generationId: string, terminalSeq: number) {
   const db = getDb();
   let delay = 1000;
+  let activeProducerDelay = 200;
+  let activeProducerRetries = 0;
   while (true) {
     // A closed/replaced database ends this database lifecycle. Never write a
     // retained answer into a different database, or resurrect a deleted session.
@@ -269,9 +289,27 @@ async function persistGenerationWithRetry(sessionId: string, state: CollectorSta
       for (const [attempt, failure] of state.compactFailures.entries()) {
         recordCompactFailure(db,sessionId,generationId,failure.error,{attempt,createdAt:failure.createdAt});
       }
-      await settleStreamGeneration(sessionId,{generationId,terminalObserved:Promise.resolve(terminalSeq)},state.hasError?state.errorMessage:undefined);
+      const requestedOutcome = state.hasError ? undefined : state.requestedOutcome;
+      await settleStreamGeneration(sessionId,{generationId,terminalObserved:Promise.resolve(terminalSeq)},state.hasError?state.errorMessage:undefined,requestedOutcome);
       return;
     } catch (error) {
+      // A started continuation can reach terminal while its SDK runtime is
+      // still draining/closing. Wait for the late seal instead of forging
+      // interrupted_at; the producer ends and a later handoff can commit it.
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.includes('generation has active producer') && activeProducerRetries < 150) {
+        const row = db.prepare('SELECT origin_kind FROM stream_generations WHERE session_id=? AND generation_id=?')
+          .get(sessionId, generationId) as { origin_kind?: string | null } | undefined;
+        if (row?.origin_kind === 'continuation') {
+          activeProducerRetries++;
+          await new Promise<void>(resolve => {
+            const timer = setTimeout(resolve, activeProducerDelay);
+            timer.unref?.();
+          });
+          activeProducerDelay = Math.min(activeProducerDelay * 2, 1000);
+          continue;
+        }
+      }
       // Invalid/missing SDK proof requires recovery, not an endless local retry.
       if (!(error instanceof Error) || !('code' in error) ||
           !/^SQLITE_(BUSY|LOCKED|IOERR|FULL)/.test(String(error.code))) {
@@ -355,6 +393,12 @@ async function collectResponse(
       closeReasoningBlock(state);
       flushText(state);
       if (generation) {
+        // An explicit abort/drain can legally end the SDK stream without an
+        // error result, but missing finish_reason/[DONE]/result-success means
+        // the partial text is NOT a completed answer.
+        if (state.sawTerminalEvent && !state.hasError && !state.sawSuccessfulResult && !state.sawAssistantComplete) {
+          state.requestedOutcome = 'interrupted';
+        }
         const terminalSeq = await generation.terminalObserved;
         // onComplete releases the session lock: keep ownership across retries
         // so a later query cannot append its messages ahead of this answer.

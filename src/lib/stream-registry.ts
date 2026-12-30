@@ -26,6 +26,8 @@ interface RegisteredStreamState extends ServerStreamState {
   rejectTerminal: (error: unknown) => void;
   lifecycle?: StreamGenerationStore;
   stopRetention?: () => void;
+  sawSuccessfulResult?: boolean;
+  lastRoundAssistantComplete?: boolean;
 }
 
 /**
@@ -45,7 +47,8 @@ export class StreamRegistry {
   private states = new Map<string, RegisteredStreamState>();
   private generations = new Map<string, Map<string, RegisteredStreamState>>();
   private pendingInterruptions = new Map<string, unknown>();
-  private pendingSteers = new Map<string, number>();
+  private pendingSteers = new Map<string, Map<string, number>>();
+  private legacySteerSeq = 0;
   private idleTimer: ReturnType<typeof setInterval> | null = null;
   private gcTimers = new Set<ReturnType<typeof setTimeout>>();
 
@@ -73,7 +76,34 @@ export class StreamRegistry {
   register(
     sessionId: string,
     createStream: (abortController: AbortController, generationId: string) => ReadableStream<AgentRuntimeEvent>,
-    opts: { sdkSessionId: string; lifecycle?: StreamGenerationStore; input?: ChatInput },
+    opts: {
+      sdkSessionId: string;
+      lifecycle?: StreamGenerationStore;
+      input?: ChatInput;
+      /** Preallocated continuation generation support. */
+      generationId?: string;
+      startedAt?: number;
+      originKind?: import('./db/stream-generations').GenerationOriginKind;
+      chainId?: string;
+      boundProviderId?: string | null;
+      boundModel?: string | null;
+      boundModelSelectionId?: string | null;
+      boundCwd?: string | null;
+      boundAgentId?: string | null;
+      boundProviderDigest?: string | null;
+      boundAgentDigest?: string | null;
+      boundSkillDigest?: string | null;
+      preparationId?: string;
+      queueItemId?: string;
+      sessionUpdates?: {
+        model?: string;
+        providerName?: string;
+        providerId?: string;
+        title?: string;
+      };
+      /** False when claim registration already persisted the generation row atomically. */
+      registerGeneration?: boolean;
+    },
   ): { collectorStream: ReadableStream<AgentRuntimeEvent>; generation: StreamGenerationHandle } {
     if (this.states.get(sessionId)?.snapshot.phase === 'active') {
       this.interrupt(sessionId);
@@ -83,7 +113,8 @@ export class StreamRegistry {
     const interruptBeforeStart = this.pendingInterruptions.has(sessionId);
     const pendingInterruptReason = this.pendingInterruptions.get(sessionId);
     this.pendingInterruptions.delete(sessionId);
-    const generationId = crypto.randomUUID();
+    const generationId = opts.generationId ?? crypto.randomUUID();
+    const startedAt = opts.startedAt ?? Date.now();
     let resolveTerminal!: (sequence: number) => void;
     let rejectTerminal!: (error: unknown) => void;
     const terminalObserved = new Promise<number>((resolve, reject) => { resolveTerminal = resolve; rejectTerminal = reject; });
@@ -101,7 +132,7 @@ export class StreamRegistry {
       snapshot: this.freshSnapshot(sessionId),
       abortController,
       lastEventTime: Date.now(),
-      startedAt: Date.now(),
+      startedAt,
       accumulatedText: '',
       accumulatedReasoning: '',
       streamingBlocksArray: [],
@@ -115,8 +146,26 @@ export class StreamRegistry {
       sequence: 0,
       eventLog: [],
       runtimeListeners: new Set(),
+      sawSuccessfulResult: false,
+      lastRoundAssistantComplete: false,
     };
-    opts.lifecycle?.registerStreamGeneration(sessionId, generationId, state.startedAt, opts.input);
+    if (opts.registerGeneration !== false) {
+      opts.lifecycle?.registerStreamGeneration(sessionId, generationId, state.startedAt, opts.input, {
+        originKind: opts.originKind,
+        chainId: opts.chainId,
+        boundProviderId: opts.boundProviderId,
+        boundModel: opts.boundModel,
+        boundModelSelectionId: opts.boundModelSelectionId,
+        boundCwd: opts.boundCwd,
+        boundAgentId: opts.boundAgentId,
+        boundProviderDigest: opts.boundProviderDigest,
+        boundAgentDigest: opts.boundAgentDigest,
+        boundSkillDigest: opts.boundSkillDigest,
+        preparationId: opts.preparationId,
+        queueItemId: opts.queueItemId,
+        sessionUpdates: opts.sessionUpdates,
+      });
+    }
     this.states.set(sessionId, state);
     let generations = this.generations.get(sessionId);
     if (!generations) this.generations.set(sessionId, generations = new Map());
@@ -198,6 +247,35 @@ export class StreamRegistry {
     };
   }
 
+  /** Track last-round completion semantics; a tool-round assistant_complete is not final. */
+  private trackCompletionEvidence(state: RegisteredStreamState, event: AgentRuntimeEvent): void {
+    if (event.type === 'tool_use' || event.type === 'tool_result') {
+      state.lastRoundAssistantComplete = false;
+      return;
+    }
+    if (event.type === 'text') {
+      if (state.lastRoundAssistantComplete) state.lastRoundAssistantComplete = false;
+      return;
+    }
+    if (event.type === 'status') {
+      try {
+        const statusData = JSON.parse(event.data) as { _internal?: boolean; type?: string };
+        if (statusData._internal && statusData.type === 'assistant_complete') {
+          state.lastRoundAssistantComplete = true;
+        }
+      } catch { /* malformed status has no completion proof */ }
+      return;
+    }
+    if (event.type === 'result') {
+      try {
+        const resultData = JSON.parse(event.data) as { subtype?: string; is_error?: boolean; error?: unknown };
+        state.sawSuccessfulResult = resultData.subtype === 'success' && !resultData.is_error && !resultData.error;
+      } catch { state.sawSuccessfulResult = false; }
+      return;
+    }
+    if (event.type === 'error') state.sawSuccessfulResult = false;
+  }
+
   private async consumeStream(
     state: RegisteredStreamState,
     stream: ReadableStream<AgentRuntimeEvent>,
@@ -211,6 +289,7 @@ export class StreamRegistry {
         if (done) break;
         state.lastEventTime = Date.now();
         if (event.type === 'stopped') sourceStopped = true;
+        this.trackCompletionEvidence(state, event);
         const canonical = { ...event, projectionClock: { id: `${state.generationId}:${state.sequence + 1}`, time: Date.now() } };
         applyIncrementalRuntimeEvent(state, canonical);
         this.recordEvent(state, canonical);
@@ -267,6 +346,14 @@ export class StreamRegistry {
         isUserStopped: state.snapshot.isUserStopped, isSteered: state.snapshot.isSteered }),
     }, true);
     try {
+      // Evidence must commit before the terminal transition so restart or a
+      // rejected terminal write can never infer completion from last text.
+      const evidence: 'completed' | 'failed' | 'interrupted' = overrides.phase === 'error'
+        ? 'failed'
+        : overrides.phase === 'stopped'
+          ? (state.sawSuccessfulResult && state.lastRoundAssistantComplete ? 'completed' : 'interrupted')
+          : 'completed';
+      state.lifecycle?.recordStreamEndEvidence(state.sessionId, state.generationId, evidence);
       state.lifecycle?.markGenerationTerminal(state.sessionId, state.generationId, state.sequence);
       state.resolveTerminal(state.sequence);
     } catch (error) {
@@ -324,7 +411,7 @@ export class StreamRegistry {
   }
 
   /** Request interruption immediately when waiting for a model response, or at the next SDK-safe boundary. */
-  requestSteer(sessionId: string): boolean {
+  requestSteer(sessionId: string, itemId?: string): boolean {
     const state = this.states.get(sessionId);
     if (!state || state.snapshot.phase !== 'active') return false;
 
@@ -334,15 +421,24 @@ export class StreamRegistry {
       return true;
     }
 
-    this.pendingSteers.set(sessionId, (this.pendingSteers.get(sessionId) ?? 0) + 1);
+    let pending = this.pendingSteers.get(sessionId);
+    if (!pending) this.pendingSteers.set(sessionId, pending = new Map());
+    const key = itemId ?? `__legacy:${++this.legacySteerSeq}`;
+    pending.set(key, 1);
     return true;
   }
 
-  /** Cancel one not-yet-consumed steering request (for a removed queue item). */
-  cancelSteer(sessionId: string): void {
-    const pending = this.pendingSteers.get(sessionId) ?? 0;
-    if (pending <= 1) this.pendingSteers.delete(sessionId);
-    else this.pendingSteers.set(sessionId, pending - 1);
+  /** Cancel one not-yet-consumed steering request (by stable item id when provided). */
+  cancelSteer(sessionId: string, itemId?: string): void {
+    const pending = this.pendingSteers.get(sessionId);
+    if (!pending || pending.size === 0) return;
+    if (itemId) {
+      pending.delete(itemId);
+    } else {
+      const last = [...pending.keys()].pop();
+      if (last) pending.delete(last);
+    }
+    if (pending.size === 0) this.pendingSteers.delete(sessionId);
   }
 
   /**
@@ -351,9 +447,11 @@ export class StreamRegistry {
    */
   interruptAtSteerBoundary(sessionId: string): boolean {
     const state = this.states.get(sessionId);
-    const pending = this.pendingSteers.get(sessionId) ?? 0;
-    if (!state || state.snapshot.phase !== 'active' || pending === 0) return false;
-    this.cancelSteer(sessionId);
+    const pending = this.pendingSteers.get(sessionId);
+    if (!state || state.snapshot.phase !== 'active' || !pending || pending.size === 0) return false;
+    const first = pending.keys().next().value;
+    if (first) pending.delete(first);
+    if (pending.size === 0) this.pendingSteers.delete(sessionId);
     state.snapshot = { ...state.snapshot, isSteered: true };
     state.abortController.abort(new Error('Steered by queued user message'));
     return true;
@@ -418,6 +516,12 @@ export class StreamRegistry {
       phase: state.snapshot.phase,
       startedAt: state.startedAt,
     };
+  }
+
+  /** Return the generation id of the currently active local stream, if any. */
+  getActiveGenerationId(sessionId: string): string | undefined {
+    const state = this.states.get(sessionId);
+    return state?.snapshot.phase === 'active' ? state.generationId : undefined;
   }
 
   /** Return active session ids so application shutdown can interrupt them as a group. */
