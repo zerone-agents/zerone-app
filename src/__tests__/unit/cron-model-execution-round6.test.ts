@@ -17,6 +17,7 @@ import {
   createProvider,
   getDb,
   getSetting,
+  setCurrentAccountKey,
   setDefaultProviderId,
   setProviderOptions,
   upsertProviderPreset,
@@ -155,6 +156,31 @@ function seedRound6Provider() {
     default_model_selection_id: 's2',
     default_model_provider: PROVIDER_ID,
   });
+}
+
+function seedP2Provider(models: Array<{ modelId: string; selectionId: string; displayName?: string }>) {
+  upsertProviderPreset({
+    key: 'round7-p2-preset',
+    name: 'Round 7 P2',
+    protocol: 'openai',
+    auth_style: 'api_key',
+    base_url: 'https://round7-p2.invalid/v1',
+    default_models_json: JSON.stringify(models.map((model) => ({
+      displayName: model.displayName ?? model.modelId,
+      ...model,
+    }))),
+    synced_at: new Date().toISOString(),
+  });
+  createProvider({
+    name: 'Round 7 P2',
+    protocol: 'openai',
+    base_url: 'https://round7-p2.invalid/v1',
+    api_key: 'sk-test-round7-p2',
+    preset_key: 'round7-p2-preset',
+    is_builtin: 0,
+  });
+  const inserted = getDb().prepare('SELECT id FROM api_providers WHERE name = ?').get('Round 7 P2') as { id: string };
+  getDb().prepare('UPDATE api_providers SET id = ? WHERE id = ?').run('p2', inserted.id);
 }
 
 function readGlobalDefault() {
@@ -565,4 +591,287 @@ describe('Cron execution model availability and ordinary-chat isolation (round 6
       await waitFor(() => sessionRow(sessionId).runtime_status === 'idle');
     }
   });
+  it('task with only providerId p2 resolves inside p2 instead of adopting cross-provider global default p1/m2/s2', async () => {
+    seedP2Provider([{ modelId: 'm3', selectionId: 's4', displayName: 'P2 M3 S4' }]);
+    const captured: AgentStreamOptions[] = [];
+    streamChatHandler = (options) => {
+      captured.push(options);
+      return completedStream('p2 own model');
+    };
+    const requests = installFetchRouting();
+    const settingsBefore = readGlobalDefault();
+    assert.deepEqual(settingsBefore, { model: 'm2', selectionId: 's2', providerId: 'p1' });
+
+    const task = makeTask({
+      id: 'round7-cross-provider',
+      providerId: 'p2',
+    } as Partial<CronTask>);
+    const result = await executeHeadless(task, crypto.randomUUID(), new AbortController().signal);
+
+    assert.match(result.output, /p2 own model/);
+    assert.equal(requests.length, 2);
+    for (const request of requests) {
+      assert.equal(request.body.provider_id, 'p2');
+      assert.equal(request.body.model, 'm3');
+      assert.equal(request.body.model_selection_id, 's4');
+    }
+    assert.equal(captured.length, 1);
+    assert.equal(captured[0].provider?.id, 'p2');
+    assert.equal(captured[0].providerId, 'p2');
+    assert.equal(captured[0].model, 'm3');
+    assert.equal(captured[0].modelSelectionId, 's4');
+    const createdSessionId = (getDb().prepare(
+      'SELECT id FROM chat_sessions WHERE hidden = 1 ORDER BY created_at DESC LIMIT 1',
+    ).get() as { id: string }).id;
+    const session = sessionRow(createdSessionId);
+    assert.equal(session.provider_id, 'p2');
+    assert.equal(session.model, 'm3');
+    assert.equal(session.model_selection_id, 's4');
+    const generations = generationRows(createdSessionId);
+    assert.equal(generations.length, 1);
+    assert.equal(generations[0].bound_provider_id, 'p2');
+    assert.equal(generations[0].bound_model, 'm3');
+    assert.equal(generations[0].bound_model_selection_id, 's4');
+    assert.deepEqual(readGlobalDefault(), settingsBefore);
+  });
+
+  it('task with only providerId p2 keeps p2 when both providers expose the same model/selection', async () => {
+    seedP2Provider([{ modelId: 'm2', selectionId: 's2', displayName: 'P2 M2 S2' }]);
+    const captured: AgentStreamOptions[] = [];
+    streamChatHandler = (options) => {
+      captured.push(options);
+      return completedStream('p2 same named model');
+    };
+    const requests = installFetchRouting();
+    const task = makeTask({
+      id: 'round7-cross-same-name',
+      providerId: 'p2',
+    } as Partial<CronTask>);
+    const result = await executeHeadless(task, crypto.randomUUID(), new AbortController().signal);
+
+    assert.match(result.output, /p2 same named model/);
+    assert.equal(requests.length, 2);
+    for (const request of requests) {
+      assert.equal(request.body.provider_id, 'p2');
+      assert.equal(request.body.model, 'm2');
+      assert.equal(request.body.model_selection_id, 's2');
+    }
+    assert.equal(captured.length, 1);
+    assert.equal(captured[0].provider?.id, 'p2');
+    assert.equal(captured[0].providerId, 'p2');
+    assert.equal(captured[0].model, 'm2');
+    assert.equal(captured[0].modelSelectionId, 's2');
+    const createdSessionId = (getDb().prepare(
+      'SELECT id FROM chat_sessions WHERE hidden = 1 ORDER BY created_at DESC LIMIT 1',
+    ).get() as { id: string }).id;
+    assert.equal(sessionRow(createdSessionId).provider_id, 'p2');
+    const generations = generationRows(createdSessionId);
+    assert.equal(generations.length, 1);
+    assert.equal(generations[0].bound_provider_id, 'p2');
+    assert.equal(generations[0].bound_model, 'm2');
+    assert.equal(generations[0].bound_model_selection_id, 's2');
+  });
+
+  it('task with only providerId p2 adopts a same-provider global default', async () => {
+    seedP2Provider([
+      { modelId: 'm2', selectionId: 's2', displayName: 'P2 M2 S2' },
+      { modelId: 'm3', selectionId: 's4', displayName: 'P2 M3 S4' },
+    ]);
+    setProviderOptions('__global__', {
+      default_model: 'm2',
+      default_model_selection_id: 's2',
+      default_model_provider: 'p2',
+    });
+    const captured: AgentStreamOptions[] = [];
+    streamChatHandler = (options) => {
+      captured.push(options);
+      return completedStream('p2 same provider default');
+    };
+    const requests = installFetchRouting();
+    const task = makeTask({
+      id: 'round7-same-provider-default',
+      providerId: 'p2',
+    } as Partial<CronTask>);
+    const result = await executeHeadless(task, crypto.randomUUID(), new AbortController().signal);
+
+    assert.match(result.output, /p2 same provider default/);
+    assert.equal(requests.length, 2);
+    for (const request of requests) {
+      assert.equal(request.body.provider_id, 'p2');
+      assert.equal(request.body.model, 'm2');
+      assert.equal(request.body.model_selection_id, 's2');
+    }
+    assert.equal(captured.length, 1);
+    assert.equal(captured[0].providerId, 'p2');
+    assert.equal(captured[0].model, 'm2');
+    assert.equal(captured[0].modelSelectionId, 's2');
+    const createdSessionId = (getDb().prepare(
+      'SELECT id FROM chat_sessions WHERE hidden = 1 ORDER BY created_at DESC LIMIT 1',
+    ).get() as { id: string }).id;
+    const session = sessionRow(createdSessionId);
+    assert.equal(session.provider_id, 'p2');
+    assert.equal(session.model, 'm2');
+    assert.equal(session.model_selection_id, 's2');
+    const generations = generationRows(createdSessionId);
+    assert.equal(generations.length, 1);
+    assert.equal(generations[0].bound_provider_id, 'p2');
+    assert.equal(generations[0].bound_model, 'm2');
+    assert.equal(generations[0].bound_model_selection_id, 's2');
+    assert.deepEqual(readGlobalDefault(), { model: 'm2', selectionId: 's2', providerId: 'p2' });
+  });
+
+  it('task with only providerId p2 resolves p2 own model without global default and fails explicitly when p2 is empty or gone', async () => {
+    seedP2Provider([{ modelId: 'm3', selectionId: 's4', displayName: 'P2 M3 S4' }]);
+    setProviderOptions('__global__', {
+      default_model: '',
+      default_model_selection_id: '',
+      default_model_provider: '',
+    });
+    const captured: AgentStreamOptions[] = [];
+    streamChatHandler = (options) => {
+      captured.push(options);
+      return completedStream('p2 no global default');
+    };
+    const requests = installFetchRouting();
+    const task = makeTask({
+      id: 'round7-no-global-default',
+      providerId: 'p2',
+    } as Partial<CronTask>);
+    const result = await executeHeadless(task, crypto.randomUUID(), new AbortController().signal);
+    assert.match(result.output, /p2 no global default/);
+    assert.equal(requests.length, 2);
+    for (const request of requests) {
+      assert.equal(request.body.provider_id, 'p2');
+      assert.equal(request.body.model, 'm3');
+      assert.equal(request.body.model_selection_id, 's4');
+    }
+    assert.equal(captured.length, 1);
+    assert.equal(captured[0].providerId, 'p2');
+    assert.equal(captured[0].model, 'm3');
+    assert.equal(captured[0].modelSelectionId, 's4');
+    const createdSessionId = (getDb().prepare(
+      'SELECT id FROM chat_sessions WHERE hidden = 1 ORDER BY created_at DESC LIMIT 1',
+    ).get() as { id: string }).id;
+    assert.deepEqual({
+      provider_id: sessionRow(createdSessionId).provider_id,
+      model: sessionRow(createdSessionId).model,
+      model_selection_id: sessionRow(createdSessionId).model_selection_id,
+    }, { provider_id: 'p2', model: 'm3', model_selection_id: 's4' });
+    const generationCount = (getDb().prepare('SELECT COUNT(*) FROM stream_generations').pluck().get() as number);
+    const capturedAfterSuccess = captured.length;
+    const requestsAfterSuccess = requests.length;
+
+    const emptyTask = makeTask({ id: 'round7-empty-p2', providerId: 'p2' } as Partial<CronTask>);
+    upsertProviderPreset({
+      key: 'round7-p2-preset',
+      name: 'Round 7 P2',
+      protocol: 'openai',
+      auth_style: 'api_key',
+      base_url: 'https://round7-p2.invalid/v1',
+      default_models_json: '[]',
+      synced_at: new Date().toISOString(),
+    });
+    await assert.rejects(
+      () => executeHeadless(emptyTask, crypto.randomUUID(), new AbortController().signal),
+      (error: unknown) => {
+        assert.ok(error instanceof CronModelUnavailableError);
+        assert.equal((error as CronModelUnavailableError).code, CRON_MODEL_UNAVAILABLE);
+        assert.match((error as Error).message, /p2/);
+        return true;
+      },
+    );
+    assert.equal(captured.length, capturedAfterSuccess);
+    assert.equal(requests.length, requestsAfterSuccess);
+    assert.equal((getDb().prepare('SELECT COUNT(*) FROM stream_generations').pluck().get() as number), generationCount);
+
+    getDb().prepare('DELETE FROM api_providers WHERE id = ?').run('p2');
+    const missingTask = makeTask({ id: 'round7-missing-p2', providerId: 'p2' } as Partial<CronTask>);
+    await assert.rejects(
+      () => executeHeadless(missingTask, crypto.randomUUID(), new AbortController().signal),
+      (error: unknown) => {
+        assert.ok(error instanceof CronModelUnavailableError);
+        assert.equal((error as CronModelUnavailableError).code, CRON_MODEL_UNAVAILABLE);
+        assert.match((error as Error).message, /p2/);
+        return true;
+      },
+    );
+    assert.equal(captured.length, capturedAfterSuccess);
+    assert.equal(requests.length, requestsAfterSuccess);
+    assert.equal((getDb().prepare('SELECT COUNT(*) FROM stream_generations').pluck().get() as number), generationCount);
+  });
+
+  it('keeps a normal owner-session cronExec run on the existing session binding and generation', async () => {
+    const sessionId = await createSessionViaRoute({
+      providerId: 'p1',
+      model: 'm1',
+      selectionId: 's1',
+      hidden: false,
+    });
+    const accountKey = JSON.stringify(['tenant-round7', 'user-round7']);
+    setCurrentAccountKey(accountKey);
+    const taskId = crypto.randomUUID();
+    const executionId = crypto.randomUUID();
+    const clientMessageId = `temp-${crypto.randomUUID()}`;
+    const workspaceRow = getDb().prepare(
+      'SELECT sdk_cwd, working_directory, workspace_directory FROM chat_sessions WHERE id = ?',
+    ).get(sessionId) as { sdk_cwd?: string | null; working_directory?: string | null; workspace_directory?: string | null };
+    const workspace = workspaceRow.sdk_cwd || workspaceRow.working_directory || workspaceRow.workspace_directory || '';
+    getDb().prepare(`INSERT INTO cron_tasks
+      (id, name, cron, prompt, created_at, enabled, owner_session_id, owner_account_id, owner_workspace)
+      VALUES (?, 'Owner task', '* * * * *', 'owner prompt', ?, 1, ?, ?, ?)`)
+      .run(taskId, Date.now(), sessionId, accountKey, workspace);
+    getDb().prepare(`INSERT INTO cron_executions
+      (id, cron_task_id, session_id, prompt, status, window_state, claim_epoch, input_client_message_id)
+      VALUES (?, ?, ?, 'owner prompt', 'running', 'claimed', 1, ?)`)
+      .run(executionId, taskId, sessionId, clientMessageId);
+    const captured: AgentStreamOptions[] = [];
+    streamChatHandler = (options) => {
+      captured.push(options);
+      return completedStream('owner session cron done');
+    };
+    const settingsBefore = readGlobalDefault();
+
+    const response = await postChat({
+      session_id: sessionId,
+      content: '[Cron 定时任务 · Owner task]\nowner prompt',
+      autoTrigger: true,
+      cronExecution: {
+        executionId,
+        taskId,
+        claimEpoch: 1,
+        clientMessageId,
+      },
+    });
+    assert.equal(response.status, 200, await response.clone().text());
+    const body = await response.json() as { sessionId: string; started: boolean; generationId: string };
+    assert.equal(body.sessionId, sessionId);
+    assert.equal(body.started, true);
+    assert.equal(captured.length, 1);
+    assert.equal(captured[0].provider?.id, 'p1');
+    assert.equal(captured[0].providerId, 'p1');
+    assert.equal(captured[0].model, 'm1');
+    assert.equal(captured[0].modelSelectionId, 's1');
+    assert.equal((captured[0].cronOrigin as { executionId?: string } | undefined)?.executionId, executionId);
+    const session = sessionRow(sessionId);
+    assert.equal(session.provider_id, 'p1');
+    assert.equal(session.model, 'm1');
+    assert.equal(session.model_selection_id, 's1');
+    const generations = generationRows(sessionId);
+    assert.equal(generations.length, 1);
+    assert.equal(generations[0].generation_id, body.generationId);
+    assert.equal(generations[0].bound_provider_id, 'p1');
+    assert.equal(generations[0].bound_model, 'm1');
+    assert.equal(generations[0].bound_model_selection_id, 's1');
+    const execution = getDb().prepare(
+      'SELECT generation_id, claim_epoch, window_state FROM cron_executions WHERE id = ?',
+    ).get(executionId) as { generation_id: string | null; claim_epoch: number; window_state: string | null };
+    assert.equal(execution.generation_id, body.generationId);
+    assert.equal(execution.claim_epoch, 1);
+    assert.equal(execution.window_state, 'claimed');
+    assert.deepEqual(readGlobalDefault(), settingsBefore);
+    const terminal = await getStreamRegistry().waitForCompletion(sessionId, { generationId: body.generationId });
+    assert.equal(terminal?.phase, 'completed');
+    await waitFor(() => sessionRow(sessionId).runtime_status === 'idle');
+  });
+
 });

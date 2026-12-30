@@ -86,6 +86,56 @@ export async function resolveTaskModel(task: CronTask): Promise<{ model: string;
   const globalModel = normalizeModelTarget(getSetting('global_default_model'));
   const globalSelectionId = normalizeModelTarget(getSetting('global_default_model_selection_id')) || undefined;
 
+  if (taskProviderId) {
+    // The task explicitly chose a provider. Resolve its model only inside that
+    // provider's own catalog; a cross-provider global default must never leak
+    // the execution to a provider the user did not select.
+    if (globalModel && globalProviderId === taskProviderId) {
+      assertCronTargetAvailable({
+        providerId: taskProviderId,
+        model: globalModel,
+        modelSelectionId: globalSelectionId,
+        source: 'global default',
+      });
+      let modelSelectionId = globalSelectionId;
+      if (!modelSelectionId) {
+        const resolved = resolveProvider({
+          providerId: taskProviderId,
+          model: globalModel,
+          skipFallback: true,
+          preserveInvalidGlobalDefault: true,
+        });
+        const matches = resolved.availableModels.filter((candidate) => candidate.modelId === globalModel);
+        if (matches.length === 1) {
+          modelSelectionId = matches[0].selectionId || matches[0].modelId;
+        }
+      }
+      return { model: globalModel, modelSelectionId, providerId: taskProviderId };
+    }
+
+    const resolved = resolveProvider({
+      providerId: taskProviderId,
+      skipFallback: true,
+      preserveInvalidGlobalDefault: true,
+    });
+    const providerMatches = Boolean(resolved.provider) && resolved.provider?.id === taskProviderId;
+    const model = normalizeModelTarget(resolved.model);
+    const modelAvailable = Boolean(model)
+      && resolved.availableModels.some((candidate) => candidate.modelId === model);
+    if (!providerMatches || !modelAvailable) {
+      const reason = !providerMatches
+        ? `Cron bound task provider ${taskProviderId} is unavailable in the current provider catalog`
+        : `Cron bound task provider ${taskProviderId} has no available model in the current provider catalog`;
+      throw new CronModelUnavailableError(reason);
+    }
+    let modelSelectionId: string | undefined;
+    const matches = resolved.availableModels.filter((candidate) => candidate.modelId === model);
+    if (matches.length === 1) {
+      modelSelectionId = matches[0].selectionId || matches[0].modelId;
+    }
+    return { model, modelSelectionId, providerId: taskProviderId };
+  }
+
   if (taskModel) {
     const targetProviderId = taskProviderId || globalProviderId || normalizeModelTarget(getDefaultProviderId());
     if (!targetProviderId) {
