@@ -93,7 +93,7 @@ const INTENT_PRIORITY: Record<ShutdownIntent, number> = {
     - 比较优先级：仅当 `INTENT_PRIORITY[incoming] > INTENT_PRIORITY[current]` 时执行**意图升级**（例如 `quit` → `restart` → `update_install`），**绝不降级**（例如 `update_install` 进行中又收到 `Cmd+Q` / `before-quit` / 托盘退出，保持 `update_install`）；
     - 若升级发生在 `awaiting_confirmation` 阶段：刷新对话框标题与默认勾选策略提示（如从「退出」升为「重启并安装更新」），保留用户已经**明确取消勾选（否决）**的任务，绝不因升级把用户已否决的任务重新勾上；
     - 若升级发生在 `persisting_intent` 或 `draining` 阶段：
-      - `restart` → `update_install` 或 `quit` → `restart`/`update_install`：**必须冻结最终退出动作，且仅当新意图与 `from_version` 一致落库成功后才激活该批次自动续跑资格**。若改写 `shutdown_batches.intent='update_install'` 失败，**立即整批废止自动续跑授权**（置 `global_auto_resume=0`、状态记为 `failed_persist` / `aborted`），**绝不允许保留旧 `restart` 授权在同版本重开时绕过 `update_install` 的版本变化校验**；
+      - `restart` → `update_install` 或 `quit` → `restart`/`update_install`：**批次默认未激活（`activated = 0`），仅当最终退出动作（含 `intent` 与 `from_version`）冻结并一致落库且完成排空核验后才置 `activated = 1`**。若改写 `shutdown_batches.intent='update_install'` 失败，**天然保持 `activated = 0`**（并尽力记 `status='failed_persist', global_auto_resume=0`），**不依赖“写失败后再写废止”**，绝不允许旧 `restart` 在同版本重开时绕过 `update_install` 的版本变化校验；
       - **原退出批次未授权的任务绝不因意图升级被自动补授权**；
     - **绝不重复调用** `POST /api/chat/shutdown`、`app.relaunch()` 或 `autoUpdater.quitAndInstall()`。
 
@@ -133,9 +133,12 @@ const INTENT_PRIORITY: Record<ShutdownIntent, number> = {
 
 1. **无活跃生产者与租约**：`sdk_generation_producers` 中该 `(sessionId, generationId)` 无 `ended=0`，且 `sdk_root_leases` 无未过期租约；
 2. **已封存**：`sdk_generation_control.sealed = 1`（`app_session_id=sessionId, generation_id=generationId`）；未封存一律 `PARENT_UNSEALED_MANUAL_REQUIRED`，禁止自动续跑；
-3. **尾写收据完整**：`sdk_operation_journal` 中不存在 `state='prepared'` 或缺失 `sdk_operation_receipts.commit_seq` 的操作，且所有 `sdk_generation_operations` 均对应 `status='committed'`（或已 `handed-off`）且 `fingerprint` 匹配的 receipt；
+3. **尾写收据完整（按 `hasDurableHandoff` 分支核验，对齐 `generation.ts:250-255,304-305`）**：
+   - `sdk_operation_journal` 中不存在 `state='prepared'` 或缺失 `sdk_operation_receipts.commit_seq` 的操作；
+   - **未交接前**（`hasDurableHandoff = false`）：按 `generation.ts:250-255` 逐条核验 `sdk_generation_operations` 对应的 `sdk_operation_receipts.status='committed'`、`fingerprint` 一致且 **`prepared_json IS NOT NULL`**；
+   - **已交接后**（`hasDurableHandoff = true`）：`handoffGeneration`（`generation.ts:304-305`）已将 `prepared_json` 置空并标 `state='handed-off'`，此时改核 `sdk_generation_records` 持久记录与 `sdk_operation_receipts` 提交收据，**不得再要求 `prepared_json IS NOT NULL`**；
 4. **原始用户输入持久化与分支身份一致**：`resolveOwnerPromptProof` 在当前有效分支上找到原始接受的 `session_input_receipts`（`role='user'`）；`stream_generations.bound_branch_id` 等于当前 `sdk_sessions.current_branch_id`；且当前分支最后一条真实用户指令仍属于该 `owner_prompt_id`（纯 `tool_result` 不算新指令）；
-5. **业务终态与安全状态**：`stop_intent = 'none'`、`business_outcome NOT IN ('completed','failed')`、无最终回答（`hasFinalAnswer = false`）、无失败/阻塞工具证据、无 `pendingPermission` / `pendingQuestions` / 未决 `pending_steer`；
+5. **正向确认已中断并明确排除 `running`**：必须正向确认该代次已停止/中断（`business_outcome = 'interrupted'`，或已落盘且满足首包前干净中断语义）；**明确排除** `business_outcome = 'running'` / `'completed'` / `'failed'`、`stop_intent != 'none'`、存在最终回答（`hasFinalAnswer = true`）、失败/阻塞工具证据、`pendingPermission` / `pendingQuestions` / 未决 `pending_steer`；
 6. **首包前正常排空（clean interrupted）兼容**：即使因正常交接置 `continuable = 0` 且未设 `interrupted_at`，只要同时满足以上 1–5 项且无 assistant 正文/最终回答、无失败/取消/阻塞证据（`isCleanInterruptedManualResume` 语义），判定为 `drained_with_proof`；
 7. **超时后迟到完成保护**：若该代次在排空超时窗口结束时已被写入 `drain_status='drain_timeout'` / `decision='blocked_drain_timeout'`，即便随后在 `killServer` 前迟到落盘或完成，也不得将本批次条目改回 `approved` / `drained_with_proof`（单向收敛）。
 
@@ -177,7 +180,15 @@ const INTENT_PRIORITY: Record<ShutdownIntent, number> = {
 ### 5.1 新增 SQLite 表（最小增量，不改动 P0 表结构语义）
 
 ```sql
--- 退出/重启批次表：持久化单次关闭的意图、序列、版本与最终结果
+-- 相邻启动凭据表：每次进程启动初始化 DB 后立即原子轮换（单行 id=1）
+CREATE TABLE IF NOT EXISTS app_boot_state (
+  id INTEGER PRIMARY KEY CHECK(id = 1),
+  current_boot_id TEXT NOT NULL,
+  prev_boot_id TEXT,
+  started_at INTEGER NOT NULL
+);
+
+-- 退出/重启批次表：持久化单次关闭的意图、序列、相邻 boot_id、激活标志与最终结果
 CREATE TABLE IF NOT EXISTS shutdown_batches (
   batch_seq INTEGER PRIMARY KEY AUTOINCREMENT,
   shutdown_id TEXT NOT NULL UNIQUE,
@@ -186,7 +197,8 @@ CREATE TABLE IF NOT EXISTS shutdown_batches (
   source TEXT NOT NULL,
   from_version TEXT NOT NULL,
   status TEXT NOT NULL CHECK(status IN ('intent_persisted','draining','completed','degraded','failed_persist','aborted','consumed')),
-  global_auto_resume INTEGER NOT NULL DEFAULT 0,
+  activated INTEGER NOT NULL DEFAULT 0 CHECK(activated IN (0, 1)),
+  global_auto_resume INTEGER NOT NULL DEFAULT 0 CHECK(global_auto_resume IN (0, 1)),
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL
@@ -210,10 +222,10 @@ CREATE TABLE IF NOT EXISTS shutdown_batch_items (
 CREATE INDEX IF NOT EXISTS idx_shutdown_batch_items_session ON shutdown_batch_items(session_id, generation_id);
 ```
 
-> **字段职责分离约束**：
-> - `user_decision`（用户/资格结论）与 `drain_status`（排空结论）严格分存：排空超时**严禁覆盖** `user_decision='vetoed'`；
-> - `consume_status`（启动逐项消费结论）独立记录：**首项成功或失败绝不吞掉后续项**；
-> - `batch_seq` 单调递增 + `boot_id`：下次启动**只认紧邻本次启动的最新批次**（`ORDER BY batch_seq DESC LIMIT 1`），绝不回捞历史旧授权；
+> **字段职责分离与相邻启动凭据约束**：
+> - **相邻启动凭据**：每次启动即原子轮换 `app_boot_state`（`prev_boot_id = current_boot_id; current_boot_id = randomUUID()`）。若 A 留有效批次 → B 启动轮换 `prev_boot_id=A, current_boot_id=B`，B 未消费且退出写失败无新行 → C 启动轮换 `prev_boot_id=B, current_boot_id=C`，C 校验 `batch.boot_id === prev_boot_id` 不匹配（`A !== B`），**绝不捞到 A**；`prev_boot_id` 缺失亦一律禁续；
+> - **默认未激活**：`shutdown_batches.activated` 默认 `0`，仅在最终动作冻结落库并完成排空核验后才置 `1`；绝不依赖“写失败后再写废止”；
+> - **`user_decision` / `drain_status` / `consume_status` 三列分存**：排空超时严禁覆盖 `user_decision='vetoed'`；混合批中写入 `vetoed` / `ineligible` / `unconfirmed_after_prompt` 或 `drain_timeout` / `ineligible_after_verify` 时，**同步将 `consume_status` 置为对应的 `skipped_*`**，不永久留在 `pending`；
 > - `shutdown_batches.status` 的 `CHECK` 约束显式包含 `'failed_persist'` 与 `'consumed'`，与状态流转一一对应。
 
 > **为什么需要独立表而不是只靠 `session_continue_claims`**：
@@ -223,11 +235,13 @@ CREATE INDEX IF NOT EXISTS idx_shutdown_batch_items_session ON shutdown_batch_it
 ### 5.2 服务端 API 契约
 
 1. **`GET /api/chat/shutdown/candidates`**（内部 loopback + `Authorization: Bearer ${ZERONE_CRON_SHUTDOWN_TOKEN}`）
-   - 返回当前活跃或刚进入待排空的会话快照，供确认对话框展示：
+   - 返回当前活跃或**已终态但 collector 尚未收尾**的会话代次快照（均带精确 `processId`），供确认对话框展示：
      ```json
      {
+       "processId": "pid:instanceId",
        "candidates": [
          {
+           "processId": "pid:instanceId",
            "sessionId": "...",
            "generationId": "...",
            "title": "...",
@@ -247,32 +261,39 @@ CREATE INDEX IF NOT EXISTS idx_shutdown_batch_items_session ON shutdown_batch_it
        "shutdownId": "uuid",
        "intent": "quit" | "restart" | "update_install",
        "fromVersion": "2.5.1",
-       "approvedGenerationKeys": [{ "sessionId": "...", "generationId": "..." }],
-       "vetoedGenerationKeys": [{ "sessionId": "...", "generationId": "..." }],
+       "approvedGenerationKeys": [{ "processId": "pid:instanceId", "sessionId": "...", "generationId": "..." }],
+       "vetoedGenerationKeys": [{ "processId": "pid:instanceId", "sessionId": "...", "generationId": "..." }],
        "allowAutoResume": false
      }
      ```
    - 执行顺序（**原子与顺序硬约束：选择先于中断**）：
      1. 校验 Bearer token（或开发 loopback）；
-     2. **幂等去重**：若同 `shutdownId` 已在执行或已完成，直接返回同一结果/等待同一 promise，不重复中断；
+     2. **按 `shutdownId` 互斥状态机与终态缓存（修复 `awaiting_choice` 复用反例）**：
+        - 服务端为每个 `shutdownId` 维护内存状态：`preparing` → `awaiting_choice` →（互斥二选一）→ `aborted`（终态）或 `proceeding`（单飞排空 `drainPromise`）→ `completed`（终态）；
+        - **仅缓存终态**（`aborted` / `completed`），**绝不**将中间态 `awaiting_choice`（`requiresUserChoice: true`）作为永久幂等结果缓存；
+        - **`awaiting_choice → aborted`**：用户取消退出。互斥胜出后恢复 `shutdownGate='open'`、回到 `idle` 并缓存终态 `aborted`；**一旦 `abort` 胜出，迟到的 `proceed` 请求必须被拒绝（`409 SHUTDOWN_ABORTED`），绝不得再触发中断**；
+        - **`awaiting_choice → proceeding`**：用户选择「继续退出（不自动续跑）」（携带 `proceedWithoutAutoResume: true`）。互斥胜出后立即创建唯一 `drainPromise` 进入不可逆 `draining`；**重复 `proceed` 请求复用同一 `drainPromise`（只排空一次）**，迟到 `abort` 被拒绝（`409 SHUTDOWN_ALREADY_DRAINING`）。
      3. **全链路停接门控（准备 / 领取 / 派发 + point-of-effect 重验）**：
         - 置进程级 `shutdownGate = { state: 'preparing_shutdown', shutdownId, processId }`（在真正开始中断前若用户因意图写入失败而取消退出，可安全恢复回 `'open'`）；一旦进入 `draining` 则不可逆；
         - **`/api/chat` 晚登记覆盖**（针对 `chat/route.ts:181-205` 的 `await` 窗口）：不仅在入口返回 `503 SHUTDOWN_IN_PROGRESS`，还在每次异步准备完成之后、以及 `StreamGenerationStore.registerStreamGeneration` 写库事务**内/紧邻事务前**重验门控；已停接则回滚暂存附件并拒绝登记，**绝不漏出新代次**；
-        - **`/api/chat/continue` 晚登记覆盖**：在入口、`beginPreparation`、领取/抢占 `session_continue_claims` CAS 事务前、以及 `registry.register` 启动子代次与派发 outbound 前重验门控；已停接则拒绝新领取/新派发（返回 `503 SHUTDOWN_IN_PROGRESS`）；
-     4. **精确固定快照与交集授权**：
-        - 停接生效后读取本进程精确活跃三元组集合 `snapshot = [(processId, sessionId, generationId)]`（按 `(processId, sessionId, generationId)` 唯一标识，不按裸 `sessionId`）；
+        - **`/api/chat/continue` 晚登记覆盖与收尾策略**：在入口、`beginPreparation`、领取/抢占 `session_continue_claims` CAS 事务前、以及 `registry.register` 启动子代次与派发 outbound 前重验门控；
+          - **尚未领取/未标 `dispatched`**：直接返回 `503 SHUTDOWN_IN_PROGRESS`，不留孤儿 claim；
+          - **已领取（`claimed`）或已标 `dispatched` 后撞上停接**：进入不可分区间收尾——**绝不能只回 `503` 留孤儿**。未启动 SDK 前须在锁内释放/回滚为 `rejected`（`reject_reason='shutdown_before_start'`）并收敛未启动子代；若子代已登记进 `StreamRegistry` 或已发出 outbound，则纳入本轮排空快照按 `draining` 等待收尾；
+     4. **精确固定快照与交集授权（含已终态未收尾 collector）**：
+        - 停接生效后读取本进程精确三元组集合 `snapshot = [(processId, sessionId, generationId)]`，**同时包含**：活跃流代次 **+** **已终态但 collector promise 尚未收尾**的代次（均按 `(processId, sessionId, generationId)` 唯一标识，不按裸 `sessionId`）；
         - 仅对**同时出现在弹窗确认 `approvedGenerationKeys` 与 `snapshot` 中**的三元组写入 `user_decision='approved'`；
         - 对弹窗确认时明确取消勾选的三元组写入 `user_decision='vetoed'`；
         - 对弹窗确认后**新增或替换**的代次（新的 `generationId` 未出现在确认列表），写入 `user_decision='unconfirmed_after_prompt'`（**绝不继承本批授权**，但仍纳入本次排空/中断以安全退出）；
-     5. **持久化退出意图与用户选择（先于中断）**：单事务写入 `shutdown_batches` 与 `shutdown_batch_items`；
-        - **若写入失败且未明确带 `proceedWithoutAutoResume: true`**：此时**尚未执行任何中断**！返回 `{ intentPersisted: false, requiresUserChoice: true, interruptedSessionIds: [] }`，由主进程弹窗让用户选择：
-          - 选「取消退出」→ 调用 `POST /api/chat/shutdown/abort`（仅在未进入 `draining` 时有效）恢复 `shutdownGate='open'`，**断言零中断**；
-          - 选「继续退出（不自动续跑）」→ 带 `proceedWithoutAutoResume: true` 重入本接口进入 `draining`；
-        - **若已进入 `draining` 后升级 `intent`（如 `restart` → `update_install`）写回失败**：冻结并整批废止自动续跑授权（`global_auto_resume=0, status='failed_persist'`），严禁保留旧 `restart` 绕过版本变化校验；
-     6. **逐代次中断与排空（不可逆 `draining` 阶段）**：仅对 `snapshot` 中精确固定的 `(processId, sessionId, generationId)` 调用代次级 `registry.interruptGeneration(sessionId, generationId)`（不写入 `user_cancel`），并精确等待其 `getPendingCollect(sessionId)` + `registry.waitForCompletion(sessionId, generationId)`（超时窗口默认 `4_000ms`，可配置）；
-     7. **按 §3.1 逐代次核验持久化证明并单向回写（不覆盖 `user_decision`）**：
+     5. **持久化退出意图与用户选择（先于中断，默认 `activated=0`）**：单事务写入 `shutdown_batches`（携带 `boot_id = current_boot_id`、`activated = 0`）与 `shutdown_batch_items`（对 `vetoed` / `ineligible` / `unconfirmed_after_prompt` 同步写 `consume_status='skipped_vetoed'` / `'skipped_ineligible'`，不留 `pending`）；
+        - **若写入失败且未明确带 `proceedWithoutAutoResume: true`**：此时**尚未执行任何中断**！将当前 `shutdownId` 状态置为 `awaiting_choice`（不缓存为终态），返回 `{ intentPersisted: false, requiresUserChoice: true, interruptedSessionIds: [] }`，由主进程弹窗让用户二选一：
+          - 选「取消退出」→ 调用 `POST /api/chat/shutdown/abort` 触发 `awaiting_choice → aborted` 互斥转换，恢复 `shutdownGate='open'`，**断言零中断**且后续迟到请求不得再中断；
+          - 选「继续退出（不自动续跑）」→ 带 `proceedWithoutAutoResume: true` 触发 `awaiting_choice → proceeding` 互斥转换，单飞进入不可逆 `draining`（重复 `proceed` 只排空一次）；
+        - **若已进入 `draining` 后升级 `intent`（如 `restart` → `update_install`）写回失败**：由于批次默认 `activated = 0`，此时**保持未激活**（并尽力标 `status='failed_persist', global_auto_resume=0`），不依赖“写失败后再写废止”，严禁保留旧 `restart` 绕过版本变化校验；
+     6. **逐代次中断与排空（不可逆 `draining` 阶段，按 `generationId` 绑定 collector）**：仅对 `snapshot` 中精确固定的 `(processId, sessionId, generationId)` 调用代次级 `registry.interruptGeneration(sessionId, generationId)`（不写入 `user_cancel`）。`pending-collects.ts` 改为**按 `(sessionId, generationId)` 绑定 promise**（`getPendingCollect(sessionId, generationId)`），禁止用会合等同会话全部代次的 `getPendingCollect(sessionId)` 导致一个旧代次拖慢/混淆其他代次排空；并行等待该代次的 collector promise 与 `registry.waitForCompletion(sessionId, generationId)`（超时窗口默认 `4_000ms`，可配置）；
+     7. **按 §3.1 逐代次核验持久化证明并单向回写（不覆盖 `user_decision`，同步置 `skipped_*`）**：
         - 通过 §3.1 全部检查且 `user_decision === 'approved'` 且 `intentPersisted === true` → `drain_status='drained_with_proof', has_durable_proof=1`；
-        - 超时/未封存/尾写未决/原输入或分支缺失 → 条件更新 `WHERE drain_status = 'pending'` 仅改写 `drain_status`（`drain_timeout` / `ineligible_after_verify`）与 `has_durable_proof=0`，**严禁覆盖 `user_decision`（如 `vetoed` 必须保持 `vetoed`）**，**超时后迟到完成绝不反向解锁**，**绝不修改** `stream_generations` 或 `sdk_generation_control.sealed`。
+        - 超时/未封存/尾写未决/原输入或分支缺失 → 条件更新 `WHERE drain_status = 'pending'` 仅改写 `drain_status`（`drain_timeout` / `ineligible_after_verify`）、`has_durable_proof=0`，**同时将 `consume_status` 置为 `skipped_drain_timeout` / `skipped_ineligible`**（不永久留在 `pending`），**严禁覆盖 `user_decision`（如 `vetoed` 必须保持 `vetoed`）**；
+        - 全部排空核验完成且最终动作已冻结落库后，单向将批次置为 `activated = 1`（`status IN ('completed','degraded')`），并将终态响应写入 `shutdownId` 缓存。
    - 响应体：
      ```json
      {
@@ -298,15 +319,20 @@ CREATE INDEX IF NOT EXISTS idx_shutdown_batch_items_session ON shutdown_batch_it
 3. **可信内部自动续跑入口 `continueGenerationInternal(...)`（非普通 HTTP `POST /api/chat/continue`）**
    - 针对 `src/app/api/chat/continue/route.ts:256,1619` 当前写死 `reason: 'manual'` 的现状：**严禁通过普通 HTTP 传入 `reason` 伪造自动续跑**；普通 `POST /api/chat/continue` 继续固定服务于手动「一键继续」（`reason='manual'`）。
    - 启动完成、DB 就绪与对账收敛后，仅由进程内启动消费者调用可信内部函数 `continueGenerationInternal({ shutdownId, processId, sessionId, expectedGenerationId, reason })`（`reason` 仅限 `'update_restart' | 'graceful_restart'`）：
-     1. **只认紧邻本次启动的最新批次**：查询 `SELECT * FROM shutdown_batches ORDER BY batch_seq DESC LIMIT 1`；若不存在、已过期、或 `status NOT IN ('completed','degraded')`（例如最新批次为 `failed_persist` / `aborted` / `consumed`），**整批跳过且绝不回捞更早的历史旧批次**；
+     1. **只认相邻启动且已激活的批次**：读取 `app_boot_state.prev_boot_id`（启动初始化即已完成轮换）；若 `prev_boot_id` 缺失，**一律禁续**。查询最新批次 `SELECT * FROM shutdown_batches ORDER BY batch_seq DESC LIMIT 1`，且**必须同时满足**：
+        - `batch.boot_id === prev_boot_id`（相邻启动凭据严格匹配，A→B写失败无新行→C 场景下绝不捞到 A）；
+        - `batch.activated === 1` 且 `batch.global_auto_resume === 1`（领取事务内显式 SQL 校验，绝不依赖“写失败后再写废止”）；
+        - `batch.expires_at > now` 且 `batch.status IN ('completed','degraded')`；
      2. **版本变化校验**：若 `batch.intent === 'update_install'` 且 `currentVersion === batch.from_version`，将该批次各 pending 项标为 `consume_status='skipped_version_unchanged'`，批次收敛为 `'consumed'`，不自动续跑；
      3. **复验账号、服务就绪、代次与安全条件**：确认当前登录账号与任务原账号一致、服务已就绪、`expectedGenerationId` 仍为最新有效代次且满足 §3.1/§4.2 全部安全红线；
      4. **原子领取 + 扣减整链唯一一次预算（`MAX_AUTO_RETRIES = 1`）**：
-        - 在单一 SQLite 事务中校验整条 `chain_id` 不存在 `auto_continue_used >= 1`（`SELECT MAX(auto_continue_used) FROM stream_generations WHERE chain_id=?`）；
+        - 在单一 SQLite 事务中再次显式校验 `batch.boot_id = ? AND batch.activated = 1 AND batch.global_auto_resume = 1` 及整条 `chain_id` 不存在 `auto_continue_used >= 1`（`SELECT MAX(auto_continue_used) FROM stream_generations WHERE chain_id=?`）；
         - 条件 CAS 领取 `(session_id, parent_generation_id)` 的 `session_continue_claims`（写入真实 `reason`），**同时置父代 `auto_continue_used = 1` 并将 `auto_continue_used = 1` 传递给子代 `stream_generations`**（`ContinueClaimStore` 创建子代时继承已扣减值，确保 P1 与未来 P2 不会各自送出一次）；
         - **防重放**：双启动实例并发或与用户手动「一键继续」竞争时，同一 `(session_id, parent_generation_id)` 仅一个胜出者获得派发权，败者不启动第二流；
-     5. **逐项消费**：对批次内每条 `user_decision='approved' AND drain_status='drained_with_proof' AND has_durable_proof=1 AND consume_status='pending'` 项独立执行并单向更新 `consume_status`（`'consumed'` / `'skipped_*'` / `'failed'`）与 `consumed_at`；**首项成功或失败绝不吞掉后续项**；全部条目离开 `'pending'` 后，再将 `shutdown_batches.status` 更新为 `'consumed'`。
-   - **手动「一键继续」兼容性**：当历史自动续跑或否决记录已占着 `session_continue_claims(session_id, parent_generation_id)` 唯一键（状态为 `rejected` / `expired` / `uncertain` 且非 `user_cancel`、非正在 `dispatched`）时，用户显式发起的手动 `POST /api/chat/continue` 仍须可正常恢复（不被旧批次或 `vetoed` 记录锁死）。
+     5. **逐项消费**：对批次内每条 `user_decision='approved' AND drain_status='drained_with_proof' AND has_durable_proof=1 AND consume_status='pending'` 项独立执行并单向更新 `consume_status`（`'consumed'` / `'skipped_*'` / `'failed'`）与 `consumed_at`；混合批中的否决项与超时项已在写入/排空阶段置为 `skipped_*`，不会永久留在 `pending`；**首项成功或失败绝不吞掉后续项**；全部条目离开 `'pending'` 后，再将 `shutdown_batches.status` 更新为 `'consumed'`。
+   - **手动「一键继续」兼容性（严禁统一重开，对齐 `continue-claims.ts:322-327`）**：由于 `rejectClaimForStoppedPreparation(..., { includeDispatched: true })` 在已派发后停止时也会将 claim 转为 `status='rejected'`，**严禁对所有 `rejected` / `expired` / `uncertain` 统一重开**：
+     - **仅**当同时满足以下条件时，允许在会话锁内通过条件 CAS 转给用户手动「一键继续」：**可证明从未派发**（`dispatched_at IS NULL` 且 `dispatch_attempts = 0` 且无已发出副作用）、**无停止意图**（`stop_intent = 'none'` 且 `reject_reason NOT IN ('user_cancel','stop_requested','stop_intent_persist_failed')`）；
+     - **已派发、有副作用或结果不确定**（含 `dispatched_at IS NOT NULL` / `dispatch_attempts > 0` / `status = 'uncertain'` / 已停止的 `rejected`）的占位：**一律保留原结果待人工核验**，绝不自动放行或静默重开。
 
 ### 5.3 Electron IPC 契约
 
@@ -335,13 +361,13 @@ CREATE INDEX IF NOT EXISTS idx_shutdown_batch_items_session ON shutdown_batch_it
 | T9 | 场景 A3：否决持久化失败 | 强制 DB 只读/抛错；fail-closed 零自动续跑授权，用户收到安全提示 | 集成（故障注入） |
 | T10 | 场景 B：退出意图写入失败 | 模拟 `SQLITE_FULL`/`SQLITE_READONLY`；`intentPersisted=false`，不写任何 `session_continue_claims`，仍可安全退出并提示，下次启动按普通中断只留手动恢复 | 集成（故障注入） |
 | T11 | 场景 C1+C2：部分代次排空超时 | 两个活跃代次中 A 正常落盘且通过 §3.1 全部核验、B 超时；A 下次可受控续跑 1 次，B 严禁自动续跑且 `commit_token`/`state`/`stop_intent`/`sealed` 未被强改，下次呈现需确认中断态 | 集成（慢 collector 模拟） |
-| T12 | 排空证明正例：首包前正常排空 | 模拟正常交接置 `continuable=0` 且 `interrupted_at IS NULL`，但 `sealed=1`、无活跃 producer/lease、尾写收据完整、原输入与 `bound_branch_id` 一致且无 assistant 回答 → 判定 `drained_with_proof` 并可恢复 1 次 | 集成 |
-| T13 | 排空证明反例矩阵 | 逐项覆盖：**未封存**（`sealed=0`）、**尾写未决**（`prepared` 或无 `commit_seq`）、**已完成**（`business_outcome='completed'` 或已有最终回答）、**超时后迟到完成**（记为 `drain_timeout` 后才落盘/完成）→ 全部禁止自动续跑且单向收敛不反向解锁 | 集成（故障/时序注入） |
-| T14 | 停接门控：过闸暂停 → 停接拍快照 → 再放行 | 分别在 `/api/chat` `await` 窗口（`chat/route.ts:181-205`）和 `/api/chat/continue` 准备/领取/派发晚登记路径暂停请求 → 触发停接拍快照 → 放行原请求 → 断言登记前重验拦截并返回 `503 SHUTDOWN_IN_PROGRESS`、零新代次泄漏、零未等待的迟到流 | 集成（barrier 暂停注入） |
+| T12 | 排空证明正例：首包前正常排空 & `hasDurableHandoff` 分支 | 分别覆盖：未交接前校验 `prepared_json` + receipt；已交接后 `prepared_json=NULL` 改核 `sdk_generation_records` + receipt；正向确认已中断并排除 `running`；首包前正常交接（`continuable=0`、`interrupted_at IS NULL`）且 `sealed=1`、原输入与分支一致 → `drained_with_proof` | 集成 |
+| T13 | 排空证明反例矩阵 | 逐项覆盖：**未封存**（`sealed=0`）、**尾写未决**（`prepared` 或无 `commit_seq`）、**`running` 未中断**、**已完成**（`business_outcome='completed'` 或已有最终回答）、**超时后迟到完成**（记为 `drain_timeout` 后才落盘/完成）→ 全部禁止自动续跑且单向收敛不反向解锁 | 集成（故障/时序注入） |
+| T14 | 停接门控：过闸暂停 → 停接拍快照 → 再放行 & 已领取/`dispatched` 收尾 | 分别在 `/api/chat` `await` 窗口与 `/api/chat/continue` 晚登记路径暂停 → 触发停接拍快照 → 放行 → 断言登记前重验拦截 `503`、零新代次泄漏；对已 `claimed` 未启动者须回滚释放不得留孤儿，对已 `dispatched` 子代纳入排空等待；验证 `getPendingCollect(sessionId, generationId)` 按代次独立等待 | 集成（barrier 暂停注入） |
 | T15 | 弹窗确认后新增或替换任务项 | 确认时仅授权 `(process, session, G1)`；确认后与停接快照前，新启动 `G2`（同会话替换或新会话新增）→ 按精确三元组比对，`G2` 记为 `unconfirmed_after_prompt`，绝不继承本批授权但仍被安全中断排空 | 集成 |
 | T16 | 更新安装版本变化校验 | `intent='update_install'` 且启动版本等于 `from_version` → 整批标 `skipped_version_unchanged` 不自动续跑；版本升高 → 已授权且有 proof 的代次自动续跑 1 次 | 集成 |
-| T17 | 动作升级失败 & 只认紧邻最新批次 | `restart` 授权后升级 `update_install` 且改写失败 → 整批废止（`failed_persist`, `global_auto_resume=0`），同版本重开绝不按旧 `restart` 绕过验版；本轮写失败绝不回捞历史旧未消费批次 | 集成（故障注入） |
-| T18 | 选择先于中断 & 否决/排空分存 & 手动继续解锁 | 意图写失败时选择「取消退出」→ 恢复接单且断言**零中断**；A2 取消勾选写 `user_decision='vetoed'` 后遭遇排空超时，`drain_status='drain_timeout'` 但 `user_decision` 仍为 `vetoed`；旧 claim 占 `(session_id, parent_generation_id)` 唯一键时用户手动「一键继续」仍可用 | 集成 |
+| T17 | 动作升级失败 & 相邻 `boot_id` 凭据 & 激活时机 | `restart` 授权后升级 `update_install` 且改写失败 → 默认 `activated=0` 天然不激活，同版本重开绝不绕过验版；A 留有效批次 → B 启动轮换 `boot_id` 且退出写失败无新行 → C 启动因 `batch.boot_id !== C.prev_boot_id` 绝不捞到 A；领取事务显式校验 `global_auto_resume=1` | 集成（故障注入） |
+| T18 | `awaiting_choice` 互斥转换 & `skipped` & 手动继续边界 | `awaiting_choice` 不缓存中间态：`abort` 胜出后零中断且拒迟到 `proceed`（409）；`proceed` 胜出后重复 `proceed` 只排空一次且拒迟到 `abort`（409）；混合批中 `vetoed` 与 `drain_timeout` 同步置 `skipped_*`；旧 claim 占唯一键时**仅可证未派发/无副作用/无停止**的占位可锁内 CAS 给手动继续，已派发或 `uncertain`/已停止 `rejected` 保留原结果待核验 | 集成（并发注入） |
 | T19 | 可信内部入口 & 整链预算 & 双启动竞争 & 逐项消费 | 普通 HTTP 传 `reason` 无法伪造自动续跑；`continueGenerationInternal` 复验账号/就绪/代次并原子扣减整链 `auto_continue_used=1` 传给子代；双启动并发及与手动继续竞争最多派发 1 次；两项均 `approved` 时首项成功不吞掉后项，逐项落 `consumed` 后批次才收敛 `consumed` | 集成（并发注入） |
 | T20 | 安全红线回归 | `pendingPermission` / `pendingQuestions` / `user_cancel` / `cron` / `pending_steer` / 分支变更永不进入自动勾选，强制传入也被服务端拒绝 | 单元 + 集成 |
 | T21 | 现有测试兼容 | 同步更新 `src/__tests__/unit/hardware-acceleration-settings.test.ts` 中对 `app:restart` 实现形态的正则断言 | 单元 |
