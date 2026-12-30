@@ -13,6 +13,8 @@ type ChatRequestBody = SendMessageRequest & {
   skillName?: string;
   skillSourceId?: string;
   autoTrigger?: boolean;
+  cronRun?: boolean;
+  cronExecution?: { executionId: string; taskId: string; claimEpoch: number; clientMessageId: string };
   thinking?: unknown;
   effort?: string;
   enableFileCheckpointing?: boolean;

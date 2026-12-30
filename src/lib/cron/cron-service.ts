@@ -43,7 +43,12 @@ export class CronService {
     await this.runtime.start();
     await this.runtime.storage.setEnabled(id, enabled);
     await this.runtime.wake(id);
+    this.runtime.wakeOwnerTasks();
     await this.publishTaskChanged(id);
+  }
+
+  cancelExecution(executionId: string, opts: { claimEpoch?: number; generationId?: string; reason?: string } = {}) {
+    return this.runtime.cancelExecution(executionId, opts);
   }
 
   async listTasks(): Promise<CronTask[]> {

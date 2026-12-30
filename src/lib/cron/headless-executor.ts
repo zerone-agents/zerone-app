@@ -80,6 +80,7 @@ async function postMessageAndWait(
         mode: 'code',
         model,
         autoTrigger: true,
+        cronRun: true,
       }),
       signal,
     });

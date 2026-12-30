@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useTranslation } from '@/hooks/useTranslation';
 import { cronToHuman, formatNextRunTime } from '@/lib/cron-human';
+import { getOwnerPauseReasonTranslationKey } from '@/lib/cron/owner-pause-reason';
 import type { TranslateFn } from '@/lib/cron-human';
 import { useRemoteAgents } from '@/hooks/useRemoteAgents';
 import { getAgentBranding } from '@/lib/agent-branding';
@@ -99,6 +100,12 @@ export function CronTaskCard({ task, onDelete, onViewHistory, onEdit, onFireNow,
           <Clock size={14} className="shrink-0" />
           <span>{scheduleLabel}</span>
         </div>
+
+        {task.ownerPauseReason && (
+          <div className="text-xs text-status-warning" role="alert">
+            {t(getOwnerPauseReasonTranslationKey(task.ownerPauseReason))}
+          </div>
+        )}
 
         {hasValidationError ? (
           <div className="text-xs text-destructive" role="alert">

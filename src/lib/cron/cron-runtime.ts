@@ -14,6 +14,8 @@ import type {
 import { executeHeadless } from './headless-executor';
 import { CronScheduler } from './cron-scheduler';
 import { SqliteCronStorage } from './cron-storage';
+import { OwnerCronController, type OwnerCronExecutor, type OwnerCronControllerOptions } from './owner-cron-controller';
+import { registerOwnerCronWakeHandler } from './owner-wake';
 import {
   broadcastCronExecutionChanged,
   broadcastCronTaskChanged,
@@ -33,6 +35,9 @@ type CronGlobal = typeof globalThis & {
 
 export type CronRuntimeOptions = {
   executor?: CronHeadlessExecutor;
+  ownerExecutor?: OwnerCronExecutor;
+  ownerTimeoutMs?: number;
+  isOwnerSessionBusy?: OwnerCronControllerOptions['isSessionBusy'];
   publish?: (event: CronExecutionEvent) => void;
   publishTask?: (task: RuntimeCronTask) => void;
 };
@@ -42,6 +47,8 @@ type RuntimeCronTask = CronTask & { nextRunAt?: number | null };
 export class CronRuntime {
   readonly storage: SqliteCronStorage;
   private readonly executor: CronHeadlessExecutor;
+  private readonly options: CronRuntimeOptions;
+  private ownerController: OwnerCronController | null = null;
   private readonly publish: (event: CronExecutionEvent) => void;
   private readonly publishTask: (task: RuntimeCronTask) => void;
   private scheduler: CronScheduler | null = null;
@@ -53,6 +60,7 @@ export class CronRuntime {
   private publishEvents = false;
 
   constructor(options: CronRuntimeOptions = {}) {
+    this.options = options;
     this.storage = new SqliteCronStorage();
     this.executor = options.executor ?? executeHeadless;
     this.publish = options.publish ?? ((event) => {
@@ -92,6 +100,19 @@ export class CronRuntime {
     return this.scheduler?.wake(taskId);
   }
 
+  getOwnerController(): OwnerCronController | null {
+    return this.ownerController;
+  }
+
+  wakeOwnerTasks(): void {
+    void this.ownerController?.pump();
+  }
+
+  cancelExecution(executionId: string, opts: { claimEpoch?: number; generationId?: string; reason?: string } = {}) {
+    return this.ownerController?.cancelExecution(executionId, opts)
+      ?? { cancelled: false };
+  }
+
   async suspendForSystemSleep(): Promise<void> {
     await this.scheduler?.suspendForSystemSleep();
     await this.coordinator?.interruptForSystemSleep();
@@ -113,6 +134,10 @@ export class CronRuntime {
     if (this.closing) {
       throw new Error('Cron runtime is shutting down');
     }
+    if (this.ownerController && this.isOwnerTask(task)) {
+      const execution = await this.enqueue(task, scheduledFireTime);
+      return { executionId: execution.id, status: execution.status };
+    }
     if (!this.coordinator) {
       throw new Error('Cron runtime failed to initialize its execution coordinator');
     }
@@ -122,11 +147,25 @@ export class CronRuntime {
   async enqueue(task: CronTask, scheduledFireTime: number) {
     if (this.closing) throw new Error('Cron runtime is shutting down');
     await this.start();
-    if (this.closing || !this.coordinator) throw new Error('Cron runtime is shutting down');
+    if (this.closing) throw new Error('Cron runtime is shutting down');
+    if (this.ownerController && this.isOwnerTask(task)) {
+      const submitted = this.ownerController.submitManual(task.id);
+      if (!submitted) throw new Error('Owning session is paused or unavailable for Cron execution');
+      await this.ownerController.pump();
+      const execution = getCronExecution(submitted.executionId);
+      if (!execution) throw new Error('Failed to persist owner Cron execution');
+      return execution;
+    }
+    if (!this.coordinator) throw new Error('Cron runtime is shutting down');
     return this.coordinator.enqueue(task, scheduledFireTime, 'manual');
   }
 
   async waitForExecution(executionId: string): Promise<void> {
+    const row = this.ownerController?.getExecution(executionId);
+    if (this.ownerController && row?.window_state) {
+      await this.ownerController.waitForExecution(executionId);
+      return;
+    }
     await this.coordinator?.waitForExecution(executionId);
   }
 
@@ -152,18 +191,34 @@ export class CronRuntime {
       return;
     }
 
+    registerOwnerCronWakeHandler(null);
     await this.scheduler?.stop();
+    await this.ownerController?.stop(drainMs);
     await this.coordinator?.stop({ drainMs });
     this.publishEvents = false;
     this.scheduler = null;
+    this.ownerController = null;
     this.coordinator = null;
     this.startPromise = null;
+  }
+
+  private isOwnerTask(task: CronTask): boolean {
+    return Boolean((task as { ownerSessionId?: string | null }).ownerSessionId);
   }
 
   private async initialize(): Promise<void> {
     recoverInterruptedCronExecutions();
     const tasks = await this.storage.load();
     await this.validateTasks(tasks);
+
+    const ownerController = new OwnerCronController({
+      ownerExecutor: this.options.ownerExecutor,
+      timeoutMs: this.options.ownerTimeoutMs,
+      isSessionBusy: this.options.isOwnerSessionBusy,
+    });
+    this.ownerController = ownerController;
+    registerOwnerCronWakeHandler(() => ownerController.pump());
+    await ownerController.recoverOwnedWindows();
 
     const coordinator = new CronExecutionCoordinator({
       executor: this.executor,
@@ -174,9 +229,23 @@ export class CronRuntime {
     const scheduler = new CronScheduler({
       storage: this.storage,
       onDue: async (task, scheduledFireTime) => {
+        if (ownerController && this.isOwnerTask(task)) {
+          ownerController.recordDue(task, scheduledFireTime);
+          await ownerController.pump();
+          return;
+        }
         await coordinator.submit(task, scheduledFireTime);
       },
       onTaskChanged: (task) => this.publishTaskChanged(task),
+      refreshTasks: (tasks) => {
+        const reasons = ownerController.refreshTaskPauseReasons();
+        return tasks.map((task) => {
+          const reason = reasons.get(task.id);
+          return reason !== undefined || (task as { ownerPauseReason?: string | null }).ownerPauseReason !== undefined
+            ? ({ ...task, ownerPauseReason: reason ?? null } as CronTask)
+            : task;
+        });
+      },
     });
 
     this.coordinator = coordinator;

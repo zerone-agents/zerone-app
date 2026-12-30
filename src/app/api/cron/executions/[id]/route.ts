@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { updateCronExecution, getCronExecution, deleteCronExecution, markCronExecutionRead, archiveCronExecution } from '@/lib/db';
+import { getCronService } from '@/lib/cron/cron-service';
 
 export async function GET(
   _request: NextRequest,
@@ -25,7 +26,17 @@ export async function PATCH(
   try {
     const { id } = await params;
     const body = await request.json();
-    const { status, output, error, read, archived } = body;
+    const { status, output, error, read, archived, cancel, claimEpoch, generationId } = body;
+
+    if (cancel === true) {
+      const service = getCronService();
+      await service.start();
+      const result = service.cancelExecution(id, {
+        claimEpoch: typeof claimEpoch === 'number' ? claimEpoch : undefined,
+        generationId: typeof generationId === 'string' ? generationId : undefined,
+      });
+      return Response.json({ cancelled: result.cancelled, execution: getCronExecution(id) });
+    }
 
     if (read === true) markCronExecutionRead(id);
     if (archived === true) {
@@ -33,11 +44,13 @@ export async function PATCH(
       archiveCronExecution(id);
     }
 
-    updateCronExecution(id, {
-      status,
-      output,
-      error: error ?? undefined,
-    });
+    if (status !== undefined || output !== undefined || error !== undefined) {
+      updateCronExecution(id, {
+        status,
+        output,
+        error: error ?? undefined,
+      });
+    }
 
     const execution = getCronExecution(id);
     return Response.json({ execution });

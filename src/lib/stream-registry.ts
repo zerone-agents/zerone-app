@@ -94,6 +94,7 @@ export class StreamRegistry {
       boundAgentDigest?: string | null;
       boundSkillDigest?: string | null;
       preparationId?: string;
+      cronExecution?: { executionId: string; claimEpoch: number };
       queueItemId?: string;
       sessionUpdates?: {
         model?: string;
@@ -162,6 +163,7 @@ export class StreamRegistry {
         boundAgentDigest: opts.boundAgentDigest,
         boundSkillDigest: opts.boundSkillDigest,
         preparationId: opts.preparationId,
+        ...(opts.cronExecution ? { cronExecution: opts.cronExecution } : {}),
         queueItemId: opts.queueItemId,
         sessionUpdates: opts.sessionUpdates,
       });

@@ -12,7 +12,9 @@ import type { AgentStreamOptions, AgentRuntimeEvent } from '@/types';
 import { validateChatRequestAsync, releaseResources } from './_request-validator';
 import { processFileAttachments, resolveStreamFiles, commitStagedAttachments, cleanupStagedAttachments, type ProcessedFileResult } from './_file-attachments';
 import { collectStreamResponse } from './_stream-collector';
-import { getDb, StreamGenerationStore } from '@/lib/db';
+import { getDb, StreamGenerationStore, isCronClaimCurrent, reconcileCronExecutionOutcome } from '@/lib/db';
+import { currentOwnerAccountId } from '@/lib/cron/owner-context';
+import { wakeOwnerCronTasks } from '@/lib/cron/owner-wake';
 import { ContinueClaimStore } from '@/lib/db/continue-claims';
 import { randomUUID } from 'node:crypto';
 import { resolveAgentRuntimeSnapshot } from '@/lib/agent-runtime-snapshot';
@@ -117,6 +119,26 @@ export async function POST(request: NextRequest) {
     const earlyTerminalSteer = terminalSteerResponse();
     if (earlyTerminalSteer) return earlyTerminalSteer;
 
+    const cronExec = body.cronExecution && typeof body.cronExecution.executionId === 'string'
+      && typeof body.cronExecution.taskId === 'string'
+      && typeof body.cronExecution.claimEpoch === 'number'
+      && typeof body.cronExecution.clientMessageId === 'string'
+      ? body.cronExecution : undefined;
+    if (cronExec && !isCronClaimCurrent(cronExec.executionId, sessionId, cronExec.claimEpoch)) {
+      releaseResources(sessionId, lockId, 'Cron execution claim is no longer active');
+      return NextResponse.json({ error: 'Cron execution claim is no longer active', code: 'CRON_CLAIM_REVOKED', started: false }, { status: 409 });
+    }
+    if (cronExec) {
+      const accountRow = getDb().prepare(`SELECT t.owner_account_id AS ownerAccountId
+        FROM cron_executions e JOIN cron_tasks t ON t.id = e.cron_task_id WHERE e.id = ?`)
+        .get(cronExec.executionId) as { ownerAccountId: string | null } | undefined;
+      const currentAccount = currentOwnerAccountId();
+      if (!currentAccount || !accountRow?.ownerAccountId || accountRow.ownerAccountId !== currentAccount) {
+        releaseResources(sessionId, lockId, 'Owning account changed before Cron registration');
+        return NextResponse.json({ error: 'Owning account changed before Cron registration', code: 'CRON_ACCOUNT_CHANGED', started: false }, { status: 409 });
+      }
+    }
+
     const workingDirectory = session.sdk_cwd || session.working_directory || session.workspace_directory || undefined;
     let prepared: PreparedSkillQuery | undefined = body.skillName && body.skillSourceId
       ? await prepareSkillQuery(workingDirectory, session.agent_id || undefined, body.skillName, body.skillSourceId)
@@ -190,10 +212,13 @@ export async function POST(request: NextRequest) {
     const providerName = resolvedProvider?.name || '';
     const actualProviderId = resolvedProvider?.id || '';
     const sessionUpdates: { model?: string; providerName?: string; providerId?: string; title?: string } = {};
-    if (actualModel && actualModel !== session.model) sessionUpdates.model = actualModel;
-    if (providerName !== (session.provider_name || '')) sessionUpdates.providerName = providerName;
-    if (actualProviderId && actualProviderId !== (session.provider_id || '')) sessionUpdates.providerId = actualProviderId;
-    if (processedAttachments.pendingTitle) sessionUpdates.title = processedAttachments.pendingTitle;
+    // Cron runs keep the owning session's model, provider and title untouched.
+    if (!cronExec) {
+      if (actualModel && actualModel !== session.model) sessionUpdates.model = actualModel;
+      if (providerName !== (session.provider_name || '')) sessionUpdates.providerName = providerName;
+      if (actualProviderId && actualProviderId !== (session.provider_id || '')) sessionUpdates.providerId = actualProviderId;
+      if (processedAttachments.pendingTitle) sessionUpdates.title = processedAttachments.pendingTitle;
+    }
     const db = getDb();
     const providerBindingSnapshot = captureProviderBindingSnapshot(db, resolvedProvider);
     const agentSnapshot = session.agent_id
@@ -262,8 +287,9 @@ export async function POST(request: NextRequest) {
       rollbackCommittedAttachments = commitStagedAttachments(processedAttachments);
       const promotedMeta = processedAttachments.fileMeta;
       fileAttachments = resolveStreamFiles(files, promotedMeta);
-      input = !autoTrigger && typeof clientMessageId === 'string' && /^temp-[a-f0-9-]{36}$/.test(clientMessageId)
-        ? { clientMessageId, content: processedAttachments.savedContent, hasAttachments: !!promotedMeta?.length }
+      const inputClientId = cronExec ? cronExec.clientMessageId : clientMessageId;
+      input = (cronExec || !autoTrigger) && typeof inputClientId === 'string' && /^temp-[a-f0-9-]{36}$/.test(inputClientId)
+        ? { clientMessageId: inputClientId, content: processedAttachments.savedContent, hasAttachments: !!promotedMeta?.length }
         : undefined;
     } catch (error) {
       rollbackCommittedAttachments?.();
@@ -305,6 +331,8 @@ export async function POST(request: NextRequest) {
           effort: effort as AgentStreamOptions['effort'],
           enableFileCheckpointing: enableFileCheckpointing ?? true,
           autoTrigger: !!autoTrigger,
+          ...(cronExec ? { cronOrigin: { executionId: cronExec.executionId, taskId: cronExec.taskId } }
+            : body.cronRun === true ? { cronOrigin: { executionId: 'legacy-headless', taskId: '' } } : {}),
           agentId: session.agent_id || undefined,
           ...createRuntimeCallbacks(sessionId),
         }, prepared),
@@ -312,7 +340,8 @@ export async function POST(request: NextRequest) {
           sdkSessionId: session.sdk_session_id || '',
           lifecycle: new StreamGenerationStore(db),
           input,
-          originKind: autoTrigger ? 'cron' : 'interactive',
+          originKind: (autoTrigger || cronExec) ? 'cron' : 'interactive',
+          ...(cronExec ? { cronExecution: { executionId: cronExec.executionId, claimEpoch: cronExec.claimEpoch } } : {}),
           boundProviderId: actualProviderId || null,
           boundModel: actualModel ?? null,
           boundModelSelectionId: session.model_selection_id || null,
@@ -341,6 +370,14 @@ export async function POST(request: NextRequest) {
         return duplicateSteerResponse(deliveredGenerationId);
       }
       releaseResources(sessionId, lockId, error instanceof Error ? error.message : 'Registration failed');
+      if (code === 'CRON_CLAIM_REVOKED') {
+        releaseResources(sessionId, lockId, 'Cron execution claim is no longer active');
+        return NextResponse.json({ error: 'Cron execution claim is no longer active', code, started: false }, { status: 409 });
+      }
+      if (code === 'CRON_ACCOUNT_CHANGED') {
+        releaseResources(sessionId, lockId, 'Owning account changed before Cron registration');
+        return NextResponse.json({ error: 'Owning account changed before Cron registration', code, started: false }, { status: 409 });
+      }
       if (code === 'CHAT_STOPPED_BEFORE_START') {
         return stopPreparationResponse();
       }
@@ -381,11 +418,15 @@ export async function POST(request: NextRequest) {
       clearInterval(lockRenewalInterval);
       releaseSessionLock(sessionId, lockId);
       setSessionRuntimeStatus(sessionId, 'idle');
+      if (cronExec) {
+        try { reconcileCronExecutionOutcome(cronExec.executionId); } catch { /* startup recovery also reconciles */ }
+      }
+      wakeOwnerCronTasks();
     };
 
     collectStreamResponse(collectorStream, sessionId, telegramNotifyOpts, onCollectorComplete, generation);
 
-    return NextResponse.json({ sessionId, started: true });
+    return NextResponse.json({ sessionId, started: true, generationId: generation.generationId });
   } catch (error) {
     rollbackCommittedAttachments?.();
     rollbackCommittedAttachments = undefined;

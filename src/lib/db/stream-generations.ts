@@ -2,6 +2,7 @@ import { withSessionWrite } from '../session-store/origins';
 import { recordSessionError } from '../session-store/events';
 import { computeProviderBindingDigest, computeAgentBindingDigest } from '../continuation-config';
 import { isRuntimeOwnerDead } from './runtime-owner';
+import { getCurrentAccountKey } from './users';
 import { isShutdownBlocked, shutdownInProgressError } from '../shutdown-gate';
 import { bindUnboundPendingSteersInTransaction, getPendingSteerInTransaction, recordQueueItemDeliveredInTransaction } from './pending-steers';
 import type Database from 'better-sqlite3';
@@ -30,6 +31,8 @@ export interface GenerationRegistrationMetadata {
   boundBranchId?: string | null;
   /** Chat preparation row checked atomically with G insertion/registration. */
   preparationId?: string;
+  /** Atomically binds this generation to one claimed Cron execution/claim epoch. */
+  cronExecution?: { executionId: string; claimEpoch: number };
   /** Stable queued item delivered by this ordinary input; cleared in the same transaction. */
   queueItemId?: string;
   /** Session model/provider/title updates committed only with accepted registration. */
@@ -212,6 +215,25 @@ export class StreamGenerationStore {
       if (existing) {
         if (existing.started_at !== startedAt) throw new Error('Generation identity conflict');
         return;
+      }
+      const cronBinding = metadata?.cronExecution;
+      if (cronBinding) {
+        // Re-check trusted account identity atomically with G insertion so an
+        // account switch during async preparation cannot register a Cron run.
+        const acct = this.db.prepare(`SELECT t.owner_account_id AS ownerAccountId
+          FROM cron_executions e JOIN cron_tasks t ON t.id = e.cron_task_id WHERE e.id = ?`)
+          .get(cronBinding.executionId) as { ownerAccountId: string | null } | undefined;
+        const currentAccountKey = getCurrentAccountKey();
+        if (!acct || !acct.ownerAccountId || !currentAccountKey || acct.ownerAccountId !== currentAccountKey) {
+          throw Object.assign(new Error('Owning account is no longer active for this Cron claim'), { code: 'CRON_ACCOUNT_CHANGED' });
+        }
+        const bound = this.db.prepare(`UPDATE cron_executions SET generation_id = ?
+          WHERE id = ? AND session_id = ? AND claim_epoch = ? AND window_state = 'claimed'
+            AND status NOT IN ('succeeded','failed','skipped','interrupted','timeout')`)
+          .run(generationId, cronBinding.executionId, sessionId, cronBinding.claimEpoch);
+        if (bound.changes !== 1) {
+          throw Object.assign(new Error('Cron execution claim is no longer active'), { code: 'CRON_CLAIM_REVOKED' });
+        }
       }
       // A queued item with a durable steer row must be delivered exactly once.
       // Ordinary FIFO items have no row and start normally. Already-delivered
