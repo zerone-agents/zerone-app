@@ -671,25 +671,31 @@ const shutdownCoordinator = new ShutdownCoordinator({
       return { action: 'confirm', approvedKeys: [], vetoedKeys: [], allowAutoResume: false };
     }
     if (!mainWindow.isVisible()) mainWindow.show();
+    const sendClearToWindow = () => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      mainWindow.webContents.send('shutdown:clear');
+    };
     const promptAccountKey = getTrustedAccountKey();
+    const defaultSelectSafe = intent === 'restart' || intent === 'update_install';
     const decision = await shutdownPromptBroker.requestConfirm({
       promptId: randomUUID(),
       shutdownId,
       intent,
       fromVersion,
-      defaultSelectSafe: false,
-      autoResumeAvailable: false,
+      defaultSelectSafe,
+      autoResumeAvailable: true,
       candidates,
     }, sendShutdownPromptToWindow);
     // Reject stale confirmation if the signed-in account switched while open.
     if (decision.action === 'confirm' && getTrustedAccountKey() !== promptAccountKey) {
+      sendClearToWindow();
       return { action: 'cancel', approvedKeys: [], vetoedKeys: [], allowAutoResume: false };
     }
     return {
       action: decision.action,
-      approvedKeys: [],
+      approvedKeys: decision.approvedKeys,
       vetoedKeys: decision.vetoedKeys,
-      allowAutoResume: false,
+      allowAutoResume: decision.allowAutoResume,
     };
   },
   confirmProceedWithoutAutoResume: async ({ shutdownId, intent }) => {
@@ -1376,8 +1382,12 @@ function createWindow(url?: string) {
     }
     e.preventDefault();
     // Cancel any pending shutdown confirmation when hiding to tray so a later
-    // tray quit never reuses a hidden stale prompt waiter.
+    // tray quit never reuses a hidden stale prompt waiter, and notify renderer
+    // to dismiss any lingering overlay immediately.
     shutdownPromptBroker.cancelForWindowInvalidated();
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('shutdown:clear');
+    }
     mainWindow?.hide();
     if (shouldShowTrayCloseHint()) {
       new Notification({ title: t('tray.tooltip'), body: t('tray.closeHint') }).show();

@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { consumeAdjacentShutdownBatchOnce } from '@/lib/auto-resume-boot';
+import { createAutoResumeDispatcher } from '@/lib/auto-resume-dispatcher';
+import { getDb } from '@/lib/db';
 
 export const runtime = 'nodejs';
 
@@ -38,6 +40,7 @@ export async function POST(request: Request) {
     currentAccountKey: typeof body.currentAccountKey === 'string' && body.currentAccountKey.length > 0
       ? body.currentAccountKey
       : null,
+    dispatchReserved: createAutoResumeDispatcher(getDb()),
   });
 
   return NextResponse.json(outcome, { status: 200 });

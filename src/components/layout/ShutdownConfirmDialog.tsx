@@ -69,11 +69,24 @@ export function ShutdownConfirmDialog() {
     let cancelled = false;
     const unsubPrompt = api.onPrompt(showConfirmPrompt);
     const unsubProceed = api.onProceedPrompt(showProceedPrompt);
+    const clearAll = () => {
+      respondedPromptIdRef.current = null;
+      setPrompt(null);
+      setProceedPrompt(null);
+      setSelected(new Set());
+      setAllowAutoResumeOnce(false);
+    };
+    const unsubClear = typeof api.onClear === 'function' ? api.onClear(clearAll) : () => {};
 
-    // Pull any pending prompt that fired before AppShell/AuthGuard mounted.
+    // Pull any pending prompt that fired before AppShell/AuthGuard mounted;
+    // if main has no pending prompt, clear any stale overlay left over from hide.
     if (typeof api.getPending === 'function') {
       void api.getPending().then((pending) => {
-        if (cancelled || !pending) return;
+        if (cancelled) return;
+        if (!pending) {
+          clearAll();
+          return;
+        }
         if (pending.kind === 'confirm') showConfirmPrompt(pending.payload);
         else showProceedPrompt(pending.payload);
       }).catch(() => {});
@@ -83,6 +96,7 @@ export function ShutdownConfirmDialog() {
       cancelled = true;
       unsubPrompt();
       unsubProceed();
+      unsubClear();
     };
   }, [showConfirmPrompt, showProceedPrompt]);
 
