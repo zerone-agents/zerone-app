@@ -4,7 +4,8 @@ import { getStreamRegistry } from '@/lib/stream-registry';
 import { broadcastCronTaskChanged } from '@/lib/ws-server';
 import { computeOwnerPauseReason } from './owner-context';
 import type { OwnerCronTask } from './cron-storage';
-import { CronSessionBusyError, CronStoppedError, executeOwnedCronInSession } from './owner-executor';
+import { CronSessionBusyError, CronShutdownNotStartedError, CronStoppedError, executeOwnedCronInSession } from './owner-executor';
+import { isShutdownBlocked } from '../shutdown-gate';
 
 const TERMINAL_SQL = "'succeeded','failed','skipped','interrupted','timeout'";
 
@@ -289,7 +290,7 @@ export class OwnerCronController {
 
   /** Synchronous single pass: dispatches at most one Cron run per owning session. */
   async pump(): Promise<void> {
-    if (!this.accepting || this.pumping) return;
+    if (!this.accepting || isShutdownBlocked() || this.pumping) return;
     this.pumping = true;
     try {
       const db = getDb();
@@ -308,10 +309,11 @@ export class OwnerCronController {
       }
 
       for (const [sessionId, candidate] of firstBySession) {
-        if (!this.accepting) break;
+        if (!this.accepting || isShutdownBlocked()) break;
         if (this.activeSessions.has(sessionId) || this.isBusy(sessionId)) continue;
         // Re-verify binding/account inside the claim transaction itself.
         const claimedPair = db.transaction(() => {
+          if (isShutdownBlocked()) return null;
           const taskRow = db.prepare('SELECT * FROM cron_tasks WHERE id = ?').get(candidate.cron_task_id) as Record<string, unknown> | undefined;
           if (!taskRow || taskRow.enabled === 0) return null;
           const reason = computeOwnerPauseReason(taskRowBinding(taskRow));
@@ -578,6 +580,9 @@ export class OwnerCronController {
         if (entry.controller.signal.aborted || !runCtx.isClaimCurrent()) {
           return undefined;
         }
+        // Shutdown gate re-check after claim but before any HTTP handoff: the
+        // exact CronShutdownNotStartedError path below returns it to ready.
+        if (isShutdownBlocked()) throw new CronShutdownNotStartedError('Shutdown gate closed before Cron handoff');
         // Final account/binding preflight right before the executor actually starts.
         const preflightRow = getDb().prepare('SELECT * FROM cron_tasks WHERE id = ?').get(task.id) as Record<string, unknown> | undefined;
         const preflightReason = preflightRow ? computeOwnerPauseReason(taskRowBinding(preflightRow)) : null;
@@ -602,6 +607,16 @@ export class OwnerCronController {
       if (!this.confirmBoundHandoff(claimEpoch, executionId, {})) return;
       this.closeExecutionIfOpen(executionId, 'succeeded', null, result?.output, claimEpoch);
     } catch (error) {
+      if (error instanceof CronShutdownNotStartedError) {
+        // Exact 503 SHUTDOWN_IN_PROGRESS with started=false & retryable=true:
+        // return the same execution id to ready (with normal merge semantics)
+        // only if local state still has zero generation/handoff/receipt proof.
+        // Any handoff or generation evidence falls through without redispatch.
+        if (!entry.timedOut && requeueClaimedWindowToReady(getDb(), executionId, {
+          expectedClaimEpoch: claimEpoch,
+          requireNoHandoffEvidence: true,
+        })) return;
+      }
       if (error instanceof CronSessionBusyError) {
         entry.busyRequeued = true;
         // Requeue without consuming or failing the window while the user is busy;

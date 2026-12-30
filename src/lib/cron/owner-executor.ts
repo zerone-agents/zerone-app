@@ -16,6 +16,15 @@ export class CronStoppedError extends Error {
   }
 }
 
+/** Exact pre-start shutdown rejection: the chat route guarantees no generation started. */
+export class CronShutdownNotStartedError extends Error {
+  readonly code = 'CRON_SHUTDOWN_NOT_STARTED';
+  constructor(message = 'Chat API rejected Cron before start due to shutdown') {
+    super(message);
+    this.name = 'CronShutdownNotStartedError';
+  }
+}
+
 function getServerBaseUrl(): string {
   const port = process.env.PORT || process.env.SERVER_PORT || '3000';
   return `http://127.0.0.1:${port}`;
@@ -96,6 +105,17 @@ export async function executeOwnedCronInSession(
       throw Object.assign(new Error('Owning account changed before Cron handoff'), { code: 'CRON_ACCOUNT_CHANGED' });
     }
     throw new Error(`HTTP 409: ${text}`);
+  }
+  if (response.status === 503) {
+    const text = await response.text();
+    let body: { code?: unknown; started?: unknown; retryable?: unknown } | undefined;
+    try {
+      body = JSON.parse(text) as { code?: unknown; started?: unknown; retryable?: unknown };
+    } catch { /* non-JSON 503 is an unknown result */ }
+    if (body && body.code === 'SHUTDOWN_IN_PROGRESS' && body.started === false && body.retryable === true) {
+      throw new CronShutdownNotStartedError(text);
+    }
+    throw new Error(`HTTP 503: ${text}`);
   }
   if (!response.ok) {
     throw new Error(`HTTP ${response.status}: ${await response.text()}`);
