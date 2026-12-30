@@ -41,6 +41,12 @@ export interface ProcessFileAttachmentsOptions {
   deferTitleUpdate?: boolean;
 }
 
+// Keep marker rendering attached to the processed result without exposing a
+// closure/function on the serializable result object. Promotion can rewrite
+// fileMeta.filePath on EEXIST retry; commitStagedAttachments re-renders both
+// markers from the settled fileMeta paths before callers build input/prompt.
+const contentRefreshers = new WeakMap<ProcessedFileResult, () => void>();
+
 export function processFileAttachments(
   content: string,
   displayOverride: string | undefined,
@@ -124,8 +130,6 @@ export function processFileAttachments(
 
   // Only the SDK owns the model transcript. For local recovery rebuild the
   // visible input, excluding transport notices, preview bytes and other blocks.
-  const references = fileMeta ? formatAttachmentMarker(fileMeta) : '';
-  const promptContent = references + content;
   let text = content;
   let skill: string | undefined;
   if (displayOverride) {
@@ -145,14 +149,24 @@ export function processFileAttachments(
   const skillBlock = selection
     ? { type: 'skill', name: selection.skillName, skillSourceId: selection.skillSourceId }
     : skill ? { type: 'skill', name: skill } : undefined;
-  const savedContent = JSON.stringify([...(skillBlock ? [skillBlock] : []), { type: 'text', text: references + text }]);
-  return {
-    savedContent,
+  const result: ProcessedFileResult = {
+    savedContent: '',
     fileMeta,
-    promptContent,
+    promptContent: '',
     ...(pendingTitle ? { pendingTitle } : {}),
     ...(options.stageUploads && stagedUploads.files.length > 0 ? { stagedUploads } : {}),
   };
+  const refreshContent = () => {
+    const references = result.fileMeta ? formatAttachmentMarker(result.fileMeta) : '';
+    result.promptContent = references + content;
+    result.savedContent = JSON.stringify([
+      ...(skillBlock ? [skillBlock] : []),
+      { type: 'text', text: references + text },
+    ]);
+  };
+  refreshContent();
+  contentRefreshers.set(result, refreshContent);
+  return result;
 }
 
 function createStagedFinalPath(uploadDir: string, stamp: number, safeName: string): string {
@@ -202,6 +216,11 @@ export function commitStagedAttachments(result: ProcessedFileResult): () => void
   }
   cleanupStagedUploadRecord(staged);
   result.stagedUploads = undefined;
+  // Re-render both attachment markers after promotion (including EEXIST path
+  // retries) so input recovery, promptContent and SDK user input share the exact
+  // final fileMeta.filePath values.
+  contentRefreshers.get(result)?.();
+  contentRefreshers.delete(result);
   return () => {
     for (const movedPath of moved) {
       try { fs.rmSync(movedPath, { force: true }); } catch { /* best effort */ }

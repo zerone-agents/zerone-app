@@ -122,14 +122,30 @@ export async function POST(request: NextRequest) {
       workingDirectory: session.working_directory,
     };
 
-    const processedAttachments = processFileAttachments(content, displayOverride, files, session,
-      prepared ? { skillName: body.skillName!, skillSourceId: body.skillSourceId! } : undefined,
-      { stageUploads: true, deferTitleUpdate: true });
+    const attachmentStorageFailedResponse = (error: unknown) => {
+      // Persist only a path-free summary; keep the original filesystem error in
+      // local server diagnostics. The client renders bilingual copy from code.
+      console.error('[chat] Attachment storage failed:', error);
+      releaseResources(sessionId, lockId, 'Attachment storage failed');
+      return NextResponse.json({
+        error: 'Attachment storage failed',
+        code: 'ATTACHMENT_STORAGE_FAILED',
+        started: false,
+        retryable: true,
+      }, { status: 500 });
+    };
+
+    let processedAttachments: ProcessedFileResult;
+    try {
+      processedAttachments = processFileAttachments(content, displayOverride, files, session,
+        prepared ? { skillName: body.skillName!, skillSourceId: body.skillSourceId! } : undefined,
+        { stageUploads: true, deferTitleUpdate: true });
+    } catch (error) {
+      return attachmentStorageFailedResponse(error);
+    }
     stagedAttachments = processedAttachments;
-    const { fileMeta, promptContent, savedContent } = processedAttachments;
     const { clientMessageId } = body;
-    const input = !autoTrigger && typeof clientMessageId === 'string' && /^temp-[a-f0-9-]{36}$/.test(clientMessageId)
-      ? { clientMessageId, content: savedContent, hasAttachments: !!fileMeta?.length } : undefined;
+    let input: { clientMessageId: string; content: string; hasAttachments: boolean } | undefined;
 
     const effectiveModel = model || session.model || getSetting('default_model') || undefined;
 
@@ -204,23 +220,21 @@ export async function POST(request: NextRequest) {
     // registration/delivery transaction. Any storage failure leaves the
     // pending queue item retryable, never marks it delivered, and cleans all
     // partial output; a rejected registration rolls back these moves too.
+    // Read promptContent/savedContent and construct input only AFTER promotion
+    // settles fileMeta paths (EEXIST retries can move a file to a fresh name).
     try {
       rollbackCommittedAttachments = commitStagedAttachments(processedAttachments);
-      fileAttachments = resolveStreamFiles(files, fileMeta);
+      const promotedMeta = processedAttachments.fileMeta;
+      fileAttachments = resolveStreamFiles(files, promotedMeta);
+      input = !autoTrigger && typeof clientMessageId === 'string' && /^temp-[a-f0-9-]{36}$/.test(clientMessageId)
+        ? { clientMessageId, content: processedAttachments.savedContent, hasAttachments: !!promotedMeta?.length }
+        : undefined;
     } catch (error) {
       rollbackCommittedAttachments?.();
       rollbackCommittedAttachments = undefined;
-      releaseResources(sessionId, lockId, error instanceof Error ? error.message : 'Attachment storage failed');
-      // Keep the underlying filesystem path in local diagnostics only; the
-      // client renders the bilingual error from `code`.
-      console.error('[chat] Attachment storage failed:', error);
-      return NextResponse.json({
-        error: 'Attachment storage failed',
-        code: 'ATTACHMENT_STORAGE_FAILED',
-        started: false,
-        retryable: true,
-      }, { status: 500 });
+      return attachmentStorageFailedResponse(error);
     }
+    const { promptContent } = processedAttachments;
 
     const registry = getStreamRegistry();
 

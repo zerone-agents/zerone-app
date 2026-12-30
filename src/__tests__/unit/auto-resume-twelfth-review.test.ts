@@ -23,6 +23,7 @@ import { translate } from '../../i18n';
 import { getChatErrorPresentation } from '../../lib/chat-error-display';
 import { getStreamErrorContent } from '../../lib/stream-error-content';
 import { tryDrainNow } from '../../lib/queue-drainer';
+import { readAttachmentMarker } from '../../lib/message-attachments';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -761,6 +762,16 @@ test('#247 exclusive promotion retries EEXIST with a fresh unique path without o
     assert.notEqual(firstMeta.filePath, collisionPath, 'conflicting metadata path moves to retry destination');
     assert.equal(fs.readFileSync(firstMeta.filePath, 'utf8'), 'FIRST_BYTES');
     assert.equal(fs.readFileSync(secondMeta.filePath, 'utf8'), 'SECOND_BYTES');
+
+    // Both attachment markers must be rebuilt from the post-promotion paths,
+    // not the pre-promotion collision destination.
+    const savedBlocks = JSON.parse(processed.savedContent) as Array<{ type: string; text?: string }>;
+    const savedText = savedBlocks.find(block => block.type === 'text')?.text ?? '';
+    const savedMarker = readAttachmentMarker(savedText);
+    const promptMarker = readAttachmentMarker(processed.promptContent);
+    assert.deepEqual(savedMarker?.files.map(file => file.filePath), [firstMeta.filePath, secondMeta.filePath]);
+    assert.deepEqual(promptMarker?.files.map(file => file.filePath), [firstMeta.filePath, secondMeta.filePath]);
+    assert.ok(!processed.savedContent.includes(collisionPath) && !processed.promptContent.includes(collisionPath));
   } finally {
     rollback();
     t.mock.restoreAll();
@@ -813,6 +824,178 @@ test('#265 ATTACHMENT_STORAGE_FAILED renders queue-aware Chinese/English copy an
       if (queued) assert.ok(zh.text.includes('仍在队列中'));
       else assert.ok(!zh.text.includes('队列'));
       clearSnapshot(sessionId);
+    }
+  } finally {
+    t.mock.restoreAll();
+  }
+});
+
+test('#269/#273 real /chat EEXIST retry keeps fileMeta, markers, input recovery and SDK/provider prompt on final paths', { timeout: 120_000 }, async t => {
+  const { POST: chatPOST } = await import('../../app/api/chat/route');
+  const db = getDb();
+  const cwd = makeCwd('269-path-consistency');
+  const { id } = await makeSessionIn(cwd);
+  const uniquePrompt = 'CONFLICT_UNIQUE_PROMPT_269 ' + crypto.randomUUID().slice(0, 8);
+  const bytes = 'NEW_FINAL_BYTES_269';
+  const modelGate = Promise.withResolvers<void>();
+  let providerBody = '';
+  let recoveryAtRegistration: string | undefined;
+  const registry = getStreamRegistry();
+  const originalRegister = registry.register.bind(registry);
+  t.mock.method(registry, 'register', (...args: Parameters<typeof registry.register>) => {
+    const registered = originalRegister(...args);
+    const row = db.prepare(`SELECT content FROM session_input_recovery
+      WHERE app_session_id=? ORDER BY rowid DESC LIMIT 1`).get(id) as { content: string } | undefined;
+    recoveryAtRegistration = row?.content;
+    return registered;
+  });
+  t.mock.method(globalThis, 'fetch', async (_input: unknown, init?: RequestInit) => {
+    const body = String(init?.body ?? '');
+    if (body.includes(uniquePrompt)) {
+      providerBody = body;
+      await modelGate.promise;
+    }
+    return sseAnswer('路径一致性完成');
+  });
+
+  const originalCopy = fs.copyFileSync.bind(fs);
+  let collisionPath = '';
+  let conflicts = 0;
+  t.mock.method(fs, 'copyFileSync', ((
+    source: Parameters<typeof fs.copyFileSync>[0],
+    destination: Parameters<typeof fs.copyFileSync>[1],
+    mode?: number,
+  ) => {
+    if (conflicts++ === 0) {
+      collisionPath = String(destination);
+      fs.writeFileSync(destination, 'EXTERNAL_OLD_BYTES_269');
+      const error = new Error('EEXIST: simulated external collision') as NodeJS.ErrnoException;
+      error.code = 'EEXIST';
+      throw error;
+    }
+    originalCopy(source, destination, mode);
+  }) as typeof fs.copyFileSync);
+
+  let finalPath = '';
+  try {
+    const started = await chatPOST(chatReq(id, uniquePrompt, {
+      files: [attachmentFile('conflict-269', 'demo.txt', bytes)],
+    }));
+    assert.equal(started.status, 200, await started.clone().text());
+    await waitUntil(() => providerBody.length > 0 && collisionPath.length > 0, 'provider prompt and collision path captured');
+
+    // Captured synchronously at registry registration before SDK checkpoint
+    // retires session_input_recovery into receipts.
+    assert.ok(recoveryAtRegistration, 'session_input_recovery row registered');
+    const blocks = JSON.parse(recoveryAtRegistration) as Array<{ type: string; text?: string }>;
+    const savedMarker = readAttachmentMarker(blocks.find(block => block.type === 'text')?.text ?? '');
+    finalPath = savedMarker?.files[0]?.filePath ?? '';
+    assert.ok(finalPath, 'recovery marker has promoted path');
+    assert.notEqual(finalPath, collisionPath, 'recovery marker uses retry path rather than EEXIST destination');
+    assert.ok(!recoveryAtRegistration.includes(collisionPath), 'session_input_recovery has no stale collision path');
+    assert.ok(providerBody.includes(finalPath), 'SDK/provider prompt uses final promoted path');
+    assert.ok(!providerBody.includes(collisionPath), 'SDK/provider prompt has no stale collision path');
+    assert.equal(fs.readFileSync(finalPath, 'utf8'), bytes);
+    assert.equal(fs.readFileSync(collisionPath, 'utf8'), 'EXTERNAL_OLD_BYTES_269');
+  } finally {
+    modelGate.resolve();
+  }
+  await waitCollect(id);
+
+  // The SDK transcript user message persisted from the turn must also carry
+  // only the final path.
+  const sdkUserRows = db.prepare(`SELECT message_json FROM sdk_message_records
+    WHERE kind='message' AND message_json LIKE ?`).all(`%${uniquePrompt}%`) as Array<{ message_json: string }>;
+  assert.ok(sdkUserRows.length > 0, 'SDK user message persisted');
+  for (const row of sdkUserRows) {
+    assert.ok(row.message_json.includes(finalPath), 'SDK user message uses final promoted path');
+    assert.ok(!row.message_json.includes(collisionPath), 'SDK user message has no stale collision path');
+  }
+  clearSnapshot(id);
+  t.mock.restoreAll();
+});
+
+test('#271 staging and official-dir storage failures return coded responses and path-free snapshot/runtime_error in both languages', { timeout: 120_000 }, async t => {
+  const { POST: chatPOST } = await import('../../app/api/chat/route');
+  const { GET: sessionGET } = await import('../../app/api/chat/sessions/[id]/route');
+  try {
+    for (const stage of ['staging', 'official'] as const) {
+      for (const queued of [true, false]) {
+        const label = `${stage}-${queued ? 'queued' : 'direct'}`;
+        const cwd = makeCwd('271-' + label);
+        const { id, providerId } = await makeSessionIn(cwd);
+        const blocker = stage === 'staging'
+          ? path.join(cwd, '.zerone-upload-staging')
+          : path.join(cwd, '.zerone-uploads');
+        fs.writeFileSync(blocker, 'block upload directory creation');
+
+        const localError = t.mock.method(console, 'error', () => {});
+        const failed = await chatPOST(chatReq(id, `故障 ${label}`, {
+          ...(queued ? { queueItemId: 'q-storage-' + crypto.randomUUID().slice(0, 8) } : {}),
+          files: [attachmentFile('storage-' + label, 'demo.txt', 'STORAGE FAILURE BYTES')],
+        }));
+        const failedBody = await failed.json() as Record<string, unknown>;
+        assert.ok(localError.mock.calls.some(call => call.arguments.some(arg => String(arg).includes(cwd))),
+          `${label}: raw filesystem error remains in local diagnostics`);
+        localError.mock.restore();
+        assert.equal(failed.status, 500, JSON.stringify(failedBody));
+        assert.equal(failedBody.code, 'ATTACHMENT_STORAGE_FAILED');
+        assert.equal(failedBody.started, false);
+        assert.equal(failedBody.retryable, true);
+        assert.equal(failedBody.error, 'Attachment storage failed');
+        assert.ok(!JSON.stringify(failedBody).includes(cwd) && !JSON.stringify(failedBody).includes('ENOTDIR'));
+
+        const detailResponse = await sessionGET(
+          new NextRequest(`http://localhost/api/chat/sessions/${id}`),
+          { params: Promise.resolve({ id }) },
+        );
+        const detail = await detailResponse.json() as { session: { runtime_error: string; runtime_status: string } };
+        assert.equal(detailResponse.status, 200);
+        assert.equal(detail.session.runtime_status, 'idle');
+        assert.equal(detail.session.runtime_error, 'Attachment storage failed');
+        assert.ok(!detail.session.runtime_error.includes(cwd) && !detail.session.runtime_error.includes('ENOTDIR'));
+
+        // Feed the exact route failure response into the stream manager and
+        // assert snapshot state plus Chinese/English rendering.
+        t.mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
+          if (String(input) === '/api/chat') {
+            return Response.json({ error: failedBody.error, code: failedBody.code }, { status: 500 });
+          }
+          return Response.json({ active: false, dbActive: false });
+        });
+        await startStream({
+          sessionId: id,
+          content: `故障 ${label}`,
+          queueItemId: queued ? `q-snap-${crypto.randomUUID().slice(0, 8)}` : undefined,
+          clientMessageId: 'temp-' + crypto.randomUUID(),
+          mode: 'code',
+          model: 'test-model',
+          providerId,
+        } as Parameters<typeof startStream>[0]);
+        const snapshot = getSnapshot(id);
+        assert.ok(snapshot, `${label}: snapshot exists`);
+        assert.equal(snapshot!.errorCode, queued
+          ? 'streamError.attachmentStorageFailedQueued'
+          : 'streamError.attachmentStorageFailed');
+        assert.equal(snapshot!.errorParams, null);
+        assert.equal(snapshot!.error, null);
+        const content = getStreamErrorContent(snapshot);
+        assert.ok(content);
+        const zh = getChatErrorPresentation(content, (key, values) => translate('zh', key, values));
+        const en = getChatErrorPresentation(content, (key, values) => translate('en', key, values));
+        assert.equal(zh.text, queued
+          ? '附件保存失败，消息仍在队列中，请重试'
+          : '附件保存失败，请重试');
+        assert.equal(en.text, queued
+          ? 'Attachment save failed. The message is still in the queue. Please retry.'
+          : 'Attachment save failed. Please retry.');
+        for (const text of [zh.text, en.text, JSON.stringify(snapshot)]) {
+          assert.ok(!text.includes(cwd) && !text.includes('ENOTDIR'), `${label}: no filesystem path/ENOTDIR leak`);
+        }
+        assert.ok(!zh.text.includes('发生错误'));
+        clearSnapshot(id);
+        t.mock.restoreAll();
+      }
     }
   } finally {
     t.mock.restoreAll();
