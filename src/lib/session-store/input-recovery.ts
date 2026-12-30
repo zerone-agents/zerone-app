@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3';
 import type { Message } from '@/types';
 import type { SessionRuntimeEvent } from './events';
+import { readCronOwnedGenerationIds, stripCronSourcePrefixFromContent } from '../cron/source-tag-display';
 
 interface RecoveredTurn {
   boundary: number;
@@ -48,13 +49,17 @@ export function readRecoveredInputs(
   for (const { message_id } of branchRecords.values()) {
     if (!ordinal.has(message_id)) ordinal.set(message_id, ordinal.size);
   }
+  const cronGenerations = include
+    ? readCronOwnedGenerationIds(db, appId, rows.filter(row => row.content !== null).map(row => row.generation_id))
+    : new Set<string>();
   for (const row of rows) {
     const position = row.anchor_message_id === null ? undefined : ordinal.get(row.anchor_message_id);
     if (row.anchor_record_id !== null && position === undefined) {
       discarded.add(row.generation_id);
     } else if (row.content !== null) {
       inputs.set(row.generation_id, { boundary: position ?? -1, messages: [{
-        id: 'recovery:' + row.generation_id, session_id: appId, role: 'user', content: row.content,
+        id: 'recovery:' + row.generation_id, session_id: appId, role: 'user',
+        content: cronGenerations.has(row.generation_id) ? stripCronSourcePrefixFromContent(row.content) : row.content,
         created_at: new Date(row.started_at).toISOString(),
         _recoveredInput: { clientMessageId: row.client_message_id, ...(row.has_attachments ? { hasAttachments: true } : {}) },
       }] });
