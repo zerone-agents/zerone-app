@@ -957,3 +957,58 @@ test('P1 blockers #305: NULL->B account rejected; lost callback preserves comple
     'consumed',
   );
 });
+
+test('#329 escalation during confirmShutdown discards stale quit confirmation and re-prompts update_install', async () => {
+  const promptedIntents: string[] = [];
+  let installed = 0;
+  let releaseFirstPrompt!: () => void;
+  const firstPromptGate = new Promise<void>(r => { releaseFirstPrompt = r; });
+
+  const coordinator = new ShutdownCoordinator({
+    createId: () => 'sd-reprompt',
+    getAppVersion: () => '2.5.1',
+    confirmShutdown: async ({ intent }) => {
+      promptedIntents.push(intent);
+      if (intent === 'quit') {
+        await firstPromptGate;
+        // User clicks "confirm quit" while update_install already escalated intent.
+        return {
+          action: 'confirm',
+          approvedKeys: [{ sessionId: 's1', generationId: 'g1' }],
+          vetoedKeys: [{ sessionId: 's2', generationId: 'g2' }],
+          allowAutoResume: false,
+        };
+      }
+      // Second prompt must be update_install; approve only once user confirms it.
+      return {
+        action: 'confirm',
+        approvedKeys: [{ sessionId: 's1', generationId: 'g1' }, { sessionId: 's2', generationId: 'g2' }],
+        vetoedKeys: [],
+        allowAutoResume: false,
+      };
+    },
+    sendShutdownRequest: async (payload) => {
+      assert.equal(payload.intent, 'update_install');
+      // Veto from first prompt must be preserved across escalation.
+      assert.deepEqual(payload.approvedGenerationKeys, [{ sessionId: 's1', generationId: 'g1' }]);
+      return { drained: true, intentPersisted: true };
+    },
+    sendShutdownAbort: async () => {},
+    stopServices: async () => {},
+    onEnterExiting: () => {},
+    executeQuit: () => { throw new Error('must not quit'); },
+    executeRestart: () => { throw new Error('must not restart'); },
+    executeUpdateInstall: () => { installed += 1; },
+  });
+
+  const pQuit = coordinator.requestShutdown({ source: 'tray.quit', intent: 'quit' });
+  await new Promise(r => setImmediate(r));
+  const pUpdate = coordinator.requestShutdown({ source: 'updater:install', intent: 'update_install' });
+  releaseFirstPrompt();
+  const [o1, o2] = await Promise.all([pQuit, pUpdate]);
+
+  assert.deepEqual(promptedIntents, ['quit', 'update_install']);
+  assert.equal(installed, 1);
+  assert.equal(o1.intent, 'update_install');
+  assert.equal(o2.intent, 'update_install');
+});

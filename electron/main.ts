@@ -34,6 +34,7 @@ import { isWindowForeground } from './window-foreground';
 import { DEFAULT_MAIN_WINDOW_SIZE, isWindowBoundsVisible, normalizeWindowSize, type WindowBounds, type WindowSize } from './window-size';
 import { createDiagnosticLogger, installDiagnosticConsoleLogger } from '../src/lib/diagnostic-log';
 import { ShutdownCoordinator, type ShutdownCallResult } from './shutdown-coordinator';
+import { ShutdownPromptBroker } from './shutdown-prompt-broker';
 import { requestAgentsApi } from './agents-api-request';
 import { ensureMcpConfigExample } from '../src/lib/mcp-config-example';
 import { ensureSkillExample } from '../src/lib/skill-configuration';
@@ -187,6 +188,48 @@ if (isDev) {
 const autoStartManager = new AutoStartManager();
 let isAutoStartMode = false;
 
+function getTrustedAccountKey(): string | null {
+  const state = getAuthState();
+  if (state.status !== 'authenticated') return null;
+  return JSON.stringify([state.user.tenant_id, state.user.id]);
+}
+
+async function consumeAdjacentAutoResumeOnStartup(): Promise<void> {
+  if (!serverPort) return;
+  const accountKey = getTrustedAccountKey();
+  if (!accountKey) return;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const http = require('http');
+    const body = JSON.stringify({
+      currentVersion: app.getVersion(),
+      currentAccountKey: accountKey,
+    });
+    await new Promise<void>((resolve) => {
+      const req = http.request({
+        hostname: '127.0.0.1',
+        port: serverPort,
+        path: '/api/chat/shutdown/consume',
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${cronShutdownToken}`,
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(body),
+        },
+      }, (res: { resume: () => void; on: (event: string, callback: () => void) => void }) => {
+        res.resume();
+        res.on('end', resolve);
+      });
+      req.on('error', resolve);
+      req.setTimeout(5_000, () => { req.destroy(); resolve(); });
+      req.write(body);
+      req.end();
+    });
+  } catch {
+    // Best effort; startup proceeds cleanly even if consume endpoint is unreachable.
+  }
+}
+
 async function initializeAuthenticationAfterServerReady(): Promise<AuthState> {
   if (!authStateSubscribed) {
     await subscribeToAuthState((nextState) => {
@@ -195,13 +238,21 @@ async function initializeAuthenticationAfterServerReady(): Promise<AuthState> {
           ? JSON.stringify([nextState.user.tenant_id, nextState.user.id]) : null;
         if (!account || account !== browserAccount) workspaceBrowser?.reset();
         browserAccount = account;
+        if (nextState.status === 'authenticated') {
+          void consumeAdjacentAutoResumeOnStartup();
+        }
       }
       mainWindow?.webContents.send('auth:state-changed', nextState);
     });
     authStateSubscribed = true;
   }
   if (!authInitializationPromise) {
-    authInitializationPromise = trySilentAuth();
+    authInitializationPromise = trySilentAuth().then((state) => {
+      if (state.status === 'authenticated') {
+        void consumeAdjacentAutoResumeOnStartup();
+      }
+      return state;
+    });
   }
   return authInitializationPromise;
 }
@@ -215,6 +266,7 @@ app.on('select-client-certificate', (event, contents, _url, _certificates, callb
 
 app.on('render-process-gone', (_event, details) => {
   logGpuDiagnostic('render-process-gone', { details });
+  shutdownPromptBroker.cancelForWindowInvalidated();
 });
 app.on('child-process-gone', (_event, details) => {
   logGpuDiagnostic('child-process-gone', { details });
@@ -409,7 +461,9 @@ async function stopActiveChatSessionsForQuit(payload?: {
   approvedGenerationKeys: Array<{ processId?: string; sessionId: string; generationId: string }>;
   vetoedGenerationKeys: Array<{ processId?: string; sessionId: string; generationId: string }>;
   allowAutoResume: boolean;
+  accountKey?: string | null;
   proceedWithoutAutoResume?: boolean;
+  deferActivation?: boolean;
 }): Promise<ShutdownCallResult> {
   if (!serverPort) {
     return { drained: true, intentPersisted: false };
@@ -418,7 +472,10 @@ async function stopActiveChatSessionsForQuit(payload?: {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const http = require('http');
-    const body = payload ? JSON.stringify(payload) : '';
+    const enrichedPayload = payload
+      ? { ...payload, accountKey: payload.accountKey ?? getTrustedAccountKey() }
+      : undefined;
+    const body = enrichedPayload ? JSON.stringify(enrichedPayload) : '';
     return await new Promise<ShutdownCallResult>((resolve) => {
       let settled = false;
       const finish = (result: ShutdownCallResult) => {
@@ -542,6 +599,60 @@ async function finalizeActiveChatShutdownBatch(payload: {
   }
 }
 
+const shutdownPromptBroker = new ShutdownPromptBroker();
+
+const sendShutdownPromptToWindow = (
+  channel: 'shutdown:prompt' | 'shutdown:proceed-prompt',
+  payload: unknown,
+) => {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.webContents.send(channel, payload);
+};
+
+async function fetchShutdownCandidates(): Promise<Array<{
+  processId: string;
+  sessionId: string;
+  generationId: string;
+  title: string;
+  originKind: string | null;
+  eligibleForAutoResume: boolean;
+  blockReason: string | null;
+}>> {
+  if (!serverPort) return [];
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const http = require('http');
+    return await new Promise((resolve) => {
+      const req = http.request({
+        hostname: '127.0.0.1',
+        port: serverPort,
+        path: '/api/chat/shutdown/candidates',
+        method: 'GET',
+        headers: { Authorization: `Bearer ${cronShutdownToken}` },
+      }, (res: { on: (event: string, callback: (chunk?: Buffer) => void) => void }) => {
+        let raw = '';
+        res.on('data', (chunk?: Buffer) => { if (chunk) raw += chunk.toString(); });
+        res.on('end', () => {
+          try {
+            const parsed = JSON.parse(raw) as { candidates?: Array<{
+              processId: string; sessionId: string; generationId: string;
+              title: string; originKind: string | null; eligibleForAutoResume: boolean; blockReason: string | null;
+            }> };
+            resolve(Array.isArray(parsed.candidates) ? parsed.candidates : []);
+          } catch {
+            resolve([]);
+          }
+        });
+      });
+      req.on('error', () => resolve([]));
+      req.setTimeout(2_000, () => { req.destroy(); resolve([]); });
+      req.end();
+    });
+  } catch {
+    return [];
+  }
+}
+
 const shutdownCoordinator = new ShutdownCoordinator({
   createId: () => randomUUID(),
   getAppVersion: () => app.getVersion(),
@@ -550,6 +661,41 @@ const shutdownCoordinator = new ShutdownCoordinator({
     mainDiagnosticLog.error('update-install-failed-after-stop-services', error);
     try { app.relaunch(); } catch { /* best effort */ }
     app.exit(1);
+  },
+  confirmShutdown: async ({ shutdownId, intent, fromVersion }) => {
+    const candidates = await fetchShutdownCandidates();
+    if (candidates.length === 0) {
+      return { action: 'confirm', approvedKeys: [], vetoedKeys: [], allowAutoResume: false };
+    }
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      return { action: 'confirm', approvedKeys: [], vetoedKeys: [], allowAutoResume: false };
+    }
+    if (!mainWindow.isVisible()) mainWindow.show();
+    const promptAccountKey = getTrustedAccountKey();
+    const decision = await shutdownPromptBroker.requestConfirm({
+      promptId: randomUUID(),
+      shutdownId,
+      intent,
+      fromVersion,
+      defaultSelectSafe: false,
+      autoResumeAvailable: false,
+      candidates,
+    }, sendShutdownPromptToWindow);
+    // Reject stale confirmation if the signed-in account switched while open.
+    if (decision.action === 'confirm' && getTrustedAccountKey() !== promptAccountKey) {
+      return { action: 'cancel', approvedKeys: [], vetoedKeys: [], allowAutoResume: false };
+    }
+    return {
+      action: decision.action,
+      approvedKeys: [],
+      vetoedKeys: decision.vetoedKeys,
+      allowAutoResume: false,
+    };
+  },
+  confirmProceedWithoutAutoResume: async ({ shutdownId, intent }) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return 'cancel';
+    if (!mainWindow.isVisible()) mainWindow.show();
+    return await shutdownPromptBroker.requestProceed({ promptId: randomUUID(), shutdownId, intent }, sendShutdownPromptToWindow);
   },
   sendShutdownRequest: (payload) => stopActiveChatSessionsForQuit(payload),
   finalizeShutdownBatch: (payload) => finalizeActiveChatShutdownBatch(payload),
@@ -1229,13 +1375,21 @@ function createWindow(url?: string) {
       return; // allow close
     }
     e.preventDefault();
+    // Cancel any pending shutdown confirmation when hiding to tray so a later
+    // tray quit never reuses a hidden stale prompt waiter.
+    shutdownPromptBroker.cancelForWindowInvalidated();
     mainWindow?.hide();
     if (shouldShowTrayCloseHint()) {
       new Notification({ title: t('tray.tooltip'), body: t('tray.closeHint') }).show();
     }
   });
 
+  mainWindow.webContents.on('did-finish-load', () => {
+    shutdownPromptBroker.resendPending(sendShutdownPromptToWindow);
+  });
+
   mainWindow.on('closed', () => {
+    shutdownPromptBroker.cancelForWindowInvalidated();
     workspaceBrowser = null;
     if (mainWindowSizeSaveTimer) {
       clearTimeout(mainWindowSizeSaveTimer);
@@ -1745,6 +1899,13 @@ app.whenReady().then(async () => {
   ipcMain.handle('updater:download', () => handleDownloadUpdate());
   ipcMain.handle('updater:install', () => {
     return shutdownCoordinator.requestShutdown({ source: 'updater:install', intent: 'update_install' });
+  });
+  ipcMain.handle('shutdown:get-pending', () => shutdownPromptBroker.getPending());
+  ipcMain.handle('shutdown:respond', (_event, decision: import('../src/types/electron').ShutdownResponseDecision) => {
+    shutdownPromptBroker.resolveConfirm(decision);
+  });
+  ipcMain.handle('shutdown:proceed-respond', (_event, payload: { promptId: string; shutdownId: string; choice: 'proceed' | 'cancel' }) => {
+    shutdownPromptBroker.resolveProceed(payload);
   });
   ipcMain.handle('updater:get-status', () => getUpdaterStatus());
 

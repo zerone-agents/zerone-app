@@ -3,7 +3,6 @@ import { getPendingCollect, getPendingCollectGenerations, getPendingCollects } f
 import { getStreamRegistry } from '@/lib/stream-registry';
 import {
   activateShutdownBatch,
-  getAppBootState,
   getDb,
   getProcessIdentity,
   markBatchDraining,
@@ -19,6 +18,7 @@ import {
   type ShutdownResponsePayload,
 } from '@/lib/shutdown-gate';
 import { verifyGenerationDrainProof } from '@/lib/shutdown-proof';
+import { initializeBootStateOnce } from '@/lib/auto-resume-boot';
 
 export const runtime = 'nodejs';
 
@@ -172,16 +172,19 @@ export async function POST(request: Request) {
 
   // Persist intent & user decisions (including vetoes) BEFORE interrupting.
   let intentPersisted = false;
+  let localBootId: string | null = null;
   if (isStructured && !body.proceedWithoutAutoResume) {
     try {
       const db = getDb();
-      const boot = getAppBootState(db);
-      if (!boot?.current_boot_id) {
-        throw new Error('Missing current_boot_id');
+      // Only proceed if THIS server instance succeeded in rotating boot_id.
+      const bootInit = initializeBootStateOnce(db);
+      if (!bootInit.rotationSucceeded || !bootInit.bootState?.current_boot_id) {
+        throw new Error('Boot rotation failed for this server instance');
       }
+      localBootId = bootInit.bootState.current_boot_id;
       persistShutdownBatch(db, {
         shutdownId,
-        bootId: boot.current_boot_id,
+        bootId: localBootId,
         intent,
         source,
         fromVersion,
@@ -314,9 +317,9 @@ export async function POST(request: Request) {
     const itemOutcomes = await Promise.all(drainTasks);
     const drained = legacyCollects && itemOutcomes.every(Boolean);
 
-    if (intentPersisted && body.allowAutoResume === true && !body.deferActivation) {
+    if (intentPersisted && localBootId && body.allowAutoResume === true && !body.deferActivation) {
       try {
-        activateShutdownBatch(getDb(), shutdownId, drained ? 'completed' : 'degraded');
+        activateShutdownBatch(getDb(), shutdownId, drained ? 'completed' : 'degraded', Date.now(), localBootId);
       } catch {
         // Leave activated = 0 on failure.
       }

@@ -5,6 +5,7 @@ import {
   upgradeShutdownBatchIntent,
   type ShutdownIntent,
 } from '@/lib/db';
+import { getInitializedBootState } from '@/lib/auto-resume-boot';
 
 export const runtime = 'nodejs';
 
@@ -43,12 +44,17 @@ export async function POST(request: Request) {
   }
 
   try {
+    const { bootState, rotationSucceeded } = getInitializedBootState();
+    if (!rotationSucceeded || !bootState?.current_boot_id) {
+      return NextResponse.json({ activated: false, code: 'BOOT_ROTATION_NOT_COMPLETED' }, { status: 409 });
+    }
+    const localBootId = bootState.current_boot_id;
     const db = getDb();
     const upgraded = upgradeShutdownBatchIntent(db, body.shutdownId, body.finalIntent, body.fromVersion);
     if (!upgraded.updated || !upgraded.batch || upgraded.batch.intent !== body.finalIntent) {
       return NextResponse.json({ activated: false, code: 'INTENT_MISMATCH_OR_PERSIST_FAILED' }, { status: 409 });
     }
-    const activated = activateShutdownBatch(db, body.shutdownId, body.status ?? 'completed');
+    const activated = activateShutdownBatch(db, body.shutdownId, body.status ?? 'completed', Date.now(), localBootId);
     return NextResponse.json({
       activated,
       shutdownId: body.shutdownId,

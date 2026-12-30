@@ -167,4 +167,21 @@ contextBridge.exposeInMainWorld('electronAPI', {
   app: {
     restart: () => ipcRenderer.invoke('app:restart'),
   },
+  shutdown: {
+    getPending: () => ipcRenderer.invoke('shutdown:get-pending'),
+    onPrompt: (callback: (payload: import('../src/types/electron').ShutdownPromptPayload) => void) => {
+      const listener = (_event: unknown, payload: import('../src/types/electron').ShutdownPromptPayload) => callback(payload);
+      ipcRenderer.on('shutdown:prompt', listener);
+      return () => { ipcRenderer.removeListener('shutdown:prompt', listener); };
+    },
+    onProceedPrompt: (callback: (payload: import('../src/types/electron').ShutdownProceedPromptPayload) => void) => {
+      const listener = (_event: unknown, payload: import('../src/types/electron').ShutdownProceedPromptPayload) => callback(payload);
+      ipcRenderer.on('shutdown:proceed-prompt', listener);
+      return () => { ipcRenderer.removeListener('shutdown:proceed-prompt', listener); };
+    },
+    respond: (decision: import('../src/types/electron').ShutdownResponseDecision) =>
+      ipcRenderer.invoke('shutdown:respond', decision),
+    respondProceed: (payload: { promptId: string; shutdownId: string; choice: 'proceed' | 'cancel' }) =>
+      ipcRenderer.invoke('shutdown:proceed-respond', payload),
+  },
 });
