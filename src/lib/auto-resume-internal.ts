@@ -12,6 +12,8 @@ import {
 import { currentContinueClaimOwner } from './db/runtime-owner';
 import { ContinueClaimStore, CONTINUE_CLAIM_TTL_MS, type ContinueClaimRow } from './db/continue-claims';
 import { readCurrentSdkBranchId, readGenerationRow, resolveBoundContinuationConfig, validateParentEligibility } from './continuation-guards';
+import { computeCurrentSkillsDigest } from './agent-client/skill-binding-digest';
+import { resolveAgentRuntimeSnapshot } from './agent-runtime-snapshot';
 import { verifyGenerationDrainProof } from './shutdown-proof';
 import { isShutdownBlocked } from './shutdown-gate';
 
@@ -160,6 +162,17 @@ export interface InternalAutoResumeContext {
   currentAccountKey?: string | null;
   now?: number;
   /**
+   * Optional pre-claim lock hook. When provided, `continueGenerationInternal`
+   * acquires the session lock BEFORE claiming, creating the child generation,
+   * or deducting the chain retry budget so lock contention never blocks manual
+   * `/api/chat/continue`.
+   */
+  acquireLockBeforeClaim?: (sessionId: string) => {
+    acquired: boolean;
+    lockId?: string;
+    release?: () => void;
+  };
+  /**
    * Optional dispatcher callback invoked after the claim + chain budget are
    * atomically reserved inside SQLite. Defaults to claim-only reservation so
    * unit tests and startup callers can plug in the real runtime runner.
@@ -170,6 +183,7 @@ export interface InternalAutoResumeContext {
     reason: TrustedAutoResumeReason;
     batch: ShutdownBatchRow;
     item: ShutdownBatchItemRow;
+    holderLockId?: string;
   }) => Promise<{ started: boolean; error?: string }>;
 }
 
@@ -321,10 +335,68 @@ export async function continueGenerationInternal(
       continue;
     }
 
-    // Atomic reservation transaction: re-verify current_boot_id, global_auto_resume=1,
-    // activated=1, adjacent prev_boot_id, chain-wide MAX_AUTO_RETRIES=1, and claim PK.
+    // Verify effective mounted skills digest BEFORE acquiring lock, claiming,
+    // or deducting chain retry budget (mirrors manual /api/chat/continue).
+    const parentSkillDigest = parentEligibility.parent.bound_skill_digest ?? null;
+    if (parentSkillDigest) {
+      const sessionRow = ctx.db.prepare(
+        'SELECT agent_id, sdk_cwd, working_directory, workspace_directory FROM chat_sessions WHERE id = ?',
+      ).get(item.session_id) as {
+        agent_id: string | null;
+        sdk_cwd: string | null;
+        working_directory: string | null;
+        workspace_directory: string | null;
+      } | undefined;
+      const boundAgentId = parentEligibility.parent.bound_agent_id || sessionRow?.agent_id || undefined;
+      const runtimeConfig = resolveAgentRuntimeSnapshot(ctx.db, boundAgentId).runtimeConfig;
+      const currentSkillDigest = await computeCurrentSkillsDigest({
+        cwd: parentEligibility.parent.bound_cwd
+          || sessionRow?.sdk_cwd
+          || sessionRow?.working_directory
+          || sessionRow?.workspace_directory
+          || process.cwd(),
+        mainAgentId: boundAgentId,
+        runtimeConfig,
+      });
+      if (currentSkillDigest !== parentSkillDigest) {
+        markBatchItemConsumeStatus(ctx.db, {
+          shutdownId: batch.shutdown_id,
+          processId: item.process_id,
+          sessionId: item.session_id,
+          generationId: item.generation_id,
+        }, 'skipped_ineligible', now);
+        results.push({ sessionId: item.session_id, generationId: item.generation_id, status: 'skipped', reason: 'BOUND_AGENT_CONFIG_CHANGED' });
+        continue;
+      }
+      // Re-verify shutdown gate after async skill digest check.
+      if (isShutdownBlocked()) {
+        results.push({ sessionId: item.session_id, generationId: item.generation_id, status: 'skipped', reason: 'shutdown_in_progress' });
+        break;
+      }
+    }
+
+    // Acquire session lock BEFORE claiming, creating the child generation, or
+    // deducting the chain retry budget so contention never wedges manual continue.
+    let preLock: { acquired: boolean; lockId?: string; release?: () => void } | null = null;
+    if (ctx.acquireLockBeforeClaim) {
+      preLock = ctx.acquireLockBeforeClaim(item.session_id);
+      if (!preLock.acquired) {
+        results.push({ sessionId: item.session_id, generationId: item.generation_id, status: 'skipped', reason: 'SESSION_LOCKED' });
+        continue;
+      }
+    }
+    const releasePreLock = () => {
+      try { preLock?.release?.(); } catch { /* best effort */ }
+    };
+
+    // Atomic reservation transaction: re-verify shutdown gate, current_boot_id,
+    // global_auto_resume=1, activated=1, adjacent prev_boot_id, chain-wide
+    // MAX_AUTO_RETRIES=1, and claim PK.
     const childGenerationId = `gen-${randomUUID()}`;
     const reserveTx = ctx.db.transaction(() => {
+      if (isShutdownBlocked()) {
+        return { ok: false as const, skipStatus: null, code: 'SHUTDOWN_IN_PROGRESS' };
+      }
       const boot = getAppBootState(ctx.db);
       if (!boot || boot.current_boot_id !== ctx.currentBootId || boot.prev_boot_id !== batch.boot_id) {
         return { ok: false as const, skipStatus: 'skipped_ineligible' as const, code: 'BOOT_IDENTITY_CHANGED' };
@@ -417,18 +489,41 @@ export async function continueGenerationInternal(
 
     const reserved = reserveTx.immediate();
     if (!reserved.ok) {
-      markBatchItemConsumeStatus(ctx.db, {
-        shutdownId: batch.shutdown_id,
-        processId: item.process_id,
-        sessionId: item.session_id,
-        generationId: item.generation_id,
-      }, reserved.skipStatus, now);
+      releasePreLock();
+      if (reserved.skipStatus) {
+        markBatchItemConsumeStatus(ctx.db, {
+          shutdownId: batch.shutdown_id,
+          processId: item.process_id,
+          sessionId: item.session_id,
+          generationId: item.generation_id,
+        }, reserved.skipStatus, now);
+      }
       results.push({ sessionId: item.session_id, generationId: item.generation_id, status: 'skipped', reason: reserved.code });
+      if (reserved.code === 'SHUTDOWN_IN_PROGRESS') break;
       continue;
     }
 
     const settleFailedDispatch = (claimStatus: 'rejected' | 'uncertain', rejectReason: string): { settled: boolean; reconciledConsumed: boolean } => {
       const tx = ctx.db.transaction(() => {
+        // Explicit uncertain failure after `dispatchClaim` flipped to `dispatched`:
+        // converge any still-running child orphan, preserve claim as `uncertain`
+        // for inspection/replay protection, and mark batch item `failed` (never `consumed`).
+        if (claimStatus === 'uncertain') {
+          ctx.db.prepare(`UPDATE session_continue_claims
+            SET status = 'uncertain', reject_reason = ?, updated_at = ?
+            WHERE session_id = ? AND parent_generation_id = ? AND child_generation_id = ?
+              AND status IN ('claimed', 'dispatched')`)
+            .run(rejectReason, now, item.session_id, item.generation_id, childGenerationId);
+          ctx.db.prepare(`UPDATE stream_generations
+            SET interrupted_at = ?, business_outcome = 'interrupted', continuable = 0
+            WHERE session_id = ? AND generation_id = ? AND business_outcome = 'running'`)
+            .run(now, item.session_id, childGenerationId);
+          ctx.db.prepare(`UPDATE shutdown_batch_items
+            SET consume_status = 'failed', consumed_at = ?, updated_at = ?
+            WHERE shutdown_id = ? AND process_id = ? AND session_id = ? AND generation_id = ? AND consume_status = 'pending'`)
+            .run(now, now, batch.shutdown_id, item.process_id, item.session_id, item.generation_id);
+          return { settled: true, reconciledConsumed: false };
+        }
         // CAS: only rewrite a provably undispatched `claimed` row; if the child
         // already dispatched or completed (e.g. lost callback result), re-read
         // actual claim & child state rather than clobbering or leaving pending.
@@ -446,6 +541,17 @@ export async function continueGenerationInternal(
           const freshChild = ctx.db.prepare(`SELECT business_outcome FROM stream_generations
             WHERE session_id = ? AND generation_id = ?`)
             .get(item.session_id, childGenerationId) as { business_outcome: string } | undefined;
+          if (freshClaim?.status === 'uncertain') {
+            ctx.db.prepare(`UPDATE stream_generations
+              SET interrupted_at = ?, business_outcome = 'interrupted', continuable = 0
+              WHERE session_id = ? AND generation_id = ? AND business_outcome = 'running'`)
+              .run(now, item.session_id, childGenerationId);
+            ctx.db.prepare(`UPDATE shutdown_batch_items
+              SET consume_status = 'failed', consumed_at = ?, updated_at = ?
+              WHERE shutdown_id = ? AND process_id = ? AND session_id = ? AND generation_id = ? AND consume_status = 'pending'`)
+              .run(now, now, batch.shutdown_id, item.process_id, item.session_id, item.generation_id);
+            return { settled: true, reconciledConsumed: false };
+          }
           const actuallyDispatchedOrCompleted = !!freshClaim && (
             freshClaim.status === 'completed'
             || freshClaim.status === 'dispatched'
@@ -482,8 +588,10 @@ export async function continueGenerationInternal(
         reason,
         batch,
         item,
+        holderLockId: preLock?.lockId,
       });
       if (!dispatch.started) {
+        releasePreLock();
         const isUncertain = dispatch.error === 'DISPATCH_UNCERTAIN';
         const outcome = settleFailedDispatch(isUncertain ? 'uncertain' : 'rejected', dispatch.error ?? 'dispatch_not_started');
         results.push({
@@ -504,6 +612,7 @@ export async function continueGenerationInternal(
         generationId: item.generation_id,
       }, 'consumed', now);
     } catch (error) {
+      releasePreLock();
       const outcome = settleFailedDispatch('rejected', 'dispatch_failed');
       results.push({
         sessionId: item.session_id,

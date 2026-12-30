@@ -230,13 +230,24 @@ async function consumeAdjacentAutoResumeOnStartup(): Promise<void> {
   }
 }
 
+function clearPendingShutdownPrompt(): void {
+  shutdownPromptBroker.cancelForWindowInvalidated();
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('shutdown:clear');
+  }
+}
+
 async function initializeAuthenticationAfterServerReady(): Promise<AuthState> {
   if (!authStateSubscribed) {
     await subscribeToAuthState((nextState) => {
       if (nextState.status === 'signed_out' || nextState.status === 'authenticated') {
         const account = nextState.status === 'authenticated'
           ? JSON.stringify([nextState.user.tenant_id, nextState.user.id]) : null;
-        if (!account || account !== browserAccount) workspaceBrowser?.reset();
+        const accountChanged = account !== browserAccount;
+        if (!account || accountChanged) {
+          workspaceBrowser?.reset();
+          clearPendingShutdownPrompt();
+        }
         browserAccount = account;
         if (nextState.status === 'authenticated') {
           void consumeAdjacentAutoResumeOnStartup();
@@ -1375,6 +1386,10 @@ function createWindow(url?: string) {
     mainWindow.webContents.openDevTools({ mode: 'detach' });
   }
 
+  mainWindow.on('hide', () => {
+    clearPendingShutdownPrompt();
+  });
+
   mainWindow.on('close', (e) => {
     saveMainWindowSize(mainWindow!);
     if (forceQuit) {
@@ -1384,10 +1399,7 @@ function createWindow(url?: string) {
     // Cancel any pending shutdown confirmation when hiding to tray so a later
     // tray quit never reuses a hidden stale prompt waiter, and notify renderer
     // to dismiss any lingering overlay immediately.
-    shutdownPromptBroker.cancelForWindowInvalidated();
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('shutdown:clear');
-    }
+    clearPendingShutdownPrompt();
     mainWindow?.hide();
     if (shouldShowTrayCloseHint()) {
       new Notification({ title: t('tray.tooltip'), body: t('tray.closeHint') }).show();

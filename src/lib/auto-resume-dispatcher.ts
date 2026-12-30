@@ -8,7 +8,8 @@ import {
   renewSessionLock,
   setSessionRuntimeStatus,
 } from './db';
-import { acquireSessionLock } from './db/locks';
+import { runtimeOwner } from './db/runtime-owner';
+import { withSessionStoreMutation } from './session-store/write-barrier';
 import {
   readGenerationRow,
   readEffectiveContextMessages,
@@ -25,22 +26,67 @@ import type { AgentRuntimeEvent } from '@/types';
 import type { InternalAutoResumeContext } from './auto-resume-internal';
 
 /**
+ * Atomically acquire the session lock and mark `runtime_status = 'running'`
+ * inside the same SQLite transaction so `/steer` sees the session as busy
+ * immediately before first packet and no race window exists.
+ */
+export function acquireAutoResumeSessionLock(
+  db: Database.Database,
+  sessionId: string,
+  ttlSec: number = 300,
+): { acquired: boolean; lockId?: string; release?: () => void } {
+  const lockId = `auto-resume-${randomUUID()}`;
+  const now = new Date().toISOString().replace('T', ' ').split('.')[0];
+  const expiresAt = new Date(Date.now() + ttlSec * 1000).toISOString().replace('T', ' ').split('.')[0];
+  const acquireTx = db.transaction(() => {
+    db.prepare('DELETE FROM session_runtime_locks WHERE expires_at <= ?').run(now);
+    try {
+      db.prepare(
+        'INSERT INTO session_runtime_locks (session_id, lock_id, owner, expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+      ).run(sessionId, lockId, runtimeOwner('continue'), expiresAt, now, now);
+    } catch {
+      return false;
+    }
+    withSessionStoreMutation(db, () => db.prepare(
+      'UPDATE chat_sessions SET runtime_status = ?, runtime_updated_at = ?, runtime_error = ? WHERE id = ?',
+    ).run('running', now, '', sessionId));
+    return true;
+  });
+
+  if (!acquireTx.immediate()) {
+    return { acquired: false };
+  }
+
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    try {
+      if (releaseSessionLock(sessionId, lockId)) {
+        setSessionRuntimeStatus(sessionId, 'idle');
+      }
+    } catch { /* best effort */ }
+  };
+  return { acquired: true, lockId, release };
+}
+
+/**
  * Create the real `dispatchReserved` callback for `POST /api/chat/shutdown/consume`.
  * Mirrors the P0 continuation safety gates from `src/app/api/chat/continue/route.ts`:
- * - acquires session lock,
+ * - acquires (or reuses pre-acquired) session lock and marks `runtime_status = 'running'` in the same transaction,
  * - re-checks shutdown gate and binding drift (`resolveBoundContinuationConfig`),
  * - checks missing tool-result projection safety,
  * - flips `claimed -> dispatched` atomically via `claims.dispatchClaim`,
  * - registers with `StreamRegistry` (`registerGeneration: false`),
- * - starts `collectStreamResponse` with lock renewal and cleanup.
+ * - converges orphan child & claim as `uncertain` if `registry.register` throws,
+ * - starts `collectStreamResponse` with lock renewal and owner-checked cleanup.
  */
 export function createAutoResumeDispatcher(
   db: Database.Database,
 ): NonNullable<InternalAutoResumeContext['dispatchReserved']> {
-  return async ({ claim, childGenerationId }) => {
+  return async ({ claim, childGenerationId, holderLockId }) => {
     const sessionId = claim.session_id;
     const parentGenerationId = claim.parent_generation_id;
-    const lockId = `auto-resume-${randomUUID()}`;
 
     if (isShutdownBlocked()) {
       return { started: false, error: 'SHUTDOWN_IN_PROGRESS' };
@@ -63,17 +109,34 @@ export function createAutoResumeDispatcher(
       return { started: false, error: 'SESSION_FORBIDDEN' };
     }
 
-    if (!acquireSessionLock(sessionId, lockId, 'continue')) {
-      return { started: false, error: 'SESSION_LOCKED' };
+    let lockId: string;
+    let releaseLock: () => void;
+    let lockHeld = true;
+    if (holderLockId) {
+      lockId = holderLockId;
+      releaseLock = () => {
+        if (!lockHeld) return;
+        lockHeld = false;
+        try {
+          if (releaseSessionLock(sessionId, lockId)) {
+            setSessionRuntimeStatus(sessionId, 'idle');
+          }
+        } catch { /* best effort */ }
+      };
+    } else {
+      const acquired = acquireAutoResumeSessionLock(db, sessionId);
+      if (!acquired.acquired || !acquired.lockId || !acquired.release) {
+        return { started: false, error: 'SESSION_LOCKED' };
+      }
+      lockId = acquired.lockId;
+      releaseLock = () => {
+        if (!lockHeld) return;
+        lockHeld = false;
+        acquired.release!();
+      };
     }
 
-    let lockHeld = true;
     let streamStarted = false;
-    const releaseLock = () => {
-      if (!lockHeld) return;
-      lockHeld = false;
-      try { releaseSessionLock(sessionId, lockId); } catch { /* best effort */ }
-    };
 
     try {
       if (isShutdownBlocked()) {
@@ -180,8 +243,23 @@ export function createAutoResumeDispatcher(
         collectorStream = registered.collectorStream;
         generation = registered.generation;
       } catch {
-        // `dispatchClaim` already flipped `claimed -> dispatched`: report
-        // uncertain so the claim is preserved for inspection instead of replayed.
+        // `dispatchClaim` already flipped `claimed -> dispatched`: converge the
+        // child orphan and mark claim `uncertain` for manual inspection instead
+        // of leaving a `running` child or marking the batch item `consumed`.
+        const now = Date.now();
+        try {
+          db.transaction(() => {
+            db.prepare(`UPDATE session_continue_claims
+              SET status = 'uncertain', reject_reason = 'dispatch_register_failed', updated_at = ?
+              WHERE session_id = ? AND parent_generation_id = ? AND child_generation_id = ?
+                AND status = 'dispatched'`)
+              .run(now, sessionId, parentGenerationId, childGenerationId);
+            db.prepare(`UPDATE stream_generations
+              SET interrupted_at = ?, business_outcome = 'interrupted', continuable = 0
+              WHERE session_id = ? AND generation_id = ? AND business_outcome = 'running'`)
+              .run(now, sessionId, childGenerationId);
+          }).immediate();
+        } catch { /* best effort */ }
         releaseLock();
         return { started: false, error: 'DISPATCH_UNCERTAIN' };
       }
@@ -202,7 +280,6 @@ export function createAutoResumeDispatcher(
         () => {
           clearInterval(lockRenewalInterval);
           releaseLock();
-          try { setSessionRuntimeStatus(sessionId, 'idle'); } catch { /* best effort */ }
         },
         generation,
       );

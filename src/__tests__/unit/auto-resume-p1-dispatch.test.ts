@@ -260,6 +260,7 @@ test('P1 /shutdown/consume refuses account switch, model change, boot gap, veto,
     const b1 = rotateAppBootState(db, `boot-g1-${label}-${now}`);
     const { id: sid } = createSession(`Sess ${label}`, 'm1', undefined, process.cwd());
     const gid = `gen-${label}-${now}`;
+    db.prepare('INSERT OR IGNORE INTO stream_session_revisions (session_id, revision) VALUES (?, 0)').run(sid);
     db.prepare(`INSERT INTO stream_generations
       (session_id, generation_id, state, started_at, origin_kind, stop_intent, business_outcome, continuable, chain_id, auto_continue_used, bound_model, bound_cwd)
       VALUES (?, ?, 'running', ?, 'interactive', 'none', 'interrupted', 1, ?, 0, 'm1', ?)`)
@@ -338,10 +339,226 @@ test('hide clears stale shutdown overlay on main, preload, and renderer dialog',
   const preload = readFileSync(join(root, 'electron/preload.ts'), 'utf8');
   const dialog = readFileSync(join(root, 'src/components/layout/ShutdownConfirmDialog.tsx'), 'utf8');
 
-  assert.match(main, /shutdownPromptBroker\.cancelForWindowInvalidated\(\);[\s\S]*?shutdown:clear[\s\S]*?mainWindow\?\.hide\(\);/);
+  assert.match(main, /function clearPendingShutdownPrompt\(\): void \{[\s\S]*?shutdownPromptBroker\.cancelForWindowInvalidated\(\);[\s\S]*?shutdown:clear/);
+  assert.match(main, /mainWindow\.on\('hide',[\s\S]*?clearPendingShutdownPrompt\(\);/);
+  assert.match(main, /const accountChanged = account !== browserAccount;[\s\S]*?clearPendingShutdownPrompt\(\);/);
+  assert.match(main, /clearPendingShutdownPrompt\(\);[\s\S]*?mainWindow\?\.hide\(\);/);
   assert.match(main, /autoResumeAvailable:\s*true/);
   assert.match(preload, /onClear:/);
   assert.match(preload, /shutdown:clear/);
   assert.match(dialog, /api\.onClear/);
-  assert.match(dialog, /if \(!pending\)\s*\{\s*clearAll\(\);/);
+  assert.match(dialog, /if \(cancelled \|\| eventSeqRef\.current !== reqSeq\) return;/);
+  assert.match(dialog, /if \(activePromptIdRef\.current === payload\.promptId\) return;/);
+  assert.match(dialog, /const allowAll = autoAvailable && allowAutoResumeOnce;/);
+  assert.doesNotMatch(dialog, /prompt\.intent === 'quit' && !allowAutoResumeOnce/);
+});
+
+test('P1 #647/#648/#649: lock-before-claim, register-throw orphan convergence, owner-checked runtime_status, and bound_skill_digest gate', { timeout: 30_000 }, async (t) => {
+  const { acquireAutoResumeSessionLock, createAutoResumeDispatcher } = await import('@/lib/auto-resume-dispatcher');
+  const { continueGenerationInternal } = await import('@/lib/auto-resume-internal');
+  const { releaseSessionLock, setSessionRuntimeStatus, acquireSessionLock } = await import('@/lib/db/locks');
+  const { POST: steerPOST } = await import('@/app/api/chat/steer/route');
+  const { POST: chatPOST } = await import('@/app/api/chat/route');
+  const { POST: shutdownPOST } = await import('@/app/api/chat/shutdown/route');
+  const { POST: finalizePOST } = await import('@/app/api/chat/shutdown/finalize/route');
+  const { POST: consumePOST } = await import('@/app/api/chat/shutdown/consume/route');
+
+  const db = getDb();
+  registerNativeFixtureSessions(db);
+  db.exec("UPDATE sdk_store_control SET cutover_state = 'active'");
+  const provider = createProvider({
+    name: 'p1-conc-provider',
+    protocol: 'anthropic',
+    base_url: 'http://127.0.0.1:9',
+    api_key: 'test-key-conc',
+  });
+
+  // Helper: create a genuinely drained pre-first-packet parent via real /chat -> /shutdown -> /finalize.
+  let modelCalls = 0;
+  let holdCurrentCall = true;
+  let releaseCalls: Array<() => void> = [];
+  t.mock.method(globalThis, 'fetch', async (_url: unknown, init?: RequestInit) => {
+    modelCalls += 1;
+    if (holdCurrentCall) {
+      const held = new Promise<void>((resolve) => { releaseCalls.push(resolve); });
+      await new Promise<void>((resolve, reject) => {
+        const signal = init?.signal;
+        if (signal?.aborted) { reject(new DOMException('aborted', 'AbortError')); return; }
+        signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true });
+        void held.then(resolve);
+      });
+    }
+    return sseText('done');
+  });
+  const releaseAllHeldCalls = () => {
+    const fns = releaseCalls;
+    releaseCalls = [];
+    for (const fn of fns) fn();
+  };
+
+  const makeDrainedBatch = async (label: string) => {
+    resetShutdownGateForTests();
+    resetAutoResumeBootStateForTests();
+    const { id: sessionId } = createSession(`Conc ${label}`, 'test-model', undefined, process.cwd());
+    db.prepare('UPDATE chat_sessions SET provider_id = ?, model = ? WHERE id = ?').run(provider.id, 'test-model', sessionId);
+    const b1 = initializeBootStateOnce(db, `boot-c1-${label}-${Date.now()}`);
+    const callsBefore = modelCalls;
+    const chatRes = await chatPOST(new NextRequest('http://localhost/api/chat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        session_id: sessionId,
+        content: `Task ${label}`,
+        model: 'test-model',
+        clientMessageId: `temp-${crypto.randomUUID()}`,
+      }),
+    }));
+    assert.equal(chatRes.status, 200);
+    await waitUntil(() => modelCalls > callsBefore, `model call started for ${label}`);
+    const parentGenId = db.prepare('SELECT generation_id FROM stream_generations WHERE session_id = ? ORDER BY started_at DESC LIMIT 1')
+      .pluck().get(sessionId) as string;
+    const sdId = `sd-c-${label}-${Date.now()}`;
+    const processId = getProcessIdentity();
+    const sdRes = await shutdownPOST(new Request('http://localhost/api/chat/shutdown', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${SHUTDOWN_TOKEN}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        shutdownId: sdId,
+        intent: 'restart',
+        source: 'app:restart',
+        fromVersion: '2.5.1',
+        accountKey: '["t1","u1"]',
+        allowAutoResume: true,
+        deferActivation: true,
+        approvedGenerationKeys: [{ processId, sessionId, generationId: parentGenId }],
+      }),
+    }));
+    assert.equal(sdRes.status, 200);
+    await waitCollect(sessionId);
+    const finRes = await finalizePOST(new Request('http://localhost/api/chat/shutdown/finalize', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${SHUTDOWN_TOKEN}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ shutdownId: sdId, finalIntent: 'restart', fromVersion: '2.5.1', status: 'completed' }),
+    }));
+    assert.equal(finRes.status, 200);
+    resetShutdownGateForTests();
+    resetAutoResumeBootStateForTests();
+    resetStaleRuntimeState();
+    const b2 = initializeBootStateOnce(db, `boot-c2-${label}-${Date.now()}`);
+    assert.equal(b2.bootState?.prev_boot_id, b1.bootState?.current_boot_id);
+    return { sessionId, parentGenId, sdId, bootId: b2.bootState!.current_boot_id };
+  };
+
+  // 1. Lock held by manual /continue BEFORE auto-resume: zero claim, zero child, zero budget deduction.
+  const locked = await makeDrainedBatch('locked');
+  assert.equal(acquireSessionLock(locked.sessionId, 'manual-holder-lock', 'continue'), true);
+  const lockedRes = await continueGenerationInternal({
+    db,
+    currentBootId: locked.bootId,
+    bootRotationSucceeded: true,
+    currentVersion: '2.5.1',
+    currentAccountKey: '["t1","u1"]',
+    serviceReady: true,
+    acquireLockBeforeClaim: (sid) => acquireAutoResumeSessionLock(db, sid),
+    dispatchReserved: createAutoResumeDispatcher(db),
+  });
+  assert.equal(lockedRes.results[0]?.reason, 'SESSION_LOCKED');
+  assert.equal(db.prepare('SELECT count(*) FROM session_continue_claims WHERE session_id = ?').pluck().get(locked.sessionId), 0);
+  assert.equal(db.prepare('SELECT auto_continue_used FROM stream_generations WHERE session_id = ? AND generation_id = ?').pluck().get(locked.sessionId, locked.parentGenId), 0);
+  assert.equal(db.prepare('SELECT count(*) FROM stream_generations WHERE session_id = ?').pluck().get(locked.sessionId), 1);
+  assert.equal(releaseSessionLock(locked.sessionId, 'manual-holder-lock'), true);
+
+  // 2. Owner-checked runtime_status: acquire sets 'running' atomically; wrong lockId cannot reset; owner resets to 'idle'.
+  const lockA = acquireAutoResumeSessionLock(db, locked.sessionId);
+  assert.equal(lockA.acquired, true);
+  assert.equal(db.prepare('SELECT runtime_status FROM chat_sessions WHERE id = ?').pluck().get(locked.sessionId), 'running');
+  assert.equal(releaseSessionLock(locked.sessionId, 'wrong-lock-id'), false);
+  assert.equal(db.prepare('SELECT runtime_status FROM chat_sessions WHERE id = ?').pluck().get(locked.sessionId), 'running');
+  lockA.release!();
+  assert.equal(db.prepare('SELECT runtime_status FROM chat_sessions WHERE id = ?').pluck().get(locked.sessionId), 'idle');
+
+  // 3. Real /steer while resumed child holds lock pre-first-packet returns pending: true.
+  const steerCase = await makeDrainedBatch('steer');
+  const callsBeforeSteer = modelCalls;
+  const consumeSteer = await (await consumePOST(new Request('http://localhost/api/chat/shutdown/consume', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${SHUTDOWN_TOKEN}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ currentVersion: '2.5.1', currentAccountKey: '["t1","u1"]' }),
+  }))).json() as { results: Array<{ status: string; childGenerationId?: string }> };
+  assert.equal(consumeSteer.results[0]?.status, 'claimed');
+  await waitUntil(() => modelCalls > callsBeforeSteer, 'resumed child started for steer');
+  assert.equal(db.prepare('SELECT runtime_status FROM chat_sessions WHERE id = ?').pluck().get(steerCase.sessionId), 'running');
+  const steerRes = await steerPOST(new NextRequest('http://localhost/api/chat/steer', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ sessionId: steerCase.sessionId }),
+  }));
+  assert.equal(steerRes.status, 200);
+  const steerBody = await steerRes.json() as { pending?: boolean };
+  assert.equal(steerBody.pending, true, JSON.stringify(steerBody));
+  holdCurrentCall = false;
+  releaseAllHeldCalls();
+  await waitCollect(steerCase.sessionId);
+  holdCurrentCall = true;
+
+  // 4. `dispatchClaim` succeeds then `registry.register` throws -> child interrupted, claim uncertain, item failed (NOT consumed).
+  const regFail = await makeDrainedBatch('regfail');
+  const registry = getStreamRegistry();
+  const origRegister = registry.register.bind(registry);
+  registry.register = () => { throw new Error('simulated register boom'); };
+  try {
+    const regFailRes = await continueGenerationInternal({
+      db,
+      currentBootId: regFail.bootId,
+      bootRotationSucceeded: true,
+      currentVersion: '2.5.1',
+      currentAccountKey: '["t1","u1"]',
+      serviceReady: true,
+      acquireLockBeforeClaim: (sid) => acquireAutoResumeSessionLock(db, sid),
+      dispatchReserved: createAutoResumeDispatcher(db),
+    });
+    assert.equal(regFailRes.results[0]?.status, 'failed');
+    assert.equal(regFailRes.results[0]?.reason, 'DISPATCH_UNCERTAIN');
+    const childId = regFailRes.results[0]!.childGenerationId!;
+    assert.equal(
+      db.prepare('SELECT status FROM session_continue_claims WHERE session_id = ? AND parent_generation_id = ?')
+        .pluck().get(regFail.sessionId, regFail.parentGenId),
+      'uncertain',
+    );
+    const childRow = db.prepare('SELECT business_outcome, interrupted_at FROM stream_generations WHERE session_id = ? AND generation_id = ?')
+      .get(regFail.sessionId, childId) as { business_outcome: string; interrupted_at: number | null };
+    assert.equal(childRow.business_outcome, 'interrupted');
+    assert.ok(childRow.interrupted_at !== null);
+    assert.equal(
+      db.prepare('SELECT consume_status FROM shutdown_batch_items WHERE shutdown_id = ? AND session_id = ?')
+        .pluck().get(regFail.sdId, regFail.sessionId),
+      'failed',
+    );
+    assert.equal(
+      db.prepare('SELECT runtime_status FROM chat_sessions WHERE id = ?').pluck().get(regFail.sessionId),
+      'idle',
+    );
+  } finally {
+    registry.register = origRegister;
+    void setSessionRuntimeStatus;
+  }
+
+  // 5. Mutated `bound_skill_digest` -> zero claim, zero child, zero budget deduction.
+  const skillDrift = await makeDrainedBatch('skilldrift');
+  db.prepare('UPDATE stream_generations SET bound_skill_digest = ? WHERE session_id = ? AND generation_id = ?')
+    .run('sha256:drifted-digest', skillDrift.sessionId, skillDrift.parentGenId);
+  const skillRes = await continueGenerationInternal({
+    db,
+    currentBootId: skillDrift.bootId,
+    bootRotationSucceeded: true,
+    currentVersion: '2.5.1',
+    currentAccountKey: '["t1","u1"]',
+    serviceReady: true,
+    acquireLockBeforeClaim: (sid) => acquireAutoResumeSessionLock(db, sid),
+    dispatchReserved: createAutoResumeDispatcher(db),
+  });
+  assert.equal(skillRes.results[0]?.status, 'skipped');
+  assert.equal(skillRes.results[0]?.reason, 'BOUND_AGENT_CONFIG_CHANGED');
+  assert.equal(db.prepare('SELECT count(*) FROM session_continue_claims WHERE session_id = ?').pluck().get(skillDrift.sessionId), 0);
+  assert.equal(db.prepare('SELECT auto_continue_used FROM stream_generations WHERE session_id = ? AND generation_id = ?').pluck().get(skillDrift.sessionId, skillDrift.parentGenId), 0);
 });

@@ -128,6 +128,7 @@ export async function consumeAdjacentShutdownBatchOnce(params: {
   db?: Database.Database;
   currentVersion: string;
   currentAccountKey: string | null;
+  acquireLockBeforeClaim?: InternalAutoResumeContext['acquireLockBeforeClaim'];
   dispatchReserved?: InternalAutoResumeContext['dispatchReserved'];
 }): Promise<Awaited<ReturnType<typeof continueGenerationInternal>>> {
   const db = params.db ?? getDb();
@@ -154,6 +155,7 @@ export async function consumeAdjacentShutdownBatchOnce(params: {
     currentVersion: params.currentVersion,
     currentAccountKey: accountKey,
     serviceReady: true,
+    acquireLockBeforeClaim: params.acquireLockBeforeClaim,
     dispatchReserved: params.dispatchReserved,
   });
 
