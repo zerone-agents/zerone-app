@@ -1,14 +1,30 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { CronAccountMismatchError, cronClient } from '@/lib/cron-client';
+import { CronAccountMismatchError, CronClientError, cronClient } from '@/lib/cron-client';
 import { filterVisibleCronTasks } from '@/lib/cron/account-visibility';
 import { useCronAccountState } from '@/hooks/useCronAccountState';
+import type { CronAccountState } from '@/hooks/useCronAccountState';
 import type { CronTask, CreateCronTaskParams } from '@/types';
 
 interface LoadedTasks {
   contextKey: string;
   tasks: CronTask[];
+}
+
+type CronCreateBlockedReason = 'account-sync' | 'signed-out' | null;
+
+function getCreateBlockedReason(account: CronAccountState): CronCreateBlockedReason {
+  if (!account.ready) return 'account-sync';
+  if (!account.hasAuthBridge) return null;
+  if (!account.authenticated) return 'signed-out';
+  if (!account.syncSettled
+    || !account.syncVerified
+    || !account.syncAccountKey
+    || account.syncAccountKey !== account.accountKey) {
+    return 'account-sync';
+  }
+  return null;
 }
 
 export function useCronTasks() {
@@ -66,7 +82,39 @@ export function useCronTasks() {
   }, []);
 
   const create = useCallback(async (params: CreateCronTaskParams) => {
-    const id = await cronClient.create(params);
+    const snapshot = contextRef.current;
+    const blockedReason = getCreateBlockedReason(snapshot);
+    if (blockedReason) {
+      throw new CronClientError(
+        blockedReason === 'signed-out'
+          ? 'Signed-in account is required to create a Cron task'
+          : 'Account sync must settle before creating a Cron task',
+        blockedReason === 'signed-out' ? 'CRON_ACCOUNT_CONTEXT_MISMATCH' : 'CRON_ACCOUNT_SYNC_PENDING',
+      );
+    }
+    const trusted = snapshot.hasAuthBridge;
+    const id = await cronClient.create(
+      params,
+      trusted
+        ? {
+            trustedAccountContext: true,
+            expectedAccountKey: snapshot.accountKey,
+            checkAccountHeader: true,
+            syncRevision: snapshot.syncRevision,
+          }
+        : undefined,
+    );
+    const current = contextRef.current;
+    if (trusted && (
+      !current.hasAuthBridge
+      || !current.authenticated
+      || current.accountKey !== snapshot.accountKey
+    )) {
+      throw new CronClientError(
+        'Account context changed while creating a Cron task',
+        'CRON_ACCOUNT_CONTEXT_MISMATCH',
+      );
+    }
     await load();
     return id;
   }, [load]);
@@ -161,6 +209,7 @@ export function useCronTasks() {
   }, [account.ready, account.contextKey, account.hasAuthBridge, account.accountKey, loaded]);
 
   const canLoad = !account.hasAuthBridge || account.authenticated;
+  const createBlockedReason = getCreateBlockedReason(account);
   const visibleLoading = !account.ready
     ? true
     : !canLoad
@@ -180,5 +229,7 @@ export function useCronTasks() {
     toggle,
     accountContextKey: account.contextKey,
     isTrustedAccount: account.hasAuthBridge && account.authenticated,
+    createReady: createBlockedReason === null,
+    createBlockedReason,
   };
 }

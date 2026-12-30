@@ -17,9 +17,8 @@ import { useCronDetailState } from '@/hooks/useCronDetailState';
 import { useCronCreateDialog } from '@/hooks/useCronCreateDialog';
 import { useTranslation } from '@/hooks/useTranslation';
 import {
-  CronClientError,
   cronClient,
-  getCronClientErrorTranslationKey,
+  getCronClientErrorMessage,
 } from '@/lib/cron-client';
 import { useCronUnread } from '@/hooks/useCronUnread';
 import { CronTaskList } from './CronTaskList';
@@ -46,6 +45,8 @@ export function CronPageContent() {
     toggle,
     accountContextKey,
     isTrustedAccount,
+    createReady,
+    createBlockedReason,
   } = useCronTasks();
   const { taskIds: unreadTaskIds } = useCronUnread();
   const createDialog = useCronCreateDialog(accountContextKey);
@@ -104,7 +105,7 @@ export function CronPageContent() {
     }
   };
 
-  const handleEditSubmit = async (id: string, updates: { name?: string; prompt?: string; cron?: string; agentId?: string }) => {
+  const handleEditSubmit = async (id: string, updates: { name?: string; prompt?: string; cron?: string; agentId?: string; model?: string; modelSelectionId?: string; providerId?: string }) => {
     await cronClient.update(id, updates);
     await load();
   };
@@ -117,19 +118,19 @@ export function CronPageContent() {
   const handleFireNow = async (id: string) => {
     try {
       const result = await fireNow(id);
-      if (result && !result.success && result.message) {
-        setAlertMessage(result.message);
+      if (result && !result.success) {
+        setAlertMessage(t('cron.errorRequestFailed'));
       }
     } catch (err) {
-      if (err instanceof CronClientError) {
-        const key = getCronClientErrorTranslationKey(err.code);
-        setAlertMessage(key ? t(key) : err.message);
-      } else {
-        const message = err instanceof Error ? err.message : String(err);
-        setAlertMessage(message);
-      }
+      setAlertMessage(getCronClientErrorMessage(err, t));
     }
   };
+
+  const createDisabledReason = createReady
+    ? null
+    : t(createBlockedReason === 'signed-out'
+      ? 'cron.createSignedOutHint'
+      : 'cron.createSyncPendingHint');
 
   return (
     <div className="flex flex-1 flex-col min-h-0">
@@ -213,12 +214,16 @@ export function CronPageContent() {
         open={createDialogOpen}
         onOpenChange={handleCreateOpenChange}
         onSubmit={handleCreateSubmit}
+        submitDisabled={!createReady}
+        disabledReason={createDisabledReason}
+        accountContextKey={accountContextKey}
       />
 
       <CronTaskEditDialog
         open={editDialogOpen}
         onOpenChange={setEditDialogOpen}
         task={editingTask}
+        accountContextKey={accountContextKey}
         onSubmit={handleEditSubmit}
       />
 

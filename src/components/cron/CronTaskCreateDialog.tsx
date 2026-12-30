@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { useAppRouter } from '@/hooks/useAppRouter';
 import {
   Dialog,
@@ -38,18 +38,25 @@ import { useRemoteAgents } from '@/hooks/useRemoteAgents';
 import { useAgentActivationStates } from '@/hooks/useAgentActivationStates';
 import { getActivatedDefaultAgent } from '@/lib/agent-selection';
 import { getCronModelSelectionValue } from '@/lib/cron/model-selection';
+import { getCronClientErrorMessage } from '@/lib/cron-client';
 import type { CreateCronTaskParams } from '@/types';
 
 interface CronTaskCreateDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSubmit: (params: CreateCronTaskParams) => Promise<void>;
+  submitDisabled?: boolean;
+  disabledReason?: string | null;
+  accountContextKey?: string;
 }
 
 export function CronTaskCreateDialogForm({
   open,
   onOpenChange,
   onSubmit,
+  submitDisabled = false,
+  disabledReason,
+  accountContextKey,
 }: CronTaskCreateDialogProps) {
   const { t } = useTranslation();
   const router = useAppRouter();
@@ -64,35 +71,62 @@ export function CronTaskCreateDialogForm({
   const [prompt, setPrompt] = useState('');
   const [agentId, setAgentId] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [errors, setErrors] = useState<{ prompt?: boolean; name?: boolean }>({});
 
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [selectedModel, setSelectedModel] = useState('');
   const [selectedModelSelectionId, setSelectedModelSelectionId] = useState('');
   const [selectedProviderId, setSelectedProviderId] = useState('');
+  const initTargetRef = useRef<string | null>(null);
+  const modelTouchedRef = useRef(false);
 
   const { providerGroups, globalDefaultModel, globalDefaultSelectionId, globalDefaultProvider } = useProviderModels();
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      initTargetRef.current = null;
+      modelTouchedRef.current = false;
+      return;
+    }
+    const targetKey = `${accountContextKey ?? ''}:open`;
+    if (initTargetRef.current === targetKey) return;
+    initTargetRef.current = targetKey;
+    modelTouchedRef.current = false;
     setName('');
     setScheduleValue('0 9 * * 1-5');
     setPrompt('');
     setAgentId(activatedDefaultAgent?.id ?? activatedAgents[0]?.id ?? '');
     setSubmitting(false);
+    setSubmitError(null);
     setErrors({});
     setAdvancedOpen(false);
+    const preferredModel = globalDefaultModel || '';
     const pid = globalDefaultProvider || providerGroups[0]?.provider_id || '';
     setSelectedProviderId(pid);
     const models = providerGroups.find(g => g.provider_id === pid)?.models ?? [];
     const selected = models.find((model) => (
+      model.value === preferredModel
+      && (!globalDefaultSelectionId || model.selectionId === globalDefaultSelectionId)
+    )) || models.find((model) => model.value === preferredModel);
+    setSelectedModel(selected?.value || preferredModel);
+    setSelectedModelSelectionId(selected?.selectionId || globalDefaultSelectionId || '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- activatedAgents is derived (.filter) and must not be a dep; reset only on open/context change
+  }, [open, accountContextKey, globalDefaultModel, globalDefaultSelectionId, globalDefaultProvider, providerGroups, activatedDefaultAgent]);
+
+  useEffect(() => {
+    if (!open || modelTouchedRef.current || selectedModel || providerGroups.length === 0) return;
+    const defaultPid = globalDefaultProvider || providerGroups[0]?.provider_id;
+    const group = providerGroups.find(g => g.provider_id === defaultPid) ?? providerGroups[0];
+    const fallback = group.models.find((model) => (
       model.value === globalDefaultModel
       && (!globalDefaultSelectionId || model.selectionId === globalDefaultSelectionId)
-    )) || models[0];
-    setSelectedModel(selected?.value || '');
-    setSelectedModelSelectionId(selected?.selectionId || '');
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- activatedAgents is derived (.filter) and must not be a dep; reset only on open change
-  }, [open, globalDefaultModel, globalDefaultSelectionId, globalDefaultProvider, providerGroups, activatedDefaultAgent]);
+    )) ?? group.models[0];
+    if (!fallback) return;
+    setSelectedProviderId(group.provider_id);
+    setSelectedModel(fallback.value);
+    setSelectedModelSelectionId(fallback.selectionId);
+  }, [open, providerGroups, globalDefaultModel, globalDefaultSelectionId, globalDefaultProvider, selectedModel]);
 
   const handleModelSelect = useCallback((value: string) => {
     if (value === '__manage__') {
@@ -104,6 +138,7 @@ export function CronTaskCreateDialogForm({
         getCronModelSelectionValue(group.provider_id, m.selectionId) === value
       ));
       if (model) {
+        modelTouchedRef.current = true;
         setSelectedProviderId(group.provider_id);
         setSelectedModel(model.value);
         setSelectedModelSelectionId(model.selectionId);
@@ -126,9 +161,10 @@ export function CronTaskCreateDialogForm({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!validate()) return;
+    if (submitDisabled || !validate()) return;
 
     setSubmitting(true);
+    setSubmitError(null);
     try {
       const params: CreateCronTaskParams = {
         name: name.trim(),
@@ -143,6 +179,8 @@ export function CronTaskCreateDialogForm({
       }
       await onSubmit(params);
       onOpenChange(false);
+    } catch (error) {
+      setSubmitError(getCronClientErrorMessage(error, t));
     } finally {
       setSubmitting(false);
     }
@@ -276,11 +314,18 @@ export function CronTaskCreateDialogForm({
             </CollapsibleContent>
           </Collapsible>
 
+          {submitDisabled && disabledReason && (
+            <p role="status" className="text-xs text-muted-foreground">{disabledReason}</p>
+          )}
+          {submitError && (
+            <p role="alert" className="text-xs text-destructive">{submitError}</p>
+          )}
+
           <DialogFooter>
             <Button type="button" variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
               {t('cron.cancel')}
             </Button>
-            <Button type="submit" size="sm" disabled={submitting}>
+            <Button type="submit" size="sm" disabled={submitting || submitDisabled}>
               {submitting ? t('common.loading') : t('cron.createTask')}
             </Button>
           </DialogFooter>

@@ -2,7 +2,7 @@
 
 import { useState, useMemo, useRef, useEffect } from 'react';
 import { useAppRouter } from '@/hooks/useAppRouter';
-import { ArrowLeft, SpinnerGap, Clock, Archive, ChatCircle, Funnel, Lightning } from '@/components/ui/icon';
+import { ArrowLeft, SpinnerGap, Clock, Archive, ChatCircle, Funnel } from '@/components/ui/icon';
 import { Checks, XCircle } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -13,6 +13,7 @@ import { cn } from '@/lib/utils';
 import { MarkdownContent } from '@/components/ui/markdown-content';
 import { Pagination } from './CronTaskHistoryPagination';
 import { DatePicker } from './CronTaskHistoryDatePicker';
+import { CronTaskHistoryFireNow } from './CronTaskHistoryFireNow';
 import type { CronTask, CronExecution, CronExecutionStatus } from '@/types';
 import type { TranslationKey } from '@/i18n';
 import { cronClient } from '@/lib/cron-client';
@@ -166,9 +167,6 @@ export function CronTaskHistory({ task, onBack }: CronTaskHistoryProps) {
     await cronClient.markTaskExecutionsRead(task.id);
     setReadExecutionIds(new Set(executions.filter(isUnreadTerminalExecution).map((execution) => execution.id)));
   };
-  const fireNow = async () => {
-    await cronClient.fireNow(task.id);
-  };
   const cancelExecution = async (executionId: string) => {
     await cronClient.cancelExecution(executionId);
     await reload(true);
@@ -246,10 +244,7 @@ export function CronTaskHistory({ task, onBack }: CronTaskHistoryProps) {
           <Archive size={14} className="mr-1" />
           {t('cron.archiveAllExecutions')}
         </Button>
-        <Button type="button" size="sm" className="ml-auto gap-1" onClick={() => { void fireNow(); }}>
-          <Lightning size={16} />
-          {t('cron.fireNow')}
-        </Button>
+        <CronTaskHistoryFireNow taskId={task.id} />
       </div>
 
       {/* Main Content */}

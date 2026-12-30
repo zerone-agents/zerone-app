@@ -3,7 +3,16 @@
 import type { CronTask, CreateCronTaskParams, CronExecution } from '@/types';
 import type { TranslationKey } from '@/i18n';
 import { subscribeCronRuntime, subscribeRuntimeWebSocketOpen } from '@/lib/runtime-websocket-client';
-import { responseHasMatchingCronAccount } from '@/lib/cron/account-visibility';
+import {
+  CRON_ACCOUNT_CONTEXT_HEADER,
+  CRON_ACCOUNT_CONTEXT_MISMATCH,
+  CRON_ACCOUNT_KEY_HEADER,
+  CRON_ACCOUNT_SYNC_PENDING,
+  CRON_ACCOUNT_SYNC_REVISION_HEADER,
+  CRON_TRUSTED_ACCOUNT_CONTEXT,
+  encodeCronAccountHeader,
+  responseHasMatchingCronAccount,
+} from '@/lib/cron/account-visibility';
 
 const BASE = '/api/cron';
 
@@ -32,13 +41,75 @@ export interface CronListOptions {
   checkAccountHeader?: boolean;
 }
 
+export interface CronCreateOptions {
+  trustedAccountContext?: boolean;
+  expectedAccountKey?: string | null;
+  checkAccountHeader?: boolean;
+  syncRevision?: number;
+}
+
 const CRON_ERROR_TRANSLATION_KEYS: Record<string, TranslationKey> = {
   CRON_TASK_NOT_FOUND: 'cron.errorTaskNotFound',
+  [CRON_ACCOUNT_SYNC_PENDING]: 'cron.errorAccountSyncPending',
+  [CRON_ACCOUNT_CONTEXT_MISMATCH]: 'cron.errorAccountContextMismatch',
+  CRON_SERVER_ERROR: 'cron.errorServer',
+  CRON_NETWORK_ERROR: 'cron.errorNetwork',
+  CRON_REQUEST_FAILED: 'cron.errorRequestFailed',
 };
+
+const KNOWN_CRON_ERROR_CODES = new Set(Object.keys(CRON_ERROR_TRANSLATION_KEYS));
 
 export function getCronClientErrorTranslationKey(code?: string): TranslationKey | null {
   if (!code) return null;
   return CRON_ERROR_TRANSLATION_KEYS[code] ?? null;
+}
+
+export function getCronClientErrorMessage(
+  error: unknown,
+  translate: (key: TranslationKey) => string,
+): string {
+  if (error instanceof CronClientError) {
+    const key = getCronClientErrorTranslationKey(error.code);
+    if (key) return translate(key);
+  }
+  return translate('cron.errorRequestFailed');
+}
+
+async function cronMutationFetch(input: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(input, init);
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
+    throw new CronClientError(
+      error instanceof Error ? error.message : 'Network request failed',
+      'CRON_NETWORK_ERROR',
+    );
+  }
+}
+
+async function throwCronResponseError(response: Response): Promise<never> {
+  const data = await response.json().catch(() => ({})) as {
+    error?: unknown;
+    code?: unknown;
+    message?: unknown;
+  };
+  const explicitCode = typeof data.code === 'string' && data.code.length > 0
+    ? data.code
+    : typeof data.error === 'string' && KNOWN_CRON_ERROR_CODES.has(data.error)
+      ? data.error
+      : undefined;
+  const code = explicitCode
+    ?? (response.status === 404
+      ? 'CRON_TASK_NOT_FOUND'
+      : response.status >= 500
+        ? 'CRON_SERVER_ERROR'
+        : 'CRON_REQUEST_FAILED');
+  const message = typeof data.message === 'string' && data.message.length > 0
+    ? data.message
+    : typeof data.error === 'string' && data.error.length > 0
+      ? data.error
+      : `Request failed with status ${response.status}`;
+  throw new CronClientError(message, code);
 }
 
 export const cronClient = {
@@ -54,15 +125,34 @@ export const cronClient = {
     return response.json() as Promise<CronTask[]>;
   },
 
-  create: async (params: CreateCronTaskParams): Promise<string> => {
-    const data = await getJson<{ id: string }>(BASE, {
+  create: async (params: CreateCronTaskParams, options?: CronCreateOptions): Promise<string> => {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (options?.trustedAccountContext) {
+      headers[CRON_ACCOUNT_CONTEXT_HEADER] = CRON_TRUSTED_ACCOUNT_CONTEXT;
+      headers[CRON_ACCOUNT_KEY_HEADER] = encodeCronAccountHeader(options.expectedAccountKey ?? null);
+      if (typeof options.syncRevision === 'number') {
+        headers[CRON_ACCOUNT_SYNC_REVISION_HEADER] = String(options.syncRevision);
+      }
+    }
+    const response = await cronMutationFetch(BASE, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers,
       body: JSON.stringify(params),
     });
-
+    if (!response.ok) await throwCronResponseError(response);
+    if (options?.checkAccountHeader
+      && !responseHasMatchingCronAccount(response, options.expectedAccountKey ?? null)) {
+      throw new CronClientError(
+        'Cron response account does not match the initiating account',
+        CRON_ACCOUNT_CONTEXT_MISMATCH,
+      );
+    }
+    const data = await response.json().catch(() => null) as { id?: unknown } | null;
+    if (!data || typeof data.id !== 'string') {
+      throw new CronClientError('Cron create response is invalid', 'CRON_REQUEST_FAILED');
+    }
     return data.id;
   },
 
@@ -132,19 +222,12 @@ export const cronClient = {
   },
 
   fireNow: async (cronTaskId: string): Promise<{ success: boolean; message?: string }> => {
-    const response = await fetch(`${BASE}/executions`, {
+    const response = await cronMutationFetch(`${BASE}/executions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ cron_task_id: cronTaskId }),
     });
-    if (!response.ok) {
-      const data = await response.json().catch(() => ({})) as { error?: string; code?: string; message?: string };
-      const code = typeof data.code === 'string'
-        ? data.code
-        : data.error === 'CRON_TASK_NOT_FOUND' ? data.error : undefined;
-      const message = data.message || data.error || `Request failed with status ${response.status}`;
-      throw new CronClientError(message, code);
-    }
+    if (!response.ok) await throwCronResponseError(response);
     return response.json();
   },
 
@@ -180,11 +263,12 @@ export const cronClient = {
     await fetch(`${BASE}/executions`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cronTaskId, archiveAll: true }) });
   },
 
-  update: async (id: string, updates: { name?: string; prompt?: string; cron?: string; agentId?: string; model?: string; providerId?: string }): Promise<void> => {
-    await fetch(BASE, {
+  update: async (id: string, updates: { name?: string; prompt?: string; cron?: string; agentId?: string; model?: string; modelSelectionId?: string; providerId?: string }): Promise<void> => {
+    const response = await cronMutationFetch(BASE, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id, ...updates }),
     });
+    if (!response.ok) await throwCronResponseError(response);
   },
 };

@@ -42,6 +42,11 @@ export function filterVisibleCronTasks<T>(tasks: T[], accountKey: string | null)
 }
 
 export const CRON_ACCOUNT_KEY_HEADER = 'X-Zerone-Cron-Account-Key';
+export const CRON_ACCOUNT_CONTEXT_HEADER = 'X-Zerone-Cron-Account-Context';
+export const CRON_ACCOUNT_SYNC_REVISION_HEADER = 'X-Zerone-Cron-Account-Sync-Revision';
+export const CRON_TRUSTED_ACCOUNT_CONTEXT = 'trusted';
+export const CRON_ACCOUNT_SYNC_PENDING = 'CRON_ACCOUNT_SYNC_PENDING';
+export const CRON_ACCOUNT_CONTEXT_MISMATCH = 'CRON_ACCOUNT_CONTEXT_MISMATCH';
 
 /** Safely encode the evaluated account key; `null` is represented explicitly. */
 export function encodeCronAccountHeader(accountKey: string | null): string {

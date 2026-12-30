@@ -14,7 +14,15 @@ import {
 } from '@/lib/db';
 import { CronService } from '@/lib/cron/cron-service';
 import { CronRuntime } from '@/lib/cron/cron-runtime';
-import { CRON_ACCOUNT_KEY_HEADER, decodeCronAccountHeader } from '@/lib/cron/account-visibility';
+import {
+  CRON_ACCOUNT_CONTEXT_HEADER,
+  CRON_ACCOUNT_CONTEXT_MISMATCH,
+  CRON_ACCOUNT_KEY_HEADER,
+  CRON_ACCOUNT_SYNC_PENDING,
+  CRON_TRUSTED_ACCOUNT_CONTEXT,
+  decodeCronAccountHeader,
+  encodeCronAccountHeader,
+} from '@/lib/cron/account-visibility';
 import {
   broadcastCronExecutionChanged,
   broadcastCronTaskChanged,
@@ -355,5 +363,58 @@ describe('Cron task-center account visibility', () => {
       assert.equal(body.error, 'CRON_TASK_NOT_FOUND');
       assert.equal(body.code, 'CRON_TASK_NOT_FOUND');
     }
+  });
+
+  it('rejects trusted-context POST when server account sync is missing or mismatched, and returns stable 404 for missing PATCH', async () => {
+    const cronRoute = await import('@/app/api/cron/route');
+    const countTasks = () => (getDb().prepare('SELECT COUNT(*) AS count FROM cron_tasks').get() as { count: number }).count;
+    const trustedHeaders = (accountKey: string | null) => ({
+      'content-type': 'application/json',
+      [CRON_ACCOUNT_CONTEXT_HEADER]: CRON_TRUSTED_ACCOUNT_CONTEXT,
+      [CRON_ACCOUNT_KEY_HEADER]: encodeCronAccountHeader(accountKey),
+    });
+    const before = countTasks();
+
+    setCurrentAccountKey(null);
+    const pending = await cronRoute.POST(new NextRequest('http://localhost/api/cron', {
+      method: 'POST',
+      headers: trustedHeaders(ACCOUNT_B),
+      body: JSON.stringify({ name: 'pending sync', cron: '0 0 1 1 *', prompt: 'must not persist' }),
+    }));
+    assert.equal(pending.status, 409);
+    assert.equal((await pending.json() as { code: string }).code, CRON_ACCOUNT_SYNC_PENDING);
+    assert.equal(countTasks(), before);
+
+    setCurrentAccountKey(ACCOUNT_A);
+    const mismatch = await cronRoute.POST(new NextRequest('http://localhost/api/cron', {
+      method: 'POST',
+      headers: trustedHeaders(ACCOUNT_B),
+      body: JSON.stringify({ name: 'mismatch', cron: '0 0 1 1 *', prompt: 'must not persist as A or shared' }),
+    }));
+    assert.equal(mismatch.status, 409);
+    assert.equal((await mismatch.json() as { code: string }).code, CRON_ACCOUNT_CONTEXT_MISMATCH);
+    assert.equal(countTasks(), before);
+
+    setCurrentAccountKey(ACCOUNT_B);
+    const created = await cronRoute.POST(new NextRequest('http://localhost/api/cron', {
+      method: 'POST',
+      headers: trustedHeaders(ACCOUNT_B),
+      body: JSON.stringify({ name: 'trusted B', cron: '0 0 1 1 *', prompt: 'bound to B' }),
+    }));
+    assert.equal(created.status, 200);
+    const { id } = await created.json() as { id: string };
+    const row = getDb().prepare('SELECT owner_account_id, owner_session_id FROM cron_tasks WHERE id = ?').get(id) as { owner_account_id: string; owner_session_id: null };
+    assert.equal(row.owner_account_id, ACCOUNT_B);
+    assert.equal(row.owner_session_id, null);
+
+    const missingPatch = await cronRoute.PATCH(new NextRequest('http://localhost/api/cron', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: 'task-does-not-exist', name: 'gone' }),
+    }));
+    assert.equal(missingPatch.status, 404);
+    const missingBody = await missingPatch.json() as { error: string; code: string };
+    assert.equal(missingBody.error, 'CRON_TASK_NOT_FOUND');
+    assert.equal(missingBody.code, 'CRON_TASK_NOT_FOUND');
   });
 });

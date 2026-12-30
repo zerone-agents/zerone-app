@@ -9,6 +9,46 @@ import {
   isCurrentAccountCronTask,
   listVisibleCronTasksSnapshot,
 } from '@/lib/cron/account-scope';
+import {
+  CRON_ACCOUNT_CONTEXT_HEADER,
+  CRON_ACCOUNT_CONTEXT_MISMATCH,
+  CRON_ACCOUNT_KEY_HEADER,
+  CRON_ACCOUNT_SYNC_PENDING,
+  CRON_TRUSTED_ACCOUNT_CONTEXT,
+  decodeCronAccountHeader,
+} from '@/lib/cron/account-visibility';
+
+type TrustedCreateContext =
+  | { ok: true; trusted: boolean; accountKey: string | null }
+  | { ok: false; response: NextResponse };
+
+function validateTrustedCreateContext(request: Request): TrustedCreateContext {
+  if (request.headers.get(CRON_ACCOUNT_CONTEXT_HEADER) !== CRON_TRUSTED_ACCOUNT_CONTEXT) {
+    return { ok: true, trusted: false, accountKey: null };
+  }
+  const decoded = decodeCronAccountHeader(request.headers.get(CRON_ACCOUNT_KEY_HEADER));
+  const serverAccountKey = currentOwnerAccountId();
+  const headers = cronAccountResponseHeaders(serverAccountKey);
+  if (!decoded.present || !decoded.accountKey || !serverAccountKey) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: CRON_ACCOUNT_SYNC_PENDING, code: CRON_ACCOUNT_SYNC_PENDING },
+        { status: 409, headers },
+      ),
+    };
+  }
+  if (decoded.accountKey !== serverAccountKey) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: CRON_ACCOUNT_CONTEXT_MISMATCH, code: CRON_ACCOUNT_CONTEXT_MISMATCH },
+        { status: 409, headers },
+      ),
+    };
+  }
+  return { ok: true, trusted: true, accountKey: serverAccountKey };
+}
 
 // GET /api/cron — list tasks visible to the trusted current account
 export async function GET() {
@@ -34,6 +74,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: validationError }, { status: 400 });
   }
 
+  const trustedContext = validateTrustedCreateContext(request);
+  if (!trustedContext.ok) return trustedContext.response;
+
   let ownerFields: { ownerSessionId?: string; ownerAccountId: string; ownerWorkspace?: string } | undefined;
   const requestedSessionId = typeof body.session_id === 'string' ? body.session_id
     : typeof body.ownerSessionId === 'string' ? body.ownerSessionId : undefined;
@@ -46,9 +89,12 @@ export async function POST(request: Request) {
     if (!workspace) {
       return NextResponse.json({ error: 'Owner session workspace is required' }, { status: 400 });
     }
-    const accountId = currentOwnerAccountId();
+    const accountId = trustedContext.trusted ? trustedContext.accountKey : currentOwnerAccountId();
     if (!accountId) {
-      return NextResponse.json({ error: 'Signed-in account is unavailable for session-bound Cron creation' }, { status: 400 });
+      return NextResponse.json(
+        { error: CRON_ACCOUNT_SYNC_PENDING, code: CRON_ACCOUNT_SYNC_PENDING },
+        { status: 400, headers: cronAccountResponseHeaders(null) },
+      );
     }
     ownerFields = {
       ownerSessionId: session.id,
@@ -58,7 +104,7 @@ export async function POST(request: Request) {
   } else {
     // Independent manual tasks bind the trusted signed-in account for visibility,
     // without binding a chat session or workspace. Legacy rows are never migrated.
-    const accountId = currentOwnerAccountId();
+    const accountId = trustedContext.trusted ? trustedContext.accountKey : currentOwnerAccountId();
     if (accountId) ownerFields = { ownerAccountId: accountId };
   }
 
@@ -75,7 +121,8 @@ export async function POST(request: Request) {
   });
 
   console.log('[cron] API POST /api/cron — created task', id, cron, agentId ? `for agent: ${agentId}` : '');
-  return NextResponse.json({ id }, { headers: cronAccountResponseHeaders(currentOwnerAccountId()) });
+  const responseAccountKey = ownerFields?.ownerAccountId ?? currentOwnerAccountId();
+  return NextResponse.json({ id }, { headers: cronAccountResponseHeaders(responseAccountKey) });
 }
 
 export async function PATCH(request: Request) {
@@ -110,7 +157,7 @@ export async function PATCH(request: Request) {
   // starts the runtime/scheduler and mutates next_run_at before validation.
   const currentTask = (await getCronRuntime().storage.load()).find((task) => task.id === id);
   const accountKey = currentOwnerAccountId();
-  if (currentTask && !isCurrentAccountCronTask(currentTask)) {
+  if (!currentTask || !isCurrentAccountCronTask(currentTask)) {
     return NextResponse.json(
       { error: 'CRON_TASK_NOT_FOUND', code: 'CRON_TASK_NOT_FOUND' },
       { status: 404, headers: cronAccountResponseHeaders(accountKey) },

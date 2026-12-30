@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement, useEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-import { CronAccountMismatchError, cronClient } from '@/lib/cron-client';
+import { CronAccountMismatchError, CronClientError, cronClient, getCronClientErrorMessage } from '@/lib/cron-client';
 import { translate } from '@/i18n';
 import { I18nContext } from '@/components/layout/I18nProvider';
 import { AppRouterContext } from '@/hooks/useAppRouter';
@@ -10,6 +10,7 @@ import { useCronCreateDialog } from '@/hooks/useCronCreateDialog';
 import { getCronClientErrorTranslationKey } from '@/lib/cron-client';
 import { CronTaskCreateDialogForm } from '@/components/cron/CronTaskCreateDialog';
 import { CronTaskEditDialogForm } from '@/components/cron/CronTaskEditDialog';
+import { CronTaskHistoryFireNow } from '@/components/cron/CronTaskHistoryFireNow';
 import { CRON_ACCOUNT_KEY_HEADER, encodeCronAccountHeader } from '@/lib/cron/account-visibility';
 import { useCronUnread } from '@/hooks/useCronUnread';
 import type { AuthAccountSyncSettled } from '@/types';
@@ -96,6 +97,7 @@ const originalCreate = cronClient.create;
 const originalDelete = cronClient.delete;
 const originalFireNow = cronClient.fireNow;
 const originalToggle = cronClient.toggle;
+const originalUpdate = cronClient.update;
 const originalOnChanged = cronClient.onChanged;
 const originalOnRuntimeConnected = cronClient.onRuntimeConnected;
 const originalOnExecutionUpdated = cronClient.onExecutionUpdated;
@@ -188,6 +190,7 @@ beforeEach(() => {
   cronClient.delete = originalDelete;
   cronClient.fireNow = originalFireNow;
   cronClient.toggle = originalToggle;
+  cronClient.update = originalUpdate;
   cronClient.onChanged = () => noop;
   cronClient.onRuntimeConnected = () => noop;
   cronClient.onExecutionUpdated = () => noop;
@@ -202,6 +205,7 @@ afterEach(async () => {
   cronClient.delete = originalDelete;
   cronClient.fireNow = originalFireNow;
   cronClient.toggle = originalToggle;
+  cronClient.update = originalUpdate;
   cronClient.onChanged = originalOnChanged;
   cronClient.onRuntimeConnected = originalOnRuntimeConnected;
   cronClient.onExecutionUpdated = originalOnExecutionUpdated;
@@ -224,10 +228,10 @@ const noopRouter = {
   confirm: () => null,
 };
 
-function withProviders(element: React.ReactElement): React.ReactElement {
+function withProviders(element: React.ReactElement, locale: 'en' | 'zh' = 'en'): React.ReactElement {
   return createElement(
     I18nContext.Provider,
-    { value: { locale: 'en', setLocale: noop, t: (key) => translate('en', key) } },
+    { value: { locale, setLocale: noop, t: (key) => translate(locale, key) } },
     createElement(AppRouterContext.Provider, { value: noopRouter }, element),
   );
 }
@@ -540,11 +544,33 @@ describe('Cron task center account-scoped UI state', () => {
     assert.equal(detail.editingTask, firstTask, 'same-account reload retains original snapshot reference');
     assert.equal(root.root.findByType('textarea').props.value, draftPrompt);
 
-    // Deleting the task removes it from tasks; detail hook closes the edit dialog.
+    // Deleting the task removes it from tasks; detail hook clears the edit state/snapshot.
     cronClient.list = async () => [];
     await act(async () => { window.dispatchEvent(new Event('focus')); });
     await waitFor(() => detail.editDialogOpen === false);
     assert.equal(detail.editingTask, null);
+
+    // A same-ID task reappearing later must not auto-reopen the old snapshot/draft.
+    const resurrectedTask = {
+      ...TASK_A,
+      name: 'A resurrected',
+      prompt: 'new prompt after reappear',
+    };
+    cronClient.list = async () => [resurrectedTask];
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    await waitFor(() => currentTasks[0]?.name === 'A resurrected');
+    await flushAct();
+    assert.equal(detail.editingTask, null);
+    assert.equal(detail.editDialogOpen, false);
+    assert.equal(root.root.findAllByType('textarea').length, 0);
+
+    // Only an explicit new Edit click opens a fresh snapshot, not the old draft.
+    await act(async () => {
+      detail.setEditingTask(currentTasks[0]);
+      detail.setEditDialogOpen(true);
+    });
+    await waitFor(() => root.root.findAllByType('textarea').length === 1);
+    assert.equal(root.root.findByType('textarea').props.value, 'new prompt after reappear');
   });
 
   it('closes the create dialog on tenant context change (same user id) and resets the form draft', async () => {
@@ -590,5 +616,256 @@ describe('Cron task center account-scoped UI state', () => {
   it('maps CRON_TASK_NOT_FOUND to bilingual i18n strings instead of raw error codes', () => {
     assert.equal(translate('zh', getCronClientErrorTranslationKey('CRON_TASK_NOT_FOUND')!), '任务不存在或当前账号无权访问。');
     assert.equal(translate('en', getCronClientErrorTranslationKey('CRON_TASK_NOT_FOUND')!), 'This task does not exist or is not available for the current account.');
+  });
+
+  it('history Run Now shows bilingual 404 errors without unhandled rejections or false success', async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      for (const locale of ['zh', 'en'] as const) {
+        cronClient.fireNow = async () => {
+          throw new CronClientError('CRON_TASK_NOT_FOUND', 'CRON_TASK_NOT_FOUND');
+        };
+        let root!: ReactTestRenderer;
+        await act(async () => {
+          root = create(withProviders(createElement(CronTaskHistoryFireNow, { taskId: 'task-a' }), locale));
+        });
+        roots.push(root);
+        const button = root.root.findByType('button');
+        await act(async () => {
+          button.props.onClick();
+          await Promise.resolve();
+          await Promise.resolve();
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+        const alert = root.root.findByProps({ role: 'alert' });
+        assert.equal(alert.children.join(''), translate(locale, 'cron.errorTaskNotFound'));
+        await act(async () => { root.unmount(); });
+        roots.pop();
+      }
+
+      // A non-success body must not be presented as a successful run.
+      cronClient.fireNow = async () => ({ success: false });
+      let root!: ReactTestRenderer;
+      await act(async () => {
+        root = create(withProviders(createElement(CronTaskHistoryFireNow, { taskId: 'task-a' }), 'en'));
+      });
+      roots.push(root);
+      await act(async () => {
+        root.root.findByType('button').props.onClick();
+        await Promise.resolve();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      assert.equal(
+        root.root.findByProps({ role: 'alert' }).children.join(''),
+        translate('en', 'cron.errorRequestFailed'),
+      );
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+    assert.equal(unhandled.length, 0);
+  });
+
+  it('edit PATCH 404 keeps dialog and draft open with bilingual error and maps response codes', async () => {
+    installAuth(AUTH_A);
+    globalThis.fetch = (async () => Response.json(
+      { error: 'CRON_TASK_NOT_FOUND', code: 'CRON_TASK_NOT_FOUND' },
+      { status: 404 },
+    )) as typeof fetch;
+    await assert.rejects(
+      cronClient.update('task-a', { prompt: 'x' }),
+      (err: unknown) => err instanceof CronClientError && err.code === 'CRON_TASK_NOT_FOUND',
+    );
+
+    for (const locale of ['zh', 'en'] as const) {
+      const closeCalls: boolean[] = [];
+      let root!: ReactTestRenderer;
+      await act(async () => {
+        root = create(withProviders(createElement(CronTaskEditDialogForm, {
+          open: true,
+          onOpenChange: (open: boolean) => { closeCalls.push(open); },
+          task: TASK_A,
+          onSubmit: (id, updates) => cronClient.update(id, updates),
+        }), locale));
+      });
+      roots.push(root);
+      await waitFor(() => root.root.findAllByType('textarea').length === 1);
+      const draft = 'keep this edit draft on PATCH 404';
+      await act(async () => {
+        root.root.findByType('textarea').props.onChange({ target: { value: draft } });
+      });
+      await act(async () => {
+        const form = root.root.findByType('form');
+        await form.props.onSubmit({ preventDefault: noop });
+      });
+      await waitFor(() => root.root.findAllByProps({ role: 'alert' }).length === 1);
+      assert.equal(root.root.findByProps({ role: 'alert' }).children.join(''), translate(locale, 'cron.errorTaskNotFound'));
+      assert.equal(root.root.findByType('textarea').props.value, draft);
+      assert.equal(closeCalls.includes(false), false, 'dialog must stay open on same-account PATCH failure');
+      await act(async () => { root.unmount(); });
+      roots.pop();
+    }
+  });
+
+  it('maps 500/network mutation errors to unified bilingual fallback messages', async () => {
+    installAuth(AUTH_A);
+    globalThis.fetch = (async () => new Response('{}', { status: 500 })) as typeof fetch;
+    await assert.rejects(
+      cronClient.update('task-a', { prompt: 'x' }),
+      (err: unknown) => err instanceof CronClientError && err.code === 'CRON_SERVER_ERROR',
+    );
+    globalThis.fetch = (async () => { throw new TypeError('Failed to fetch'); }) as typeof fetch;
+    await assert.rejects(
+      cronClient.update('task-a', { prompt: 'x' }),
+      (err: unknown) => err instanceof CronClientError && err.code === 'CRON_NETWORK_ERROR',
+    );
+
+    for (const locale of ['zh', 'en'] as const) {
+      assert.equal(
+        getCronClientErrorMessage(new CronClientError('x', 'CRON_SERVER_ERROR'), (key) => translate(locale, key)),
+        translate(locale, 'cron.errorServer'),
+      );
+      assert.equal(
+        getCronClientErrorMessage(new CronClientError('x', 'CRON_NETWORK_ERROR'), (key) => translate(locale, key)),
+        translate(locale, 'cron.errorNetwork'),
+      );
+    }
+
+    for (const locale of ['zh', 'en'] as const) {
+      let root!: ReactTestRenderer;
+      await act(async () => {
+        root = create(withProviders(createElement(CronTaskEditDialogForm, {
+          open: true,
+          onOpenChange: noop,
+          task: TASK_A,
+          onSubmit: async () => { throw new CronClientError('network down', 'CRON_NETWORK_ERROR'); },
+        }), locale));
+      });
+      roots.push(root);
+      await waitFor(() => root.root.findAllByType('textarea').length === 1);
+      await act(async () => {
+        await root.root.findByType('form').props.onSubmit({ preventDefault: noop });
+      });
+      await waitFor(() => root.root.findAllByProps({ role: 'alert' }).length === 1);
+      assert.equal(root.root.findByProps({ role: 'alert' }).children.join(''), translate(locale, 'cron.errorNetwork'));
+      await act(async () => { root.unmount(); });
+      roots.pop();
+    }
+  });
+
+  it('does not reset an edited prompt draft when the model catalogue arrives late', async () => {
+    installAuth(AUTH_A, { initialSync: initialSyncA });
+    const modelsResponse = deferred<Response>();
+    let modelsCalls = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/providers/models')) {
+        modelsCalls += 1;
+        if (modelsCalls === 1) return modelsResponse.promise;
+        return Response.json({ groups: [] });
+      }
+      if (url.includes('/api/providers/options')) {
+        return Response.json({ options: { default_model: 'model-1', default_model_provider: 'provider-1', default_model_selection_id: 'sel-1' } });
+      }
+      if (url.includes('/api/agents/activation-states')) return Response.json({ states: {} });
+      if (url.includes('/api/agents')) return Response.json({ agents: [] });
+      if (url.includes('/api/skills')) return Response.json({ skills: [] });
+      return Response.json({});
+    }) as typeof fetch;
+
+    const taskWithModel: CronTask = {
+      ...TASK_A,
+      providerId: 'provider-1',
+      model: 'model-1',
+      modelSelectionId: 'sel-1',
+    };
+    let root!: ReactTestRenderer;
+    await act(async () => {
+      root = create(withProviders(createElement(CronTaskEditDialogForm, {
+        open: true,
+        onOpenChange: noop,
+        task: taskWithModel,
+        onSubmit: async () => {},
+      })));
+    });
+    roots.push(root);
+    await waitFor(() => modelsCalls >= 1 && root.root.findAllByType('textarea').length === 1);
+    const draftPrompt = 'my prompt draft survives late model catalogue';
+    await act(async () => {
+      root.root.findByType('textarea').props.onChange({ target: { value: draftPrompt } });
+    });
+
+    await act(async () => {
+      modelsResponse.resolve(Response.json({
+        groups: [{
+          provider_id: 'provider-1',
+          provider_name: 'Provider 1',
+          models: [{ value: 'model-1', label: 'Model 1', selectionId: 'sel-1' }],
+        }],
+      }));
+      await Promise.resolve();
+      await Promise.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await flushAct();
+    assert.equal(root.root.findByType('textarea').props.value, draftPrompt);
+    assert.equal(root.root.findAllByProps({ role: 'alert' }).length, 0);
+  });
+
+  it('keeps a create draft on same-account submit failure and clears it on logout', async () => {
+    const auth = installAuth(AUTH_A, { initialSync: initialSyncA });
+    cronClient.list = async () => [];
+    cronClient.create = async () => {
+      throw new CronClientError('account changed', 'CRON_ACCOUNT_CONTEXT_MISMATCH');
+    };
+    let dialog!: ReturnType<typeof useCronCreateDialog>;
+    let createIsReady = false;
+    function Harness() {
+      const tasks = useCronTasks();
+      const createDialog = useCronCreateDialog(tasks.accountContextKey);
+      useEffect(() => {
+        dialog = createDialog;
+        createIsReady = tasks.createReady;
+      }, [createDialog, tasks.createReady]);
+      const reason = tasks.createReady
+        ? null
+        : translate('en', tasks.createBlockedReason === 'signed-out' ? 'cron.createSignedOutHint' : 'cron.createSyncPendingHint');
+      return createElement('div', null,
+        createElement('button', { id: 'open-create', onClick: () => createDialog.onOpenChange(true) }, 'open'),
+        createDialog.open ? createElement(CronTaskCreateDialogForm, {
+          key: tasks.accountContextKey,
+          open: createDialog.open,
+          onOpenChange: createDialog.onOpenChange,
+          onSubmit: async (params) => { await tasks.create(params); },
+          submitDisabled: !tasks.createReady,
+          disabledReason: reason,
+        }) : null,
+      );
+    }
+    let root!: ReactTestRenderer;
+    await act(async () => { root = create(withProviders(createElement(Harness))); });
+    roots.push(root);
+    await waitFor(() => Boolean(dialog) && createIsReady);
+    await act(async () => { root.root.findByProps({ id: 'open-create' }).props.onClick(); });
+    assert.equal(dialog.open, true);
+    const inputs = root.root.findAllByType('input');
+    const textarea = root.root.findByType('textarea');
+    await act(async () => {
+      inputs[0].props.onChange({ target: { value: 'draft name' } });
+      textarea.props.onChange({ target: { value: 'draft prompt' } });
+    });
+    await act(async () => {
+      await root.root.findByType('form').props.onSubmit({ preventDefault: noop });
+    });
+    await waitFor(() => root.root.findAllByProps({ role: 'alert' }).length === 1);
+    assert.equal(root.root.findByProps({ role: 'alert' }).children.join(''), translate('en', 'cron.errorAccountContextMismatch'));
+    assert.equal(dialog.open, true);
+    assert.equal(root.root.findAllByType('input')[0].props.value, 'draft name');
+    assert.equal(root.root.findByType('textarea').props.value, 'draft prompt');
+
+    await act(async () => { auth.emit({ status: 'signed_out', reason: 'no_session' }); });
+    await waitFor(() => dialog.open === false);
+    assert.equal(root.root.findAllByType('textarea').length, 0);
   });
 });

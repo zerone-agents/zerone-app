@@ -11,11 +11,14 @@ interface RawCronAccountState {
   accountKey: string | null;
   syncRevision: number;
   syncVerified: boolean;
+  syncAccountKey: string | null;
 }
 
 export interface CronAccountState extends RawCronAccountState {
   /** Changes whenever the renderer's full trusted account identity changes. */
   contextKey: string;
+  syncSettled: boolean;
+  syncMatchesAccount: boolean;
 }
 
 const INITIAL_RAW_STATE: RawCronAccountState = {
@@ -25,6 +28,7 @@ const INITIAL_RAW_STATE: RawCronAccountState = {
   accountKey: null,
   syncRevision: 0,
   syncVerified: false,
+  syncAccountKey: null,
 };
 
 /**
@@ -76,6 +80,7 @@ export function useCronAccountState(): CronAccountState {
           hasAuthBridge: true,
           syncRevision: notice.revision,
           syncVerified: notice.verified === true,
+          syncAccountKey: notice.accountKey,
         };
       });
     };
@@ -127,6 +132,7 @@ export function useCronAccountState(): CronAccountState {
               hasAuthBridge: true,
               syncRevision: syncSnapshot.latest.revision,
               syncVerified: syncSnapshot.latest.verified === true,
+              syncAccountKey: syncSnapshot.latest.accountKey,
             };
           } else if (typeof syncSnapshot.revision === 'number' && syncSnapshot.revision > next.syncRevision) {
             next = { ...next, syncRevision: syncSnapshot.revision };
@@ -149,6 +155,13 @@ export function useCronAccountState(): CronAccountState {
       : raw.hasAuthBridge
         ? `auth:${raw.authenticated ? '1' : '0'}:${raw.accountKey ?? ''}`
         : 'local';
-    return { ...raw, contextKey };
+    return {
+      ...raw,
+      contextKey,
+      syncSettled: raw.syncRevision > 0,
+      syncMatchesAccount: raw.syncRevision > 0
+        && raw.syncVerified
+        && raw.syncAccountKey === raw.accountKey,
+    };
   }, [raw]);
 }
