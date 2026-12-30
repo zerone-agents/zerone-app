@@ -1380,6 +1380,7 @@ const en = {
   'cron.advancedSettings': 'Advanced Settings',
   'cron.selectProvider': 'Provider',
   'cron.selectModel': 'Model',
+  'cron.modelUnavailableInCatalog': 'Unavailable in catalog',
   'cron.manageProviders': 'Manage Providers',
   'cron.selectExecution': 'Select an execution to view details',
   'cron.nameUpdated': 'Task name updated',

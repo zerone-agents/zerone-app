@@ -1377,6 +1377,7 @@ const zh: Record<TranslationKey, string> = {
   'cron.advancedSettings': '高级设置',
   'cron.selectProvider': '模型服务商',
   'cron.selectModel': '模型',
+  'cron.modelUnavailableInCatalog': '目录中不可用',
   'cron.manageProviders': '管理服务商',
   'cron.selectExecution': '选择一条执行记录查看详情',
   'cron.nameUpdated': '任务名称已更新',

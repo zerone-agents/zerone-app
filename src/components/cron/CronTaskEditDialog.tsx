@@ -38,6 +38,7 @@ import { useRemoteAgents } from '@/hooks/useRemoteAgents';
 import { useAgentActivationStates } from '@/hooks/useAgentActivationStates';
 import { getActivatedDefaultAgent } from '@/lib/agent-selection';
 import {
+  getCronBoundModelFallbackOption,
   getCronModelSelectionValue,
   getCronModelSubmitFields,
   resolveCronModelSelection,
@@ -98,14 +99,15 @@ export function CronTaskEditDialogForm({
     effectiveAgentId,
     resolveName,
   );
+  const taskModelBinding = useMemo(() => (task ? {
+    providerId: task.providerId,
+    model: task.model,
+    modelSelectionId: task.modelSelectionId,
+  } : null), [task]);
   const selectedModel = useMemo(() => resolveCronModelSelection({
     providerGroups,
     manual: manualSelection,
-    taskBinding: task ? {
-      providerId: task.providerId,
-      model: task.model,
-      modelSelectionId: task.modelSelectionId,
-    } : null,
+    taskBinding: taskModelBinding,
     defaultSetting: {
       providerId: globalDefaultProvider,
       model: globalDefaultModel,
@@ -114,11 +116,17 @@ export function CronTaskEditDialogForm({
   }), [
     providerGroups,
     manualSelection,
-    task,
+    taskModelBinding,
     globalDefaultProvider,
     globalDefaultModel,
     globalDefaultSelectionId,
   ]);
+  const unavailableBoundModel = useMemo(() => getCronBoundModelFallbackOption(
+    providerGroups,
+    selectedModel,
+    taskModelBinding,
+    t('cron.modelUnavailableInCatalog'),
+  ), [providerGroups, selectedModel, taskModelBinding, t]);
 
   useEffect(() => {
     if (!open || !task) {
@@ -311,6 +319,13 @@ export function CronTaskEditDialogForm({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
+                    {unavailableBoundModel && (
+                      <SelectGroup>
+                        <SelectItem value={unavailableBoundModel.value}>
+                          {unavailableBoundModel.label}
+                        </SelectItem>
+                      </SelectGroup>
+                    )}
                     {providerGroups.map((group, gi) => (
                       <span key={group.provider_id}>
                         {gi > 0 && <SelectSeparator />}
@@ -333,6 +348,11 @@ export function CronTaskEditDialogForm({
                     </SelectItem>
                   </SelectContent>
                 </Select>
+                {unavailableBoundModel && (
+                  <p className="text-[11px] text-muted-foreground">
+                    {t('cron.modelUnavailableInCatalog')}
+                  </p>
+                )}
               </div>
             </CollapsibleContent>
           </Collapsible>

@@ -28,7 +28,7 @@ import { useCronCreateDialog } from '@/hooks/useCronCreateDialog';
 import { useCronTasks } from '@/hooks/useCronTasks';
 import { clearAgentCache } from '@/lib/remote-agents';
 import { cronClient } from '@/lib/cron-client';
-import { getCronModelSelectionValue } from '@/lib/cron/model-selection';
+import { getCronBoundModelFallbackOption, getCronModelSelectionValue } from '@/lib/cron/model-selection';
 import { resolveTaskModel } from '@/lib/cron/headless-executor';
 import { useCronAccountState, type CronAccountState } from '@/hooks/useCronAccountState';
 import { translate } from '@/i18n';
@@ -1070,6 +1070,32 @@ describe('Cron round-3 model/agent selection and A-B-A sync gate', () => {
     }));
     await waitFor(() => root.root.findByType('textarea')?.props.value === 'original variant prompt');
     assert.equal(modelSelect(root).props.value, getCronModelSelectionValue('p1', 'sel-variant'));
+    const binding = { providerId: 'p1', model: 'm1', modelSelectionId: 'sel-variant' };
+    const selected = { providerId: 'p1', model: 'm1', selectionId: 'sel-variant' };
+    const fallback = getCronBoundModelFallbackOption(
+      GROUPS,
+      selected,
+      binding,
+      translate('zh', 'cron.modelUnavailableInCatalog'),
+    );
+    assert.deepEqual(fallback, {
+      value: getCronModelSelectionValue('p1', 'sel-variant'),
+      label: 'Provider 1 / m1 / sel-variant (目录中不可用)',
+    });
+    assert.equal(
+      getCronBoundModelFallbackOption(GROUPS, selected, binding, translate('en', 'cron.modelUnavailableInCatalog'))?.label,
+      'Provider 1 / m1 / sel-variant (Unavailable in catalog)',
+    );
+    assert.ok(root.root.findAllByType('p').some((node) => node.children.join('') === translate('en', 'cron.modelUnavailableInCatalog')));
+    // Once the catalogue contains the exact bound variant, no fallback is needed.
+    assert.equal(getCronBoundModelFallbackOption([
+      ...GROUPS,
+      {
+        provider_id: 'p1',
+        provider_name: 'Provider 1',
+        models: [{ value: 'm1', label: 'M1 bound variant', selectionId: 'sel-variant' }],
+      },
+    ], selected, binding, translate('zh', 'cron.modelUnavailableInCatalog')), null);
     await act(async () => {
       root.root.findByType('textarea').props.onChange({ target: { value: 'copy prompt body only' } });
     });

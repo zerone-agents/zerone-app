@@ -75,12 +75,14 @@ export async function resolveTaskModel(task: CronTask): Promise<{ model: string;
   };
 }
 
+type ResolvedTaskModel = Awaited<ReturnType<typeof resolveTaskModel>>;
+
 async function postMessageAndWait(
   task: CronTask,
   sessionId: string,
+  modelConfig: ResolvedTaskModel,
   signal: AbortSignal,
 ): Promise<string> {
-  const { model } = await resolveTaskModel(task);
   const registry = getStreamRegistry();
   const interruptRuntime = () => registry.interruptOrLatch(sessionId, signal.reason);
 
@@ -100,7 +102,9 @@ async function postMessageAndWait(
         session_id: sessionId,
         content: task.prompt,
         mode: 'code',
-        model,
+        model: modelConfig.model,
+        provider_id: modelConfig.providerId || undefined,
+        model_selection_id: modelConfig.modelSelectionId || undefined,
         autoTrigger: true,
         cronRun: true,
       }),
@@ -139,8 +143,12 @@ async function postMessageAndWait(
   }
 }
 
-async function createHiddenSession(task: CronTask, signal: AbortSignal): Promise<string> {
-  const { model, modelSelectionId, providerId } = await resolveTaskModel(task);
+async function createHiddenSession(
+  task: CronTask,
+  modelConfig: ResolvedTaskModel,
+  signal: AbortSignal,
+): Promise<string> {
+  const { model, modelSelectionId, providerId } = modelConfig;
   const data = await httpPost<SessionCreateResponse>('/api/chat/sessions', {
     title: `[Cron] ${task.prompt.slice(0, 40)}`,
     mode: 'code',
@@ -176,7 +184,11 @@ export async function executeHeadless(
 
   try {
     executionSignal.throwIfAborted();
-    const sessionId = await createHiddenSession(task, executionSignal);
+    // Resolve the execution's model triple once. Session creation and the
+    // message send must observe the same provider/model/selection identity even
+    // if global defaults change while the execution is starting.
+    const modelConfig = await resolveTaskModel(task);
+    const sessionId = await createHiddenSession(task, modelConfig, executionSignal);
 
     updateCronExecution(
       executionId,
@@ -185,7 +197,7 @@ export async function executeHeadless(
         : { session_id: sessionId },
     );
 
-    const output = await postMessageAndWait(task, sessionId, executionSignal);
+    const output = await postMessageAndWait(task, sessionId, modelConfig, executionSignal);
     executionSignal.throwIfAborted();
 
     if (legacyLifecycle) {

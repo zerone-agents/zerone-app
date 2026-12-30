@@ -9,6 +9,7 @@ type ChatRequestBody = SendMessageRequest & {
   files?: import('@/types').FileAttachment[];
   toolTimeout?: number;
   provider_id?: string;
+  model_selection_id?: string;
   userPromptAppend?: string;
   skillName?: string;
   skillSourceId?: string;

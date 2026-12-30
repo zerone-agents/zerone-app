@@ -162,7 +162,7 @@ export async function POST(request: NextRequest) {
     }
     expireTerminalSdkTasks(sessionId);
 
-    const { content, model, files, toolTimeout, provider_id, userPromptAppend, autoTrigger, thinking, effort, enableFileCheckpointing, displayOverride } = body;
+    const { content, model, files, toolTimeout, provider_id, model_selection_id, userPromptAppend, autoTrigger, thinking, effort, enableFileCheckpointing, displayOverride } = body;
     const effectiveThinking = thinking ?? { type: 'adaptive' };
 
     const telegramNotifyOpts = {
@@ -211,6 +211,17 @@ export async function POST(request: NextRequest) {
     const actualModel = resolved.model || effectiveModel || undefined;
     const providerName = resolvedProvider?.name || '';
     const actualProviderId = resolvedProvider?.id || '';
+    const requestedSelectionId = typeof model_selection_id === 'string' ? model_selection_id.trim() : '';
+    const requestedSelectionMatches = Boolean(requestedSelectionId && resolved.availableModels.some((candidate) => (
+      candidate.modelId === actualModel
+      && (candidate.selectionId || candidate.modelId) === requestedSelectionId
+    )));
+    // Cron executions send the full triple resolved for the run. Accept it even
+    // when a bound variant is no longer present in the live catalogue; fall back
+    // to the session's selection for callers that do not supply one.
+    const effectiveModelSelectionId = requestedSelectionId && (
+      body.cronRun === true || Boolean(cronExec) || requestedSelectionMatches
+    ) ? requestedSelectionId : (session.model_selection_id || '');
     const sessionUpdates: { model?: string; providerName?: string; providerId?: string; title?: string } = {};
     // Cron runs keep the owning session's model, provider and title untouched.
     if (!cronExec) {
@@ -315,7 +326,7 @@ export async function POST(request: NextRequest) {
           generationId,
           sdkSessionId: session.sdk_session_id || undefined,
           model: actualModel,
-          modelSelectionId: session.model_selection_id || undefined,
+          modelSelectionId: effectiveModelSelectionId || undefined,
           appendSystemPrompt: finalSystemPrompt,
           workingDirectory,
           abortController,
@@ -344,7 +355,7 @@ export async function POST(request: NextRequest) {
           ...(cronExec ? { cronExecution: { executionId: cronExec.executionId, claimEpoch: cronExec.claimEpoch } } : {}),
           boundProviderId: actualProviderId || null,
           boundModel: actualModel ?? null,
-          boundModelSelectionId: session.model_selection_id || null,
+          boundModelSelectionId: effectiveModelSelectionId || null,
           boundCwd: workingDirectory || null,
           boundAgentId: session.agent_id || null,
           boundProviderDigest: providerBindingSnapshot?.digest ?? null,

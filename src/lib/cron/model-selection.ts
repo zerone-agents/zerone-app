@@ -155,6 +155,34 @@ export function resolveCronModelSelection({
   return null;
 }
 
+export function getCronBoundModelFallbackOption(
+  providerGroups: ProviderModelGroup[],
+  selected: CronModelSelection | null | undefined,
+  taskBinding: CronModelBinding | null | undefined,
+  unavailableLabel: string,
+): { value: string; label: string } | null {
+  if (!selected || !taskBinding) return null;
+  const bindingProvider = normalize(taskBinding.providerId);
+  const bindingModel = normalize(taskBinding.model);
+  const bindingSelection = normalize(taskBinding.modelSelectionId);
+  if (!bindingProvider || !bindingModel || !bindingSelection) return null;
+  if (
+    normalize(selected.providerId) !== bindingProvider
+    || normalize(selected.model) !== bindingModel
+    || normalize(selected.selectionId) !== bindingSelection
+  ) return null;
+  const exists = providerGroups.some((group) => (
+    group.provider_id === bindingProvider
+    && group.models.some((entry) => entry.value === bindingModel && entry.selectionId === bindingSelection)
+  ));
+  if (exists) return null;
+  const providerName = providerGroups.find((group) => group.provider_id === bindingProvider)?.provider_name || bindingProvider;
+  return {
+    value: getCronModelSelectionValue(bindingProvider, bindingSelection),
+    label: `${providerName} / ${bindingModel} / ${bindingSelection} (${unavailableLabel})`,
+  };
+}
+
 export function getCronModelSubmitFields(selection: (CronModelSelection & { provisional?: boolean }) | null): {
   providerId?: string;
   model?: string;
