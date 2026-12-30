@@ -10,6 +10,10 @@ import { getPendingCollect } from '../../lib/pending-collects';
 import { getStreamRegistry } from '../../lib/stream-registry';
 import { getMemoryService, stopMemoryService } from '../../lib/memory/service';
 import { enqueueMessage, steerMessage, removeMessage, clearQueue, getQueue } from '../../lib/message-queue';
+import { resetShutdownGateForTests } from '../../lib/shutdown-gate';
+
+test.beforeEach(() => resetShutdownGateForTests());
+test.afterEach(() => resetShutdownGateForTests());
 
 const repoRoot = fileURLToPath(new URL('../../..', import.meta.url));
 const PNG_1PX = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -257,6 +261,7 @@ test('#171 accepted pending steer blocks old A manual resume until explicit with
   }));
   assert.equal(shutdown.status, 200);
   await waitCollect(id);
+  resetShutdownGateForTests(); // simulate restarted process after shutdown drain
   assert.equal(getQueue(id).length, 1);
   assert.equal(db.prepare('SELECT runtime_status FROM chat_sessions WHERE id=?').pluck().get(id), 'idle');
 

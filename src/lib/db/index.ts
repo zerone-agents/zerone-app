@@ -4,6 +4,7 @@
 export { getDb, closeDb } from './connection';
 export * from './sessions';
 export * from './stream-generations';
+export * from './shutdown-batches';
 export * from './continue-claims';
 export * from './messages';
 export * from './settings';

@@ -9,6 +9,10 @@ import { createAppSessionRuntime } from '../../lib/session-store/runtime';
 import { appendSessionMessage } from '../../lib/session-store/operations';
 import { resetStaleRuntimeState } from '../../lib/db/locks';
 import { getPendingCollect } from '../../lib/pending-collects';
+import { resetShutdownGateForTests } from '../../lib/shutdown-gate';
+
+test.beforeEach(() => resetShutdownGateForTests());
+test.afterEach(() => resetShutdownGateForTests());
 import { getStreamRegistry } from '../../lib/stream-registry';
 import { stopMemoryService } from '../../lib/memory/service';
 import { saveAgentConfigs } from '../../lib/db/agents';
@@ -1048,6 +1052,7 @@ test('#403 half SSE shutdown, EOF truncation and C half-answer never report comp
   }));
   assert.equal(shutdown.status, 200);
   await collecting;
+  resetShutdownGateForTests(); // simulate restarted process after shutdown drain
   shutdownFetch.mock.restore();
   const afterShutdown = db.prepare('SELECT generation_id,business_outcome FROM stream_generations WHERE session_id=? ORDER BY started_at DESC LIMIT 1')
     .get(id) as { generation_id: string; business_outcome: string };

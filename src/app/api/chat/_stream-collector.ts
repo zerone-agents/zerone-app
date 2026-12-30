@@ -334,10 +334,10 @@ export function collectStreamResponse(
   generation?: StreamGenerationHandle,
 ): Promise<void> {
   const pending = collectResponse(stream, sessionId, telegramOpts, onComplete, generation);
-  setPendingCollect(sessionId, pending);
+  setPendingCollect(sessionId, pending, generation?.generationId);
   // Register every caller, including compaction, until persistence AND its
   // completion callback settle. Never remove another generation's pending work.
-  const cleanup = () => deletePendingCollect(sessionId, pending);
+  const cleanup = () => deletePendingCollect(sessionId, pending, generation?.generationId);
   void pending.then(cleanup, cleanup);
   return pending;
 }

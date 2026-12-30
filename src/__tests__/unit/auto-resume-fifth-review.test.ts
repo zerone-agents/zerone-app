@@ -13,6 +13,10 @@ import {
 import { createAppSessionRuntime } from '../../lib/session-store/runtime';
 import { appendSessionMessage } from '../../lib/session-store/operations';
 import { resetStaleRuntimeState, releaseSessionLock } from '../../lib/db/locks';
+import { resetShutdownGateForTests } from '../../lib/shutdown-gate';
+
+test.beforeEach(() => resetShutdownGateForTests());
+test.afterEach(() => resetShutdownGateForTests());
 import { getPendingCollect } from '../../lib/pending-collects';
 import { getStreamRegistry } from '../../lib/stream-registry';
 import { stopMemoryService, getMemoryService } from '../../lib/memory/service';
@@ -229,6 +233,7 @@ test('#144 real /chat pre-first-packet shutdown + evidence-write failure resumes
     }));
     assert.equal(shutdown.status, 200, await shutdown.clone().text());
     await waitCollect(id);
+    resetShutdownGateForTests(); // simulate restarted process after shutdown drain
   } finally {
     dropTrigger();
   }
@@ -305,6 +310,7 @@ test('#131 half-answer A and C with NULL end evidence (column failure / pre-writ
       }));
       assert.equal(shutdown.status, 200);
       await waitCollect(id);
+      resetShutdownGateForTests(); // simulate restarted process after shutdown drain
     } finally {
       dropTrigger();
     }
@@ -720,6 +726,7 @@ test('#140 cross-process preset baseUrl change / catalog emptied / preset remove
       }));
       assert.equal(shutdown.status, 200);
       await waitCollect(id);
+      resetShutdownGateForTests(); // simulate restarted process after shutdown drain
     } finally {
       dropTrigger();
     }

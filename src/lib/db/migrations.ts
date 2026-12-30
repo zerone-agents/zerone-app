@@ -811,6 +811,46 @@ function runMigrations(db: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_pending_steers_session_state ON session_pending_steers(session_id, state, created_at);
   `);
 
+  // P1 unified shutdown & controlled restart persistence.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS app_boot_state (
+      id INTEGER PRIMARY KEY CHECK(id = 1),
+      current_boot_id TEXT NOT NULL,
+      prev_boot_id TEXT,
+      started_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS shutdown_batches (
+      batch_seq INTEGER PRIMARY KEY AUTOINCREMENT,
+      shutdown_id TEXT NOT NULL UNIQUE,
+      boot_id TEXT NOT NULL,
+      intent TEXT NOT NULL CHECK(intent IN ('quit','restart','update_install')),
+      source TEXT NOT NULL,
+      from_version TEXT NOT NULL,
+      status TEXT NOT NULL CHECK(status IN ('intent_persisted','draining','completed','degraded','failed_persist','aborted','consumed')),
+      activated INTEGER NOT NULL DEFAULT 0 CHECK(activated IN (0, 1)),
+      global_auto_resume INTEGER NOT NULL DEFAULT 0 CHECK(global_auto_resume IN (0, 1)),
+      account_key TEXT,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS shutdown_batch_items (
+      shutdown_id TEXT NOT NULL REFERENCES shutdown_batches(shutdown_id) ON DELETE CASCADE,
+      process_id TEXT NOT NULL,
+      session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+      generation_id TEXT NOT NULL,
+      user_decision TEXT NOT NULL CHECK(user_decision IN ('approved','vetoed','ineligible','unconfirmed_after_prompt')),
+      drain_status TEXT NOT NULL CHECK(drain_status IN ('pending','drained_with_proof','already_user_cancelled','drain_timeout','persist_failed','ineligible_after_verify')),
+      has_durable_proof INTEGER NOT NULL DEFAULT 0,
+      proof_detail_json TEXT,
+      consume_status TEXT NOT NULL DEFAULT 'pending' CHECK(consume_status IN ('pending','consumed','skipped_vetoed','skipped_drain_timeout','skipped_version_unchanged','skipped_budget_exhausted','skipped_ineligible','failed')),
+      consumed_at INTEGER,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY(shutdown_id, process_id, session_id, generation_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_shutdown_batch_items_session ON shutdown_batch_items(session_id, generation_id);
+  `);
+
   addColumnIfMissing(db, 'cron_tasks', 'validation_error TEXT');
   addColumnIfMissing(db, 'cron_tasks', 'next_run_at INTEGER');
   addColumnIfMissing(db, 'memory_audit_events', "scope TEXT NOT NULL DEFAULT 'global'");

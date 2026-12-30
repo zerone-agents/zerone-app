@@ -2,6 +2,7 @@ import { withSessionWrite } from '../session-store/origins';
 import { recordSessionError } from '../session-store/events';
 import { computeProviderBindingDigest, computeAgentBindingDigest } from '../continuation-config';
 import { isRuntimeOwnerDead } from './runtime-owner';
+import { isShutdownBlocked, shutdownInProgressError } from '../shutdown-gate';
 import { bindUnboundPendingSteersInTransaction, getPendingSteerInTransaction, recordQueueItemDeliveredInTransaction } from './pending-steers';
 import type Database from 'better-sqlite3';
 import { realpathSync } from 'node:fs';
@@ -191,6 +192,11 @@ export class StreamGenerationStore {
   registerStreamGeneration(sessionId: string, generationId: string, startedAt: number, input?: ChatInput, metadata?: GenerationRegistrationMetadata): void {
     identifier(sessionId); identifier(generationId); sequence(startedAt);
     this.mutate(sessionId, () => {
+      // Point-of-effect shutdown gate: blocks late requests that passed the
+      // HTTP entry check before shutdown began (e.g. awaiting skill/context).
+      if (isShutdownBlocked()) {
+        throw shutdownInProgressError();
+      }
       if (metadata?.preparationId) {
         // Serialized with recordUserStopIntent's preparation-stop transaction:
         // either stop wins before this insert (rejected here), or G exists when

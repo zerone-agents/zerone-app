@@ -13,6 +13,10 @@ import {
 import { createAppSessionRuntime } from '../../lib/session-store/runtime';
 import { appendSessionMessage } from '../../lib/session-store/operations';
 import { getPendingCollect } from '../../lib/pending-collects';
+import { resetShutdownGateForTests } from '../../lib/shutdown-gate';
+
+test.beforeEach(() => resetShutdownGateForTests());
+test.afterEach(() => resetShutdownGateForTests());
 import { getStreamRegistry } from '../../lib/stream-registry';
 import { stopMemoryService, getMemoryService } from '../../lib/memory/service';
 import type { NormalizedMessageParam } from '@zerone-agent/agent-sdk';
@@ -246,6 +250,7 @@ test('#455 real /chat clean pre-first-packet interruption resumes manually once 
       }));
       assert.equal(shutdown.status, 200);
       await waitCollect(id);
+      resetShutdownGateForTests(); // simulate restarted process after shutdown drain
     } finally {
       if (variant !== 'normal-drain') db.exec(`DROP TRIGGER IF EXISTS ${triggerName}`);
     }
@@ -634,6 +639,7 @@ test('#457 five preset drift actions at memory.bind block outbound with zero cal
     }));
     assert.equal(shutdown.status, 200);
     await waitCollect(id);
+    resetShutdownGateForTests(); // simulate restarted process after shutdown drain
 
     const norm = `const m = require('./src/lib/provider-catalog-sync.ts'); const toRemote = p => ({ ...p, id: 1, description: '', descriptionEn: '', createdAt: '', updatedAt: '', builtin: !!p.builtin, lockedApiKey: p.lockedApiKey || '' });`;
     let mutateBody = '';
