@@ -44,6 +44,7 @@ import {
   type CronModelSelection,
 } from '@/lib/cron/model-selection';
 import { getCronClientErrorMessage } from '@/lib/cron-client';
+import { getCronAgentSelectOptions } from '@/lib/cron/agent-options';
 import type { CronTask } from '@/types';
 
 interface CronTaskEditDialogProps {
@@ -90,6 +91,13 @@ export function CronTaskEditDialogForm({
   const { providerGroups, globalDefaultModel, globalDefaultSelectionId, globalDefaultProvider } = useProviderModels();
   const activatedDefaultAgent = getActivatedDefaultAgent(agents, activationStates);
   const defaultAgentId = activatedDefaultAgent?.id ?? activatedAgents[0]?.id ?? '';
+  const effectiveAgentId = agentId || task?.agentId || '';
+  const agentOptions = getCronAgentSelectOptions(
+    activatedAgents,
+    agents,
+    effectiveAgentId,
+    resolveName,
+  );
   const selectedModel = useMemo(() => resolveCronModelSelection({
     providerGroups,
     manual: manualSelection,
@@ -188,7 +196,7 @@ export function CronTaskEditDialogForm({
         name: name.trim(),
         prompt: prompt.trim(),
         cron: scheduleValue,
-        agentId: agentId || undefined,
+        agentId: effectiveAgentId || undefined,
         ...getCronModelSubmitFields(selectedModel),
       });
       onOpenChange(false);
@@ -235,16 +243,16 @@ export function CronTaskEditDialogForm({
               {t('cron.selectAgent')}
             </Label>
             <Select
-              value={agentId}
+              value={effectiveAgentId}
               onValueChange={handleAgentSelect}
             >
               <SelectTrigger className="h-8 text-sm">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {activatedAgents.map((agent) => (
-                  <SelectItem key={agent.id} value={agent.id}>
-                    {resolveName(agent.config.title)}
+                {agentOptions.map((option) => (
+                  <SelectItem key={option.id} value={option.id}>
+                    {option.label}
                   </SelectItem>
                 ))}
               </SelectContent>

@@ -61,6 +61,8 @@ export interface AuthAccountSyncSettled {
 export interface AuthAccountSyncStateSnapshot {
   revision: number;
   latest: AuthAccountSyncSettled | null;
+  /** Latest sync request seq issued by main; only a latest receipt for this seq is current. */
+  latestRequestSeq: number;
 }
 
 export type AuthState =

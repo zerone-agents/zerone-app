@@ -111,18 +111,19 @@ export function resolveCronModelSelection({
   }
 
   if (hasSelection(taskBinding)) {
-    const resolved = findCatalogSelection(providerGroups, {
-      providerId: taskBinding?.providerId,
-      model: taskBinding?.model,
-      selectionId: taskBinding?.modelSelectionId,
-    }, true);
-    if (resolved) return { ...resolved, provisional: false };
-    return {
+    const bound = {
       providerId: normalize(taskBinding?.providerId),
       model: normalize(taskBinding?.model),
       selectionId: normalize(taskBinding?.modelSelectionId),
-      provisional: false,
     };
+    // An explicitly bound selection id is identity-bearing: never silently swap
+    // it for a same-named model variant just because the catalogue is narrower.
+    if (bound.selectionId) {
+      return { ...bound, provisional: false };
+    }
+    const resolved = findCatalogSelection(providerGroups, bound, true);
+    if (resolved) return { ...resolved, provisional: false };
+    return { ...bound, provisional: false };
   }
 
   if (hasSelection(defaultSetting)) {
@@ -154,12 +155,17 @@ export function resolveCronModelSelection({
   return null;
 }
 
-export function getCronModelSubmitFields(selection: CronModelSelection | null): {
+export function getCronModelSubmitFields(selection: (CronModelSelection & { provisional?: boolean }) | null): {
   providerId?: string;
   model?: string;
   modelSelectionId?: string;
 } {
   if (!selection) return {};
+  // Catalogue-first is only a placeholder for display. Persisting it before the
+  // settings request confirms the global default would freeze the wrong default
+  // into the task. Omit it and let execution-time provider resolution apply the
+  // confirmed global default (same provider/model/selection triple).
+  if (selection.provisional) return {};
   const providerId = normalize(selection.providerId);
   const model = normalize(selection.model);
   const modelSelectionId = normalize(selection.selectionId);

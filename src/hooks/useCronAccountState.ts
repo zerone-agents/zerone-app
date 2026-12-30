@@ -64,6 +64,7 @@ export function useCronAccountState(): CronAccountState {
 
     let stateEventSeen = false;
     let syncEventSeen = false;
+    let authEventVersion = 0;
 
     const applyAuth = (next: AuthState) => {
       if (disposed) return;
@@ -120,6 +121,7 @@ export function useCronAccountState(): CronAccountState {
 
     const unsubscribe = auth.onStateChanged((next) => {
       stateEventSeen = true;
+      authEventVersion += 1;
       applyAuth(next);
     });
     const unsubscribeSync = auth.onAccountSyncSettled?.((notice) => {
@@ -137,6 +139,7 @@ export function useCronAccountState(): CronAccountState {
     };
 
     void (async () => {
+      const authEventVersionAtStart = authEventVersion;
       let current: AuthState | null = null;
       try {
         current = await auth.getState();
@@ -147,8 +150,11 @@ export function useCronAccountState(): CronAccountState {
       const syncSnapshot = await readSyncState();
       if (disposed) return;
       setRaw((prev) => {
+        if (stateEventSeen || authEventVersion !== authEventVersionAtStart) {
+          return prev;
+        }
         let next = prev;
-        if (!stateEventSeen && current) {
+        if (current) {
           const authenticated = current.status === 'authenticated';
           const accountKey = getCronAccountKeyFromAuthState(current);
           const identityChanged = !next.ready
@@ -177,27 +183,30 @@ export function useCronAccountState(): CronAccountState {
           };
         }
         if (!syncEventSeen && syncSnapshot) {
-          if (syncSnapshot.latest && syncSnapshot.latest.revision >= next.syncRevision) {
-            const verified = syncSnapshot.latest.verified === true;
+          const latest = syncSnapshot.latest;
+          const snapshotIsCurrentRequest = typeof syncSnapshot.latestRequestSeq === 'number'
+            && latest !== null
+            && latest.requestSeq === syncSnapshot.latestRequestSeq
+            && latest.revision === syncSnapshot.revision;
+          if (snapshotIsCurrentRequest && latest && latest.revision >= next.syncRevision) {
+            const verified = latest.verified === true;
             const matchesIdentity = verified
               && next.ready
               && next.hasAuthBridge
               && next.identityGeneration > 0
-              && (!next.authenticated || syncSnapshot.latest.accountKey !== null)
-              && syncSnapshot.latest.accountKey === next.accountKey;
+              && (!next.authenticated || latest.accountKey !== null)
+              && latest.accountKey === next.accountKey;
             next = {
               ...next,
               ready: true,
               hasAuthBridge: true,
-              syncRevision: syncSnapshot.latest.revision,
+              syncRevision: latest.revision,
               syncVerified: verified,
-              syncAccountKey: syncSnapshot.latest.accountKey,
+              syncAccountKey: latest.accountKey,
               syncConfirmedGeneration: matchesIdentity
                 ? next.identityGeneration
                 : null,
             };
-          } else if (typeof syncSnapshot.revision === 'number' && syncSnapshot.revision > next.syncRevision) {
-            next = { ...next, syncRevision: syncSnapshot.revision };
           }
         }
         return next;

@@ -132,13 +132,18 @@ function installAuth(initial: AuthState, initialSync?: AuthAccountSyncSettled) {
   const syncListeners = new Set<(notice: AuthAccountSyncSettled) => void>();
   let syncRevision = initialSync?.revision ?? 0;
   let latestSync = initialSync ?? null;
+  let latestRequestSeq = initialSync?.requestSeq ?? 0;
   const auth = {
     getState: async () => current,
     onStateChanged: (callback: (state: AuthState) => void) => {
       listeners.add(callback);
       return () => { listeners.delete(callback); };
     },
-    getAccountSyncState: async () => ({ revision: syncRevision, latest: latestSync }),
+    getAccountSyncState: async () => ({
+      revision: syncRevision,
+      latest: latestSync,
+      latestRequestSeq,
+    }),
     onAccountSyncSettled: (callback: (notice: AuthAccountSyncSettled) => void) => {
       syncListeners.add(callback);
       return () => { syncListeners.delete(callback); };
@@ -148,10 +153,12 @@ function installAuth(initial: AuthState, initialSync?: AuthAccountSyncSettled) {
   return {
     emit(next: AuthState) {
       current = next;
+      latestRequestSeq += 1;
       for (const fn of listeners) fn(next);
     },
     emitSync(accountKey: string | null, ok = true) {
       syncRevision += 1;
+      latestRequestSeq = syncRevision;
       const notice: AuthAccountSyncSettled = {
         revision: syncRevision,
         requestSeq: syncRevision,

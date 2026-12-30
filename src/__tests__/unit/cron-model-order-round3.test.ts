@@ -5,13 +5,22 @@ import os from 'node:os';
 import path from 'node:path';
 import { createElement, useEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-import type { AuthAccountSyncSettled, AuthState, CronTask, CreateCronTaskParams } from '@/types';
-import { closeDb, getDb, setCurrentAccountKey } from '@/lib/db';
+import type { AuthAccountSyncSettled, AuthAccountSyncStateSnapshot, AuthState, CronTask, CreateCronTaskParams } from '@/types';
+import {
+  closeDb,
+  createProvider,
+  getDb,
+  setCurrentAccountKey,
+  setDefaultProviderId,
+  setProviderOptions,
+  upsertProviderPreset,
+} from '@/lib/db';
 import { CronService } from '@/lib/cron/cron-service';
 import { CronRuntime } from '@/lib/cron/cron-runtime';
 import { CronTaskCreateDialogForm } from '@/components/cron/CronTaskCreateDialog';
 import { CronTaskEditDialogForm } from '@/components/cron/CronTaskEditDialog';
 import { Select } from '@/components/ui/select';
+import { getCronAgentSelectOptions } from '@/lib/cron/agent-options';
 import { I18nContext } from '@/components/layout/I18nProvider';
 import { AppRouterContext } from '@/hooks/useAppRouter';
 import { clearProviderModelsCache } from '@/hooks/useProviderModels';
@@ -20,6 +29,8 @@ import { useCronTasks } from '@/hooks/useCronTasks';
 import { clearAgentCache } from '@/lib/remote-agents';
 import { cronClient } from '@/lib/cron-client';
 import { getCronModelSelectionValue } from '@/lib/cron/model-selection';
+import { resolveTaskModel } from '@/lib/cron/headless-executor';
+import { useCronAccountState, type CronAccountState } from '@/hooks/useCronAccountState';
 import { translate } from '@/i18n';
 import {
   CRON_ACCOUNT_CONTEXT_HEADER,
@@ -171,13 +182,18 @@ function installAuth(initial: AuthState, initialSync?: AuthAccountSyncSettled) {
   const syncListeners = new Set<(notice: AuthAccountSyncSettled) => void>();
   let syncRevision = initialSync?.revision ?? 0;
   let latestSync = initialSync ?? null;
+  let latestRequestSeq = initialSync?.requestSeq ?? 0;
   const auth = {
     getState: async () => current,
     onStateChanged: (callback: (state: AuthState) => void) => {
       listeners.add(callback);
       return () => { listeners.delete(callback); };
     },
-    getAccountSyncState: async () => ({ revision: syncRevision, latest: latestSync }),
+    getAccountSyncState: async () => ({
+      revision: syncRevision,
+      latest: latestSync,
+      latestRequestSeq,
+    }),
     onAccountSyncSettled: (callback: (notice: AuthAccountSyncSettled) => void) => {
       syncListeners.add(callback);
       return () => { syncListeners.delete(callback); };
@@ -187,10 +203,12 @@ function installAuth(initial: AuthState, initialSync?: AuthAccountSyncSettled) {
   return {
     emit(next: AuthState) {
       current = next;
+      latestRequestSeq += 1;
       for (const fn of listeners) fn(next);
     },
     emitSync(accountKey: string | null, ok = true) {
       syncRevision += 1;
+      latestRequestSeq = syncRevision;
       const notice: AuthAccountSyncSettled = {
         revision: syncRevision,
         requestSeq: syncRevision,
@@ -238,6 +256,7 @@ interface ProviderFetchControl {
 
 function installFetch(control: ProviderFetchControl = {}) {
   let postCount = 0;
+  const patchBodies: Array<Record<string, unknown>> = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
     const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
@@ -255,6 +274,7 @@ function installFetch(control: ProviderFetchControl = {}) {
       }));
     }
     if (url === '/api/cron' && method === 'PATCH') {
+      patchBodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
       const route = await import('@/app/api/cron/route');
       return route.PATCH(makeNextRequest('http://localhost/api/cron', {
         method: 'PATCH',
@@ -277,13 +297,14 @@ function installFetch(control: ProviderFetchControl = {}) {
     if (url.includes('/api/skills')) return Response.json({ skills: [] });
     return Response.json({ ok: true });
   }) as typeof fetch;
-  return { getPostCount: () => postCount };
+  return { getPostCount: () => postCount, getPatchBodies: () => patchBodies };
 }
 
 async function seedTask(
   name: string,
   prompt: string,
   model?: { providerId: string; model: string; modelSelectionId: string },
+  agentId?: string,
 ): Promise<string> {
   setCurrentAccountKey(ACCOUNT_A);
   const route = await import('@/app/api/cron/route');
@@ -299,6 +320,7 @@ async function seedTask(
       prompt,
       cron: '0 9 * * 1-5',
       ...(model ?? {}),
+      ...(agentId ? { agentId } : {}),
     }),
   }));
   assert.equal(response.status, 200);
@@ -354,13 +376,16 @@ function readModelTriple(id: string) {
 function createFlowHarness() {
   let latestTasks!: ReturnType<typeof useCronTasks>;
   let latestDialog!: ReturnType<typeof useCronCreateDialog>;
+  let latestAccount!: CronAccountState;
   function Harness() {
     const tasks = useCronTasks();
+    const account = useCronAccountState();
     const createDialog = useCronCreateDialog(tasks.accountContextKey);
     useEffect(() => {
       latestTasks = tasks;
       latestDialog = createDialog;
-    }, [tasks, createDialog]);
+      latestAccount = account;
+    }, [tasks, createDialog, account]);
     return createElement('div', null,
       createElement('button', {
         id: 'open-create',
@@ -380,7 +405,87 @@ function createFlowHarness() {
     element: createElement(Harness),
     getTasks: () => latestTasks,
     getDialog: () => latestDialog,
+    getAccount: () => latestAccount,
   };
+}
+
+function createSnapshotAuth(
+  initial: AuthState,
+  readSnapshot: () => Promise<AuthAccountSyncStateSnapshot>,
+) {
+  let current = initial;
+  const listeners = new Set<(state: AuthState) => void>();
+  const syncListeners = new Set<(notice: AuthAccountSyncSettled) => void>();
+  let syncRevision = INITIAL_SYNC_A.revision;
+  let requestSeqCounter = INITIAL_SYNC_A.requestSeq;
+  let latestRequestSeq = INITIAL_SYNC_A.requestSeq;
+  const auth = {
+    getState: async () => current,
+    onStateChanged: (callback: (state: AuthState) => void) => {
+      listeners.add(callback);
+      return () => { listeners.delete(callback); };
+    },
+    getAccountSyncState: readSnapshot,
+    onAccountSyncSettled: (callback: (notice: AuthAccountSyncSettled) => void) => {
+      syncListeners.add(callback);
+      return () => { syncListeners.delete(callback); };
+    },
+  };
+  installWindow(auth);
+  return {
+    auth,
+    emit(next: AuthState) {
+      current = next;
+      latestRequestSeq = ++requestSeqCounter;
+      for (const fn of listeners) fn(next);
+    },
+    emitSync(accountKey: string | null, ok = true) {
+      syncRevision += 1;
+      const requestSeq = latestRequestSeq || ++requestSeqCounter;
+      const notice: AuthAccountSyncSettled = {
+        revision: syncRevision,
+        requestSeq,
+        accountKey,
+        verified: ok,
+        ok,
+        applied: ok,
+        status: ok ? 200 : 500,
+      };
+      for (const fn of syncListeners) fn(notice);
+      return notice;
+    },
+    getLatestRequestSeq: () => latestRequestSeq,
+  };
+}
+
+function seedExecutableGlobalDefault() {
+  upsertProviderPreset({
+    key: 'exec-preset-p2',
+    name: 'Execution Provider 2',
+    protocol: 'openai',
+    auth_style: 'api_key',
+    base_url: 'https://example.invalid/v1',
+    default_models_json: JSON.stringify([
+      { modelId: 'm2', selectionId: 's2', displayName: 'Model 2' },
+    ]),
+    synced_at: new Date().toISOString(),
+  });
+  createProvider({
+    name: 'Execution Provider 2',
+    protocol: 'openai',
+    base_url: 'https://example.invalid/v1',
+    api_key: 'sk-test-execution',
+    preset_key: 'exec-preset-p2',
+    is_builtin: 0,
+  });
+  const inserted = getDb().prepare('SELECT id FROM api_providers WHERE name = ?').get('Execution Provider 2') as { id: string };
+  getDb().prepare('UPDATE api_providers SET id = ? WHERE id = ?').run('p2', inserted.id);
+  setDefaultProviderId('p2');
+  setProviderOptions('__global__', {
+    default_model: 'm2',
+    default_model_selection_id: 's2',
+    default_model_provider: 'p2',
+  });
 }
 
 function submitButton(root: ReactTestRenderer) {
@@ -761,4 +866,411 @@ describe('Cron round-3 model/agent selection and A-B-A sync gate', () => {
     const editRow = getDb().prepare('SELECT agent_id, prompt FROM cron_tasks WHERE id = ?').get(unboundId) as { agent_id: string; prompt: string };
     assert.deepEqual(editRow, { agent_id: 'agent-default', prompt: 'edit draft before agent list' });
   });
+
+  it('omits provisional catalogue-first model on create/unbound edit until settings confirm and resolves global default at execution', async () => {
+    installAuth(AUTH_A, INITIAL_SYNC_A);
+    seedExecutableGlobalDefault();
+
+    // 1) Create: catalogue arrives first; submit before settings response.
+    clearProviderModelsCache();
+    const createModels = deferred<Response>();
+    const createOptions = deferred<Response>();
+    installFetch({
+      models: () => createModels.promise,
+      options: () => createOptions.promise,
+    });
+    let createdId = '';
+    const createRoot = await mount(createElement(CronTaskCreateDialogForm, {
+      open: true,
+      onOpenChange: noop,
+      accountContextKey: 'round4-gap-create',
+      onSubmit: async (params: CreateCronTaskParams) => {
+        createdId = await cronClient.create(params, {
+          trustedAccountContext: true,
+          expectedAccountKey: ACCOUNT_A,
+          checkAccountHeader: true,
+        });
+      },
+    }));
+    await act(async () => { createModels.resolve(Response.json({ groups: GROUPS })); });
+    await waitFor(() => {
+      try { return modelSelect(createRoot).props.value === getCronModelSelectionValue('p1', 's1'); } catch { return false; }
+    });
+    await act(async () => {
+      createRoot.root.findAllByType('input')[0].props.onChange({ target: { value: 'provisional gap create' } });
+      createRoot.root.findByType('textarea').props.onChange({ target: { value: 'create draft submitted in settings gap' } });
+    });
+    await submitForm(createRoot);
+    assert.ok(createdId);
+    const createStored = readModelTriple(createdId);
+    assert.notEqual(createStored.provider_id, 'p1');
+    assert.notEqual(createStored.model, 'm1');
+    assert.deepEqual(createStored, {
+      provider_id: null,
+      model: null,
+      model_selection_id: null,
+      prompt: 'create draft submitted in settings gap',
+    });
+
+    await act(async () => { createOptions.resolve(Response.json(DEFAULT_OPTIONS)); });
+    await waitFor(() => modelSelect(createRoot).props.value === getCronModelSelectionValue('p2', 's2'));
+    const executionCreate = await resolveTaskModel(await getTask(createdId));
+    assert.deepEqual(executionCreate, {
+      providerId: 'p2',
+      model: 'm2',
+      modelSelectionId: 's2',
+    });
+    await unmount(createRoot);
+
+    // 2) Unbound edit: same gap PATCH omits provisional fields, leaves no m1 in SQLite.
+    clearProviderModelsCache();
+    const editModels = deferred<Response>();
+    const editOptions = deferred<Response>();
+    const routeFetch = installFetch({
+      models: () => editModels.promise,
+      options: () => editOptions.promise,
+    });
+    const unboundId = await seedTask('Unbound gap edit', 'original unbound body');
+    const unboundTask = await getTask(unboundId);
+    const editRoot = await mount(createElement(CronTaskEditDialogForm, {
+      open: true,
+      onOpenChange: noop,
+      task: unboundTask,
+      accountContextKey: ACCOUNT_A,
+      onSubmit: async (id, updates) => { await cronClient.update(id, updates); },
+    }));
+    await act(async () => { editModels.resolve(Response.json({ groups: GROUPS })); });
+    await waitFor(() => {
+      try { return modelSelect(editRoot).props.value === getCronModelSelectionValue('p1', 's1'); } catch { return false; }
+    });
+    await act(async () => {
+      editRoot.root.findByType('textarea').props.onChange({ target: { value: 'edited body in settings gap' } });
+    });
+    await submitForm(editRoot);
+    const lastPatch = routeFetch.getPatchBodies().at(-1);
+    assert.ok(lastPatch);
+    assert.equal('model' in lastPatch, false);
+    assert.equal('modelSelectionId' in lastPatch, false);
+    assert.equal('providerId' in lastPatch, false);
+    assert.deepEqual(readModelTriple(unboundId), {
+      provider_id: null,
+      model: null,
+      model_selection_id: null,
+      prompt: 'edited body in settings gap',
+    });
+
+    await act(async () => { editOptions.resolve(Response.json(DEFAULT_OPTIONS)); });
+    await waitFor(() => modelSelect(editRoot).props.value === getCronModelSelectionValue('p2', 's2'));
+    assert.equal(editRoot.root.findByType('textarea').props.value, 'edited body in settings gap');
+    assert.deepEqual(await resolveTaskModel(await getTask(unboundId)), {
+      providerId: 'p2',
+      model: 'm2',
+      modelSelectionId: 's2',
+    });
+  });
+
+  it('persists manual or task-bound model triple immediately during the pre-settings gap without losing draft', async () => {
+    installAuth(AUTH_A, INITIAL_SYNC_A);
+    clearProviderModelsCache();
+    const optionsDeferred = deferred<Response>();
+    let settingsSettled = false;
+    const pendingOptions = () => optionsDeferred.promise.then((response) => {
+      settingsSettled = true;
+      return response;
+    });
+    installFetch({ options: pendingOptions });
+
+    const manualIdRef = { id: '' };
+    const manualRoot = await mount(createElement(CronTaskCreateDialogForm, {
+      open: true,
+      onOpenChange: noop,
+      accountContextKey: 'round4-manual-gap',
+      onSubmit: async (params: CreateCronTaskParams) => {
+        manualIdRef.id = await cronClient.create(params, {
+          trustedAccountContext: true,
+          expectedAccountKey: ACCOUNT_A,
+          checkAccountHeader: true,
+        });
+      },
+    }));
+    await waitFor(() => {
+      try { return modelSelect(manualRoot).props.value === getCronModelSelectionValue('p1', 's1'); } catch { return false; }
+    });
+    await act(async () => {
+      modelSelect(manualRoot).props.onValueChange(
+        getCronModelSelectionValue('p1', 'manual-selection'),
+      );
+      manualRoot.root.findAllByType('input')[0].props.onChange({ target: { value: 'manual before settings' } });
+      manualRoot.root.findByType('textarea').props.onChange({ target: { value: 'manual draft before settings' } });
+    });
+    await submitForm(manualRoot);
+    assert.equal(settingsSettled, false);
+    assert.ok(manualIdRef.id);
+    assert.deepEqual(readModelTriple(manualIdRef.id), {
+      provider_id: 'p1',
+      model: 'manual-model',
+      model_selection_id: 'manual-selection',
+      prompt: 'manual draft before settings',
+    });
+    assert.equal(manualRoot.root.findByType('textarea').props.value, 'manual draft before settings');
+    await unmount(manualRoot);
+
+    clearProviderModelsCache();
+    const routeFetch = installFetch({ options: pendingOptions });
+    const boundId = await seedTask('Bound gap edit', 'original bound prompt', {
+      providerId: 'p2', model: 'm2', modelSelectionId: 's2',
+    }, 'agent-bound');
+    const boundTask = await getTask(boundId);
+    const editRoot = await mount(createElement(CronTaskEditDialogForm, {
+      open: true,
+      onOpenChange: noop,
+      task: boundTask,
+      accountContextKey: ACCOUNT_A,
+      onSubmit: async (id, updates) => { await cronClient.update(id, updates); },
+    }));
+    await waitFor(() => {
+      try { return modelSelect(editRoot).props.value === getCronModelSelectionValue('p2', 's2'); } catch { return false; }
+    });
+    await act(async () => {
+      editRoot.root.findByType('textarea').props.onChange({ target: { value: 'bound prompt edited in settings gap' } });
+    });
+    await submitForm(editRoot);
+    assert.equal(settingsSettled, false);
+    assert.deepEqual(readModelTriple(boundId), {
+      ...M2_TRIPLE,
+      prompt: 'bound prompt edited in settings gap',
+    });
+    const patch = routeFetch.getPatchBodies().at(-1) as Record<string, unknown>;
+    assert.equal(patch.model, 'm2');
+    assert.equal(patch.modelSelectionId, 's2');
+    assert.equal(patch.providerId, 'p2');
+    assert.equal(patch.agentId, 'agent-bound');
+    assert.equal(editRoot.root.findByType('textarea').props.value, 'bound prompt edited in settings gap');
+    await unmount(editRoot);
+    await act(async () => { optionsDeferred.resolve(Response.json(DEFAULT_OPTIONS)); });
+    await optionsDeferred.promise;
+  });
+
+  it('preserves explicit bound modelSelectionId instead of swapping to same-named catalogue variant', async () => {
+    installAuth(AUTH_A, INITIAL_SYNC_A);
+    installFetch();
+    const boundId = await seedTask('Variant bound task', 'original variant prompt', {
+      providerId: 'p1',
+      model: 'm1',
+      modelSelectionId: 'sel-variant',
+    });
+    const task = await getTask(boundId);
+    const routeFetch = installFetch();
+    const root = await mount(createElement(CronTaskEditDialogForm, {
+      open: true,
+      onOpenChange: noop,
+      task,
+      accountContextKey: ACCOUNT_A,
+      onSubmit: async (id, updates) => { await cronClient.update(id, updates); },
+    }));
+    await waitFor(() => root.root.findByType('textarea')?.props.value === 'original variant prompt');
+    assert.equal(modelSelect(root).props.value, getCronModelSelectionValue('p1', 'sel-variant'));
+    await act(async () => {
+      root.root.findByType('textarea').props.onChange({ target: { value: 'copy prompt body only' } });
+    });
+    await submitForm(root);
+    const patch = routeFetch.getPatchBodies().at(-1) as Record<string, unknown>;
+    assert.equal(patch.providerId, 'p1');
+    assert.equal(patch.model, 'm1');
+    assert.equal(patch.modelSelectionId, 'sel-variant');
+    assert.deepEqual(readModelTriple(boundId), {
+      provider_id: 'p1',
+      model: 'm1',
+      model_selection_id: 'sel-variant',
+      prompt: 'copy prompt body only',
+    });
+  });
+
+  it('keeps bound agent a1 visible and explicitly submitted before/after agent list and activation states load', async () => {
+    installAuth(AUTH_A, INITIAL_SYNC_A);
+    clearAgentCache();
+    const statesDeferred = deferred<Response>();
+    installFetch({ states: () => statesDeferred.promise });
+    const agentListDeferred = deferred<Array<Record<string, unknown>>>();
+    let listCalls = 0;
+    const rawAgents = [
+      {
+        name: 'agent-a1',
+        enabled: true,
+        isDefault: false,
+        config: { title: { zh: '专家 A1', en: 'Expert A1' } },
+      },
+      {
+        name: 'agent-default',
+        enabled: true,
+        isDefault: true,
+        config: { title: { zh: '默认专家', en: 'Default Expert' } },
+      },
+    ];
+    (window as unknown as { electronAPI: Record<string, unknown> }).electronAPI.agents = {
+      fetch: async (path: string) => {
+        if (path.includes('/api/v1/agents/manifest')) {
+          return { ok: true, status: 200, data: { success: false } };
+        }
+        if (path.startsWith('/api/v1/agents')) {
+          listCalls += 1;
+          return { ok: true, status: 200, data: { success: true, data: { agents: await agentListDeferred.promise } } };
+        }
+        return { ok: false, status: 404, data: null };
+      },
+    };
+
+    const boundId = await seedTask('Bound a1 task', 'original a1 prompt', undefined, 'agent-a1');
+    const task = await getTask(boundId);
+    const submittedAgentIds: Array<string | undefined> = [];
+    const routeFetch = installFetch({ states: () => statesDeferred.promise });
+    const root = await mount(createElement(CronTaskEditDialogForm, {
+      open: true,
+      onOpenChange: noop,
+      task,
+      accountContextKey: ACCOUNT_A,
+      onSubmit: async (id, updates) => {
+        submittedAgentIds.push(updates.agentId);
+        await cronClient.update(id, updates);
+      },
+    }));
+    await waitFor(() => listCalls > 0 && root.root.findByType('textarea')?.props.value === 'original a1 prompt');
+    const mappedLoaded = rawAgents.map((agent) => ({
+      ...agent,
+      id: String(agent.name),
+    }));
+    assert.equal(agentSelect(root).props.value, 'agent-a1');
+    assert.deepEqual(getCronAgentSelectOptions([], [], String(agentSelect(root).props.value), (title: { en: string }) => title.en), [
+      { id: 'agent-a1', label: 'agent-a1' },
+    ]);
+
+    await act(async () => {
+      root.root.findByType('textarea').props.onChange({ target: { value: 'a1 draft while agent list pending' } });
+    });
+    await submitForm(root);
+    assert.deepEqual(submittedAgentIds, ['agent-a1']);
+    assert.equal((routeFetch.getPatchBodies().at(-1) as Record<string, unknown>).agentId, 'agent-a1');
+    assert.equal(
+      (getDb().prepare('SELECT agent_id FROM cron_tasks WHERE id = ?').get(boundId) as { agent_id: string }).agent_id,
+      'agent-a1',
+    );
+
+    // Expert list arrives before activation states: fallback label comes from loaded agent record.
+    await act(async () => { agentListDeferred.resolve(rawAgents); });
+    await flushAsync();
+    assert.equal(agentSelect(root).props.value, 'agent-a1');
+    assert.deepEqual(getCronAgentSelectOptions([], mappedLoaded, 'agent-a1', (title) => title.en), [
+      { id: 'agent-a1', label: 'Expert A1' },
+    ]);
+    assert.equal(root.root.findByType('textarea').props.value, 'a1 draft while agent list pending');
+
+    await act(async () => {
+      statesDeferred.resolve(Response.json({ states: { 'agent-a1': true, 'agent-default': true } }));
+    });
+    await flushAsync();
+    assert.equal(agentSelect(root).props.value, 'agent-a1');
+    assert.deepEqual(getCronAgentSelectOptions(mappedLoaded.slice(0, 1), mappedLoaded, 'agent-a1', (title) => title.en), [
+      { id: 'agent-a1', label: 'Expert A1' },
+    ]);
+    await submitForm(root);
+    assert.deepEqual(submittedAgentIds, ['agent-a1', 'agent-a1']);
+    assert.equal((routeFetch.getPatchBodies().at(-1) as Record<string, unknown>).agentId, 'agent-a1');
+  });
+
+  it('drops a withheld old-A snapshot released after mount-time A→B→A and unlocks on new A receipt with draft kept', async () => {
+    const snapshotGate = deferred<AuthAccountSyncStateSnapshot>();
+    let snapshotReadStarted = false;
+    const auth = createSnapshotAuth(AUTH_A, () => {
+      snapshotReadStarted = true;
+      return snapshotGate.promise;
+    });
+    const routeFetch = installFetch();
+    const flow = createFlowHarness();
+    const root = await mount(flow.element);
+    await waitFor(() => snapshotReadStarted);
+
+    await act(async () => { auth.emit(AUTH_B); });
+    setCurrentAccountKey(ACCOUNT_B);
+    await act(async () => { auth.emit(AUTH_A); });
+    setCurrentAccountKey(ACCOUNT_A);
+    await waitFor(() => flow.getAccount().ready === true && flow.getTasks()?.createBlockedReason === 'account-sync');
+
+    await act(async () => { root.root.findByProps({ id: 'open-create' }).props.onClick(); });
+    await waitFor(() => root.root.findAllByType('form').length === 1);
+    await act(async () => {
+      root.root.findAllByType('input')[0].props.onChange({ target: { value: 'mount switch draft' } });
+      root.root.findByType('textarea').props.onChange({ target: { value: 'mount switch prompt draft' } });
+    });
+
+    await act(async () => {
+      snapshotGate.resolve({ revision: 1, latest: INITIAL_SYNC_A, latestRequestSeq: 1 });
+      await snapshotGate.promise;
+    });
+    await flushAsync();
+    assert.equal(flow.getAccount().syncSettled, false);
+    assert.equal(flow.getAccount().syncMatchesAccount, false);
+    assert.equal(flow.getTasks().createReady, false);
+    assert.equal(submitButton(root).props.disabled, true);
+    await submitForm(root);
+    assert.equal(routeFetch.getPostCount(), 0);
+
+    await act(async () => { auth.emitSync(ACCOUNT_A); });
+    await waitFor(() => flow.getTasks()?.createReady === true && submitButton(root).props.disabled === false);
+    assert.equal(flow.getAccount().syncSettled, true);
+    assert.equal(root.root.findAllByType('input')[0].props.value, 'mount switch draft');
+    assert.equal(root.root.findByType('textarea').props.value, 'mount switch prompt draft');
+    await submitForm(root);
+    await waitFor(() => flow.getDialog().open === false);
+    assert.equal(routeFetch.getPostCount(), 1);
+  });
+
+  it('rejects old-A snapshot after immediate remount following A→B→A until a fresh sync receipt', async () => {
+    let snapshotResult: AuthAccountSyncStateSnapshot = {
+      revision: 1,
+      latest: INITIAL_SYNC_A,
+      latestRequestSeq: 1,
+    };
+    const auth = createSnapshotAuth(AUTH_A, async () => snapshotResult);
+    const routeFetch = installFetch();
+    const firstFlow = createFlowHarness();
+    const firstRoot = await mount(firstFlow.element);
+    await waitFor(() => firstFlow.getTasks()?.createReady === true);
+
+    await act(async () => { auth.emit(AUTH_B); });
+    await act(async () => { auth.emit(AUTH_A); });
+    const latestRequestSeq = auth.getLatestRequestSeq();
+    assert.ok(latestRequestSeq > INITIAL_SYNC_A.requestSeq);
+    await unmount(firstRoot);
+
+    // Simulate Electron main returning last settled receipt while seq 3 sync is still in flight.
+    snapshotResult = {
+      revision: 1,
+      latest: INITIAL_SYNC_A,
+      latestRequestSeq,
+    };
+    installWindow(auth.auth);
+    const remountFlow = createFlowHarness();
+    const remountRoot = await mount(remountFlow.element);
+    await waitFor(() => remountFlow.getAccount().ready === true && remountFlow.getTasks()?.loading === false);
+    await act(async () => { remountRoot.root.findByProps({ id: 'open-create' }).props.onClick(); });
+    await waitFor(() => remountRoot.root.findAllByType('form').length === 1);
+    await act(async () => {
+      remountRoot.root.findAllByType('input')[0].props.onChange({ target: { value: 'remount new A draft' } });
+      remountRoot.root.findByType('textarea').props.onChange({ target: { value: 'remount new A prompt' } });
+    });
+    await flushAsync();
+    assert.equal(remountFlow.getAccount().syncSettled, false);
+    assert.equal(remountFlow.getAccount().syncMatchesAccount, false);
+    assert.equal(remountFlow.getTasks().createReady, false);
+    assert.equal(submitButton(remountRoot).props.disabled, true);
+    await submitForm(remountRoot);
+    assert.equal(routeFetch.getPostCount(), 0);
+
+    await act(async () => { auth.emitSync(ACCOUNT_A); });
+    await waitFor(() => remountFlow.getTasks()?.createReady === true && submitButton(remountRoot).props.disabled === false);
+    assert.equal(remountFlow.getAccount().syncSettled, true);
+    assert.equal(remountRoot.root.findAllByType('input')[0].props.value, 'remount new A draft');
+    assert.equal(remountRoot.root.findByType('textarea').props.value, 'remount new A prompt');
+  });
+
 });

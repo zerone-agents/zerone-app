@@ -1,6 +1,6 @@
 import type { CronTask } from '@zerone-agent/agent-sdk';
 import { resolveProvider } from '@/lib/provider-resolver';
-import { updateCronExecution } from '@/lib/db';
+import { getSetting, updateCronExecution } from '@/lib/db';
 import { getStreamRegistry } from '@/lib/stream-registry';
 
 type SessionCreateResponse = {
@@ -37,7 +37,7 @@ async function httpPost<T>(path: string, data: unknown, signal: AbortSignal): Pr
   return response.json() as Promise<T>;
 }
 
-async function resolveTaskModel(task: CronTask): Promise<{ model: string; modelSelectionId?: string; providerId: string }> {
+export async function resolveTaskModel(task: CronTask): Promise<{ model: string; modelSelectionId?: string; providerId: string }> {
   type TaskWithModel = CronTask & { model?: string; modelSelectionId?: string; providerId?: string };
   const tm = task as TaskWithModel;
   if (tm.model && tm.providerId) {
@@ -47,8 +47,30 @@ async function resolveTaskModel(task: CronTask): Promise<{ model: string; modelS
     providerId: tm.providerId || undefined,
     model: tm.model || undefined,
   });
+  let modelSelectionId: string | undefined;
+  if (resolved.provider && resolved.model) {
+    const globalModel = getSetting('global_default_model') || '';
+    const globalSelectionId = getSetting('global_default_model_selection_id') || '';
+    const globalProviderId = getSetting('global_default_model_provider') || '';
+    const exactDefault = globalSelectionId
+      && resolved.provider.id === globalProviderId
+      && resolved.model === globalModel
+      && resolved.availableModels.some((candidate) => (
+        candidate.modelId === globalModel
+        && (candidate.selectionId || candidate.modelId) === globalSelectionId
+      ));
+    if (exactDefault) {
+      modelSelectionId = globalSelectionId;
+    } else {
+      const matches = resolved.availableModels.filter((candidate) => candidate.modelId === resolved.model);
+      if (matches.length === 1) {
+        modelSelectionId = matches[0].selectionId || matches[0].modelId;
+      }
+    }
+  }
   return {
     model: resolved.model || 'sonnet',
+    modelSelectionId,
     providerId: resolved.provider?.id || '',
   };
 }

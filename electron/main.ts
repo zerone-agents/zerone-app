@@ -309,7 +309,11 @@ function publishAccountSyncSettled(result: TrustedAccountSyncResult): void {
 }
 
 function getAccountSyncStateSnapshot(): AuthAccountSyncStateSnapshot {
-  return { revision: accountSyncSettledRevision, latest: latestAccountSyncSettled };
+  return {
+    revision: accountSyncSettledRevision,
+    latest: latestAccountSyncSettled,
+    latestRequestSeq: latestAccountSyncRequestedSeq,
+  };
 }
 
 async function enforceTrustedAccountSyncBlock(
