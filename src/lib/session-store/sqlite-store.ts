@@ -13,6 +13,7 @@ import { assertRootAuthorization } from './leases';
 import type { ForkAttemptAuthorization } from './types';
 import { withSessionWrite } from './origins';
 import { activateImportManifest } from './import-manifest';
+import { isCronSourceAttributedGeneration, markCronSourceRecordAnnotation } from './cron-source-annotations';
 
 const forkBindings=new WeakMap<SessionStore,(attempt:ForkAttemptAuthorization)=>SessionStore>();
 const snapshotReaders=new WeakMap<SessionStore,(sid:string,bid:string)=>{state:NonNullable<ReturnType<typeof readState>>;branch:ReturnType<typeof requireBranch>['branch'];records:Map<string,ReturnType<typeof requireRecord>>}>();
@@ -159,6 +160,9 @@ function createStore(db:Database.Database,options:SQLiteStoreOptions,forkAttempt
                 db.prepare(`UPDATE stream_generations SET bound_branch_id=COALESCE(bound_branch_id, ?)
                   WHERE session_id=? AND generation_id=?`)
                   .run(acceptedBranchId, send.app_session_id, send.generation_id);
+                if (accepted.message.id && isCronSourceAttributedGeneration(db, send.app_session_id, send.generation_id)) {
+                  markCronSourceRecordAnnotation(db, sid, acceptedBranchId, accepted.message.id, accepted.recordId);
+                }
               }
               db.prepare('DELETE FROM session_input_recovery WHERE app_session_id=? AND generation_id=?')
                 .run(send.app_session_id, send.generation_id);

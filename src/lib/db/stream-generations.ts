@@ -4,6 +4,7 @@ import { computeProviderBindingDigest, computeAgentBindingDigest } from '../cont
 import { isRuntimeOwnerDead } from './runtime-owner';
 import { getCurrentAccountKey } from './users';
 import { isShutdownBlocked, shutdownInProgressError } from '../shutdown-gate';
+import { hasCronSourceGenerationColumn } from '../session-store/cron-source-annotations';
 import { bindUnboundPendingSteersInTransaction, getPendingSteerInTransaction, recordQueueItemDeliveredInTransaction } from './pending-steers';
 import type Database from 'better-sqlite3';
 import { realpathSync } from 'node:fs';
@@ -217,6 +218,7 @@ export class StreamGenerationStore {
         return;
       }
       const cronBinding = metadata?.cronExecution;
+      let cronSourceAttributed = false;
       if (cronBinding) {
         // Re-check trusted account identity atomically with G insertion so an
         // account switch during async preparation cannot register a Cron run.
@@ -234,6 +236,7 @@ export class StreamGenerationStore {
         if (bound.changes !== 1) {
           throw Object.assign(new Error('Cron execution claim is no longer active'), { code: 'CRON_CLAIM_REVOKED' });
         }
+        cronSourceAttributed = true;
       }
       // A queued item with a durable steer row must be delivered exactly once.
       // Ordinary FIFO items have no row and start normally. Already-delivered
@@ -318,6 +321,10 @@ export class StreamGenerationStore {
         .run(sessionId, generationId, startedAt, metadata?.originKind ?? null, metadata?.chainId ?? generationId, startedAt,
           boundProviderId, boundModel, boundModelSelectionId, boundCwd, boundAgentId,
           boundProviderDigest, boundAgentDigest, metadata?.boundSkillDigest ?? null, boundBranchId);
+      if (cronSourceAttributed && hasCronSourceGenerationColumn(this.db)) {
+        this.db.prepare('UPDATE stream_generations SET cron_source_attributed=1 WHERE session_id=? AND generation_id=?')
+          .run(sessionId, generationId);
+      }
       if (input) {
         // Keep the input and its send boundary atomically, before the SDK starts.
         this.db.prepare(`INSERT INTO session_input_recovery

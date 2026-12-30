@@ -753,6 +753,9 @@ function runMigrations(db: Database.Database): void {
   // Durable pending-steer handoff marker: blocks old-generation manual resume
   // until the queued steering instruction is delivered or withdrawn.
   addColumnIfMissing(db, 'stream_generations', 'pending_steer INTEGER NOT NULL DEFAULT 0');
+  // Durable per-generation proof that a trusted owner Cron claim CAS created
+  // this input; independent of cron_tasks / cron_executions row retention.
+  addColumnIfMissing(db, 'stream_generations', 'cron_source_attributed INTEGER NOT NULL DEFAULT 0');
   db.exec(`
     CREATE TABLE IF NOT EXISTS session_continue_claims (
       session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
