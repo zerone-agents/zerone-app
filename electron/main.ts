@@ -35,6 +35,7 @@ import { DEFAULT_MAIN_WINDOW_SIZE, isWindowBoundsVisible, normalizeWindowSize, t
 import { createDiagnosticLogger, installDiagnosticConsoleLogger } from '../src/lib/diagnostic-log';
 import { ShutdownCoordinator, type ShutdownCallResult } from './shutdown-coordinator';
 import { ShutdownPromptBroker } from './shutdown-prompt-broker';
+import { decideAutomaticShutdown } from './shutdown-auto-decision';
 import { requestAgentsApi } from './agents-api-request';
 import { ensureMcpConfigExample } from '../src/lib/mcp-config-example';
 import { ensureSkillExample } from '../src/lib/skill-configuration';
@@ -673,47 +674,15 @@ const shutdownCoordinator = new ShutdownCoordinator({
     try { app.relaunch(); } catch { /* best effort */ }
     app.exit(1);
   },
-  confirmShutdown: async ({ shutdownId, intent, fromVersion }) => {
+  // CEO policy (#310): no confirmation dialog and no waiting on any exit path
+  // (quit / restart / update install / tray quit). Every eligible safe task is
+  // approved by default and resumes silently; the server still enforces all
+  // eligibility guards, so unsafe tasks are never auto-dispatched.
+  confirmShutdown: async () => {
     const candidates = await fetchShutdownCandidates();
-    if (candidates.length === 0) {
-      return { action: 'confirm', approvedKeys: [], vetoedKeys: [], allowAutoResume: false };
-    }
-    if (!mainWindow || mainWindow.isDestroyed()) {
-      return { action: 'confirm', approvedKeys: [], vetoedKeys: [], allowAutoResume: false };
-    }
-    if (!mainWindow.isVisible()) mainWindow.show();
-    const sendClearToWindow = () => {
-      if (!mainWindow || mainWindow.isDestroyed()) return;
-      mainWindow.webContents.send('shutdown:clear');
-    };
-    const promptAccountKey = getTrustedAccountKey();
-    const defaultSelectSafe = intent === 'restart' || intent === 'update_install';
-    const decision = await shutdownPromptBroker.requestConfirm({
-      promptId: randomUUID(),
-      shutdownId,
-      intent,
-      fromVersion,
-      defaultSelectSafe,
-      autoResumeAvailable: true,
-      candidates,
-    }, sendShutdownPromptToWindow);
-    // Reject stale confirmation if the signed-in account switched while open.
-    if (decision.action === 'confirm' && getTrustedAccountKey() !== promptAccountKey) {
-      sendClearToWindow();
-      return { action: 'cancel', approvedKeys: [], vetoedKeys: [], allowAutoResume: false };
-    }
-    return {
-      action: decision.action,
-      approvedKeys: decision.approvedKeys,
-      vetoedKeys: decision.vetoedKeys,
-      allowAutoResume: decision.allowAutoResume,
-    };
+    return decideAutomaticShutdown(candidates);
   },
-  confirmProceedWithoutAutoResume: async ({ shutdownId, intent }) => {
-    if (!mainWindow || mainWindow.isDestroyed()) return 'cancel';
-    if (!mainWindow.isVisible()) mainWindow.show();
-    return await shutdownPromptBroker.requestProceed({ promptId: randomUUID(), shutdownId, intent }, sendShutdownPromptToWindow);
-  },
+  confirmProceedWithoutAutoResume: async () => 'proceed',
   sendShutdownRequest: (payload) => stopActiveChatSessionsForQuit(payload),
   finalizeShutdownBatch: (payload) => finalizeActiveChatShutdownBatch(payload),
   sendShutdownAbort: (shutdownId) => abortActiveChatShutdown(shutdownId),

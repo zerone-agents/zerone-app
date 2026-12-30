@@ -4,6 +4,8 @@
 > 关联 Issue：`zerone-agents/zerone-app#310`（P0 合并已自动关闭 #310，后续 P1 PR 将显式关联 #310）
 > 评审目标：回应 `@小 C#7534` 首轮评审要求（`/Zerone#8641/Development/#1#414`）
 > 当前范围：**仅设计文档**，不含实现代码；不改写 P0 `stream_generations` 四态与 `session_continue_claims` 唯一领取契约。
+>
+> **2026-12-30 CEO 策略更新**（`/Zerone#8641/Development/#3#386`）：普通退出、显式重启、更新安装、托盘退出**均不弹退出确认界面、不等待确认**；默认批准所有符合资格的安全任务，重开后在后台静默自动续跑。`ShutdownPromptBroker` / `ShutdownConfirmDialog` 代码保留为手动能力，但不再参与退出链路；下文 `awaiting_confirmation` 阶段在退出链路中由 `decideAutomaticShutdown` 立即决策替换。安全红线不变：主动停止/取消/已否决、uncertain、pendingPermission/pendingQuestions 等仍不自动续跑，资格校验与不重复派发约束不变。
 
 ---
 
