@@ -82,14 +82,17 @@ export function reopenAutoClaimForManualCAS(
     const expiresAt = now + CONTINUE_CLAIM_TTL_MS;
     let targetChildId = claim.child_generation_id;
 
-    if (!targetChildId) {
+    const existingChild = targetChildId ? readGenerationRow(db, sessionId, targetChildId) : undefined;
+    const needsFreshChild = !targetChildId
+      || (existingChild?.business_outcome === 'interrupted' && existingChild.stop_intent === 'none');
+    if (needsFreshChild) {
       const parent = readGenerationRow(db, sessionId, parentGenerationId);
       if (!parent) return false;
       const eligibility = validateParentEligibility(db, {
         sessionId,
         parentGenerationId,
         now,
-        requireLatest: true,
+        requireLatest: !existingChild,
         requireReceipt: true,
       });
       if (!eligibility.ok) return false;
@@ -208,6 +211,7 @@ export async function continueGenerationInternal(
   batchId: string | null;
   results: AutoResumeCandidateResult[];
   skippedReason?: string;
+  bookkeepingPending?: boolean;
 }> {
   const now = ctx.now ?? Date.now();
   if (!ctx.bootRotationSucceeded) {
@@ -272,6 +276,7 @@ export async function continueGenerationInternal(
     : 'graceful_restart';
 
   const claimStore = new ContinueClaimStore(ctx.db);
+  let bookkeepingPending = false;
 
   // Per-item consumption: one item's success or failure NEVER swallows later items.
   for (const item of items) {
@@ -284,6 +289,44 @@ export async function continueGenerationInternal(
         generationId: item.generation_id,
       }, item.user_decision === 'vetoed' ? 'skipped_vetoed' : item.drain_status === 'drain_timeout' ? 'skipped_drain_timeout' : 'skipped_ineligible', now);
       results.push({ sessionId: item.session_id, generationId: item.generation_id, status: 'skipped', reason: 'not_approved_or_unproven' });
+      continue;
+    }
+
+    // Bookkeeping reconciliation only: if a prior attempt already dispatched or
+    // completed this claim but failed to mark `consumed`, retry ONLY the item
+    // status update — never re-dispatch and never touch collector's lock.
+    const existingClaimBeforeChecks = claimStore.getClaim(item.session_id, item.generation_id);
+    if (existingClaimBeforeChecks && (
+      existingClaimBeforeChecks.status === 'completed'
+      || existingClaimBeforeChecks.status === 'dispatched'
+      || existingClaimBeforeChecks.dispatched_at !== null
+      || Number(existingClaimBeforeChecks.dispatch_attempts ?? 0) > 0
+    )) {
+      try {
+        markBatchItemConsumeStatus(ctx.db, {
+          shutdownId: batch.shutdown_id,
+          processId: item.process_id,
+          sessionId: item.session_id,
+          generationId: item.generation_id,
+        }, 'consumed', now);
+        results.push({
+          sessionId: item.session_id,
+          generationId: item.generation_id,
+          status: 'claimed',
+          reason: 'RECONCILED_CONSUMED',
+          childGenerationId: existingClaimBeforeChecks.child_generation_id ?? undefined,
+        });
+      } catch (error) {
+        bookkeepingPending = true;
+        console.warn('[auto-resume] Failed to reconcile pending batch item as consumed:', error);
+        results.push({
+          sessionId: item.session_id,
+          generationId: item.generation_id,
+          status: 'claimed',
+          reason: 'BOOKKEEPING_PENDING',
+          childGenerationId: existingClaimBeforeChecks.child_generation_id ?? undefined,
+        });
+      }
       continue;
     }
 
@@ -560,6 +603,8 @@ export async function continueGenerationInternal(
               SET interrupted_at = ?, business_outcome = 'interrupted', continuable = 0
               WHERE session_id = ? AND generation_id = ? AND business_outcome = 'running'`)
               .run(now, item.session_id, childGenerationId);
+            ctx.db.prepare('UPDATE stream_session_revisions SET active_generation_id = NULL, revision = revision + 1 WHERE session_id = ? AND active_generation_id = ? AND revision < ?')
+              .run(item.session_id, childGenerationId, Number.MAX_SAFE_INTEGER);
             ctx.db.prepare(`UPDATE shutdown_batch_items
               SET consume_status = 'failed', consumed_at = ?, updated_at = ?
               WHERE shutdown_id = ? AND process_id = ? AND session_id = ? AND generation_id = ? AND consume_status = 'pending'`)
@@ -586,6 +631,8 @@ export async function continueGenerationInternal(
           SET interrupted_at = ?, business_outcome = 'interrupted', continuable = 0
           WHERE session_id = ? AND generation_id = ? AND business_outcome = 'running'`)
           .run(now, item.session_id, childGenerationId);
+        ctx.db.prepare('UPDATE stream_session_revisions SET active_generation_id = NULL, revision = revision + 1 WHERE session_id = ? AND active_generation_id = ? AND revision < ?')
+          .run(item.session_id, childGenerationId, Number.MAX_SAFE_INTEGER);
         ctx.db.prepare(`UPDATE shutdown_batch_items
           SET consume_status = 'failed', consumed_at = ?, updated_at = ?
           WHERE shutdown_id = ? AND process_id = ? AND session_id = ? AND generation_id = ? AND consume_status = 'pending'`)
@@ -649,6 +696,7 @@ export async function continueGenerationInternal(
         generationId: item.generation_id,
       }, 'consumed', now);
     } catch (error) {
+      bookkeepingPending = true;
       console.warn('[auto-resume] Failed to mark batch item consumed after collector handoff:', error);
     }
 
@@ -662,5 +710,9 @@ export async function continueGenerationInternal(
   }
 
   finalizeBatchIfAllConsumed(ctx.db, batch.shutdown_id, now);
-  return { batchId: batch.shutdown_id, results };
+  return {
+    batchId: batch.shutdown_id,
+    results,
+    ...(bookkeepingPending ? { bookkeepingPending: true } : {}),
+  };
 }

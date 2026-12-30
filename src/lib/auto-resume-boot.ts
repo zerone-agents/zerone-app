@@ -157,6 +157,13 @@ export async function consumeAdjacentShutdownBatchOnce(params: {
     serviceReady: true,
     acquireLockBeforeClaim: params.acquireLockBeforeClaim,
     dispatchReserved: params.dispatchReserved,
+  }).then((result) => {
+    // Do not permanently cache a result whose `consumed` bookkeeping failed so
+    // a subsequent `/consume` call can reconcile item & batch status cleanly.
+    if (result.bookkeepingPending && state.consumePromises.get(accountKey) === run) {
+      state.consumePromises.delete(accountKey);
+    }
+    return result;
   }).catch((error) => {
     // Never cache a rejected promise permanently so a transient SQLite failure
     // can be retried after storage recovers.

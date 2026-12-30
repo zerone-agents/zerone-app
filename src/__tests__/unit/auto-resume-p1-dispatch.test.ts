@@ -562,27 +562,27 @@ test('P1 #647/#648/#649: lock-before-claim, register-throw orphan convergence, o
   assert.equal(db.prepare('SELECT count(*) FROM session_continue_claims WHERE session_id = ?').pluck().get(skillDrift.sessionId), 0);
   assert.equal(db.prepare('SELECT auto_continue_used FROM stream_generations WHERE session_id = ? AND generation_id = ?').pluck().get(skillDrift.sessionId, skillDrift.parentGenId), 0);
 
-  // 6. #651 (1): Inject SQLite failure ONLY when marking batch item `consumed` after collector handoff.
-  //    Outer code must NOT release collector's lock or clobber runtime_status; real /interrupt must find active target.
+  // 6. #651 (1) & #654: Inject SQLite failure ONLY when marking batch item `consumed` after collector handoff.
+  //    Outer code must NOT release collector's lock or clobber runtime_status; real /interrupt must find active target;
+  //    `consumeAdjacentShutdownBatchOnce` must NOT cache `bookkeepingPending`, and retry must reconcile to `consumed` with zero redispatch.
   const { POST: interruptPOST } = await import('@/app/api/chat/interrupt/route');
+  const { consumeAdjacentShutdownBatchOnce } = await import('@/lib/auto-resume-boot');
   const markFail = await makeDrainedBatch('markfail');
   db.exec(`CREATE TRIGGER fail_mark_consumed BEFORE UPDATE OF consume_status ON shutdown_batch_items
     WHEN NEW.shutdown_id = '${markFail.sdId}' AND NEW.consume_status = 'consumed'
     BEGIN SELECT RAISE(ABORT, 'injected consume_status failure'); END;`);
+  const callsBeforeMarkFail = modelCalls;
   try {
-    const callsBefore = modelCalls;
-    const res = await continueGenerationInternal({
+    const res = await consumeAdjacentShutdownBatchOnce({
       db,
-      currentBootId: markFail.bootId,
-      bootRotationSucceeded: true,
       currentVersion: '2.5.1',
       currentAccountKey: '["t1","u1"]',
-      serviceReady: true,
       acquireLockBeforeClaim: (sid) => acquireAutoResumeSessionLock(db, sid),
       dispatchReserved: createAutoResumeDispatcher(db),
     });
     assert.equal(res.results[0]?.status, 'claimed');
-    await waitUntil(() => modelCalls > callsBefore, 'collector started despite mark consumed failure');
+    assert.equal(res.bookkeepingPending, true);
+    await waitUntil(() => modelCalls > callsBeforeMarkFail, 'collector started despite mark consumed failure');
     assert.equal(db.prepare('SELECT count(*) FROM session_runtime_locks WHERE session_id = ?').pluck().get(markFail.sessionId), 1);
     assert.equal(db.prepare('SELECT runtime_status FROM chat_sessions WHERE id = ?').pluck().get(markFail.sessionId), 'running');
     const intRes = await interruptPOST(new NextRequest('http://localhost/api/chat/interrupt', {
@@ -595,13 +595,42 @@ test('P1 #647/#648/#649: lock-before-claim, register-throw orphan convergence, o
     releaseAllHeldCalls();
     await waitCollect(markFail.sessionId);
     assert.equal(db.prepare('SELECT runtime_status FROM chat_sessions WHERE id = ?').pluck().get(markFail.sessionId), 'idle');
+    // While trigger is still active, retry must remain retryable (`bookkeepingPending: true`) with zero redispatch.
+    const stillPendingRes = await consumeAdjacentShutdownBatchOnce({
+      db,
+      currentVersion: '2.5.1',
+      currentAccountKey: '["t1","u1"]',
+      acquireLockBeforeClaim: (sid) => acquireAutoResumeSessionLock(db, sid),
+      dispatchReserved: createAutoResumeDispatcher(db),
+    });
+    assert.equal(stillPendingRes.bookkeepingPending, true);
+    assert.equal(modelCalls, callsBeforeMarkFail + 1);
   } finally {
     db.exec('DROP TRIGGER IF EXISTS fail_mark_consumed');
   }
+  // Once DB recovers, retrying `/consume` reconciles both item and batch to `consumed` with zero redispatch.
+  const reconciledRes = await consumeAdjacentShutdownBatchOnce({
+    db,
+    currentVersion: '2.5.1',
+    currentAccountKey: '["t1","u1"]',
+    acquireLockBeforeClaim: (sid) => acquireAutoResumeSessionLock(db, sid),
+    dispatchReserved: createAutoResumeDispatcher(db),
+  });
+  assert.equal(reconciledRes.bookkeepingPending, undefined);
+  assert.equal(reconciledRes.results[0]?.reason, 'RECONCILED_CONSUMED');
+  assert.equal(modelCalls, callsBeforeMarkFail + 1);
+  assert.equal(
+    db.prepare('SELECT consume_status FROM shutdown_batch_items WHERE shutdown_id = ? AND session_id = ?')
+      .pluck().get(markFail.sdId, markFail.sessionId),
+    'consumed',
+  );
+  assert.equal(
+    db.prepare('SELECT status FROM shutdown_batches WHERE shutdown_id = ?').pluck().get(markFail.sdId),
+    'consumed',
+  );
 
   // 7. #651 (2): Inject SQLite failure ONLY on `INSERT INTO session_continue_claims`.
   //    Pre-acquired lock must be released, runtime_status restored to idle, and boot cache must NOT keep rejected promise.
-  const { consumeAdjacentShutdownBatchOnce } = await import('@/lib/auto-resume-boot');
   const insertFail = await makeDrainedBatch('insertfail');
   db.exec(`CREATE TRIGGER fail_insert_claim BEFORE INSERT ON session_continue_claims
     WHEN NEW.session_id = '${insertFail.sessionId}'
@@ -676,4 +705,57 @@ test('P1 #647/#648/#649: lock-before-claim, register-throw orphan convergence, o
   } finally {
     db.exec('DROP TRIGGER IF EXISTS fail_holder_lock_update');
   }
+
+  // 9. #655: Inject SQLite failure ONLY on `dispatchClaim` CAS (`claimed -> dispatched`).
+  //    Child must be interrupted AND `active_generation_id` cleared so subsequent manual continue succeeds once.
+  const casFail = await makeDrainedBatch('casfail');
+  db.exec(`CREATE TRIGGER fail_dispatch_cas BEFORE UPDATE OF status ON session_continue_claims
+    WHEN NEW.session_id = '${casFail.sessionId}' AND OLD.status = 'claimed' AND NEW.status = 'dispatched'
+    BEGIN SELECT RAISE(ABORT, 'injected dispatch CAS failure'); END;`);
+  try {
+    const res = await continueGenerationInternal({
+      db,
+      currentBootId: casFail.bootId,
+      bootRotationSucceeded: true,
+      currentVersion: '2.5.1',
+      currentAccountKey: '["t1","u1"]',
+      serviceReady: true,
+      acquireLockBeforeClaim: (sid) => acquireAutoResumeSessionLock(db, sid),
+      dispatchReserved: createAutoResumeDispatcher(db),
+    });
+    assert.equal(res.results[0]?.status, 'failed');
+    assert.equal(
+      db.prepare('SELECT status FROM session_continue_claims WHERE session_id = ? AND parent_generation_id = ?')
+        .pluck().get(casFail.sessionId, casFail.parentGenId),
+      'rejected',
+    );
+    assert.equal(
+      db.prepare('SELECT dispatch_attempts FROM session_continue_claims WHERE session_id = ? AND parent_generation_id = ?')
+        .pluck().get(casFail.sessionId, casFail.parentGenId),
+      0,
+    );
+    assert.equal(
+      db.prepare('SELECT active_generation_id FROM stream_session_revisions WHERE session_id = ?')
+        .pluck().get(casFail.sessionId),
+      null,
+    );
+    assert.equal(db.prepare('SELECT count(*) FROM session_runtime_locks WHERE session_id = ?').pluck().get(casFail.sessionId), 0);
+  } finally {
+    db.exec('DROP TRIGGER IF EXISTS fail_dispatch_cas');
+  }
+  const { POST: continuePOST } = await import('@/app/api/chat/continue/route');
+  const callsBeforeManual = modelCalls;
+  holdCurrentCall = false;
+  const manualRes = await continuePOST(new NextRequest('http://localhost/api/chat/continue', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      sessionId: casFail.sessionId,
+      expectedGenerationId: casFail.parentGenId,
+    }),
+  }));
+  assert.equal(manualRes.status, 200, await manualRes.clone().text());
+  await waitUntil(() => modelCalls > callsBeforeManual, 'manual continue succeeded after dispatch CAS failure');
+  await waitCollect(casFail.sessionId);
+  holdCurrentCall = true;
 });
