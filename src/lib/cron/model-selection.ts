@@ -1,5 +1,16 @@
 import type { ProviderModelGroup } from '@/types';
 
+export const CRON_MODEL_UNAVAILABLE = 'CRON_MODEL_UNAVAILABLE' as const;
+
+export class CronModelUnavailableError extends Error {
+  readonly code = CRON_MODEL_UNAVAILABLE;
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'CronModelUnavailableError';
+  }
+}
+
 export interface CronModelSelection {
   providerId: string;
   model: string;

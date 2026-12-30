@@ -10,12 +10,14 @@ import {
   closeDb,
   createCronExecution,
   createExecutionIfNotExists,
+  createProvider,
   getCronExecution,
   getDb,
   markCronExecutionInterrupted,
   recoverInterruptedCronExecutions,
   setCronTaskValidationError,
   updateCronExecution,
+  upsertProviderPreset,
 } from '@/lib/db';
 import {
   CronExecutionCoordinator,
@@ -40,6 +42,31 @@ afterEach(() => {
 function useTemporaryDatabase(): void {
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-cron-execution-'));
   process.env.ZERONE_DATA_DIR = dataDir;
+}
+
+function useTemporaryDatabaseWithProvider(): void {
+  useTemporaryDatabase();
+  upsertProviderPreset({
+    key: 'coordinator-preset',
+    name: 'Coordinator Provider',
+    protocol: 'openai',
+    auth_style: 'api_key',
+    base_url: 'https://coordinator.invalid/v1',
+    default_models_json: JSON.stringify([
+      { modelId: 'model', selectionId: 'model', displayName: 'Model' },
+    ]),
+    synced_at: new Date().toISOString(),
+  });
+  createProvider({
+    name: 'Coordinator Provider',
+    protocol: 'openai',
+    base_url: 'https://coordinator.invalid/v1',
+    api_key: 'sk-test-coordinator',
+    preset_key: 'coordinator-preset',
+    is_builtin: 0,
+  });
+  const provider = getDb().prepare('SELECT id FROM api_providers WHERE name = ?').get('Coordinator Provider') as { id: string };
+  getDb().prepare('UPDATE api_providers SET id = ? WHERE id = ?').run('provider', provider.id);
 }
 
 const task: CronTask = {
@@ -104,7 +131,7 @@ describe('cron execution coordination', () => {
     await coordinator.stop({ drainMs: 100 });
   });
   it('waits for the registered chat runtime after the API acknowledges startup', async () => {
-    useTemporaryDatabase();
+    useTemporaryDatabaseWithProvider();
     const executionId = createCronExecution(task.id, null, task.prompt);
     const registry = getStreamRegistry();
     const originalFetch = globalThis.fetch;
@@ -158,7 +185,7 @@ describe('cron execution coordination', () => {
   });
 
   it('propagates coordinator abort to the registered chat runtime controller', async () => {
-    useTemporaryDatabase();
+    useTemporaryDatabaseWithProvider();
     const executionId = createCronExecution(task.id, null, task.prompt);
     const registry = getStreamRegistry();
     const originalFetch = globalThis.fetch;
@@ -214,7 +241,7 @@ describe('cron execution coordination', () => {
   });
 
   it('latches coordinator abort until chat registration and never starts the runtime', async () => {
-    useTemporaryDatabase();
+    useTemporaryDatabaseWithProvider();
     const registry = getStreamRegistry();
     const originalFetch = globalThis.fetch;
     let chatRequested!: () => void;
@@ -292,7 +319,7 @@ describe('cron execution coordination', () => {
   });
 
   it('rejects failed and externally stopped chat runtime terminal states', async () => {
-    useTemporaryDatabase();
+    useTemporaryDatabaseWithProvider();
     const registry = getStreamRegistry();
     const originalFetch = globalThis.fetch;
 
@@ -481,7 +508,7 @@ describe('cron execution coordination', () => {
   });
 
   it('legacy executor moves execution to running with its session before completion', async () => {
-    useTemporaryDatabase();
+    useTemporaryDatabaseWithProvider();
     const executionId = createCronExecution(task.id, null, task.prompt);
     getDb().exec(`
       CREATE TRIGGER require_running_session_update
