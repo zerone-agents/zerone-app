@@ -46,6 +46,7 @@ import { activateSessionStore } from '../src/lib/session-store/activate';
 import { assertExclusiveDesktopStorageStartup } from './session-storage-startup';
 import { resolveDataDirectory } from '../src/lib/data-directory';
 import { getDb } from '../src/lib/db/connection';
+import { consumeCronShutdownToken } from './cron-shutdown-token';
 import { consumeDesktopPreviewCredential } from '../src/lib/preview-window-auth';
 import { installPreviewRequestInterceptor } from './preview-request-interceptor';
 import { startMainControlServer, type MainControlServer } from './main-control-server';
@@ -148,7 +149,7 @@ let isQuitting = false;
 let tray: Tray | null = null;
 let forceQuit = false;
 let trayCloseHintShown = false;
-const cronShutdownToken = randomBytes(32).toString('hex');
+const cronShutdownToken = consumeCronShutdownToken(process.env, app.isPackaged);
 const previewRequestCredential = consumeDesktopPreviewCredential(process.env, app.isPackaged, () => randomBytes(32).toString('hex'));
 const mainControlToken = process.env.ZERONE_MAIN_CONTROL_TOKEN || randomBytes(32).toString('hex');
 const configuredMainControlPort = (() => {
@@ -288,7 +289,8 @@ function postTrustedAccountSync(
         });
       });
       req.on('error', () => finish(failedAccountSyncResult(0, metadata.seq, accountKey)));
-      req.setTimeout(3_000, () => { req.destroy(); finish(failedAccountSyncResult(0, metadata.seq, accountKey)); });
+      // Next dev compiles routes on first access during desktop startup.
+      req.setTimeout(isDev ? 15_000 : 3_000, () => { req.destroy(); finish(failedAccountSyncResult(0, metadata.seq, accountKey)); });
       req.write(body);
       req.end();
     });

@@ -32,7 +32,8 @@ export function useCronTasks() {
   const account = useCronAccountState();
   const [loaded, setLoaded] = useState<LoadedTasks | null>(null);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
+  const [loadFailure, setLoadFailure] = useState<'account' | 'request' | null>(null);
+  const loadError = loadFailure !== null;
   const contextRef = useRef(account);
   const previousRequestKeyRef = useRef<string | null>(null);
   const previousContextKeyRef = useRef<string | null>(null);
@@ -47,7 +48,7 @@ export function useCronTasks() {
       abortRef.current?.abort();
       abortRef.current = null;
       setLoaded(null);
-      setLoadError(false);
+      setLoadFailure(null);
       setLoading(false);
       return;
     }
@@ -56,7 +57,7 @@ export function useCronTasks() {
     const controller = new AbortController();
     abortRef.current = controller;
     const seq = ++requestSeqRef.current;
-    setLoadError(false);
+    setLoadFailure(null);
     setLoading(true);
     try {
       const result = await cronClient.list({
@@ -76,7 +77,7 @@ export function useCronTasks() {
       if (!(err instanceof CronAccountMismatchError)) {
         console.error('[useCronTasks] Failed to load tasks:', err);
       }
-      setLoadError(true);
+      setLoadFailure(err instanceof CronAccountMismatchError ? 'account' : 'request');
     } finally {
       if (seq === requestSeqRef.current) setLoading(false);
     }
@@ -185,16 +186,16 @@ export function useCronTasks() {
     abortRef.current = null;
     if (contextChanged) {
       setLoaded(null);
-      setLoadError(false);
+      setLoadFailure(null);
     }
     const canLoad = !account.hasAuthBridge || account.authenticated;
     if (!canLoad) {
       setLoaded(null);
-      setLoadError(false);
+      setLoadFailure(null);
       setLoading(false);
       return;
     }
-    setLoadError(false);
+    setLoadFailure(null);
     setLoading(true);
     void load();
   }, [account.ready, account.contextKey, account.syncRevision, account.hasAuthBridge, account.authenticated, load]);
@@ -224,6 +225,7 @@ export function useCronTasks() {
     tasks,
     loading: visibleLoading,
     loadError,
+    loadFailure,
     load,
     create,
     remove,

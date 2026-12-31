@@ -38,6 +38,7 @@ export function CronPageContent() {
     tasks,
     loading,
     loadError,
+    loadFailure,
     load,
     create,
     remove,
@@ -182,7 +183,7 @@ export function CronPageContent() {
         ) : loadError && tasks.length === 0 ? (
           <div className="flex flex-1 flex-col items-center justify-center py-12 text-center text-muted-foreground">
             <p className="text-sm font-medium text-foreground">{t('cron.loadFailedTitle')}</p>
-            <p className="text-xs mt-1 max-w-[240px]">{t('cron.loadFailedHint')}</p>
+            <p className="text-xs mt-1 max-w-[240px]">{t(loadFailure === 'account' ? 'cron.accountMismatchHint' : 'cron.loadFailedHint')}</p>
             <Button variant="outline" size="sm" className="mt-4" onClick={load}>
               {t('cron.retry')}
             </Button>

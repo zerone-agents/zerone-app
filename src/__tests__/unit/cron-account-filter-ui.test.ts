@@ -476,9 +476,9 @@ describe('Cron task center account-scoped UI state', () => {
 
   it('ends loading and surfaces a recoverable failure state on the first list failure', async () => {
     installAuth(AUTH_A);
-    let shouldFail = true;
+    let failure: Error | null = new Error('network down');
     cronClient.list = async () => {
-      if (shouldFail) throw new Error('network down');
+      if (failure) throw failure;
       return [TASK_A];
     };
     let latest!: ReturnType<typeof useCronTasks>;
@@ -493,8 +493,15 @@ describe('Cron task center account-scoped UI state', () => {
     await waitFor(() => !latest.loading && latest.loadError === true);
     assert.equal(latest.tasks.length, 0);
 
-    shouldFail = false;
+    assert.equal(latest.loadFailure, 'request');
+    failure = new CronAccountMismatchError();
     await act(async () => { await latest.load(); });
+    assert.equal(latest.loadFailure, 'account');
+    assert.equal(latest.tasks.length, 0);
+
+    failure = null;
+    await act(async () => { await latest.load(); });
+    assert.equal(latest.loadFailure, null);
     assert.equal(latest.loadError, false);
     assert.equal(latest.loading, false);
     assert.deepEqual(latest.tasks.map((task) => task.id), ['task-a']);

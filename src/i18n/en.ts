@@ -1258,6 +1258,7 @@ const en = {
   'cron.sharedLegacyTitle': 'Shared on this device',
   'cron.sharedLegacyHint': 'These pre-upgrade tasks are not bound to an account yet; cross-account visibility is pending confirmation.',
   'cron.loadFailedTitle': 'Failed to load scheduled tasks',
+  'cron.accountMismatchHint': 'Your account has not synced yet. Try again shortly. If this continues, restart the app.',
   'cron.loadFailedHint': 'Check your connection and try again.',
   'cron.retry': 'Retry',
   'cron.errorTaskNotFound': 'This task does not exist or is not available for the current account.',
