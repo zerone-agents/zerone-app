@@ -474,38 +474,73 @@ describe('Cron task center account-scoped UI state', () => {
     );
   });
 
-  it('ends loading and surfaces a recoverable failure state on the first list failure', async () => {
-    installAuth(AUTH_A);
-    let failure: Error | null = new Error('network down');
-    cronClient.list = async () => {
-      if (failure) throw failure;
-      return [TASK_A];
-    };
-    let latest!: ReturnType<typeof useCronTasks>;
-    function Harness() {
-      const value = useCronTasks();
-      useEffect(() => { latest = value; }, [value]);
-      return null;
-    }
-    let root!: ReactTestRenderer;
-    await act(async () => { root = create(createElement(Harness)); });
-    roots.push(root);
-    await waitFor(() => !latest.loading && latest.loadError === true);
-    assert.equal(latest.tasks.length, 0);
-
-    assert.equal(latest.loadFailure, 'request');
-    failure = new CronAccountMismatchError();
-    await act(async () => { await latest.load(); });
-    assert.equal(latest.loadFailure, 'account');
-    assert.equal(latest.tasks.length, 0);
-
-    failure = null;
-    await act(async () => { await latest.load(); });
-    assert.equal(latest.loadFailure, null);
-    assert.equal(latest.loadError, false);
-    assert.equal(latest.loading, false);
-    assert.deepEqual(latest.tasks.map((task) => task.id), ['task-a']);
+  const listResponse = (body: unknown, account = ACCOUNT_A) => Response.json(body, {
+    headers: { [CRON_ACCOUNT_KEY_HEADER]: encodeCronAccountHeader(account) },
   });
+  const unavailable = () => new Response('Service unavailable', { status: 503 });
+
+  it('rejects malformed task lists before filtering or rendering any items', async () => {
+    for (const body of [{ tasks: [TASK_A] }, [null], [TASK_A, { id: 'incomplete' }]]) {
+      globalThis.fetch = async () => listResponse(body);
+      await assert.rejects(
+        cronClient.list({ expectedAccountKey: ACCOUNT_A, checkAccountHeader: true }),
+        (err: unknown) => err instanceof CronClientError && err.code === 'CRON_REQUEST_FAILED',
+      );
+    }
+  });
+
+  for (const { scenario, respond, failure, refresh } of [
+    { scenario: 'initial 503 without account headers', respond: unavailable, failure: 'request', refresh: false },
+    { scenario: 'initial 200 without account headers', respond: () => Response.json([TASK_A]), failure: 'account', refresh: false },
+    { scenario: 'initial 200 for another account', respond: () => listResponse([TASK_B], ACCOUNT_B), failure: 'account', refresh: false },
+    { scenario: 'initial 200 with a non-array body', respond: () => listResponse({ tasks: [TASK_A] }), failure: 'request', refresh: false },
+    { scenario: 'refresh for another account', respond: () => listResponse([TASK_B], ACCOUNT_B), failure: 'account', refresh: true },
+    { scenario: 'refresh 503 without account headers', respond: unavailable, failure: 'request', refresh: true },
+    { scenario: 'refresh network failure', respond: () => { throw new TypeError('Offline'); }, failure: 'request', refresh: true },
+  ]) {
+    it(`handles ${scenario} and recovers on retry`, async () => {
+      installAuth(AUTH_A, { initialSync: initialSyncA });
+      let reply = refresh ? () => listResponse([TASK_A]) : respond;
+      globalThis.fetch = async () => reply();
+      let latest!: ReturnType<typeof useCronTasks>;
+      let detail!: ReturnType<typeof useCronDetailState>;
+      function Harness() {
+        const list = useCronTasks();
+        const state = useCronDetailState(list.tasks, list.accountContextKey);
+        useEffect(() => { latest = list; detail = state; }, [list, state]);
+        return null;
+      }
+      await act(async () => { roots.push(create(createElement(Harness))); });
+      await waitFor(() => !latest.loading);
+      if (refresh) {
+        assert.deepEqual(latest.tasks, [TASK_A]);
+        await act(async () => {
+          detail.setEditingTask(latest.tasks[0]);
+          detail.setEditDialogOpen(true);
+        });
+        assert.equal(detail.editDialogOpen, true);
+        reply = respond;
+        await act(async () => { await latest.load(); });
+      }
+
+      const keepDraft = refresh && failure === 'request';
+      assert.equal(latest.loading, false);
+      assert.equal(latest.loadError, true);
+      assert.equal(latest.loadFailure, failure);
+      assert.deepEqual(latest.tasks, keepDraft ? [TASK_A] : []);
+      assert.equal(detail.editDialogOpen, keepDraft);
+
+      const updated = { ...TASK_A, name: 'Reloaded task' };
+      reply = () => listResponse([updated]);
+      await act(async () => { await latest.load(); });
+      assert.equal(latest.loading, false);
+      assert.equal(latest.loadError, false);
+      assert.equal(latest.loadFailure, null);
+      assert.deepEqual(latest.tasks, [updated]);
+      assert.equal(detail.editDialogOpen, keepDraft);
+      assert.deepEqual(detail.editingTask, keepDraft ? TASK_A : null);
+    });
+  }
 
   it('keeps an unsaved edit draft across focus list reloads and closes editing when the task is deleted', async () => {
     installAuth(AUTH_A);

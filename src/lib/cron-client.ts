@@ -118,11 +118,22 @@ export const cronClient = {
     if (options?.signal) init.signal = options.signal;
     if (options?.checkAccountHeader) init.cache = 'no-store';
     const response = await fetch(BASE, Object.keys(init).length > 0 ? init : undefined);
+    if (!response.ok) await throwCronResponseError(response);
     if (options?.checkAccountHeader
       && !responseHasMatchingCronAccount(response, options.expectedAccountKey ?? null)) {
       throw new CronAccountMismatchError();
     }
-    return response.json() as Promise<CronTask[]>;
+    const data: unknown = await response.json();
+    if (!Array.isArray(data) || !data.every(task =>
+      task && typeof task.id === 'string' && task.id.length > 0
+      && typeof task.cron === 'string' && typeof task.prompt === 'string'
+      && Number.isFinite(task.createdAt)
+      && (task.ownerAccountId == null || typeof task.ownerAccountId === 'string')
+      && (task.ownerSessionId == null || typeof task.ownerSessionId === 'string')
+    )) {
+      throw new CronClientError('Invalid Cron task list', 'CRON_REQUEST_FAILED');
+    }
+    return data;
   },
 
   create: async (params: CreateCronTaskParams, options?: CronCreateOptions): Promise<string> => {
