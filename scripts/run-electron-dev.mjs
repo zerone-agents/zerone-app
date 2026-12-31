@@ -11,7 +11,7 @@ if (process.env.ZERONE_DEV_PROFILE && process.env.ZERONE_DATA_DIR) {
   });
 }
 
-// The dev server and Electron must share a fresh token. Neither command prints it.
+// The dev server and Electron must share fresh, independent credentials for each launch.
 const mainControlPort = await new Promise((resolve, reject) => {
   const server = net.createServer();
   server.once('error', reject);
@@ -23,6 +23,7 @@ const mainControlPort = await new Promise((resolve, reject) => {
 });
 const env = {
   ...process.env,
+  ZERONE_CRON_SHUTDOWN_TOKEN: randomBytes(32).toString('hex'),
   ZERONE_PREVIEW_REQUEST_CREDENTIAL: randomBytes(32).toString('hex'),
   ZERONE_MAIN_CONTROL_TOKEN: randomBytes(32).toString('hex'),
   ZERONE_MAIN_CONTROL_PORT: String(mainControlPort),

@@ -1255,6 +1255,8 @@ const zh: Record<TranslationKey, string> = {
   'cron.sharedLegacyTitle': '本机共享',
   'cron.sharedLegacyHint': '这些是升级前遗留、暂未绑定账号的定时任务；是否跨账号显示待确认。',
   'cron.loadFailedTitle': '加载定时任务失败',
+  'cron.accountMismatchHint': '当前账号尚未同步。请稍后重试，若仍失败，请重启应用。',
+  'cron.refreshFailed': '刷新失败，当前显示上次加载的任务。',
   'cron.loadFailedHint': '请检查连接后重试。',
   'cron.retry': '重试',
   'cron.errorTaskNotFound': '任务不存在或当前账号无权访问。',

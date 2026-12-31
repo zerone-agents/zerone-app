@@ -699,6 +699,7 @@ describe('Cron review blockers fixes', () => {
       try {
         const factory = new Function('require', 'Buffer', 'console', `
           let serverPort = ${address.port};
+          const isDev = false;
           const cronShutdownToken = 'review-cron-token';
           const accountSyncLaunchId = '0000000000001-review-launch';
           let accountSyncSeq = 0;

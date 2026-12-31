@@ -38,6 +38,7 @@ export function CronPageContent() {
     tasks,
     loading,
     loadError,
+    loadFailure,
     load,
     create,
     remove,
@@ -174,6 +175,12 @@ export function CronPageContent() {
 
 
       <div className="flex flex-1 flex-col overflow-y-auto min-h-0">
+        {loadFailure === 'request' && tasks.length > 0 && (
+          <div role="alert" className="mb-3 flex items-center gap-2 text-sm text-muted-foreground">
+            <span>{t('cron.refreshFailed')}</span>
+            <Button variant="outline" size="sm" onClick={load}>{t('cron.retry')}</Button>
+          </div>
+        )}
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-12 text-muted-foreground">
             <SpinnerGap size={16} className="animate-spin" />
@@ -182,7 +189,7 @@ export function CronPageContent() {
         ) : loadError && tasks.length === 0 ? (
           <div className="flex flex-1 flex-col items-center justify-center py-12 text-center text-muted-foreground">
             <p className="text-sm font-medium text-foreground">{t('cron.loadFailedTitle')}</p>
-            <p className="text-xs mt-1 max-w-[240px]">{t('cron.loadFailedHint')}</p>
+            <p className="text-xs mt-1 max-w-[240px]">{t(loadFailure === 'account' ? 'cron.accountMismatchHint' : 'cron.loadFailedHint')}</p>
             <Button variant="outline" size="sm" className="mt-4" onClick={load}>
               {t('cron.retry')}
             </Button>

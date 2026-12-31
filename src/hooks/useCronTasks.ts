@@ -32,7 +32,8 @@ export function useCronTasks() {
   const account = useCronAccountState();
   const [loaded, setLoaded] = useState<LoadedTasks | null>(null);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
+  const [loadFailure, setLoadFailure] = useState<'account' | 'request' | null>(null);
+  const loadError = loadFailure !== null;
   const contextRef = useRef(account);
   const previousRequestKeyRef = useRef<string | null>(null);
   const previousContextKeyRef = useRef<string | null>(null);
@@ -47,7 +48,7 @@ export function useCronTasks() {
       abortRef.current?.abort();
       abortRef.current = null;
       setLoaded(null);
-      setLoadError(false);
+      setLoadFailure(null);
       setLoading(false);
       return;
     }
@@ -56,7 +57,10 @@ export function useCronTasks() {
     const controller = new AbortController();
     abortRef.current = controller;
     const seq = ++requestSeqRef.current;
-    setLoadError(false);
+    const isCurrent = () => seq === requestSeqRef.current && !controller.signal.aborted
+      && contextRef.current.contextKey === snapshot.contextKey
+      && contextRef.current.syncRevision === snapshot.syncRevision;
+    setLoadFailure(null);
     setLoading(true);
     try {
       const result = await cronClient.list({
@@ -64,19 +68,20 @@ export function useCronTasks() {
         expectedAccountKey: snapshot.accountKey,
         checkAccountHeader: snapshot.hasAuthBridge,
       });
-      if (seq !== requestSeqRef.current || controller.signal.aborted) return;
-      if (contextRef.current.contextKey !== snapshot.contextKey) return;
-      if (contextRef.current.syncRevision !== snapshot.syncRevision) return;
+      if (!isCurrent()) return;
       const tasks = snapshot.hasAuthBridge
         ? filterVisibleCronTasks(result, snapshot.accountKey)
         : result;
       setLoaded({ contextKey: snapshot.contextKey, tasks });
     } catch (err) {
-      if (seq !== requestSeqRef.current || controller.signal.aborted) return;
-      if (!(err instanceof CronAccountMismatchError)) {
-        console.error('[useCronTasks] Failed to load tasks:', err);
+      if (!isCurrent()) return;
+      if (err instanceof CronAccountMismatchError) {
+        setLoaded(null);
+        setLoadFailure('account');
+      } else {
+        // A transient failure does not confirm removal of the task being edited.
+        setLoadFailure('request');
       }
-      setLoadError(true);
     } finally {
       if (seq === requestSeqRef.current) setLoading(false);
     }
@@ -185,16 +190,16 @@ export function useCronTasks() {
     abortRef.current = null;
     if (contextChanged) {
       setLoaded(null);
-      setLoadError(false);
+      setLoadFailure(null);
     }
     const canLoad = !account.hasAuthBridge || account.authenticated;
     if (!canLoad) {
       setLoaded(null);
-      setLoadError(false);
+      setLoadFailure(null);
       setLoading(false);
       return;
     }
-    setLoadError(false);
+    setLoadFailure(null);
     setLoading(true);
     void load();
   }, [account.ready, account.contextKey, account.syncRevision, account.hasAuthBridge, account.authenticated, load]);
@@ -224,6 +229,7 @@ export function useCronTasks() {
     tasks,
     loading: visibleLoading,
     loadError,
+    loadFailure,
     load,
     create,
     remove,
