@@ -216,8 +216,12 @@ interface TrustedAccountSyncResult {
   requestAccountKey: string | null;
 }
 
+const ACCOUNT_SYNC_REQUEST_TIMEOUT_MS = 15_000;
+const SERVICE_READY_SYNC_RETRY_DELAYS_MS = [500, 1_500, 3_000, 5_000];
+
 let accountSyncSettledRevision = 0;
 let latestAccountSyncSettled: AuthAccountSyncSettled | null = null;
+let inFlightManualAccountSync: Promise<AuthAccountSyncStateSnapshot> | null = null;
 
 function failedAccountSyncResult(status: number, requestSeq: number, requestAccountKey: string | null): TrustedAccountSyncResult {
   return {
@@ -289,8 +293,9 @@ function postTrustedAccountSync(
         });
       });
       req.on('error', () => finish(failedAccountSyncResult(0, metadata.seq, accountKey)));
-      // Next dev compiles routes on first access during desktop startup.
-      req.setTimeout(isDev ? 15_000 : 3_000, () => { req.destroy(); finish(failedAccountSyncResult(0, metadata.seq, accountKey)); });
+      // Cold-start route compilation, FTS maintenance, or SQLite locks can delay
+      // initial sync in both dev and packaged builds.
+      req.setTimeout(ACCOUNT_SYNC_REQUEST_TIMEOUT_MS, () => { req.destroy(); finish(failedAccountSyncResult(0, metadata.seq, accountKey)); });
       req.write(body);
       req.end();
     });
@@ -365,16 +370,64 @@ async function syncTrustedAccountToServer(state: AuthState): Promise<TrustedAcco
   return result;
 }
 
+function sleepForAccountSyncRetry(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function hasVerifiedAccountSyncSince(state: AuthState, afterSeq: number): boolean {
+  const expectedAccountKey = state.status === 'authenticated'
+    ? JSON.stringify([state.user.tenant_id, state.user.id]) : null;
+  return latestAccountSyncSettled !== null
+    && latestAccountSyncSettled.requestSeq > afterSeq
+    && latestAccountSyncSettled.requestSeq === latestAccountSyncRequestedSeq
+    && latestAccountSyncSettled.verified === true
+    && latestAccountSyncSettled.accountKey === expectedAccountKey;
+}
+
 /** Explicit, verified account sync whenever a (re)started server service is ready. */
-async function syncTrustedAccountForServiceReady(): Promise<void> {
-  const first = await syncTrustedAccountToServer(getAuthState());
-  if (isTrustedAccountSyncVerified(first)) return;
+async function syncTrustedAccountForServiceReady(options?: {
+  retryDelaysMs?: readonly number[];
+  sleep?: (ms: number) => Promise<void>;
+}): Promise<void> {
+  const epoch = activeAccountSyncServiceEpoch;
+  const retryDelaysMs = options?.retryDelaysMs ?? SERVICE_READY_SYNC_RETRY_DELAYS_MS;
+  const sleep = options?.sleep ?? sleepForAccountSyncRetry;
+
+  let lastResult = await syncTrustedAccountToServer(getAuthState());
+  if (isTrustedAccountSyncVerified(lastResult)) return;
+
   // Any receipt mismatch (including ok/applied true with a wrong seq or
-  // accountKey) is a failure: dispatch was blocked above; retry once with a
-  // fresh seq so a transient failure recovers to the current trusted account.
-  const retry = await syncTrustedAccountToServer(getAuthState());
-  if (!isTrustedAccountSyncVerified(retry)) {
-    console.error('[main] Trusted account sync failed after server service ready; Cron dispatch remains blocked');
+  // accountKey) is a failure: dispatch was blocked above; retry with bounded
+  // backoff and fresh seq values so transient cold-start busyness recovers.
+  for (const delayMs of retryDelaysMs) {
+    await sleep(delayMs);
+    if (activeAccountSyncServiceEpoch !== epoch) return;
+    if (hasVerifiedAccountSyncSince(getAuthState(), lastResult.requestSeq)) return;
+    lastResult = await syncTrustedAccountToServer(getAuthState());
+    if (isTrustedAccountSyncVerified(lastResult)) return;
+  }
+
+  console.error('[main] Trusted account sync failed after server service ready; Cron dispatch remains blocked');
+}
+
+/** Single-flight manual re-sync using main's authoritative auth state only. */
+async function retryTrustedAccountSync(): Promise<AuthAccountSyncStateSnapshot> {
+  if (inFlightManualAccountSync) return inFlightManualAccountSync;
+  const task = (async () => {
+    try {
+      await syncTrustedAccountToServer(getAuthState());
+    } catch (err) {
+      console.error('[main] Manual trusted account sync retry failed:', err);
+    }
+    return getAccountSyncStateSnapshot();
+  })();
+  inFlightManualAccountSync = task;
+  try {
+    return await task;
+  } finally {
+    if (inFlightManualAccountSync === task) {
+      inFlightManualAccountSync = null;
+    }
   }
 }
 
@@ -1900,6 +1953,7 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('auth:get-state', () => getAuthState());
   ipcMain.handle('auth:get-account-sync-state', () => getAccountSyncStateSnapshot());
+  ipcMain.handle('auth:retry-account-sync', () => retryTrustedAccountSync());
 
   ipcMain.handle('auth:get-login-presentation', async () => {
     return getLoginPresentation();
