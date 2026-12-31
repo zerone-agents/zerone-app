@@ -1,3 +1,5 @@
+import crypto from 'crypto';
+import path from 'path';
 import Database from 'better-sqlite3';
 import { backupBeforeSessionSchema } from '../session-store/pre-schema-backup';
 import type { DirectorySyncOptions } from '../session-store/directory-sync';
@@ -868,6 +870,9 @@ function runMigrations(db: Database.Database): void {
   addColumnIfMissing(db, 'cron_tasks', 'next_run_at INTEGER');
   addColumnIfMissing(db, 'memory_audit_events', "scope TEXT NOT NULL DEFAULT 'global'");
   addColumnIfMissing(db, 'search_index_state', 'cursor_rowid INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing(db, 'search_index_state', 'owner_pid INTEGER');
+  addColumnIfMissing(db, 'search_index_state', 'lease_token TEXT');
+  addColumnIfMissing(db, 'search_index_state', 'lease_expires_at INTEGER');
   db.prepare(`UPDATE memory_records
     SET importance = CASE
       WHEN importance <= 37 THEN 25
@@ -971,88 +976,364 @@ function ensureCronExecutionContract(db: Database.Database): void {
   rebuild();
 }
 
-function ensureFtsIntegrity(db: Database.Database): void {
+const FTS_INDEX_NAME = 'session_messages';
+const FTS_INDEX_VERSION = 1;
+const FTS_REBUILD_BATCH_SIZE = 200;
+const FTS_REBUILD_INITIAL_DELAY_MS = 250;
+const FTS_REBUILD_BATCH_DELAY_MS = 16;
+const FTS_REBUILD_LEASE_MS = 60_000;
+const FTS_REBUILD_MAX_BUSY_RETRIES = 8;
+const FTS_REBUILD_BUSY_BASE_DELAY_MS = 100;
+const FTS_REBUILD_BUSY_MAX_DELAY_MS = 2_000;
+
+interface FtsStateRow {
+  version: number;
+  status: string;
+  processed: number;
+  total: number;
+  cursor_rowid: number;
+  owner_pid: number | null;
+  lease_token: string | null;
+  lease_expires_at: number | null;
+  updated_at_age_ms: number | null;
+}
+
+interface ActiveFtsRebuild {
+  db: Database.Database;
+  leaseToken: string;
+  timer: ReturnType<typeof setTimeout> | null;
+  cancelled: boolean;
+}
+
+export interface FtsIntegrityOptions {
+  batchSize?: number;
+  initialDelayMs?: number;
+  batchDelayMs?: number;
+  leaseMs?: number;
+  maxBusyRetries?: number;
+  nowMs?: number;
+}
+
+const activeFtsRebuildsByPath = new Map<string, ActiveFtsRebuild>();
+const activeFtsRebuildsByDb = new WeakMap<Database.Database, ActiveFtsRebuild>();
+
+function getFtsRebuildKey(db: Database.Database): string | null {
+  const dbName = db.name;
+  if (!dbName || dbName === ':memory:') return null;
+  try {
+    return path.resolve(dbName);
+  } catch {
+    return dbName;
+  }
+}
+
+function getActiveFtsRebuild(db: Database.Database): ActiveFtsRebuild | undefined {
+  const key = getFtsRebuildKey(db);
+  if (key !== null) return activeFtsRebuildsByPath.get(key);
+  return activeFtsRebuildsByDb.get(db);
+}
+
+function setActiveFtsRebuild(db: Database.Database, handle: ActiveFtsRebuild): void {
+  const key = getFtsRebuildKey(db);
+  if (key !== null) {
+    activeFtsRebuildsByPath.set(key, handle);
+  } else {
+    activeFtsRebuildsByDb.set(db, handle);
+  }
+}
+
+function clearActiveFtsRebuild(db: Database.Database, handle: ActiveFtsRebuild): void {
+  const key = getFtsRebuildKey(db);
+  if (key !== null) {
+    if (activeFtsRebuildsByPath.get(key) === handle) {
+      activeFtsRebuildsByPath.delete(key);
+    }
+  } else if (activeFtsRebuildsByDb.get(db) === handle) {
+    activeFtsRebuildsByDb.delete(db);
+  }
+}
+
+function isProcessAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return code === 'EPERM';
+  }
+}
+
+function isSqliteBusyError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const code = (error as { code?: unknown }).code;
+  if (typeof code === 'string' && (code.startsWith('SQLITE_BUSY') || code.startsWith('SQLITE_LOCKED'))) {
+    return true;
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  return /database is locked|database table is locked|SQLITE_BUSY|SQLITE_LOCKED/i.test(message);
+}
+
+function isFtsLeaseStale(state: FtsStateRow, nowMs: number, staleMs: number): boolean {
+  if (state.status !== 'building') return true;
+  if (state.lease_expires_at !== null && Number.isFinite(state.lease_expires_at)) {
+    return state.lease_expires_at <= nowMs;
+  }
+  if (state.owner_pid !== null && Number.isInteger(state.owner_pid)) {
+    return !isProcessAlive(state.owner_pid);
+  }
+  // Legacy row created before lease metadata existed.
+  if (state.updated_at_age_ms !== null && Number.isFinite(state.updated_at_age_ms)) {
+    return state.updated_at_age_ms >= staleMs;
+  }
+  return false;
+}
+
+function readFtsState(db: Database.Database): FtsStateRow | undefined {
+  return db.prepare(`
+    SELECT
+      version,
+      status,
+      processed,
+      total,
+      cursor_rowid,
+      owner_pid,
+      lease_token,
+      lease_expires_at,
+      (strftime('%s', 'now') - strftime('%s', updated_at)) * 1000 AS updated_at_age_ms
+    FROM search_index_state
+    WHERE name = ?
+  `).get(FTS_INDEX_NAME) as FtsStateRow | undefined;
+}
+
+export function abortFtsRebuild(db: Database.Database): void {
+  const handle = getActiveFtsRebuild(db);
+  if (!handle) return;
+  handle.cancelled = true;
+  if (handle.timer) {
+    clearTimeout(handle.timer);
+    handle.timer = null;
+  }
+  clearActiveFtsRebuild(db, handle);
+  if (!db.open) return;
+  try {
+    db.prepare(`
+      UPDATE search_index_state
+      SET status = 'failed',
+          error = 'database closed during rebuild',
+          owner_pid = NULL,
+          lease_token = NULL,
+          lease_expires_at = NULL,
+          updated_at = datetime('now')
+      WHERE name = ? AND lease_token = ?
+    `).run(FTS_INDEX_NAME, handle.leaseToken);
+  } catch {
+    // Best-effort release during close/shutdown; lease expiry remains as fallback.
+  }
+}
+
+export function ensureFtsIntegrity(db: Database.Database, options: FtsIntegrityOptions = {}): boolean {
+  if (getActiveFtsRebuild(db)) return false;
+
   const msgCount = (db.prepare('SELECT COUNT(*) AS cnt FROM messages').get() as { cnt: number }).cnt;
   const ftsCount = (db.prepare('SELECT COUNT(*) AS cnt FROM message_texts').get() as { cnt: number }).cnt;
-  const nullContentCount = (db.prepare("SELECT COUNT(*) AS cnt FROM message_texts WHERE clean_text IS NULL").get() as { cnt: number }).cnt;
-  if (msgCount === ftsCount && nullContentCount === 0) return;
-  const existing = db.prepare(`
-    SELECT status FROM search_index_state WHERE name = 'session_messages'
-  `).get() as { status: string } | undefined;
-  if (existing?.status === 'building') {
-    scheduleFtsRebuild(db, msgCount, true);
-    return;
+  const nullContentCount = (db.prepare('SELECT COUNT(*) AS cnt FROM message_texts WHERE clean_text IS NULL').get() as { cnt: number }).cnt;
+  const existing = readFtsState(db);
+  const nowMs = options.nowMs ?? Date.now();
+  const leaseMs = options.leaseMs ?? FTS_REBUILD_LEASE_MS;
+
+  const hasCorruptRows = nullContentCount > 0 || ftsCount > msgCount;
+  const isVersionMismatch = !existing || existing.version !== FTS_INDEX_VERSION;
+  const isFailed = existing?.status === 'failed';
+  const isBuilding = existing?.status === 'building';
+  const isUnindexedEmptyFts = ftsCount === 0 && msgCount > 0 && existing?.total !== msgCount;
+
+  if (!hasCorruptRows && !isVersionMismatch && !isFailed && !isBuilding && !isUnindexedEmptyFts) {
+    // Healthy 'ready' index: messages with empty extractCleanText(content) are intentionally
+    // skipped at write/index time, so 0 < ftsCount < msgCount is expected and must not rebuild.
+    return false;
   }
+
+  if (isBuilding && existing && !isFtsLeaseStale(existing, nowMs, leaseMs)) {
+    return false;
+  }
+
+  const leaseToken = crypto.randomUUID();
+  const leaseExpiresAt = nowMs + leaseMs;
+  const takingOverStale = Boolean(isBuilding && existing);
 
   diagnosticLog.warn('fts-index-rebuild-scheduled', {
     messages: msgCount,
     indexedMessages: ftsCount,
     nullContent: nullContentCount,
+    status: existing?.status ?? 'missing',
+    takingOverStale,
   });
+
   db.prepare(`
-    INSERT INTO search_index_state (name, version, status, processed, total, cursor_rowid, error, updated_at)
-    VALUES ('session_messages', 1, 'building', 0, ?, 0, NULL, datetime('now'))
+    INSERT INTO search_index_state (
+      name, version, status, processed, total, cursor_rowid, error,
+      owner_pid, lease_token, lease_expires_at, updated_at
+    )
+    VALUES (?, ?, 'building', 0, ?, 0, NULL, ?, ?, ?, datetime('now'))
     ON CONFLICT(name) DO UPDATE SET
-      status = 'building', processed = 0, total = excluded.total, cursor_rowid = 0,
-      error = NULL, updated_at = datetime('now')
-  `).run(msgCount);
-  scheduleFtsRebuild(db, msgCount, false);
+      version = excluded.version,
+      status = 'building',
+      processed = 0,
+      total = excluded.total,
+      cursor_rowid = 0,
+      error = NULL,
+      owner_pid = excluded.owner_pid,
+      lease_token = excluded.lease_token,
+      lease_expires_at = excluded.lease_expires_at,
+      updated_at = datetime('now')
+  `).run(FTS_INDEX_NAME, FTS_INDEX_VERSION, msgCount, process.pid, leaseToken, leaseExpiresAt);
+
+  scheduleFtsRebuild(db, msgCount, leaseToken, options);
+  return true;
 }
 
-function scheduleFtsRebuild(db: Database.Database, total: number, resume: boolean): void {
-  if (!resume) {
-    db.exec('DROP TABLE IF EXISTS message_texts_rebuild');
-    db.exec(`CREATE VIRTUAL TABLE message_texts_rebuild USING fts5(
-      message_id UNINDEXED,
-      clean_text,
-      session_id UNINDEXED,
-      role UNINDEXED,
-      created_at UNINDEXED,
-      tokenize='unicode61'
-    )`);
-  }
-  const checkpoint = resume ? db.prepare(`
-    SELECT processed, cursor_rowid FROM search_index_state WHERE name = 'session_messages'
-  `).get() as { processed: number; cursor_rowid: number } | undefined : undefined;
-  let lastRowid = checkpoint?.cursor_rowid ?? 0;
-  let processed = checkpoint?.processed ?? 0;
-  const batchSize = 500;
+function scheduleFtsRebuild(
+  db: Database.Database,
+  total: number,
+  leaseToken: string,
+  options: FtsIntegrityOptions,
+): void {
+  const batchSize = Math.max(1, options.batchSize ?? FTS_REBUILD_BATCH_SIZE);
+  const initialDelayMs = Math.max(0, options.initialDelayMs ?? FTS_REBUILD_INITIAL_DELAY_MS);
+  const batchDelayMs = Math.max(0, options.batchDelayMs ?? FTS_REBUILD_BATCH_DELAY_MS);
+  const leaseMs = options.leaseMs ?? FTS_REBUILD_LEASE_MS;
+  const maxBusyRetries = Math.max(0, options.maxBusyRetries ?? FTS_REBUILD_MAX_BUSY_RETRIES);
+
+  const handle: ActiveFtsRebuild = {
+    db,
+    leaseToken,
+    timer: null,
+    cancelled: false,
+  };
+  setActiveFtsRebuild(db, handle);
+
+  let tableInitialized = false;
+  let lastRowid = 0;
+  let processed = 0;
+  let busyRetries = 0;
+
+  const scheduleNext = (delayMs: number) => {
+    if (handle.cancelled || !db.open) {
+      clearActiveFtsRebuild(db, handle);
+      return;
+    }
+    handle.timer = setTimeout(runBatch, delayMs);
+    handle.timer.unref?.();
+  };
+
+  const ownsLease = (): boolean => {
+    const row = db.prepare('SELECT lease_token FROM search_index_state WHERE name = ?')
+      .get(FTS_INDEX_NAME) as { lease_token: string | null } | undefined;
+    return row?.lease_token === leaseToken;
+  };
+
+  const failRebuild = (error: unknown) => {
+    if (!db.open) return;
+    try {
+      const message = error instanceof Error ? error.message : String(error);
+      const result = db.prepare(`
+        UPDATE search_index_state
+        SET status = 'failed',
+            error = ?,
+            owner_pid = NULL,
+            lease_token = NULL,
+            lease_expires_at = NULL,
+            updated_at = datetime('now')
+        WHERE name = ? AND lease_token = ?
+      `).run(message, FTS_INDEX_NAME, leaseToken);
+      if (result.changes > 0) {
+        diagnosticLog.warn('fts-index-rebuild-failed', { error: message });
+      }
+    } catch {
+      // Ignore secondary failure while reporting original error.
+    }
+  };
 
   const runBatch = () => {
+    handle.timer = null;
+    if (handle.cancelled || !db.open) {
+      clearActiveFtsRebuild(db, handle);
+      return;
+    }
+
     try {
-      if (!db.open) return;
-      const rows = db.prepare(`
-        SELECT rowid, id, session_id, role, content, created_at
-        FROM messages
-        WHERE rowid > ?
-        ORDER BY rowid ASC
-        LIMIT ?
-      `).all(lastRowid, batchSize) as Array<{
-        rowid: number; id: string; session_id: string; role: string; content: string; created_at: string;
-      }>;
-      const insert = db.transaction(() => {
+      let nextRowid = lastRowid;
+      let nextProcessed = processed;
+      let hasMore = false;
+      let lostLease = false;
+
+      const executeBatch = db.transaction(() => {
+        if (!ownsLease()) {
+          lostLease = true;
+          return;
+        }
+        if (!tableInitialized) {
+          db.exec('DROP TABLE IF EXISTS message_texts_rebuild');
+          db.exec(`CREATE VIRTUAL TABLE message_texts_rebuild USING fts5(
+            message_id UNINDEXED,
+            clean_text,
+            session_id UNINDEXED,
+            role UNINDEXED,
+            created_at UNINDEXED,
+            tokenize='unicode61'
+          )`);
+        }
+
+        const rows = db.prepare(`
+          SELECT rowid, id, session_id, role, content, created_at
+          FROM messages
+          WHERE rowid > ?
+          ORDER BY rowid ASC
+          LIMIT ?
+        `).all(lastRowid, batchSize) as Array<{
+          rowid: number; id: string; session_id: string; role: string; content: string; created_at: string;
+        }>;
+
         const statement = db.prepare(
           'INSERT INTO message_texts_rebuild (message_id, clean_text, session_id, role, created_at) VALUES (?, ?, ?, ?, ?)',
         );
         for (const row of rows) {
           const cleanText = extractCleanText(row.content);
           if (cleanText) statement.run(row.id, cleanText, row.session_id, row.role, row.created_at);
-          lastRowid = row.rowid;
-          processed += 1;
+          nextRowid = row.rowid;
+          nextProcessed += 1;
         }
+
+        hasMore = rows.length === batchSize;
+        db.prepare(`
+          UPDATE search_index_state
+          SET processed = ?, total = ?, cursor_rowid = ?, lease_expires_at = ?, updated_at = datetime('now')
+          WHERE name = ? AND lease_token = ?
+        `).run(nextProcessed, Math.max(total, nextProcessed), nextRowid, Date.now() + leaseMs, FTS_INDEX_NAME, leaseToken);
       });
-      insert();
-      db.prepare(`
-        UPDATE search_index_state
-        SET processed = ?, total = ?, cursor_rowid = ?, updated_at = datetime('now')
-        WHERE name = 'session_messages'
-      `).run(processed, total, lastRowid);
-      if (rows.length === batchSize) {
-        setImmediate(runBatch);
+      executeBatch.immediate();
+
+      if (lostLease) {
+        clearActiveFtsRebuild(db, handle);
+        return;
+      }
+
+      tableInitialized = true;
+      lastRowid = nextRowid;
+      processed = nextProcessed;
+      busyRetries = 0;
+
+      if (hasMore) {
+        scheduleNext(batchDelayMs);
         return;
       }
 
       const finalize = db.transaction(() => {
+        if (!ownsLease()) {
+          lostLease = true;
+          return;
+        }
         // Catch messages committed after the final scanned row before switching.
         const lateRows = db.prepare(`
           SELECT id, session_id, role, content, created_at
@@ -1065,28 +1346,46 @@ function scheduleFtsRebuild(db: Database.Database, total: number, resume: boolea
           const cleanText = extractCleanText(row.content);
           if (cleanText) statement.run(row.id, cleanText, row.session_id, row.role, row.created_at);
         }
+        const finalProcessed = processed + lateRows.length;
+        const finalTotal = Math.max(total, finalProcessed);
         db.exec('DROP TABLE message_texts');
         db.exec('ALTER TABLE message_texts_rebuild RENAME TO message_texts');
         db.prepare(`
           UPDATE search_index_state
-          SET status = 'ready', processed = total, cursor_rowid = 0, error = NULL, updated_at = datetime('now')
-          WHERE name = 'session_messages'
-        `).run();
+          SET status = 'ready',
+              processed = ?,
+              total = ?,
+              cursor_rowid = 0,
+              error = NULL,
+              owner_pid = NULL,
+              lease_token = NULL,
+              lease_expires_at = NULL,
+              updated_at = datetime('now')
+          WHERE name = ? AND lease_token = ?
+        `).run(finalProcessed, finalTotal, FTS_INDEX_NAME, leaseToken);
       });
-      finalize();
-      diagnosticLog.info('fts-index-rebuilt', { rowsProcessed: processed });
+      finalize.immediate();
+
+      clearActiveFtsRebuild(db, handle);
+      if (!lostLease) {
+        diagnosticLog.info('fts-index-rebuilt', { rowsProcessed: processed });
+      }
     } catch (error) {
-      if (!db.open) return;
-      db.prepare(`
-        UPDATE search_index_state
-        SET status = 'failed', error = ?, updated_at = datetime('now')
-        WHERE name = 'session_messages'
-      `).run(error instanceof Error ? error.message : String(error));
-      diagnosticLog.warn('fts-index-rebuild-failed', {
-        error: error instanceof Error ? error.message : String(error),
-      });
+      if (handle.cancelled || !db.open) {
+        clearActiveFtsRebuild(db, handle);
+        return;
+      }
+      if (isSqliteBusyError(error) && busyRetries < maxBusyRetries) {
+        const delayMs = Math.min(FTS_REBUILD_BUSY_BASE_DELAY_MS * (2 ** busyRetries), FTS_REBUILD_BUSY_MAX_DELAY_MS);
+        busyRetries += 1;
+        scheduleNext(delayMs);
+        return;
+      }
+      failRebuild(error);
+      clearActiveFtsRebuild(db, handle);
     }
   };
-  setImmediate(runBatch);
+
+  scheduleNext(initialDelayMs);
 }
 const diagnosticLog = createDiagnosticLogger({ source: 'server' });

@@ -2,7 +2,7 @@ import Database from 'better-sqlite3';
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
-import { initDb } from './migrations';
+import { abortFtsRebuild, initDb } from './migrations';
 import { resetStaleRuntimeState } from './locks';
 import { shouldResetStaleRuntimeState } from './runtime-startup';
 import { createDiagnosticLogger } from '../diagnostic-log';
@@ -77,6 +77,7 @@ export function closeDb(): void {
   if (runtimeRecoveryTimer) clearInterval(runtimeRecoveryTimer);
   runtimeRecoveryTimer = null;
   if (db) {
+    abortFtsRebuild(db);
     try {
       db.close();
       diagnosticLog.info('database-closed');
