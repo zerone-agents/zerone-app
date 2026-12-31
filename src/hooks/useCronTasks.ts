@@ -35,10 +35,35 @@ export function useCronTasks() {
   const [loadFailure, setLoadFailure] = useState<'account' | 'request' | null>(null);
   const loadError = loadFailure !== null;
   const contextRef = useRef(account);
+  const loadFailureRef = useRef<'account' | 'request' | null>(null);
   const previousRequestKeyRef = useRef<string | null>(null);
   const previousContextKeyRef = useRef<string | null>(null);
+  const autoSyncAttemptedContextRef = useRef<string | null>(null);
+  const inFlightRetrySyncRef = useRef<Promise<void> | null>(null);
   const requestSeqRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
+
+  const updateLoadFailure = useCallback((next: 'account' | 'request' | null) => {
+    loadFailureRef.current = next;
+    setLoadFailure(next);
+  }, []);
+
+  const requestAccountSyncRetry = useCallback(async (contextKey: string): Promise<boolean> => {
+    const retrySync = typeof window !== 'undefined'
+      ? window.electronAPI?.auth?.retryAccountSync
+      : undefined;
+    if (typeof retrySync !== 'function') return false;
+    if (!inFlightRetrySyncRef.current) {
+      inFlightRetrySyncRef.current = Promise.resolve()
+        .then(() => retrySync())
+        .then(() => undefined, () => undefined)
+        .finally(() => {
+          inFlightRetrySyncRef.current = null;
+        });
+    }
+    await inFlightRetrySyncRef.current;
+    return contextRef.current.contextKey === contextKey;
+  }, []);
 
   const load = useCallback(async () => {
     const snapshot = contextRef.current;
@@ -48,7 +73,7 @@ export function useCronTasks() {
       abortRef.current?.abort();
       abortRef.current = null;
       setLoaded(null);
-      setLoadFailure(null);
+      updateLoadFailure(null);
       setLoading(false);
       return;
     }
@@ -60,7 +85,7 @@ export function useCronTasks() {
     const isCurrent = () => seq === requestSeqRef.current && !controller.signal.aborted
       && contextRef.current.contextKey === snapshot.contextKey
       && contextRef.current.syncRevision === snapshot.syncRevision;
-    setLoadFailure(null);
+    updateLoadFailure(null);
     setLoading(true);
     try {
       const result = await cronClient.list({
@@ -77,15 +102,26 @@ export function useCronTasks() {
       if (!isCurrent()) return;
       if (err instanceof CronAccountMismatchError) {
         setLoaded(null);
-        setLoadFailure('account');
+        updateLoadFailure('account');
       } else {
         // A transient failure does not confirm removal of the task being edited.
-        setLoadFailure('request');
+        updateLoadFailure('request');
       }
     } finally {
       if (seq === requestSeqRef.current) setLoading(false);
     }
-  }, []);
+  }, [updateLoadFailure]);
+
+  const retry = useCallback(async () => {
+    const snapshot = contextRef.current;
+    if (!snapshot.ready) return;
+    if (snapshot.hasAuthBridge && snapshot.authenticated
+      && (loadFailureRef.current === 'account' || !snapshot.syncMatchesAccount)) {
+      const stillCurrent = await requestAccountSyncRetry(snapshot.contextKey);
+      if (!stillCurrent) return;
+    }
+    await load();
+  }, [load, requestAccountSyncRetry]);
 
   const create = useCallback(async (params: CreateCronTaskParams) => {
     const snapshot = contextRef.current;
@@ -190,19 +226,33 @@ export function useCronTasks() {
     abortRef.current = null;
     if (contextChanged) {
       setLoaded(null);
-      setLoadFailure(null);
+      updateLoadFailure(null);
     }
     const canLoad = !account.hasAuthBridge || account.authenticated;
     if (!canLoad) {
       setLoaded(null);
-      setLoadFailure(null);
+      updateLoadFailure(null);
       setLoading(false);
       return;
     }
-    setLoadFailure(null);
+    updateLoadFailure(null);
     setLoading(true);
     void load();
-  }, [account.ready, account.contextKey, account.syncRevision, account.hasAuthBridge, account.authenticated, load]);
+  }, [account.ready, account.contextKey, account.syncRevision, account.hasAuthBridge, account.authenticated, load, updateLoadFailure]);
+
+  useEffect(() => {
+    if (!account.ready || !account.hasAuthBridge || !account.authenticated) return;
+    if (loadFailure !== 'account') return;
+    if (autoSyncAttemptedContextRef.current === account.contextKey) return;
+    if (typeof window === 'undefined' || typeof window.electronAPI?.auth?.retryAccountSync !== 'function') return;
+    autoSyncAttemptedContextRef.current = account.contextKey;
+    const contextKey = account.contextKey;
+    void (async () => {
+      const stillCurrent = await requestAccountSyncRetry(contextKey);
+      if (!stillCurrent) return;
+      await load();
+    })();
+  }, [account.ready, account.hasAuthBridge, account.authenticated, account.contextKey, loadFailure, requestAccountSyncRetry, load]);
 
   useEffect(() => () => {
     requestSeqRef.current += 1;
@@ -231,6 +281,7 @@ export function useCronTasks() {
     loadError,
     loadFailure,
     load,
+    retry,
     create,
     remove,
     fireNow,

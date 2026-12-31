@@ -201,6 +201,7 @@ interface ElectronAPI {
     login: (command: import('./index').LoginCommand) => Promise<import('./index').AuthState>;
     getState: () => Promise<import('./index').AuthState>;
     getAccountSyncState?: () => Promise<import('./index').AuthAccountSyncStateSnapshot>;
+    retryAccountSync?: () => Promise<import('./index').AuthAccountSyncStateSnapshot>;
     getLoginPresentation: () => Promise<import('./index').LoginPresentation>;
     openSetup: () => Promise<void>;
     getUserInfo: () => Promise<import('./index').UserInfo | null>;

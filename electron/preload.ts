@@ -66,6 +66,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     login: (command: unknown) => ipcRenderer.invoke('auth:login', command),
     getState: () => ipcRenderer.invoke('auth:get-state'),
     getAccountSyncState: () => ipcRenderer.invoke('auth:get-account-sync-state'),
+    retryAccountSync: () => ipcRenderer.invoke('auth:retry-account-sync'),
     getLoginPresentation: () => ipcRenderer.invoke('auth:get-login-presentation'),
     openSetup: () => ipcRenderer.invoke('auth:open-setup'),
     getUserInfo: () => ipcRenderer.invoke('auth:get-user-info'),
