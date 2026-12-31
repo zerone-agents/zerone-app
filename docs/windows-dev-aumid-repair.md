@@ -29,40 +29,66 @@ $item | ForEach-Object { [PSCustomObject]@{ Name = $_.Name; Target = $_.Extended
 
 ## 2. Targeted Cleanup of This Repo's Legacy Dev Shortcut
 
-Replace `$RepoRoot` with the absolute path to your `zerone-app` checkout. This script **only** matches Start Menu `.lnk` files whose:
-- target path equals `<RepoRoot>\node_modules\electron\dist\electron.exe`, **and**
-- `System.AppUserModel.ID` equals `com.zerone.app`.
+> **Note:** The TypeScript unit test (`src/__tests__/unit/windows-app-user-model-id.test.ts`) verifies `isConflictingDevShortcut` matching semantics only; it does **not** execute the PowerShell script below. Always run the preview first on Windows.
 
-It leaves the packaged `Zerone.lnk` and any other project's Electron shortcuts untouched.
+Replace `$RepoRoot` with the absolute path to your `zerone-app` checkout. This script **only** matches Start Menu `.lnk` files whose:
+- target path equals `<RepoRoot>\node_modules\electron\dist\electron.exe` (case-insensitive, normalized), **and**
+- `System.AppUserModel.ID` equals `com.zerone.app` (case-insensitive).
+
+It leaves the packaged `Zerone.lnk` and any other project's Electron shortcuts untouched. Each shortcut is read inside `try/catch`, and deletion **re-reads and re-verifies** both properties immediately before calling `Remove-Item -LiteralPath` rather than trusting a saved preview list.
 
 ```powershell
 $RepoRoot = 'C:\path\to\zerone-app'
-$DevExe = [System.IO.Path]::GetFullPath((Join-Path $RepoRoot 'node_modules\electron\dist\electron.exe'))
+$DevExe = [System.IO.Path]::GetFullPath((Join-Path $RepoRoot 'node_modules\electron\dist\electron.exe')).TrimEnd('\').ToLowerInvariant()
+$PackagedAppId = 'com.zerone.app'
 $StartMenuDirs = @(
   [Environment]::GetFolderPath('Programs'),
   [Environment]::GetFolderPath('CommonPrograms')
 ) | Where-Object { $_ -and (Test-Path $_) }
 
 $Shell = New-Object -ComObject Shell.Application
-$Matches = foreach ($Dir in $StartMenuDirs) {
+function Get-ShortcutProps {
+  param([Parameter(Mandatory)][string]$Path)
+  try {
+    $Item = $Shell.Namespace((Split-Path -Parent $Path)).ParseName((Split-Path -Leaf $Path))
+    if (-not $Item) { return $null }
+    $RawTarget = [string]$Item.ExtendedProperty('System.Link.TargetParsingPath')
+    $RawAppId = [string]$Item.ExtendedProperty('System.AppUserModel.ID')
+    if (-not $RawTarget -or -not $RawAppId) { return $null }
+    [PSCustomObject]@{
+      Shortcut         = $Path
+      Target           = $RawTarget
+      NormalizedTarget = ([System.IO.Path]::GetFullPath($RawTarget)).TrimEnd('\').ToLowerInvariant()
+      AppId            = $RawAppId.Trim()
+    }
+  } catch {
+    # Skip shortcuts that cannot be read or whose target path cannot be normalized.
+    return $null
+  }
+}
+
+$Candidates = foreach ($Dir in $StartMenuDirs) {
   Get-ChildItem -Path $Dir -Filter '*.lnk' -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
-    $Folder = $Shell.Namespace($_.DirectoryName)
-    $Item = $Folder.ParseName($_.Name)
-    $Target = [string]$Item.ExtendedProperty('System.Link.TargetParsingPath')
-    $AppId = [string]$Item.ExtendedProperty('System.AppUserModel.ID')
-    if ($Target -and $AppId -eq 'com.zerone.app' -and
-        ([System.IO.Path]::GetFullPath($Target)).TrimEnd('\').ToLowerInvariant() -eq $DevExe.TrimEnd('\').ToLowerInvariant()) {
-      [PSCustomObject]@{ Shortcut = $_.FullName; Target = $Target; AppId = $AppId }
+    $Props = Get-ShortcutProps -Path $_.FullName
+    if ($Props -and $Props.NormalizedTarget -eq $DevExe -and $Props.AppId.ToLowerInvariant() -eq $PackagedAppId) {
+      $Props
     }
   }
 }
 
 # Preview matches first:
-$Matches | Format-Table -AutoSize
+$Candidates | Select-Object Shortcut, Target, AppId | Format-Table -AutoSize
 
-# After verifying the list only contains this repo's legacy dev shortcut, remove it:
-# $Matches | ForEach-Object { Remove-Item -LiteralPath $_.Shortcut -WhatIf }
-# $Matches | ForEach-Object { Remove-Item -LiteralPath $_.Shortcut }
+# After verifying the preview only contains this repo's legacy dev shortcut,
+# uncomment the block below to re-verify each shortcut right before removal.
+# Replace -WhatIf with nothing only after confirming the dry-run output.
+# foreach ($Candidate in $Candidates) {
+#   if (-not (Test-Path -LiteralPath $Candidate.Shortcut)) { continue }
+#   $Fresh = Get-ShortcutProps -Path $Candidate.Shortcut
+#   if ($Fresh -and $Fresh.NormalizedTarget -eq $DevExe -and $Fresh.AppId.ToLowerInvariant() -eq $PackagedAppId) {
+#     Remove-Item -LiteralPath $Candidate.Shortcut -WhatIf
+#   }
+# }
 ```
 
 After removing the conflicting shortcut (and unpinning/re-pinning the taskbar icon if it was pinned while conflicting), re-run the read-only check in section 1 and confirm `com.zerone.app` resolves solely to the installed `Zerone.exe`.
