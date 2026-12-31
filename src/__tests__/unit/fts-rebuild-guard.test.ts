@@ -1,0 +1,338 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+import Database from 'better-sqlite3';
+import { abortFtsRebuild, ensureFtsIntegrity, initDb } from '../../lib/db/migrations';
+
+interface StateRow {
+  status: string;
+  processed: number;
+  total: number;
+  cursor_rowid: number;
+  owner_pid: number | null;
+  lease_token: string | null;
+  lease_expires_at: number | null;
+  error: string | null;
+}
+
+function withTempDb(fn: (dbPath: string) => Promise<void> | void): Promise<void> {
+  const dir = mkdtempSync(join(tmpdir(), 'zerone-fts-guard-'));
+  const dbPath = join(dir, 'zerone.db');
+  return Promise.resolve()
+    .then(() => fn(dbPath))
+    .finally(() => {
+      rmSync(dir, { recursive: true, force: true });
+    });
+}
+
+function openInitializedDb(dbPath: string): Database.Database {
+  const db = new Database(dbPath);
+  db.pragma('journal_mode = WAL');
+  db.pragma('foreign_keys = ON');
+  db.pragma('busy_timeout = 5000');
+  initDb(db);
+  return db;
+}
+
+function readState(db: Database.Database): StateRow {
+  return db.prepare(`
+    SELECT status, processed, total, cursor_rowid, owner_pid, lease_token, lease_expires_at, error
+    FROM search_index_state
+    WHERE name = 'session_messages'
+  `).get() as StateRow;
+}
+
+async function waitForStatus(db: Database.Database, expected: string, timeoutMs = 5_000): Promise<StateRow> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const state = readState(db);
+    if (state.status === expected) return state;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  const last = readState(db);
+  throw new Error(`Timed out waiting for FTS state '${expected}', got '${last.status}' (error=${last.error})`);
+}
+
+function seedSession(db: Database.Database, sessionId = 's-1'): void {
+  db.prepare("INSERT OR IGNORE INTO chat_sessions (id, title) VALUES (?, 'FTS Test')").run(sessionId);
+}
+
+function insertMessage(
+  db: Database.Database,
+  id: string,
+  content: string,
+  sessionId = 's-1',
+  role = 'user',
+): void {
+  db.prepare(
+    'INSERT INTO messages (id, session_id, role, content) VALUES (?, ?, ?, ?)',
+  ).run(id, sessionId, role, content);
+}
+
+describe('FTS integrity empty-text handling and single-flight rebuild guard', () => {
+  it('does not loop rebuilds on restart when messages contain empty clean_text rows', async () => {
+    await withTempDb(async (dbPath) => {
+      const db = openInitializedDb(dbPath);
+      try {
+        seedSession(db);
+        insertMessage(db, 'm-1', 'Hello alpha world');
+        insertMessage(db, 'm-2', JSON.stringify([{ type: 'tool_use', name: 'Read', input: {} }]));
+        insertMessage(db, 'm-3', 'Second beta message');
+        insertMessage(db, 'm-4', '<!-- comment only -->');
+
+        const started = ensureFtsIntegrity(db, { initialDelayMs: 0, batchDelayMs: 0, batchSize: 2 });
+        assert.equal(started, true);
+
+        const state = await waitForStatus(db, 'ready');
+        assert.equal(state.processed, 4);
+        assert.equal(state.total, 4);
+        assert.equal(state.owner_pid, null);
+        assert.equal(state.lease_token, null);
+        assert.equal(state.lease_expires_at, null);
+
+        const ftsCount = (db.prepare('SELECT COUNT(*) AS cnt FROM message_texts').get() as { cnt: number }).cnt;
+        assert.equal(ftsCount, 2);
+
+        const hits = db.prepare(
+          'SELECT message_id FROM message_texts WHERE message_texts MATCH ?',
+        ).all('beta') as Array<{ message_id: string }>;
+        assert.deepEqual(hits.map((row) => row.message_id), ['m-3']);
+
+        // Messages table must remain completely intact.
+        const msgCount = (db.prepare('SELECT COUNT(*) AS cnt FROM messages').get() as { cnt: number }).cnt;
+        assert.equal(msgCount, 4);
+
+        // Simulate restart: reopening and checking integrity must NOT schedule another rebuild.
+        abortFtsRebuild(db);
+        db.close();
+        const reopened = openInitializedDb(dbPath);
+        try {
+          const restarted = ensureFtsIntegrity(reopened, { initialDelayMs: 0, batchDelayMs: 0 });
+          assert.equal(restarted, false);
+          assert.equal(readState(reopened).status, 'ready');
+          const ftsCountAfter = (reopened.prepare('SELECT COUNT(*) AS cnt FROM message_texts').get() as { cnt: number }).cnt;
+          assert.equal(ftsCountAfter, 2);
+        } finally {
+          abortFtsRebuild(reopened);
+          reopened.close();
+        }
+      } finally {
+        if (db.open) {
+          abortFtsRebuild(db);
+          db.close();
+        }
+      }
+    });
+  });
+
+  it('does not loop rebuilds on restart when every message has empty clean_text', async () => {
+    await withTempDb(async (dbPath) => {
+      const db = openInitializedDb(dbPath);
+      try {
+        seedSession(db);
+        insertMessage(db, 'empty-1', JSON.stringify([{ type: 'tool_use', name: 'Read', input: {} }]));
+        insertMessage(db, 'empty-2', '   ');
+
+        assert.equal(ensureFtsIntegrity(db, { initialDelayMs: 0, batchDelayMs: 0 }), true);
+        const state = await waitForStatus(db, 'ready');
+        assert.equal(state.total, 2);
+        assert.equal((db.prepare('SELECT COUNT(*) AS cnt FROM message_texts').get() as { cnt: number }).cnt, 0);
+
+        // Restart must not schedule rebuild again for the same empty-only dataset.
+        assert.equal(ensureFtsIntegrity(db, { initialDelayMs: 0, batchDelayMs: 0 }), false);
+        assert.equal(readState(db).status, 'ready');
+      } finally {
+        abortFtsRebuild(db);
+        db.close();
+      }
+    });
+  });
+
+  it('still self-heals duplicate FTS rows and NULL clean_text rows', async () => {
+    await withTempDb(async (dbPath) => {
+      const db = openInitializedDb(dbPath);
+      try {
+        seedSession(db);
+        insertMessage(db, 'm-1', 'Unique text one');
+        insertMessage(db, 'm-2', 'Unique text two');
+
+        // Inject duplicate rows so ftsCount > msgCount.
+        const insertFts = db.prepare(
+          'INSERT INTO message_texts (message_id, clean_text, session_id, role, created_at) VALUES (?, ?, ?, ?, ?)',
+        );
+        insertFts.run('m-1', 'Unique text one', 's-1', 'user', '2026-01-01 00:00:00');
+        insertFts.run('m-1', 'Unique text one', 's-1', 'user', '2026-01-01 00:00:00');
+        insertFts.run('m-2', 'Unique text two', 's-1', 'user', '2026-01-01 00:00:00');
+
+        assert.equal(ensureFtsIntegrity(db, { initialDelayMs: 0, batchDelayMs: 0 }), true);
+        await waitForStatus(db, 'ready');
+        assert.equal((db.prepare('SELECT COUNT(*) AS cnt FROM message_texts').get() as { cnt: number }).cnt, 2);
+
+        // Inject a corrupt NULL clean_text row.
+        db.prepare('DELETE FROM message_texts WHERE message_id = ?').run('m-2');
+        insertFts.run('m-2', null, 's-1', 'user', '2026-01-01 00:00:00');
+
+        assert.equal(ensureFtsIntegrity(db, { initialDelayMs: 0, batchDelayMs: 0 }), true);
+        await waitForStatus(db, 'ready');
+        const nullCount = (db.prepare('SELECT COUNT(*) AS cnt FROM message_texts WHERE clean_text IS NULL').get() as { cnt: number }).cnt;
+        assert.equal(nullCount, 0);
+        assert.equal((db.prepare('SELECT COUNT(*) AS cnt FROM message_texts').get() as { cnt: number }).cnt, 2);
+      } finally {
+        abortFtsRebuild(db);
+        db.close();
+      }
+    });
+  });
+
+  it('guards concurrent ensureFtsIntegrity calls with single-flight protection', async () => {
+    await withTempDb(async (dbPath) => {
+      const db1 = openInitializedDb(dbPath);
+      const db2 = new Database(dbPath);
+      db2.pragma('journal_mode = WAL');
+      db2.pragma('busy_timeout = 5000');
+      try {
+        seedSession(db1);
+        for (let i = 0; i < 25; i += 1) {
+          insertMessage(db1, `m-${i}`, `Searchable payload number ${i}`);
+        }
+
+        const first = ensureFtsIntegrity(db1, { initialDelayMs: 20, batchDelayMs: 5, batchSize: 5 });
+        const secondSameHandle = ensureFtsIntegrity(db1, { initialDelayMs: 0, batchDelayMs: 0, batchSize: 5 });
+        const thirdOtherHandle = ensureFtsIntegrity(db2, { initialDelayMs: 0, batchDelayMs: 0, batchSize: 5 });
+
+        assert.equal(first, true);
+        assert.equal(secondSameHandle, false);
+        assert.equal(thirdOtherHandle, false);
+
+        const state = await waitForStatus(db1, 'ready');
+        assert.equal(state.error, null);
+        const ftsCount = (db1.prepare('SELECT COUNT(*) AS cnt FROM message_texts').get() as { cnt: number }).cnt;
+        assert.equal(ftsCount, 25);
+      } finally {
+        abortFtsRebuild(db1);
+        abortFtsRebuild(db2);
+        db2.close();
+        db1.close();
+      }
+    });
+  });
+
+  it('recovers cleanly from stale building state and discards duplicate temp table rows', async () => {
+    await withTempDb(async (dbPath) => {
+      const db = openInitializedDb(dbPath);
+      try {
+        seedSession(db);
+        insertMessage(db, 'm-1', 'Recovered entry one');
+        insertMessage(db, 'm-2', 'Recovered entry two');
+        insertMessage(db, 'm-3', JSON.stringify([{ type: 'tool_use', name: 'Bash', input: {} }]));
+
+        // Simulate a crashed process that left an expired lease and duplicate temp rows.
+        db.exec(`
+          DROP TABLE IF EXISTS message_texts_rebuild;
+          CREATE VIRTUAL TABLE message_texts_rebuild USING fts5(
+            message_id UNINDEXED,
+            clean_text,
+            session_id UNINDEXED,
+            role UNINDEXED,
+            created_at UNINDEXED,
+            tokenize='unicode61'
+          );
+          INSERT INTO message_texts_rebuild VALUES ('m-1', 'Stale dup', 's-1', 'user', '2026-01-01 00:00:00');
+          INSERT INTO message_texts_rebuild VALUES ('m-1', 'Stale dup', 's-1', 'user', '2026-01-01 00:00:00');
+        `);
+        db.prepare(`
+          UPDATE search_index_state
+          SET status = 'building',
+              processed = 2,
+              total = 3,
+              cursor_rowid = 2,
+              owner_pid = 999999,
+              lease_token = 'crashed-token',
+              lease_expires_at = ?,
+              updated_at = datetime('now')
+          WHERE name = 'session_messages'
+        `).run(Date.now() - 10_000);
+
+        const started = ensureFtsIntegrity(db, { initialDelayMs: 0, batchDelayMs: 0 });
+        assert.equal(started, true);
+
+        const state = await waitForStatus(db, 'ready');
+        assert.equal(state.error, null);
+        assert.equal((db.prepare('SELECT COUNT(*) AS cnt FROM message_texts').get() as { cnt: number }).cnt, 2);
+        const hits = db.prepare(
+          'SELECT message_id FROM message_texts WHERE message_texts MATCH ?',
+        ).all('Recovered') as Array<{ message_id: string }>;
+        assert.deepEqual(hits.map((row) => row.message_id).sort(), ['m-1', 'm-2']);
+      } finally {
+        abortFtsRebuild(db);
+        db.close();
+      }
+    });
+  });
+
+  it('respects an active non-expired building lease held by a live process', async () => {
+    await withTempDb(async (dbPath) => {
+      const db = openInitializedDb(dbPath);
+      try {
+        seedSession(db);
+        insertMessage(db, 'm-1', 'Locked by another process');
+        db.prepare(`
+          UPDATE search_index_state
+          SET status = 'building',
+              processed = 0,
+              total = 1,
+              cursor_rowid = 0,
+              owner_pid = ?,
+              lease_token = 'other-live-owner',
+              lease_expires_at = ?,
+              updated_at = datetime('now')
+          WHERE name = 'session_messages'
+        `).run(process.pid, Date.now() + 60_000);
+
+        const started = ensureFtsIntegrity(db, { initialDelayMs: 0, batchDelayMs: 0 });
+        assert.equal(started, false);
+        assert.equal(readState(db).lease_token, 'other-live-owner');
+      } finally {
+        abortFtsRebuild(db);
+        db.close();
+      }
+    });
+  });
+
+  it('retries with backoff on transient SQLITE_BUSY during rebuild', async () => {
+    await withTempDb(async (dbPath) => {
+      const db = openInitializedDb(dbPath);
+      const blocker = new Database(dbPath);
+      try {
+        seedSession(db);
+        insertMessage(db, 'm-1', 'Busy retry payload');
+        blocker.pragma('busy_timeout = 50');
+        db.pragma('busy_timeout = 50');
+
+        const started = ensureFtsIntegrity(db, {
+          initialDelayMs: 25,
+          batchDelayMs: 0,
+          maxBusyRetries: 6,
+        });
+        assert.equal(started, true);
+
+        // Hold lock right after claim so the first background batch hits SQLITE_BUSY, then release.
+        blocker.exec('BEGIN IMMEDIATE');
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        assert.equal(readState(db).status, 'building');
+        blocker.exec('ROLLBACK');
+
+        const state = await waitForStatus(db, 'ready', 5_000);
+        assert.equal(state.error, null);
+        assert.equal((db.prepare('SELECT COUNT(*) AS cnt FROM message_texts').get() as { cnt: number }).cnt, 1);
+      } finally {
+        try { blocker.exec('ROLLBACK'); } catch { /* ignore */ }
+        blocker.close();
+        abortFtsRebuild(db);
+        db.close();
+      }
+    });
+  });
+});
