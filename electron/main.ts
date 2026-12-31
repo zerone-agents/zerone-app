@@ -7,6 +7,7 @@ import net from 'net';
 import os from 'os';
 import { randomBytes, randomUUID } from 'crypto';
 import { resolveWebSocketPort } from './server-port';
+import { resolveWindowsAppUserModelId } from './app-user-model-id';
 import { WorkspaceBrowser } from './workspace-browser';
 import { TerminalManager } from './terminal-manager';
 import {
@@ -49,8 +50,12 @@ import { consumeDesktopPreviewCredential } from '../src/lib/preview-window-auth'
 import { installPreviewRequestInterceptor } from './preview-request-interceptor';
 import { startMainControlServer, type MainControlServer } from './main-control-server';
 
-if (process.platform === 'win32') {
-  app.setAppUserModelId('com.zerone.app');
+const windowsAppUserModelId = resolveWindowsAppUserModelId({
+  platform: process.platform,
+  isPackaged: app.isPackaged,
+});
+if (windowsAppUserModelId) {
+  app.setAppUserModelId(windowsAppUserModelId);
 }
 
 // A dev profile can run alongside the installed app without sharing its lock.
