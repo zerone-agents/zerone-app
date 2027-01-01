@@ -9,13 +9,21 @@ import afterPack from '../../../scripts/after-pack.mjs';
 interface AfterPackContext {
   appOutDir: string;
   electronPlatformName: string;
+  packager: {
+    info: { projectDir: string };
+    appInfo: { productFilename: string };
+  };
 }
 
 function withPackagedFixture(run: (context: AfterPackContext) => Promise<void>): Promise<void> {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-node-pty-after-pack-'));
-  const context = {
+  const context: AfterPackContext = {
     appOutDir: path.join(tempRoot, 'mac-arm64'),
     electronPlatformName: 'darwin',
+    packager: {
+      info: { projectDir: tempRoot },
+      appInfo: { productFilename: 'Zerone' },
+    },
   };
 
   return run(context).finally(() => {
@@ -36,15 +44,15 @@ test('afterPack repairs every packaged node-pty spawn-helper on macOS', async ()
     const helpers = [
       writePackagedHelper(
         context.appOutDir,
-        path.join('Contents', 'Resources', 'app.asar.unpacked', 'node_modules', 'node-pty', 'prebuilds', 'darwin-arm64', 'spawn-helper'),
+        path.join('Zerone.app', 'Contents', 'Resources', 'app.asar.unpacked', 'node_modules', 'node-pty', 'prebuilds', 'darwin-arm64', 'spawn-helper'),
       ),
       writePackagedHelper(
         context.appOutDir,
-        path.join('Contents', 'Resources', 'node_modules', 'node-pty', 'prebuilds', 'darwin-x64', 'spawn-helper'),
+        path.join('Zerone.app', 'Contents', 'Resources', 'node_modules', 'node-pty', 'prebuilds', 'darwin-x64', 'spawn-helper'),
       ),
       writePackagedHelper(
         context.appOutDir,
-        path.join('Contents', 'Resources', 'app.asar.unpacked', 'node_modules', 'nested', 'node_modules', 'node-pty', 'build', 'Release', 'spawn-helper'),
+        path.join('Zerone.app', 'Contents', 'Resources', 'app.asar.unpacked', 'node_modules', 'nested', 'node_modules', 'node-pty', 'build', 'Release', 'spawn-helper'),
       ),
     ];
 
@@ -66,7 +74,7 @@ test('afterPack leaves packaged node-pty helpers unchanged outside macOS', async
   await withPackagedFixture(async (context) => {
     const helperPath = writePackagedHelper(
       context.appOutDir,
-      path.join('Contents', 'Resources', 'app.asar.unpacked', 'node_modules', 'node-pty', 'prebuilds', 'linux-x64', 'spawn-helper'),
+      path.join('Zerone.app', 'Contents', 'Resources', 'app.asar.unpacked', 'node_modules', 'node-pty', 'prebuilds', 'linux-x64', 'spawn-helper'),
     );
 
     await afterPack({ ...context, electronPlatformName: 'linux' });
