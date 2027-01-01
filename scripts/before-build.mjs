@@ -25,32 +25,56 @@ function resolveInside(baseDir, relativeTarget) {
   return resolved;
 }
 
-function readSharpNodeEntryRelative(sharpDir, pkg) {
+function extractRequiredNodeTarget(wrapperPath) {
+  if (!isNonEmptyFile(wrapperPath)) return null;
+  const content = readFileSync(wrapperPath, 'utf8');
+  const match = content.match(/require\s*\(\s*['"](\.[^'"]+\.node)['"]\s*\)/);
+  return match ? match[1] : null;
+}
+
+function resolveSharpNodeEntry(sharpDir, pkg) {
+  const candidates = [];
   const sharpExport = pkg?.exports && typeof pkg.exports === 'object' ? pkg.exports['./sharp.node'] : undefined;
-  if (typeof sharpExport === 'string') return sharpExport;
-  if (sharpExport && typeof sharpExport === 'object') {
+  if (typeof sharpExport === 'string') {
+    candidates.push(sharpExport);
+  } else if (sharpExport && typeof sharpExport === 'object') {
     const candidate = sharpExport.node ?? sharpExport.require ?? sharpExport.default;
-    if (typeof candidate === 'string') return candidate;
+    if (typeof candidate === 'string') candidates.push(candidate);
   }
-  if (typeof pkg?.main === 'string') {
-    if (pkg.main.endsWith('.node')) return pkg.main;
-    const entryPath = resolveInside(sharpDir, pkg.main);
-    if (entryPath && isNonEmptyFile(entryPath)) {
-      const content = readFileSync(entryPath, 'utf8');
-      const match = content.match(/require\(['"](\.\/[^'"]+\.node)['"]\)/);
-      if (match) return match[1];
+  if (candidates.length === 0 && typeof pkg?.main === 'string') {
+    candidates.push(pkg.main);
+  }
+  if (candidates.length === 0) {
+    if (isNonEmptyFile(path.join(sharpDir, 'index.cjs'))) candidates.push('./index.cjs');
+    else if (isNonEmptyFile(path.join(sharpDir, 'index.js'))) candidates.push('./index.js');
+    else if (typeof pkg?.version === 'string' && pkg.version.trim()) {
+      candidates.push(`./lib/sharp-win32-x64-${pkg.version.trim()}.node`);
     }
   }
-  const indexPath = path.join(sharpDir, 'index.js');
-  if (isNonEmptyFile(indexPath)) {
-    const content = readFileSync(indexPath, 'utf8');
-    const match = content.match(/require\(['"](\.\/[^'"]+\.node)['"]\)/);
-    if (match) return match[1];
+
+  const entryRel = candidates[0];
+  if (!entryRel) return { ok: false, reason: '@img/sharp-win32-x64/sharp.node (no entry declared)' };
+
+  const entryPath = resolveInside(sharpDir, entryRel);
+  if (!entryPath || !isNonEmptyFile(entryPath)) {
+    return { ok: false, reason: `@img/sharp-win32-x64/${entryRel}` };
   }
-  if (typeof pkg?.version === 'string' && pkg.version.trim()) {
-    return `lib/sharp-win32-x64-${pkg.version.trim()}.node`;
+  if (entryPath.endsWith('.node')) {
+    return { ok: true, path: entryPath };
   }
-  return null;
+
+  // Wrapper JS/CJS entry (e.g. @img/sharp-win32-x64@0.35.4 exports "./index.cjs"
+  // which calls require('./lib/sharp-win32-x64-0.35.4.node')).
+  const nodeRelFromWrapper = extractRequiredNodeTarget(entryPath);
+  if (!nodeRelFromWrapper) {
+    return { ok: false, reason: `@img/sharp-win32-x64/${entryRel} (unparseable .node require)` };
+  }
+  const nodePath = resolveInside(sharpDir, path.relative(sharpDir, path.resolve(path.dirname(entryPath), nodeRelFromWrapper)));
+  if (!nodePath || !isNonEmptyFile(nodePath)) {
+    const label = path.relative(sharpDir, path.resolve(path.dirname(entryPath), nodeRelFromWrapper));
+    return { ok: false, reason: `@img/sharp-win32-x64/${label}` };
+  }
+  return { ok: true, path: nodePath };
 }
 
 function findMissingSharpFiles(appDir) {
@@ -70,10 +94,9 @@ function findMissingSharpFiles(appDir) {
     return missing;
   }
 
-  const nodeEntryRel = readSharpNodeEntryRelative(sharpDir, pkg);
-  const nodeEntryPath = resolveInside(sharpDir, nodeEntryRel);
-  if (!nodeEntryPath || !isNonEmptyFile(nodeEntryPath)) {
-    missing.push(`@img/sharp-win32-x64/${nodeEntryRel ?? 'sharp.node'}`);
+  const entry = resolveSharpNodeEntry(sharpDir, pkg);
+  if (!entry.ok) {
+    missing.push(entry.reason);
   }
 
   // @img/sharp-win32-x64 bundles or relies on libvips-42.dll and libvips-cpp-*.dll
