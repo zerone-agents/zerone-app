@@ -20,11 +20,28 @@ function findNodePtyDirectories(directory) {
   return packageDirs;
 }
 
+function listStandaloneNextModuleEntries(nodeModulesDir) {
+  const entries = [];
+  for (const entry of fs.readdirSync(nodeModulesDir, { withFileTypes: true })) {
+    if (entry.name.startsWith('@') && (entry.isDirectory() || entry.isSymbolicLink())) {
+      const scopeDir = path.join(nodeModulesDir, entry.name);
+      if (fs.existsSync(scopeDir) && fs.statSync(scopeDir).isDirectory()) {
+        for (const scoped of fs.readdirSync(scopeDir)) {
+          entries.push(`${entry.name}/${scoped}`);
+        }
+        continue;
+      }
+    }
+    entries.push(entry.name);
+  }
+  return entries;
+}
+
 export function verifyStandaloneNextNodeModules(projectDir, resourcesDir) {
   const sourceDir = path.join(projectDir, '.next/standalone/.next/node_modules');
   if (!fs.existsSync(sourceDir)) return [];
 
-  const sourceEntries = fs.readdirSync(sourceDir);
+  const sourceEntries = listStandaloneNextModuleEntries(sourceDir);
   if (sourceEntries.length === 0) return [];
 
   const targetDir = path.join(resourcesDir, 'standalone/.next/node_modules');

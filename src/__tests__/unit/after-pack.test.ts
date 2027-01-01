@@ -43,3 +43,40 @@ test('verifyStandaloneNextNodeModules throws when packaged directory is missing 
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('verifyStandaloneNextNodeModules catches missing or broken scoped symlinks', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-after-pack-'));
+  try {
+    const projectDir = path.join(tmp, 'proj');
+    const resourcesDir = path.join(tmp, 'resources');
+    const realPkg = path.join(projectDir, '.next/standalone/node_modules/@zerone-agent/agent-sdk/index.js');
+    writeFile(realPkg);
+    const srcScoped = path.join(projectDir, '.next/standalone/.next/node_modules/@zerone-agent');
+    fs.mkdirSync(srcScoped, { recursive: true });
+    fs.symlinkSync('../../../node_modules/@zerone-agent/agent-sdk', path.join(srcScoped, 'agent-sdk-fab0d674d6c84cca'));
+
+    // Empty @zerone-agent scope dir in packaged output must fail.
+    fs.mkdirSync(path.join(resourcesDir, 'standalone/.next/node_modules/@zerone-agent'), { recursive: true });
+    assert.throws(
+      () => verifyStandaloneNextNodeModules(projectDir, resourcesDir),
+      /@zerone-agent\/agent-sdk-fab0d674d6c84cca/,
+    );
+
+    // Broken symlink in packaged output must also fail.
+    const dstLink = path.join(resourcesDir, 'standalone/.next/node_modules/@zerone-agent/agent-sdk-fab0d674d6c84cca');
+    fs.symlinkSync('../../../node_modules/@zerone-agent/agent-sdk', dstLink);
+    assert.throws(
+      () => verifyStandaloneNextNodeModules(projectDir, resourcesDir),
+      /@zerone-agent\/agent-sdk-fab0d674d6c84cca/,
+    );
+
+    // Valid target makes verification pass.
+    writeFile(path.join(resourcesDir, 'standalone/node_modules/@zerone-agent/agent-sdk/index.js'));
+    assert.deepEqual(
+      verifyStandaloneNextNodeModules(projectDir, resourcesDir),
+      ['@zerone-agent/agent-sdk-fab0d674d6c84cca'],
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
