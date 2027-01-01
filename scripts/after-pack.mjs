@@ -42,15 +42,27 @@ function isInsideDir(baseDir, candidatePath) {
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
+function removePathOrLink(targetPath) {
+  try {
+    if (fs.lstatSync(targetPath).isSymbolicLink()) {
+      fs.unlinkSync(targetPath);
+      return;
+    }
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return;
+  }
+  fs.rmSync(targetPath, { recursive: true, force: true });
+}
+
 function materializeExternalLink(targetPath, realTarget) {
   const tempPath = `${targetPath}.tmp-materialize-${process.pid}`;
-  fs.rmSync(tempPath, { recursive: true, force: true });
+  removePathOrLink(tempPath);
   try {
     fs.cpSync(realTarget, tempPath, { recursive: true, dereference: true });
-    fs.rmSync(targetPath, { recursive: true, force: true });
+    removePathOrLink(targetPath);
     fs.renameSync(tempPath, targetPath);
   } finally {
-    fs.rmSync(tempPath, { recursive: true, force: true });
+    removePathOrLink(tempPath);
   }
 }
 

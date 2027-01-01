@@ -82,7 +82,8 @@ test('verifyStandaloneNextNodeModules catches missing or broken scoped symlinks'
 
     // Valid target inside resourcesDir makes verification pass.
     if (process.platform === 'win32') {
-      fs.rmSync(dstLink, { recursive: true, force: true });
+      // On Windows, fs.rmSync silently leaves broken junctions behind; unlinkSync removes them reliably.
+      fs.unlinkSync(dstLink);
       const dstReal = path.join(resourcesDir, 'standalone/node_modules/@zerone-agent/agent-sdk');
       writeFile(path.join(dstReal, 'index.js'));
       fs.symlinkSync(dstReal, dstLink, 'junction');
