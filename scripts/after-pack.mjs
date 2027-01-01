@@ -20,7 +20,107 @@ function findNodePtyDirectories(directory) {
   return packageDirs;
 }
 
+function listStandaloneNextModuleEntries(nodeModulesDir) {
+  const entries = [];
+  for (const entry of fs.readdirSync(nodeModulesDir, { withFileTypes: true })) {
+    if (entry.name.startsWith('@') && (entry.isDirectory() || entry.isSymbolicLink())) {
+      const scopeDir = path.join(nodeModulesDir, entry.name);
+      if (fs.existsSync(scopeDir) && fs.statSync(scopeDir).isDirectory()) {
+        for (const scoped of fs.readdirSync(scopeDir)) {
+          entries.push(`${entry.name}/${scoped}`);
+        }
+        continue;
+      }
+    }
+    entries.push(entry.name);
+  }
+  return entries;
+}
+
+function isInsideDir(baseDir, candidatePath) {
+  const rel = path.relative(baseDir, candidatePath);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+function removePathOrLink(targetPath) {
+  try {
+    if (fs.lstatSync(targetPath).isSymbolicLink()) {
+      fs.unlinkSync(targetPath);
+      return;
+    }
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return;
+  }
+  fs.rmSync(targetPath, { recursive: true, force: true });
+}
+
+function materializeExternalLink(targetPath, realTarget) {
+  const tempPath = `${targetPath}.tmp-materialize-${process.pid}`;
+  removePathOrLink(tempPath);
+  try {
+    fs.cpSync(realTarget, tempPath, { recursive: true, dereference: true });
+    removePathOrLink(targetPath);
+    fs.renameSync(tempPath, targetPath);
+  } finally {
+    removePathOrLink(tempPath);
+  }
+}
+
+export function verifyStandaloneNextNodeModules(projectDir, resourcesDir) {
+  const sourceDir = path.join(projectDir, '.next/standalone/.next/node_modules');
+  if (!fs.existsSync(sourceDir)) return [];
+
+  const sourceEntries = listStandaloneNextModuleEntries(sourceDir);
+  if (sourceEntries.length === 0) return [];
+
+  const targetDir = path.join(resourcesDir, 'standalone/.next/node_modules');
+  const resourcesReal = fs.existsSync(resourcesDir) ? fs.realpathSync(resourcesDir) : path.resolve(resourcesDir);
+  const missing = [];
+
+  for (const entry of sourceEntries) {
+    const targetPath = path.join(targetDir, entry);
+    if (!fs.existsSync(targetPath)) {
+      missing.push(entry);
+      continue;
+    }
+
+    const lstat = fs.lstatSync(targetPath);
+    const realTarget = fs.realpathSync(targetPath);
+    if (!isInsideDir(resourcesReal, realTarget)) {
+      if (lstat.isSymbolicLink()) {
+        // Windows Junction / external symlink copied verbatim by builder-util:
+        // dereference into a self-contained directory inside the bundle.
+        materializeExternalLink(targetPath, realTarget);
+      } else {
+        throw new Error(
+          `[after-pack] Packaged entry escapes resourcesDir: ${entry} -> ${realTarget}`,
+        );
+      }
+    }
+
+    const finalReal = fs.realpathSync(targetPath);
+    if (!fs.existsSync(finalReal) || !isInsideDir(resourcesReal, finalReal)) {
+      throw new Error(
+        `[after-pack] Packaged entry still resolves outside resourcesDir: ${entry} -> ${finalReal}`,
+      );
+    }
+  }
+
+  if (missing.length > 0) {
+    throw new Error(
+      `[after-pack] Missing ${missing.length} entry/entries in standalone/.next/node_modules: ${missing.join(', ')}`,
+    );
+  }
+  return sourceEntries;
+}
+
 export default function afterPack(context) {
+  const projectDir = context.packager?.info?.projectDir ?? process.cwd();
+  const resourcesDir = context.electronPlatformName === 'darwin'
+    ? path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`, 'Contents', 'Resources')
+    : path.join(context.appOutDir, 'resources');
+  verifyStandaloneNextNodeModules(projectDir, resourcesDir);
+
   if (context.electronPlatformName !== 'darwin') return;
 
   let repaired = 0;
