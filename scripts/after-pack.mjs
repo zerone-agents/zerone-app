@@ -37,6 +37,23 @@ function listStandaloneNextModuleEntries(nodeModulesDir) {
   return entries;
 }
 
+function isInsideDir(baseDir, candidatePath) {
+  const rel = path.relative(baseDir, candidatePath);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+function materializeExternalLink(targetPath, realTarget) {
+  const tempPath = `${targetPath}.tmp-materialize-${process.pid}`;
+  fs.rmSync(tempPath, { recursive: true, force: true });
+  try {
+    fs.cpSync(realTarget, tempPath, { recursive: true, dereference: true });
+    fs.rmSync(targetPath, { recursive: true, force: true });
+    fs.renameSync(tempPath, targetPath);
+  } finally {
+    fs.rmSync(tempPath, { recursive: true, force: true });
+  }
+}
+
 export function verifyStandaloneNextNodeModules(projectDir, resourcesDir) {
   const sourceDir = path.join(projectDir, '.next/standalone/.next/node_modules');
   if (!fs.existsSync(sourceDir)) return [];
@@ -45,7 +62,38 @@ export function verifyStandaloneNextNodeModules(projectDir, resourcesDir) {
   if (sourceEntries.length === 0) return [];
 
   const targetDir = path.join(resourcesDir, 'standalone/.next/node_modules');
-  const missing = sourceEntries.filter((entry) => !fs.existsSync(path.join(targetDir, entry)));
+  const resourcesReal = fs.existsSync(resourcesDir) ? fs.realpathSync(resourcesDir) : path.resolve(resourcesDir);
+  const missing = [];
+
+  for (const entry of sourceEntries) {
+    const targetPath = path.join(targetDir, entry);
+    if (!fs.existsSync(targetPath)) {
+      missing.push(entry);
+      continue;
+    }
+
+    const lstat = fs.lstatSync(targetPath);
+    const realTarget = fs.realpathSync(targetPath);
+    if (!isInsideDir(resourcesReal, realTarget)) {
+      if (lstat.isSymbolicLink()) {
+        // Windows Junction / external symlink copied verbatim by builder-util:
+        // dereference into a self-contained directory inside the bundle.
+        materializeExternalLink(targetPath, realTarget);
+      } else {
+        throw new Error(
+          `[after-pack] Packaged entry escapes resourcesDir: ${entry} -> ${realTarget}`,
+        );
+      }
+    }
+
+    const finalReal = fs.realpathSync(targetPath);
+    if (!fs.existsSync(finalReal) || !isInsideDir(resourcesReal, finalReal)) {
+      throw new Error(
+        `[after-pack] Packaged entry still resolves outside resourcesDir: ${entry} -> ${finalReal}`,
+      );
+    }
+  }
+
   if (missing.length > 0) {
     throw new Error(
       `[after-pack] Missing ${missing.length} entry/entries in standalone/.next/node_modules: ${missing.join(', ')}`,

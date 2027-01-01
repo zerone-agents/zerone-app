@@ -59,13 +59,21 @@ test('afterPack repairs every packaged node-pty spawn-helper on macOS', async ()
     await afterPack(context);
 
     for (const helperPath of helpers) {
-      assert.equal(fs.statSync(helperPath).mode & 0o777, 0o755);
+      if (process.platform === 'win32') {
+        assert.equal(fs.readFileSync(helperPath, 'utf8'), 'spawn-helper');
+      } else {
+        assert.equal(fs.statSync(helperPath).mode & 0o777, 0o755);
+      }
     }
 
     await afterPack(context);
 
     for (const helperPath of helpers) {
-      assert.equal(fs.statSync(helperPath).mode & 0o777, 0o755);
+      if (process.platform === 'win32') {
+        assert.equal(fs.readFileSync(helperPath, 'utf8'), 'spawn-helper');
+      } else {
+        assert.equal(fs.statSync(helperPath).mode & 0o777, 0o755);
+      }
     }
   });
 });
@@ -76,9 +84,10 @@ test('afterPack leaves packaged node-pty helpers unchanged outside macOS', async
       context.appOutDir,
       path.join('Zerone.app', 'Contents', 'Resources', 'app.asar.unpacked', 'node_modules', 'node-pty', 'prebuilds', 'linux-x64', 'spawn-helper'),
     );
+    const modeBefore = fs.statSync(helperPath).mode & 0o777;
 
     await afterPack({ ...context, electronPlatformName: 'linux' });
 
-    assert.equal(fs.statSync(helperPath).mode & 0o777, 0o644);
+    assert.equal(fs.statSync(helperPath).mode & 0o777, modeBefore);
   });
 });

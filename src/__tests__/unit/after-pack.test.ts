@@ -46,14 +46,19 @@ test('verifyStandaloneNextNodeModules throws when packaged directory is missing 
 
 test('verifyStandaloneNextNodeModules catches missing or broken scoped symlinks', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-after-pack-'));
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
   try {
     const projectDir = path.join(tmp, 'proj');
     const resourcesDir = path.join(tmp, 'resources');
-    const realPkg = path.join(projectDir, '.next/standalone/node_modules/@zerone-agent/agent-sdk/index.js');
-    writeFile(realPkg);
+    const realPkgDir = path.join(projectDir, '.next/standalone/node_modules/@zerone-agent/agent-sdk');
+    writeFile(path.join(realPkgDir, 'index.js'));
     const srcScoped = path.join(projectDir, '.next/standalone/.next/node_modules/@zerone-agent');
     fs.mkdirSync(srcScoped, { recursive: true });
-    fs.symlinkSync('../../../node_modules/@zerone-agent/agent-sdk', path.join(srcScoped, 'agent-sdk-fab0d674d6c84cca'));
+    fs.symlinkSync(
+      process.platform === 'win32' ? realPkgDir : '../../../node_modules/@zerone-agent/agent-sdk',
+      path.join(srcScoped, 'agent-sdk-fab0d674d6c84cca'),
+      linkType,
+    );
 
     // Empty @zerone-agent scope dir in packaged output must fail.
     fs.mkdirSync(path.join(resourcesDir, 'standalone/.next/node_modules/@zerone-agent'), { recursive: true });
@@ -64,18 +69,68 @@ test('verifyStandaloneNextNodeModules catches missing or broken scoped symlinks'
 
     // Broken symlink in packaged output must also fail.
     const dstLink = path.join(resourcesDir, 'standalone/.next/node_modules/@zerone-agent/agent-sdk-fab0d674d6c84cca');
-    fs.symlinkSync('../../../node_modules/@zerone-agent/agent-sdk', dstLink);
+    const missingTarget = path.join(tmp, 'nonexistent-sdk');
+    fs.symlinkSync(
+      process.platform === 'win32' ? missingTarget : '../../../node_modules/@zerone-agent/agent-sdk',
+      dstLink,
+      linkType,
+    );
     assert.throws(
       () => verifyStandaloneNextNodeModules(projectDir, resourcesDir),
       /@zerone-agent\/agent-sdk-fab0d674d6c84cca/,
     );
 
-    // Valid target makes verification pass.
-    writeFile(path.join(resourcesDir, 'standalone/node_modules/@zerone-agent/agent-sdk/index.js'));
+    // Valid target inside resourcesDir makes verification pass.
+    if (process.platform === 'win32') {
+      fs.rmSync(dstLink, { recursive: true, force: true });
+      const dstReal = path.join(resourcesDir, 'standalone/node_modules/@zerone-agent/agent-sdk');
+      writeFile(path.join(dstReal, 'index.js'));
+      fs.symlinkSync(dstReal, dstLink, 'junction');
+    } else {
+      writeFile(path.join(resourcesDir, 'standalone/node_modules/@zerone-agent/agent-sdk/index.js'));
+    }
     assert.deepEqual(
       verifyStandaloneNextNodeModules(projectDir, resourcesDir),
       ['@zerone-agent/agent-sdk-fab0d674d6c84cca'],
     );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('verifyStandaloneNextNodeModules materializes external links so output survives source removal', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-after-pack-ext-'));
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+  try {
+    const projectDir = path.join(tmp, 'source-repo');
+    const resourcesDir = path.join(tmp, 'packaged-resources');
+    const externalPkg = path.join(projectDir, 'node_modules/@zerone-agent/agent-sdk');
+    writeFile(path.join(externalPkg, 'index.js'), 'module.exports = "ok";');
+
+    const srcScoped = path.join(projectDir, '.next/standalone/.next/node_modules/@zerone-agent');
+    fs.mkdirSync(srcScoped, { recursive: true });
+    fs.symlinkSync(externalPkg, path.join(srcScoped, 'agent-sdk-fab0d674d6c84cca'), linkType);
+
+    const dstScoped = path.join(resourcesDir, 'standalone/.next/node_modules/@zerone-agent');
+    fs.mkdirSync(dstScoped, { recursive: true });
+    const dstEntry = path.join(dstScoped, 'agent-sdk-fab0d674d6c84cca');
+    // Simulate builder-util copying the absolute link/junction pointing back to source-repo.
+    fs.symlinkSync(externalPkg, dstEntry, linkType);
+
+    assert.deepEqual(
+      verifyStandaloneNextNodeModules(projectDir, resourcesDir),
+      ['@zerone-agent/agent-sdk-fab0d674d6c84cca'],
+    );
+
+    // Must now be a real directory inside resourcesDir, not a link to source-repo.
+    assert.equal(fs.lstatSync(dstEntry).isSymbolicLink(), false);
+    const realDst = fs.realpathSync(dstEntry);
+    const realRes = fs.realpathSync(resourcesDir);
+    assert.ok(!path.relative(realRes, realDst).startsWith('..'));
+
+    // Removing the entire source directory must leave the packaged file readable.
+    fs.rmSync(projectDir, { recursive: true, force: true });
+    assert.equal(fs.readFileSync(path.join(dstEntry, 'index.js'), 'utf8'), 'module.exports = "ok";');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
