@@ -1,6 +1,7 @@
 appId: com.zerone.app
 productName: Zerone
 npmRebuild: true
+beforeBuild: scripts/before-build.mjs
 protocols:
   - name: Zerone Auth
     schemes:
@@ -40,6 +41,7 @@ extraResources:
     filter:
       - "**/*"
       - "!node_modules"
+      - "!.next"
       - "!release"
       # Exclude source code and unnecessary files
       - "!apps"
@@ -72,12 +74,6 @@ extraResources:
     filter: ["**/*"]
   - from: .next/standalone/.next/
     to: standalone/.next/
-    filter: ["**/*"]
-  - from: .next/static/
-    to: standalone/.next/static/
-    filter: ["**/*"]
-  - from: public/
-    to: standalone/public/
     filter: ["**/*"]
   - from: themes/
     to: standalone/themes/
