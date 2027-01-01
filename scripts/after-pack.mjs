@@ -20,7 +20,30 @@ function findNodePtyDirectories(directory) {
   return packageDirs;
 }
 
+export function verifyStandaloneNextNodeModules(projectDir, resourcesDir) {
+  const sourceDir = path.join(projectDir, '.next/standalone/.next/node_modules');
+  if (!fs.existsSync(sourceDir)) return [];
+
+  const sourceEntries = fs.readdirSync(sourceDir);
+  if (sourceEntries.length === 0) return [];
+
+  const targetDir = path.join(resourcesDir, 'standalone/.next/node_modules');
+  const missing = sourceEntries.filter((entry) => !fs.existsSync(path.join(targetDir, entry)));
+  if (missing.length > 0) {
+    throw new Error(
+      `[after-pack] Missing ${missing.length} entry/entries in standalone/.next/node_modules: ${missing.join(', ')}`,
+    );
+  }
+  return sourceEntries;
+}
+
 export default function afterPack(context) {
+  const projectDir = context.packager?.info?.projectDir ?? process.cwd();
+  const resourcesDir = context.electronPlatformName === 'darwin'
+    ? path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`, 'Contents', 'Resources')
+    : path.join(context.appOutDir, 'resources');
+  verifyStandaloneNextNodeModules(projectDir, resourcesDir);
+
   if (context.electronPlatformName !== 'darwin') return;
 
   let repaired = 0;

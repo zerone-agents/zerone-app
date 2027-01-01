@@ -74,6 +74,11 @@ extraResources:
     filter: ["**/*"]
   - from: .next/standalone/.next/
     to: standalone/.next/
+    filter:
+      - "**/*"
+      - "!node_modules"
+  - from: .next/standalone/.next/node_modules/
+    to: standalone/.next/node_modules/
     filter: ["**/*"]
   - from: themes/
     to: standalone/themes/
