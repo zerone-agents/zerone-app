@@ -3,10 +3,19 @@ import fs from 'fs';
 import path from 'path';
 import { copyMissingSharpBindings } from './copy-missing-sharp-bindings.mjs';
 import { copyBetterSqlite3Prebuilds } from './copy-better-sqlite3-prebuilds.mjs';
+import { ensureStandaloneDeps, remapStandaloneHashedEntries } from './ensure-standalone-deps.mjs';
 
-// Replace symlinks in standalone with real copies so electron-builder can package them
+function isInsideDir(baseDir, candidatePath) {
+  const rel = path.relative(baseDir, candidatePath);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+// Replace only symlinks in standalone that escape `.next/standalone` with real
+// copies so electron-builder can package them without breaking nested
+// node_modules resolution (e.g. @lobehub/ui/node_modules/shiki -> @shikijs/*).
 function resolveStandaloneSymlinks() {
-  const standaloneModules = '.next/standalone/.next/node_modules';
+  const standaloneRoot = path.resolve('.next/standalone');
+  const standaloneModules = path.join(standaloneRoot, '.next/node_modules');
   if (!fs.existsSync(standaloneModules)) return;
 
   const entries = fs.readdirSync(standaloneModules);
@@ -16,10 +25,13 @@ function resolveStandaloneSymlinks() {
     if (stat.isSymbolicLink()) {
       const target = fs.readlinkSync(fullPath);
       const resolved = path.resolve(standaloneModules, target);
+      if (isInsideDir(standaloneRoot, resolved)) {
+        continue;
+      }
       if (fs.existsSync(resolved)) {
         fs.rmSync(fullPath, { recursive: true, force: true });
         fs.cpSync(resolved, fullPath, { recursive: true });
-        console.log(`Resolved symlink: ${entry} -> ${target}`);
+        console.log(`Resolved external symlink: ${entry} -> ${target}`);
       }
     }
   }
@@ -78,6 +90,17 @@ async function buildElectron() {
   // Turbopack resolves better-sqlite3 from a hashed package directory whose
   // dynamically selected native prebuild is not reliably included by tracing.
   copyBetterSqlite3Prebuilds('node_modules', '.next/standalone');
+
+  // Fill in runtime files and dependencies omitted by Next.js NFT tracing.
+  const depResult = ensureStandaloneDeps(process.cwd(), '.next/standalone');
+  console.log(
+    `[standalone-deps] Checked ${depResult.packages} package(s), copied ${depResult.copiedFiles} missing file(s)`,
+  );
+
+  const remappedCount = remapStandaloneHashedEntries(process.cwd(), '.next/standalone');
+  if (remappedCount > 0) {
+    console.log(`[standalone-deps] Remapped ${remappedCount} hashed entry link(s) inside standalone`);
+  }
 
   // Copy .next/static into standalone so the server can serve JS/CSS chunks
   // Next.js standalone output does NOT include static files by default

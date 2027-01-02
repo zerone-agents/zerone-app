@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { verifyStandaloneNextNodeModules } from '../../../scripts/after-pack.mjs';
 
 function writeFile(filePath: string, content = 'ok') {
@@ -132,6 +133,120 @@ test('verifyStandaloneNextNodeModules materializes external links so output surv
     // Removing the entire source directory must leave the packaged file readable.
     fs.rmSync(projectDir, { recursive: true, force: true });
     assert.equal(fs.readFileSync(path.join(dstEntry, 'index.js'), 'utf8'), 'module.exports = "ok";');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('verifyStandaloneNextNodeModules relinks nested standalone targets instead of flattening them', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-after-pack-relink-'));
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+  try {
+    const projectDir = path.join(tmp, 'source-repo');
+    const resourcesDir = path.join(tmp, 'packaged-resources');
+    const srcNestedShiki = path.join(projectDir, '.next/standalone/node_modules/@lobehub/ui/node_modules/shiki');
+    const dstNestedShiki = path.join(resourcesDir, 'standalone/node_modules/@lobehub/ui/node_modules/shiki');
+    const dstNestedEngine = path.join(resourcesDir, 'standalone/node_modules/@lobehub/ui/node_modules/@shikijs/engine-oniguruma');
+    const shikiPkg = '{"name":"shiki","version":"4.3.1","type":"module","main":"./dist/index.mjs"}';
+    writeFile(path.join(srcNestedShiki, 'package.json'), shikiPkg);
+    writeFile(path.join(dstNestedShiki, 'package.json'), shikiPkg);
+    writeFile(
+      path.join(dstNestedShiki, 'dist/index.mjs'),
+      'export { engineVersion } from "@shikijs/engine-oniguruma";\n',
+    );
+    writeFile(
+      path.join(dstNestedEngine, 'package.json'),
+      '{"name":"@shikijs/engine-oniguruma","version":"4.3.1","type":"module","main":"./dist/index.mjs"}',
+    );
+    writeFile(path.join(dstNestedEngine, 'dist/index.mjs'), 'export const engineVersion = "4.3.1";\n');
+
+    const srcLink = path.join(projectDir, '.next/standalone/.next/node_modules/shiki-8a3c21e9a4d44aee');
+    fs.mkdirSync(path.dirname(srcLink), { recursive: true });
+    fs.symlinkSync(srcNestedShiki, srcLink, linkType);
+
+    const dstLink = path.join(resourcesDir, 'standalone/.next/node_modules/shiki-8a3c21e9a4d44aee');
+    fs.mkdirSync(path.dirname(dstLink), { recursive: true });
+    // Simulate Windows junction / external symlink pointing back to source-repo's .next/standalone.
+    fs.symlinkSync(srcNestedShiki, dstLink, linkType);
+
+    assert.deepEqual(
+      verifyStandaloneNextNodeModules(projectDir, resourcesDir),
+      ['shiki-8a3c21e9a4d44aee'],
+    );
+
+    if (process.platform === 'win32') {
+      // On Windows, nested targets become zero-symlink relative re-export shim directories
+      // without referencing the build-time projectDir.
+      assert.equal(fs.lstatSync(dstLink).isSymbolicLink(), false);
+      const shimCode = fs.readFileSync(path.join(dstLink, 'index.mjs'), 'utf8');
+      assert.ok(shimCode.includes('../../../node_modules/@lobehub/ui/node_modules/shiki/dist/index.mjs'));
+      assert.equal(shimCode.includes(projectDir), false);
+    } else {
+      // On POSIX, must remain a relative symlink pointing to the packaged nested target inside resourcesDir,
+      // preserving sibling @shikijs/engine-oniguruma resolution.
+      assert.equal(fs.lstatSync(dstLink).isSymbolicLink(), true);
+      assert.equal(path.isAbsolute(fs.readlinkSync(dstLink)), false);
+      assert.equal(fs.realpathSync(dstLink), fs.realpathSync(dstNestedShiki));
+    }
+
+    // Deleting source-repo and moving resourcesDir must keep the entry valid and loadable.
+    fs.rmSync(projectDir, { recursive: true, force: true });
+    const movedResources = path.join(tmp, 'relocated-resources');
+    fs.renameSync(resourcesDir, movedResources);
+    const movedLink = path.join(movedResources, 'standalone/.next/node_modules/shiki-8a3c21e9a4d44aee');
+    const movedEntry = process.platform === 'win32'
+      ? path.join(movedLink, 'index.mjs')
+      : path.join(movedLink, 'dist/index.mjs');
+    const loaded = await import(pathToFileURL(movedEntry).href);
+    assert.equal(loaded.engineVersion, '4.3.1');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('verifyStandaloneNextNodeModules writes portable relative shim for nested targets on win32', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-after-pack-win-shim-'));
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+  try {
+    const projectDir = path.join(tmp, 'source-repo');
+    const resourcesDir = path.join(tmp, 'packaged-resources');
+    const srcNestedShiki = path.join(projectDir, '.next/standalone/node_modules/@lobehub/ui/node_modules/shiki');
+    const dstNestedShiki = path.join(resourcesDir, 'standalone/node_modules/@lobehub/ui/node_modules/shiki');
+    const dstNestedEngine = path.join(resourcesDir, 'standalone/node_modules/@lobehub/ui/node_modules/@shikijs/engine-oniguruma');
+    writeFile(path.join(srcNestedShiki, 'package.json'), '{"name":"shiki","version":"4.3.1","type":"module","main":"./dist/index.mjs"}');
+    writeFile(path.join(dstNestedShiki, 'package.json'), '{"name":"shiki","version":"4.3.1","type":"module","main":"./dist/index.mjs"}');
+    writeFile(
+      path.join(dstNestedShiki, 'dist/index.mjs'),
+      'export { engineVersion } from "@shikijs/engine-oniguruma";\n',
+    );
+    writeFile(path.join(dstNestedEngine, 'package.json'), '{"name":"@shikijs/engine-oniguruma","version":"4.3.1","type":"module","main":"./dist/index.mjs"}');
+    writeFile(path.join(dstNestedEngine, 'dist/index.mjs'), 'export const engineVersion = "4.3.1";\n');
+
+    const srcLink = path.join(projectDir, '.next/standalone/.next/node_modules/shiki-8a3c21e9a4d44aee');
+    fs.mkdirSync(path.dirname(srcLink), { recursive: true });
+    fs.symlinkSync(srcNestedShiki, srcLink, linkType);
+
+    const dstLink = path.join(resourcesDir, 'standalone/.next/node_modules/shiki-8a3c21e9a4d44aee');
+    fs.mkdirSync(path.dirname(dstLink), { recursive: true });
+    fs.symlinkSync(srcNestedShiki, dstLink, linkType);
+
+    assert.deepEqual(
+      verifyStandaloneNextNodeModules(projectDir, resourcesDir, { platform: 'win32' }),
+      ['shiki-8a3c21e9a4d44aee'],
+    );
+
+    // Must be a real directory (no symlink / absolute junction).
+    assert.equal(fs.lstatSync(dstLink).isSymbolicLink(), false);
+    const shimCode = fs.readFileSync(path.join(dstLink, 'index.mjs'), 'utf8');
+    assert.ok(shimCode.startsWith('export * from "../../../node_modules/@lobehub/ui/node_modules/shiki/dist/index.mjs"'));
+
+    // Deleting source-repo and relocating resourcesDir must leave the shim loadable.
+    fs.rmSync(projectDir, { recursive: true, force: true });
+    const movedResources = path.join(tmp, 'moved-win-resources');
+    fs.renameSync(resourcesDir, movedResources);
+    const movedShim = path.join(movedResources, 'standalone/.next/node_modules/shiki-8a3c21e9a4d44aee/index.mjs');
+    const loaded = await import(pathToFileURL(movedShim).href);
+    assert.equal(loaded.engineVersion, '4.3.1');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
