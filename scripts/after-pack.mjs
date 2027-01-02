@@ -42,7 +42,7 @@ function isInsideDir(baseDir, candidatePath) {
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
-function removePathOrLink(targetPath) {
+export function removePathOrLink(targetPath) {
   try {
     if (fs.lstatSync(targetPath).isSymbolicLink()) {
       fs.unlinkSync(targetPath);
@@ -66,12 +66,12 @@ function materializeExternalLink(targetPath, realTarget) {
   }
 }
 
-function isNestedNodeModulesTarget(targetPath) {
+export function isNestedNodeModulesTarget(targetPath) {
   const normalized = targetPath.split(path.sep).join('/');
   return /\/node_modules\/.*\/node_modules\//.test(normalized);
 }
 
-function writePortableShim(targetPath, packagedTarget) {
+export function writePortableShim(targetPath, packagedTarget) {
   const pkgPath = path.join(packagedTarget, 'package.json');
   if (!fs.existsSync(pkgPath)) return false;
 

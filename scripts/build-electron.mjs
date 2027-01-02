@@ -3,7 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { copyMissingSharpBindings } from './copy-missing-sharp-bindings.mjs';
 import { copyBetterSqlite3Prebuilds } from './copy-better-sqlite3-prebuilds.mjs';
-import { ensureStandaloneDeps } from './ensure-standalone-deps.mjs';
+import { ensureStandaloneDeps, remapStandaloneHashedEntries } from './ensure-standalone-deps.mjs';
 
 function isInsideDir(baseDir, candidatePath) {
   const rel = path.relative(baseDir, candidatePath);
@@ -96,6 +96,11 @@ async function buildElectron() {
   console.log(
     `[standalone-deps] Checked ${depResult.packages} package(s), copied ${depResult.copiedFiles} missing file(s)`,
   );
+
+  const remappedCount = remapStandaloneHashedEntries(process.cwd(), '.next/standalone');
+  if (remappedCount > 0) {
+    console.log(`[standalone-deps] Remapped ${remappedCount} hashed entry link(s) inside standalone`);
+  }
 
   // Copy .next/static into standalone so the server can serve JS/CSS chunks
   // Next.js standalone output does NOT include static files by default

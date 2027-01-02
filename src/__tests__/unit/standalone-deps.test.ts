@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { parseDocument } from 'yaml';
-import { ensureStandaloneDeps } from '../../../scripts/ensure-standalone-deps.mjs';
+import { ensureStandaloneDeps, remapStandaloneHashedEntries } from '../../../scripts/ensure-standalone-deps.mjs';
 import { checkStandaloneLoads } from '../../../scripts/check-standalone-loads.mjs';
 
 function writeFile(filePath: string, content: string) {
@@ -321,6 +321,143 @@ test('checkStandaloneLoads rejects broken symlinks inside standalone', () => {
     assert.throws(
       () => checkStandaloneLoads(standalone),
       /Broken symlink in standalone.*broken-link/,
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('remapStandaloneHashedEntries remaps all 7 source node_modules links inside standalone', () => {
+  for (const mode of ['darwin', 'win32'] as const) {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), `zerone-remap-7-${mode}-`));
+    const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+    try {
+      const repo = path.join(tmp, 'repo');
+      const standalone = path.join(repo, '.next/standalone');
+      const hashedRoot = path.join(standalone, '.next/node_modules');
+
+      const entries: Array<{
+        hashed: string;
+        relSubpath: string;
+        pkg: Record<string, unknown>;
+        files: Record<string, string>;
+      }> = [
+        {
+          hashed: '@zerone-agent/agent-sdk-fab0d674d6c84cca',
+          relSubpath: '@zerone-agent/agent-sdk',
+          pkg: { name: '@zerone-agent/agent-sdk', version: '4.3.0', type: 'module', main: './dist/index.js' },
+          files: { 'dist/index.js': 'export const ok = true;\n' },
+        },
+        {
+          hashed: 'better-sqlite3-90e2652d1716b047',
+          relSubpath: 'better-sqlite3',
+          pkg: { name: 'better-sqlite3', version: '13.0.3', main: './lib/index.js' },
+          files: { 'lib/index.js': 'module.exports = function DB() {};\n' },
+        },
+        {
+          hashed: 'discord.js-90dd04cc1a88279b',
+          relSubpath: 'discord.js',
+          pkg: { name: 'discord.js', version: '14.25.1', main: './src/index.js' },
+          files: { 'src/index.js': 'module.exports = require("@discordjs/util");\n' },
+        },
+        {
+          hashed: 'pdfjs-dist-29912611d2e8a9df',
+          relSubpath: 'pdfjs-dist',
+          pkg: { name: 'pdfjs-dist', version: '6.5.438', main: 'build/pdf.mjs' },
+          files: {
+            'build/pdf.mjs': 'export const pdf = true;\n',
+            'legacy/build/pdf.mjs': 'export const legacyPdf = true;\n',
+          },
+        },
+        {
+          hashed: 'sharp-20c6a5da84e2135f',
+          relSubpath: 'sharp',
+          pkg: { name: 'sharp', version: '0.35.4', main: './dist/index.cjs' },
+          files: { 'dist/index.cjs': 'module.exports = function sharp() {};\n' },
+        },
+        {
+          hashed: 'shiki-8a3c21e9a4d44aee',
+          relSubpath: '@lobehub/ui/node_modules/shiki',
+          pkg: { name: 'shiki', version: '4.3.1', type: 'module', main: './dist/index.mjs' },
+          files: { 'dist/index.mjs': 'export { engineVersion } from "@shikijs/engine-oniguruma";\n' },
+        },
+        {
+          hashed: 'ws-a972e7ffa40ff725',
+          relSubpath: 'ws',
+          pkg: {
+            name: 'ws',
+            version: '8.21.2',
+            main: 'index.js',
+            exports: { '.': { import: './wrapper.mjs', require: './index.js' } },
+          },
+          files: {
+            'index.js': 'module.exports = function WS() {};\n',
+            'wrapper.mjs': 'export default function WS() {};\n',
+          },
+        },
+      ];
+
+      // Sibling dependencies required by discord.js and nested shiki inside standalone only.
+      writeFile(path.join(standalone, 'node_modules/@discordjs/util/package.json'), '{"name":"@discordjs/util","version":"1.2.0","main":"./dist/index.js"}');
+      writeFile(path.join(standalone, 'node_modules/@discordjs/util/dist/index.js'), 'module.exports = { util: true };\n');
+      writeFile(path.join(standalone, 'node_modules/@lobehub/ui/node_modules/@shikijs/engine-oniguruma/package.json'), '{"name":"@shikijs/engine-oniguruma","version":"4.3.1","type":"module","main":"./dist/index.mjs"}');
+      writeFile(path.join(standalone, 'node_modules/@lobehub/ui/node_modules/@shikijs/engine-oniguruma/dist/index.mjs'), 'export const engineVersion = "4.3.1";\n');
+
+      for (const item of entries) {
+        const repoPkgDir = path.join(repo, 'node_modules', item.relSubpath);
+        const standalonePkgDir = path.join(standalone, 'node_modules', item.relSubpath);
+        writeFile(path.join(repoPkgDir, 'package.json'), JSON.stringify(item.pkg));
+        writeFile(path.join(standalonePkgDir, 'package.json'), JSON.stringify(item.pkg));
+        for (const [relFile, content] of Object.entries(item.files)) {
+          writeFile(path.join(standalonePkgDir, relFile), content);
+        }
+        const hashedPath = path.join(hashedRoot, item.hashed);
+        fs.mkdirSync(path.dirname(hashedPath), { recursive: true });
+        // Simulate Windows Next.js junction pointing back to <repo>/node_modules/...
+        fs.symlinkSync(fs.realpathSync(repoPkgDir), hashedPath, linkType);
+      }
+
+      const remapped = remapStandaloneHashedEntries(repo, standalone, { platform: mode });
+      assert.equal(remapped, 7);
+
+      // Delete source <repo>/node_modules completely — standalone must remain 7/7 loadable.
+      fs.rmSync(path.join(repo, 'node_modules'), { recursive: true, force: true });
+
+      const shikiHashed = path.join(hashedRoot, 'shiki-8a3c21e9a4d44aee');
+      if (mode === 'win32') {
+        assert.equal(fs.lstatSync(shikiHashed).isSymbolicLink(), false);
+        assert.equal(fs.lstatSync(path.join(hashedRoot, '@zerone-agent/agent-sdk-fab0d674d6c84cca')).isSymbolicLink(), false);
+      } else {
+        assert.equal(fs.lstatSync(shikiHashed).isSymbolicLink(), true);
+        assert.equal(path.isAbsolute(fs.readlinkSync(shikiHashed)), false);
+      }
+
+      const loaded = checkStandaloneLoads(standalone);
+      assert.equal(loaded.length, 7);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+});
+
+test('remapStandaloneHashedEntries rejects mismatched standalone package version', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-remap-mismatch-'));
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+  try {
+    const repo = path.join(tmp, 'repo');
+    const standalone = path.join(repo, '.next/standalone');
+    const repoPkg = path.join(repo, 'node_modules/discord.js');
+    const standalonePkg = path.join(standalone, 'node_modules/discord.js');
+    writeFile(path.join(repoPkg, 'package.json'), '{"name":"discord.js","version":"14.25.1"}');
+    writeFile(path.join(standalonePkg, 'package.json'), '{"name":"discord.js","version":"14.99.0"}');
+
+    const hashedPath = path.join(standalone, '.next/node_modules/discord.js-90dd04cc1a88279b');
+    fs.mkdirSync(path.dirname(hashedPath), { recursive: true });
+    fs.symlinkSync(fs.realpathSync(repoPkg), hashedPath, linkType);
+
+    assert.throws(
+      () => remapStandaloneHashedEntries(repo, standalone),
+      /Package mismatch for discord\.js-90dd04cc1a88279b/,
     );
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
