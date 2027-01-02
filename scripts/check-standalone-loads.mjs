@@ -205,39 +205,36 @@ function resolveShikiPackageRoot(realDir, entryFile) {
 });
 `;
 
-function remapInternalAbsoluteLinks(isolatedRoot, sourceRoot) {
+/**
+ * Walk `sourceRoot` without following symlinks and validate every symlink or
+ * junction inside the standalone tree (both entry links and transitive
+ * dependency links). Broken or external links fail immediately.
+ */
+function collectAndValidateLinks(sourceRoot) {
+  const links = [];
   const walk = (dir) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const fullPath = path.join(dir, entry.name);
+      const relPath = path.relative(sourceRoot, fullPath);
       if (entry.isSymbolicLink()) {
-        const rawTarget = fs.readlinkSync(fullPath);
-        if (!path.isAbsolute(rawTarget)) continue;
-
         let realTarget;
         try {
-          realTarget = fs.realpathSync(rawTarget);
-        } catch {
-          continue;
+          realTarget = fs.realpathSync(fullPath);
+        } catch (err) {
+          throw new Error(
+            `[standalone-loads] Broken symlink in standalone: ${relPath} (${err && err.code ? err.code : String(err)})`,
+          );
         }
-        // Only remap absolute links that genuinely point inside the source standalone dir.
-        // External links are left untouched so the isolation check explicitly rejects them.
-        if (!isInsideDir(sourceRoot, realTarget)) continue;
-
-        const relFromSource = path.relative(sourceRoot, realTarget);
-        const remappedTarget = path.join(isolatedRoot, relFromSource);
-        fs.unlinkSync(fullPath);
-        if (process.platform === 'win32') {
-          const stat = fs.statSync(remappedTarget);
-          if (stat.isDirectory()) {
-            fs.symlinkSync(remappedTarget, fullPath, 'junction');
-          } else {
-            fs.cpSync(remappedTarget, fullPath, { dereference: true });
-          }
-        } else {
-          const linkType = fs.statSync(remappedTarget).isDirectory() ? 'dir' : 'file';
-          const relLink = path.relative(path.dirname(fullPath), remappedTarget);
-          fs.symlinkSync(relLink, fullPath, linkType);
+        if (!isInsideDir(sourceRoot, realTarget)) {
+          throw new Error(
+            `[standalone-loads] Symlink escapes standalone directory: ${relPath} -> ${realTarget}`,
+          );
         }
+        links.push({
+          relPath,
+          relTarget: path.relative(sourceRoot, realTarget),
+          isDir: fs.statSync(realTarget).isDirectory(),
+        });
         continue;
       }
       if (entry.isDirectory()) {
@@ -245,7 +242,26 @@ function remapInternalAbsoluteLinks(isolatedRoot, sourceRoot) {
       }
     }
   };
-  walk(isolatedRoot);
+  walk(sourceRoot);
+  return links;
+}
+
+function recreateInternalLinks(isolatedRoot, links) {
+  for (const link of links) {
+    const linkPath = path.join(isolatedRoot, link.relPath);
+    const targetPath = path.join(isolatedRoot, link.relTarget);
+    fs.mkdirSync(path.dirname(linkPath), { recursive: true });
+    if (process.platform === 'win32') {
+      if (link.isDir) {
+        fs.symlinkSync(targetPath, linkPath, 'junction');
+      } else {
+        fs.cpSync(targetPath, linkPath, { dereference: true });
+      }
+    } else {
+      const relLink = path.relative(path.dirname(linkPath), targetPath);
+      fs.symlinkSync(relLink, linkPath, link.isDir ? 'dir' : 'file');
+    }
+  }
 }
 
 /**
@@ -264,7 +280,11 @@ export function checkStandaloneLoads(standaloneDir, { execPath = process.execPat
     throw new Error(`[standalone-loads] No hashed entries found in ${path.join(standaloneReal, '.next', 'node_modules')}`);
   }
 
-  // First ensure no expected entry is missing or symlinked outside standaloneDir.
+  // Validate every symlink/junction in the entire standalone tree before copying
+  // so neither entry links nor transitive dependency links can escape or dangle.
+  const validatedLinks = collectAndValidateLinks(standaloneReal);
+
+  // Ensure no expected hashed entry is missing or escapes standaloneDir.
   const sourceBaseDir = path.join(standaloneReal, '.next', 'node_modules');
   const missingEntries = [];
   for (const entry of expectedEntries) {
@@ -287,13 +307,15 @@ export function checkStandaloneLoads(standaloneDir, { execPath = process.execPat
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-standalone-probe-'));
   const isolatedDir = path.join(tempRoot, 'standalone');
   try {
+    // Skip all symlinks during cpSync (avoids Windows unprivileged symlink errors),
+    // then recreate only the validated internal links inside the isolated copy.
     fs.cpSync(standaloneReal, isolatedDir, {
       recursive: true,
-      verbatimSymlinks: true,
+      filter: (src) => !fs.lstatSync(src).isSymbolicLink(),
     });
 
     const isolatedReal = fs.realpathSync(isolatedDir);
-    remapInternalAbsoluteLinks(isolatedReal, standaloneReal);
+    recreateInternalLinks(isolatedReal, validatedLinks);
 
     const isolatedBaseDir = path.join(isolatedReal, '.next', 'node_modules');
     for (const entry of expectedEntries) {

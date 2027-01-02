@@ -249,7 +249,78 @@ test('checkStandaloneLoads rejects symlinks pointing outside standalone', () => 
 
     assert.throws(
       () => checkStandaloneLoads(standalone),
-      /Entry escapes standalone directory.*discord\.js-90dd04cc1a88279b/,
+      /Symlink escapes standalone directory.*discord\.js-90dd04cc1a88279b/,
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('checkStandaloneLoads rejects non-entry transitive dependency links escaping standalone', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-standalone-ext-dep-'));
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+  try {
+    const repo = path.join(tmp, 'repo');
+    const repoRegex = path.join(repo, 'node_modules/regex');
+    writeFile(path.join(repoRegex, 'package.json'), JSON.stringify({ name: 'regex' }));
+    writeFile(path.join(repoRegex, 'src/internals.js'), 'export const leaked = true;');
+
+    const standalone = path.join(repo, '.next/standalone');
+    writeFile(path.join(standalone, 'node_modules/ws/package.json'), JSON.stringify({ name: 'ws', main: 'index.js' }));
+    writeFile(path.join(standalone, 'node_modules/ws/index.js'), 'module.exports = {};');
+    writeFile(path.join(standalone, 'node_modules/ws/wrapper.mjs'), 'export default {};');
+
+    // Non-entry transitive dependency symlink pointing outside standalone.
+    fs.symlinkSync(
+      fs.realpathSync(repoRegex),
+      path.join(standalone, 'node_modules/regex'),
+      linkType,
+    );
+
+    const hashedDir = path.join(standalone, '.next/node_modules');
+    fs.mkdirSync(hashedDir, { recursive: true });
+    fs.symlinkSync(
+      process.platform === 'win32' ? path.join(standalone, 'node_modules/ws') : '../../node_modules/ws',
+      path.join(hashedDir, 'ws-a972e7ffa40ff725'),
+      linkType,
+    );
+
+    assert.throws(
+      () => checkStandaloneLoads(standalone),
+      /Symlink escapes standalone directory.*regex/,
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('checkStandaloneLoads rejects broken symlinks inside standalone', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-standalone-broken-link-'));
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+  try {
+    const standalone = path.join(tmp, 'standalone');
+    writeFile(path.join(standalone, 'node_modules/ws/package.json'), JSON.stringify({ name: 'ws', main: 'index.js' }));
+    writeFile(path.join(standalone, 'node_modules/ws/index.js'), 'module.exports = {};');
+    writeFile(path.join(standalone, 'node_modules/ws/wrapper.mjs'), 'export default {};');
+
+    // Dangling link inside standalone/node_modules.
+    fs.symlinkSync(
+      path.join(tmp, 'does-not-exist'),
+      path.join(standalone, 'node_modules/broken-link'),
+      linkType,
+    );
+
+    const hashedDir = path.join(standalone, '.next/node_modules');
+    fs.mkdirSync(hashedDir, { recursive: true });
+    fs.symlinkSync(
+      process.platform === 'win32' ? path.join(standalone, 'node_modules/ws') : '../../node_modules/ws',
+      path.join(hashedDir, 'ws-a972e7ffa40ff725'),
+      linkType,
+    );
+
+    assert.throws(
+      () => checkStandaloneLoads(standalone),
+      /Broken symlink in standalone.*broken-link/,
     );
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
