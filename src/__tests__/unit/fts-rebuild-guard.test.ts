@@ -71,6 +71,13 @@ function insertMessage(
   ).run(id, sessionId, role, content);
 }
 
+function searchMessageIds(db: Database.Database, query: string): string[] {
+  const rows = db.prepare(
+    'SELECT message_id FROM message_texts WHERE message_texts MATCH ?',
+  ).all(query) as Array<{ message_id: string }>;
+  return rows.map((row) => row.message_id);
+}
+
 describe('FTS integrity empty-text handling and single-flight rebuild guard', () => {
   it('does not loop rebuilds on restart when messages contain empty clean_text rows', async () => {
     await withTempDb(async (dbPath) => {
@@ -95,10 +102,7 @@ describe('FTS integrity empty-text handling and single-flight rebuild guard', ()
         const ftsCount = (db.prepare('SELECT COUNT(*) AS cnt FROM message_texts').get() as { cnt: number }).cnt;
         assert.equal(ftsCount, 2);
 
-        const hits = db.prepare(
-          'SELECT message_id FROM message_texts WHERE message_texts MATCH ?',
-        ).all('beta') as Array<{ message_id: string }>;
-        assert.deepEqual(hits.map((row) => row.message_id), ['m-3']);
+        assert.deepEqual(searchMessageIds(db, 'beta'), ['m-3']);
 
         // Messages table must remain completely intact.
         const msgCount = (db.prepare('SELECT COUNT(*) AS cnt FROM messages').get() as { cnt: number }).cnt;
@@ -185,10 +189,8 @@ describe('FTS integrity empty-text handling and single-flight rebuild guard', ()
           assert.equal(ensureFtsIntegrity(reopened, { initialDelayMs: 0, batchDelayMs: 0 }), false);
           await waitForStatus(reopened, 'ready');
 
-          const hitOne = reopened.prepare('SELECT message_id FROM message_texts WHERE message_texts MATCH ?').all('zqone') as Array<{ message_id: string }>;
-          const hitTwo = reopened.prepare('SELECT message_id FROM message_texts WHERE message_texts MATCH ?').all('zqtwo') as Array<{ message_id: string }>;
-          assert.deepEqual(hitOne.map((row) => row.message_id), ['m-1']);
-          assert.deepEqual(hitTwo.map((row) => row.message_id), ['m-2']);
+          assert.deepEqual(searchMessageIds(reopened, 'zqone'), ['m-1']);
+          assert.deepEqual(searchMessageIds(reopened, 'zqtwo'), ['m-2']);
           assert.equal((reopened.prepare('SELECT COUNT(*) AS cnt FROM message_texts').get() as { cnt: number }).cnt, 2);
 
           // Original messages must remain untouched.
@@ -283,8 +285,7 @@ describe('FTS integrity empty-text handling and single-flight rebuild guard', ()
 
         assert.equal(ensureFtsIntegrity(db, { initialDelayMs: 0, batchDelayMs: 0 }), true);
         await waitForStatus(db, 'ready');
-        const hitTwo = db.prepare('SELECT message_id FROM message_texts WHERE message_texts MATCH ?').all('two') as Array<{ message_id: string }>;
-        assert.deepEqual(hitTwo.map((row) => row.message_id), ['m-2']);
+        assert.deepEqual(searchMessageIds(db, 'two'), ['m-2']);
 
         // Inject a corrupt NULL clean_text row.
         db.prepare('DELETE FROM message_texts WHERE message_id = ?').run('m-2');
@@ -377,10 +378,7 @@ describe('FTS integrity empty-text handling and single-flight rebuild guard', ()
         const state = await waitForStatus(db, 'ready');
         assert.equal(state.error, null);
         assert.equal((db.prepare('SELECT COUNT(*) AS cnt FROM message_texts').get() as { cnt: number }).cnt, 2);
-        const hits = db.prepare(
-          'SELECT message_id FROM message_texts WHERE message_texts MATCH ?',
-        ).all('Recovered') as Array<{ message_id: string }>;
-        assert.deepEqual(hits.map((row) => row.message_id).sort(), ['m-1', 'm-2']);
+        assert.deepEqual(searchMessageIds(db, 'Recovered').sort(), ['m-1', 'm-2']);
       } finally {
         abortFtsRebuild(db);
         db.close();
@@ -448,6 +446,94 @@ describe('FTS integrity empty-text handling and single-flight rebuild guard', ()
         blocker.close();
         abortFtsRebuild(db);
         db.close();
+      }
+    });
+  });
+
+  it('does not hold a write lock during coverage scan and skips rebuild when concurrently resolved', async () => {
+    await withTempDb(async (dbPath) => {
+      const db1 = openInitializedDb(dbPath);
+      const db2 = new Database(dbPath);
+      db2.pragma('journal_mode = WAL');
+      db2.pragma('busy_timeout = 0');
+      try {
+        seedSession(db1);
+        insertMessage(db1, 'm-1', 'Concurrent resolve one');
+        insertMessage(db1, 'm-2', 'Concurrent resolve two');
+        assert.equal(ensureFtsIntegrity(db1, { initialDelayMs: 0, batchDelayMs: 0 }), true);
+        await waitForStatus(db1, 'ready');
+
+        // Delete m-1 from FTS so db1's read-only coverage scan flags it as missing.
+        db1.prepare('DELETE FROM message_texts WHERE message_id = ?').run('m-1');
+
+        let writerSucceeded = false;
+        const started = ensureFtsIntegrity(db1, {
+          initialDelayMs: 0,
+          batchDelayMs: 0,
+          onBeforeClaim: () => {
+            // If db1 held BEGIN IMMEDIATE during coverage scan, busy_timeout=0 would throw SQLITE_BUSY.
+            db2.exec('BEGIN IMMEDIATE');
+            db2.prepare(
+              'INSERT INTO message_texts (message_id, clean_text, session_id, role, created_at) VALUES (?, ?, ?, ?, ?)',
+            ).run('m-1', 'Concurrent resolve one', 's-1', 'user', '2026-01-01 00:00:00');
+            db2.exec('COMMIT');
+            writerSucceeded = true;
+          },
+        });
+
+        assert.equal(writerSucceeded, true);
+        assert.equal(started, false);
+        assert.equal(readState(db1).status, 'ready');
+        assert.deepEqual(searchMessageIds(db1, 'one'), ['m-1']);
+      } finally {
+        try { db2.exec('ROLLBACK'); } catch { /* ignore */ }
+        db2.close();
+        abortFtsRebuild(db1);
+        db1.close();
+      }
+    });
+  });
+
+  it('respects a live lease acquired by another connection between scan and claim', async () => {
+    await withTempDb(async (dbPath) => {
+      const db1 = openInitializedDb(dbPath);
+      const db2 = new Database(dbPath);
+      db2.pragma('journal_mode = WAL');
+      db2.pragma('busy_timeout = 0');
+      try {
+        seedSession(db1);
+        insertMessage(db1, 'm-1', 'Lease race payload');
+        assert.equal(ensureFtsIntegrity(db1, { initialDelayMs: 0, batchDelayMs: 0 }), true);
+        await waitForStatus(db1, 'ready');
+
+        db1.prepare('DELETE FROM message_texts WHERE message_id = ?').run('m-1');
+
+        const started = ensureFtsIntegrity(db1, {
+          initialDelayMs: 0,
+          batchDelayMs: 0,
+          onBeforeClaim: () => {
+            db2.exec('BEGIN IMMEDIATE');
+            db2.prepare(`
+              UPDATE search_index_state
+              SET status = 'building',
+                  owner_pid = ?,
+                  lease_token = 'concurrent-live-owner',
+                  lease_expires_at = ?,
+                  updated_at = datetime('now')
+              WHERE name = 'session_messages'
+            `).run(process.pid, Date.now() + 60_000);
+            db2.exec('COMMIT');
+          },
+        });
+
+        assert.equal(started, false);
+        assert.equal(readState(db1).lease_token, 'concurrent-live-owner');
+        assert.equal(readState(db1).status, 'building');
+      } finally {
+        try { db2.exec('ROLLBACK'); } catch { /* ignore */ }
+        db2.close();
+        abortFtsRebuild(db1);
+        db1.close();
       }
     });
   });

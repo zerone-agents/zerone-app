@@ -36,7 +36,6 @@ function initDb(db: Database.Database, options: InitDbOptions = {}): void {
       UPDATE _migration_lock SET locked = 0 WHERE id = 1 AND locked != 0;
     `);
     runMigrations(db);
-    ensureFtsIntegrity(db);
     installSessionStoreSchema(db);
     backfillCronSourceAttribution(db);
     db.exec(`
@@ -53,6 +52,9 @@ function initDb(db: Database.Database, options: InitDbOptions = {}): void {
     installSessionOrigins(db);
     setSchemaVersion(db, CANONICAL_SCHEMA_VERSION);
   }).immediate();
+  // Run FTS coverage inspection outside initDb's write transaction so healthy restarts
+  // never hold BEGIN IMMEDIATE during ID scans or text extraction.
+  ensureFtsIntegrity(db);
 }
 
 export { initDb };
@@ -1012,6 +1014,8 @@ export interface FtsIntegrityOptions {
   leaseMs?: number;
   maxBusyRetries?: number;
   nowMs?: number;
+  /** Runs after read-only coverage scan and before the short BEGIN IMMEDIATE claim transaction. */
+  onBeforeClaim?: () => void;
 }
 
 const activeFtsRebuildsByPath = new Map<string, ActiveFtsRebuild>();
@@ -1132,25 +1136,30 @@ export function abortFtsRebuild(db: Database.Database): void {
   }
 }
 
+type FtsCoverageReport =
+  | { kind: 'ok' }
+  | { kind: 'missing_non_empty'; missingId: string }
+  | { kind: 'duplicate_id'; duplicateId: string };
+
 function inspectFtsCoverage(
   db: Database.Database,
   ftsCount: number,
-): { missingNonEmpty: boolean; hasDuplicates: boolean } {
+): FtsCoverageReport {
   if (ftsCount === 0) {
-    const rows = db.prepare('SELECT content FROM messages').iterate() as IterableIterator<{ content: string }>;
+    const rows = db.prepare('SELECT id, content FROM messages').iterate() as IterableIterator<{ id: string; content: string }>;
     for (const row of rows) {
       if (extractCleanText(row.content)) {
-        return { missingNonEmpty: true, hasDuplicates: false };
+        return { kind: 'missing_non_empty', missingId: row.id };
       }
     }
-    return { missingNonEmpty: false, hasDuplicates: false };
+    return { kind: 'ok' };
   }
 
   const indexedIds = new Set<string>();
   const ftsRows = db.prepare('SELECT message_id FROM message_texts').iterate() as IterableIterator<{ message_id: string }>;
   for (const row of ftsRows) {
     if (indexedIds.has(row.message_id)) {
-      return { missingNonEmpty: false, hasDuplicates: true };
+      return { kind: 'duplicate_id', duplicateId: row.message_id };
     }
     indexedIds.add(row.message_id);
   }
@@ -1164,18 +1173,18 @@ function inspectFtsCoverage(
   }
 
   if (unindexedIds.length === 0) {
-    return { missingNonEmpty: false, hasDuplicates: false };
+    return { kind: 'ok' };
   }
 
   const selectContent = db.prepare('SELECT content FROM messages WHERE id = ?');
   for (const id of unindexedIds) {
     const row = selectContent.get(id) as { content: string } | undefined;
     if (row && extractCleanText(row.content)) {
-      return { missingNonEmpty: true, hasDuplicates: false };
+      return { kind: 'missing_non_empty', missingId: id };
     }
   }
 
-  return { missingNonEmpty: false, hasDuplicates: false };
+  return { kind: 'ok' };
 }
 
 export function ensureFtsIntegrity(db: Database.Database, options: FtsIntegrityOptions = {}): boolean {
@@ -1194,57 +1203,112 @@ export function ensureFtsIntegrity(db: Database.Database, options: FtsIntegrityO
   const isBuilding = existing?.status === 'building';
   const isUnindexedEmptyFts = ftsCount === 0 && msgCount > 0 && existing?.total !== msgCount;
 
-  let missingNonEmpty = false;
-  let duplicateIds = false;
-  if (!hasCorruptRows && !isVersionMismatch && !isFailed && !isBuilding && !isUnindexedEmptyFts) {
+  if (isBuilding && existing && !isFtsLeaseStale(existing, nowMs, leaseMs)) {
+    return false;
+  }
+
+  const needsCoverageScan = !hasCorruptRows && !isVersionMismatch && !isFailed && !isBuilding && !isUnindexedEmptyFts;
+  let coverage: FtsCoverageReport = { kind: 'ok' };
+  if (needsCoverageScan) {
     if (msgCount === 0) return false;
-    const coverage = inspectFtsCoverage(db, ftsCount);
-    missingNonEmpty = coverage.missingNonEmpty;
-    duplicateIds = coverage.hasDuplicates;
-    if (!missingNonEmpty && !duplicateIds) {
+    coverage = inspectFtsCoverage(db, ftsCount);
+    if (coverage.kind === 'ok') {
       // Healthy 'ready' index: only messages with empty extractCleanText(content) are absent.
       return false;
     }
   }
 
-  if (isBuilding && existing && !isFtsLeaseStale(existing, nowMs, leaseMs)) {
+  options.onBeforeClaim?.();
+
+  // Re-verify state, lease, and the specific detected anomaly inside a short write transaction
+  // so concurrent writes during the read-only scan cannot cause false rebuilds or clobber a live lease.
+  const leaseToken = crypto.randomUUID();
+  let claimed = false;
+  let claimTotal = msgCount;
+  let claimFtsCount = ftsCount;
+  let claimNullCount = nullContentCount;
+  let claimStatus = existing?.status ?? 'missing';
+  let takingOverStale = false;
+  const missingNonEmpty = coverage.kind === 'missing_non_empty';
+  const duplicateIds = coverage.kind === 'duplicate_id';
+
+  const claimRebuild = db.transaction(() => {
+    const currentNowMs = options.nowMs ?? Date.now();
+    const currentState = readFtsState(db);
+    const currentIsBuilding = currentState?.status === 'building';
+    if (currentIsBuilding && currentState && !isFtsLeaseStale(currentState, currentNowMs, leaseMs)) {
+      return;
+    }
+
+    const currentVersionMismatch = !currentState || currentState.version !== FTS_INDEX_VERSION;
+    const currentFailed = currentState?.status === 'failed';
+    const currentMsgCount = (db.prepare('SELECT COUNT(*) AS cnt FROM messages').get() as { cnt: number }).cnt;
+    const currentFtsCount = (db.prepare('SELECT COUNT(*) AS cnt FROM message_texts').get() as { cnt: number }).cnt;
+    const currentNullCount = (db.prepare('SELECT COUNT(*) AS cnt FROM message_texts WHERE clean_text IS NULL').get() as { cnt: number }).cnt;
+    const currentHasCorruptRows = currentNullCount > 0 || currentFtsCount > currentMsgCount;
+    const currentIsUnindexedEmptyFts = currentFtsCount === 0 && currentMsgCount > 0 && currentState?.total !== currentMsgCount;
+
+    if (!currentHasCorruptRows && !currentVersionMismatch && !currentFailed && !currentIsBuilding && !currentIsUnindexedEmptyFts) {
+      if (coverage.kind === 'missing_non_empty') {
+        const msgRow = db.prepare('SELECT content FROM messages WHERE id = ?').get(coverage.missingId) as { content: string } | undefined;
+        const ftsRow = db.prepare('SELECT 1 FROM message_texts WHERE message_id = ? LIMIT 1').get(coverage.missingId);
+        if (!msgRow || ftsRow || !extractCleanText(msgRow.content)) {
+          return;
+        }
+      } else if (coverage.kind === 'duplicate_id') {
+        const dupCount = (db.prepare('SELECT COUNT(*) AS cnt FROM message_texts WHERE message_id = ?').get(coverage.duplicateId) as { cnt: number }).cnt;
+        if (dupCount <= 1) {
+          return;
+        }
+      } else {
+        return;
+      }
+    }
+
+    claimTotal = currentMsgCount;
+    claimFtsCount = currentFtsCount;
+    claimNullCount = currentNullCount;
+    claimStatus = currentState?.status ?? 'missing';
+    takingOverStale = Boolean(currentIsBuilding && currentState);
+    const leaseExpiresAt = currentNowMs + leaseMs;
+
+    db.prepare(`
+      INSERT INTO search_index_state (
+        name, version, status, processed, total, cursor_rowid, error,
+        owner_pid, lease_token, lease_expires_at, updated_at
+      )
+      VALUES (?, ?, 'building', 0, ?, 0, NULL, ?, ?, ?, datetime('now'))
+      ON CONFLICT(name) DO UPDATE SET
+        version = excluded.version,
+        status = 'building',
+        processed = 0,
+        total = excluded.total,
+        cursor_rowid = 0,
+        error = NULL,
+        owner_pid = excluded.owner_pid,
+        lease_token = excluded.lease_token,
+        lease_expires_at = excluded.lease_expires_at,
+        updated_at = datetime('now')
+    `).run(FTS_INDEX_NAME, FTS_INDEX_VERSION, claimTotal, process.pid, leaseToken, leaseExpiresAt);
+    claimed = true;
+  });
+  claimRebuild.immediate();
+
+  if (!claimed) {
     return false;
   }
 
-  const leaseToken = crypto.randomUUID();
-  const leaseExpiresAt = nowMs + leaseMs;
-  const takingOverStale = Boolean(isBuilding && existing);
-
   diagnosticLog.warn('fts-index-rebuild-scheduled', {
-    messages: msgCount,
-    indexedMessages: ftsCount,
-    nullContent: nullContentCount,
+    messages: claimTotal,
+    indexedMessages: claimFtsCount,
+    nullContent: claimNullCount,
     missingNonEmpty,
     duplicateIds,
-    status: existing?.status ?? 'missing',
+    status: claimStatus,
     takingOverStale,
   });
 
-  db.prepare(`
-    INSERT INTO search_index_state (
-      name, version, status, processed, total, cursor_rowid, error,
-      owner_pid, lease_token, lease_expires_at, updated_at
-    )
-    VALUES (?, ?, 'building', 0, ?, 0, NULL, ?, ?, ?, datetime('now'))
-    ON CONFLICT(name) DO UPDATE SET
-      version = excluded.version,
-      status = 'building',
-      processed = 0,
-      total = excluded.total,
-      cursor_rowid = 0,
-      error = NULL,
-      owner_pid = excluded.owner_pid,
-      lease_token = excluded.lease_token,
-      lease_expires_at = excluded.lease_expires_at,
-      updated_at = datetime('now')
-  `).run(FTS_INDEX_NAME, FTS_INDEX_VERSION, msgCount, process.pid, leaseToken, leaseExpiresAt);
-
-  scheduleFtsRebuild(db, msgCount, leaseToken, options);
+  scheduleFtsRebuild(db, claimTotal, leaseToken, options);
   return true;
 }
 
