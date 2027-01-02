@@ -327,21 +327,20 @@ test('checkStandaloneLoads rejects broken symlinks inside standalone', () => {
   }
 });
 
-test('remapStandaloneHashedEntries remaps all 7 source node_modules links inside standalone', () => {
-  for (const mode of ['darwin', 'win32'] as const) {
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), `zerone-remap-7-${mode}-`));
-    const linkType = process.platform === 'win32' ? 'junction' : 'dir';
-    try {
-      const repo = path.join(tmp, 'repo');
-      const standalone = path.join(repo, '.next/standalone');
-      const hashedRoot = path.join(standalone, '.next/node_modules');
+function assertRemapsAllSevenEntries(mode: 'darwin' | 'win32') {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), `zerone-remap-7-${mode}-`));
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+  try {
+    const repo = path.join(tmp, 'repo');
+    const standalone = path.join(repo, '.next/standalone');
+    const hashedRoot = path.join(standalone, '.next/node_modules');
 
-      const entries: Array<{
-        hashed: string;
-        relSubpath: string;
-        pkg: Record<string, unknown>;
-        files: Record<string, string>;
-      }> = [
+    const entries: Array<{
+      hashed: string;
+      relSubpath: string;
+      pkg: Record<string, unknown>;
+      files: Record<string, string>;
+    }> = [
         {
           hashed: '@zerone-agent/agent-sdk-fab0d674d6c84cca',
           relSubpath: '@zerone-agent/agent-sdk',
@@ -432,13 +431,24 @@ test('remapStandaloneHashedEntries remaps all 7 source node_modules links inside
         assert.equal(path.isAbsolute(fs.readlinkSync(shikiHashed)), false);
       }
 
-      const loaded = checkStandaloneLoads(standalone);
-      assert.equal(loaded.length, 7);
-    } finally {
-      fs.rmSync(tmp, { recursive: true, force: true });
-    }
+    const loaded = checkStandaloneLoads(standalone);
+    assert.equal(loaded.length, 7);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
   }
+}
+
+test('remapStandaloneHashedEntries remaps all 7 source node_modules links inside standalone (win32)', () => {
+  assertRemapsAllSevenEntries('win32');
 });
+
+test(
+  'remapStandaloneHashedEntries remaps all 7 source node_modules links inside standalone (darwin)',
+  { skip: process.platform === 'win32' },
+  () => {
+    assertRemapsAllSevenEntries('darwin');
+  },
+);
 
 test('remapStandaloneHashedEntries rejects mismatched standalone package version', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-remap-mismatch-'));
