@@ -150,7 +150,113 @@ describe('FTS integrity empty-text handling and single-flight rebuild guard', ()
     });
   });
 
-  it('still self-heals duplicate FTS rows and NULL clean_text rows', async () => {
+  it('self-heals when a single non-empty index row is missing while state is ready', async () => {
+    await withTempDb(async (dbPath) => {
+      const db = openInitializedDb(dbPath);
+      try {
+        seedSession(db);
+        const contentOne = 'Alpha unique keyword zqone';
+        const contentTwo = 'Beta unique keyword zqtwo';
+        const contentEmpty = JSON.stringify([{ type: 'tool_use', name: 'Read', input: {} }]);
+        insertMessage(db, 'm-1', contentOne);
+        insertMessage(db, 'm-2', contentTwo);
+        insertMessage(db, 'm-3', contentEmpty);
+
+        assert.equal(ensureFtsIntegrity(db, { initialDelayMs: 0, batchDelayMs: 0 }), true);
+        const initialState = await waitForStatus(db, 'ready');
+        assert.equal(initialState.total, 3);
+        assert.equal((db.prepare('SELECT COUNT(*) AS cnt FROM message_texts').get() as { cnt: number }).cnt, 2);
+
+        const beforeMessages = db.prepare('SELECT id, content FROM messages ORDER BY id').all();
+
+        // Remove only one non-empty message index row; keep messages, ready status, and version metadata.
+        db.prepare('DELETE FROM message_texts WHERE message_id = ?').run('m-1');
+        assert.equal(readState(db).status, 'ready');
+        assert.equal(readState(db).total, 3);
+        assert.equal((db.prepare('SELECT COUNT(*) AS cnt FROM message_texts').get() as { cnt: number }).cnt, 1);
+
+        // Simulate restart: initDb() automatically detects the missing non-empty row and schedules self-healing.
+        abortFtsRebuild(db);
+        db.close();
+        const reopened = openInitializedDb(dbPath);
+        try {
+          assert.equal(readState(reopened).status, 'building');
+          // Single-flight guard prevents a second concurrent rebuild from re-entering.
+          assert.equal(ensureFtsIntegrity(reopened, { initialDelayMs: 0, batchDelayMs: 0 }), false);
+          await waitForStatus(reopened, 'ready');
+
+          const hitOne = reopened.prepare('SELECT message_id FROM message_texts WHERE message_texts MATCH ?').all('zqone') as Array<{ message_id: string }>;
+          const hitTwo = reopened.prepare('SELECT message_id FROM message_texts WHERE message_texts MATCH ?').all('zqtwo') as Array<{ message_id: string }>;
+          assert.deepEqual(hitOne.map((row) => row.message_id), ['m-1']);
+          assert.deepEqual(hitTwo.map((row) => row.message_id), ['m-2']);
+          assert.equal((reopened.prepare('SELECT COUNT(*) AS cnt FROM message_texts').get() as { cnt: number }).cnt, 2);
+
+          // Original messages must remain untouched.
+          const afterMessages = reopened.prepare('SELECT id, content FROM messages ORDER BY id').all();
+          assert.deepEqual(afterMessages, beforeMessages);
+
+          // Next healthy restart must NOT trigger another rebuild.
+          abortFtsRebuild(reopened);
+          reopened.close();
+          const restarted = openInitializedDb(dbPath);
+          try {
+            assert.equal(readState(restarted).status, 'ready');
+            assert.equal(ensureFtsIntegrity(restarted, { initialDelayMs: 0, batchDelayMs: 0 }), false);
+            assert.equal(readState(restarted).status, 'ready');
+          } finally {
+            abortFtsRebuild(restarted);
+            restarted.close();
+          }
+        } finally {
+          if (reopened.open) {
+            abortFtsRebuild(reopened);
+            reopened.close();
+          }
+        }
+      } finally {
+        if (db.open) {
+          abortFtsRebuild(db);
+          db.close();
+        }
+      }
+    });
+  });
+
+  it('self-heals when ready state total matches msgCount but index has zero rows', async () => {
+    await withTempDb(async (dbPath) => {
+      const db = openInitializedDb(dbPath);
+      try {
+        seedSession(db);
+        insertMessage(db, 'm-1', 'Zero index keyword one');
+        insertMessage(db, 'm-2', 'Zero index keyword two');
+        insertMessage(db, 'm-3', 'Zero index keyword three');
+
+        assert.equal(ensureFtsIntegrity(db, { initialDelayMs: 0, batchDelayMs: 0 }), true);
+        await waitForStatus(db, 'ready');
+        assert.equal(readState(db).total, 3);
+        const beforeMessages = db.prepare('SELECT id, content FROM messages ORDER BY id').all();
+
+        // Wipe FTS rows while leaving ready status, matching total, and version intact.
+        db.exec('DELETE FROM message_texts');
+        assert.equal(readState(db).status, 'ready');
+        assert.equal(readState(db).total, 3);
+        assert.equal((db.prepare('SELECT COUNT(*) AS cnt FROM message_texts').get() as { cnt: number }).cnt, 0);
+
+        const healed = ensureFtsIntegrity(db, { initialDelayMs: 0, batchDelayMs: 0 });
+        assert.equal(healed, true);
+        await waitForStatus(db, 'ready');
+
+        assert.equal((db.prepare('SELECT COUNT(*) AS cnt FROM message_texts').get() as { cnt: number }).cnt, 3);
+        assert.deepEqual(db.prepare('SELECT id, content FROM messages ORDER BY id').all(), beforeMessages);
+        assert.equal(ensureFtsIntegrity(db, { initialDelayMs: 0, batchDelayMs: 0 }), false);
+      } finally {
+        abortFtsRebuild(db);
+        db.close();
+      }
+    });
+  });
+
+  it('still self-heals duplicate FTS rows, balanced duplicate+missing rows, and NULL clean_text rows', async () => {
     await withTempDb(async (dbPath) => {
       const db = openInitializedDb(dbPath);
       try {
@@ -169,6 +275,16 @@ describe('FTS integrity empty-text handling and single-flight rebuild guard', ()
         assert.equal(ensureFtsIntegrity(db, { initialDelayMs: 0, batchDelayMs: 0 }), true);
         await waitForStatus(db, 'ready');
         assert.equal((db.prepare('SELECT COUNT(*) AS cnt FROM message_texts').get() as { cnt: number }).cnt, 2);
+
+        // Inject a duplicate m-1 and delete m-2 so ftsCount === msgCount but m-2 is missing.
+        db.prepare('DELETE FROM message_texts WHERE message_id = ?').run('m-2');
+        insertFts.run('m-1', 'Unique text one', 's-1', 'user', '2026-01-01 00:00:00');
+        assert.equal((db.prepare('SELECT COUNT(*) AS cnt FROM message_texts').get() as { cnt: number }).cnt, 2);
+
+        assert.equal(ensureFtsIntegrity(db, { initialDelayMs: 0, batchDelayMs: 0 }), true);
+        await waitForStatus(db, 'ready');
+        const hitTwo = db.prepare('SELECT message_id FROM message_texts WHERE message_texts MATCH ?').all('two') as Array<{ message_id: string }>;
+        assert.deepEqual(hitTwo.map((row) => row.message_id), ['m-2']);
 
         // Inject a corrupt NULL clean_text row.
         db.prepare('DELETE FROM message_texts WHERE message_id = ?').run('m-2');

@@ -1132,6 +1132,52 @@ export function abortFtsRebuild(db: Database.Database): void {
   }
 }
 
+function inspectFtsCoverage(
+  db: Database.Database,
+  ftsCount: number,
+): { missingNonEmpty: boolean; hasDuplicates: boolean } {
+  if (ftsCount === 0) {
+    const rows = db.prepare('SELECT content FROM messages').iterate() as IterableIterator<{ content: string }>;
+    for (const row of rows) {
+      if (extractCleanText(row.content)) {
+        return { missingNonEmpty: true, hasDuplicates: false };
+      }
+    }
+    return { missingNonEmpty: false, hasDuplicates: false };
+  }
+
+  const indexedIds = new Set<string>();
+  const ftsRows = db.prepare('SELECT message_id FROM message_texts').iterate() as IterableIterator<{ message_id: string }>;
+  for (const row of ftsRows) {
+    if (indexedIds.has(row.message_id)) {
+      return { missingNonEmpty: false, hasDuplicates: true };
+    }
+    indexedIds.add(row.message_id);
+  }
+
+  const unindexedIds: string[] = [];
+  const msgRows = db.prepare('SELECT id FROM messages').iterate() as IterableIterator<{ id: string }>;
+  for (const row of msgRows) {
+    if (!indexedIds.has(row.id)) {
+      unindexedIds.push(row.id);
+    }
+  }
+
+  if (unindexedIds.length === 0) {
+    return { missingNonEmpty: false, hasDuplicates: false };
+  }
+
+  const selectContent = db.prepare('SELECT content FROM messages WHERE id = ?');
+  for (const id of unindexedIds) {
+    const row = selectContent.get(id) as { content: string } | undefined;
+    if (row && extractCleanText(row.content)) {
+      return { missingNonEmpty: true, hasDuplicates: false };
+    }
+  }
+
+  return { missingNonEmpty: false, hasDuplicates: false };
+}
+
 export function ensureFtsIntegrity(db: Database.Database, options: FtsIntegrityOptions = {}): boolean {
   if (getActiveFtsRebuild(db)) return false;
 
@@ -1148,10 +1194,17 @@ export function ensureFtsIntegrity(db: Database.Database, options: FtsIntegrityO
   const isBuilding = existing?.status === 'building';
   const isUnindexedEmptyFts = ftsCount === 0 && msgCount > 0 && existing?.total !== msgCount;
 
+  let missingNonEmpty = false;
+  let duplicateIds = false;
   if (!hasCorruptRows && !isVersionMismatch && !isFailed && !isBuilding && !isUnindexedEmptyFts) {
-    // Healthy 'ready' index: messages with empty extractCleanText(content) are intentionally
-    // skipped at write/index time, so 0 < ftsCount < msgCount is expected and must not rebuild.
-    return false;
+    if (msgCount === 0) return false;
+    const coverage = inspectFtsCoverage(db, ftsCount);
+    missingNonEmpty = coverage.missingNonEmpty;
+    duplicateIds = coverage.hasDuplicates;
+    if (!missingNonEmpty && !duplicateIds) {
+      // Healthy 'ready' index: only messages with empty extractCleanText(content) are absent.
+      return false;
+    }
   }
 
   if (isBuilding && existing && !isFtsLeaseStale(existing, nowMs, leaseMs)) {
@@ -1166,6 +1219,8 @@ export function ensureFtsIntegrity(db: Database.Database, options: FtsIntegrityO
     messages: msgCount,
     indexedMessages: ftsCount,
     nullContent: nullContentCount,
+    missingNonEmpty,
+    duplicateIds,
     status: existing?.status ?? 'missing',
     takingOverStale,
   });
