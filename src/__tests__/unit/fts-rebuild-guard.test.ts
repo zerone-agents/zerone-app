@@ -537,4 +537,57 @@ describe('FTS integrity empty-text handling and single-flight rebuild guard', ()
       }
     });
   });
+
+  it('rescans within the same call when only the first missing row is concurrently resolved', async () => {
+    await withTempDb(async (dbPath) => {
+      const db1 = openInitializedDb(dbPath);
+      const db2 = new Database(dbPath);
+      db2.pragma('journal_mode = WAL');
+      db2.pragma('busy_timeout = 0');
+      try {
+        seedSession(db1);
+        insertMessage(db1, 'x', '   ');
+        insertMessage(db1, 'y', 'Healthy message keyword ykw');
+        insertMessage(db1, 'a', 'Concurrent message keyword akw');
+        insertMessage(db1, 'z', 'Missing message keyword zkw');
+        assert.equal(ensureFtsIntegrity(db1, { initialDelayMs: 0, batchDelayMs: 0 }), true);
+        await waitForStatus(db1, 'ready');
+
+        // Remove both 'a' and 'z' from FTS while keeping ready state and version metadata.
+        db1.prepare("DELETE FROM message_texts WHERE message_id IN ('a', 'z')").run();
+        assert.equal(readState(db1).status, 'ready');
+
+        const attempts: number[] = [];
+        const started = ensureFtsIntegrity(db1, {
+          initialDelayMs: 0,
+          batchDelayMs: 0,
+          onBeforeClaim: (attempt) => {
+            attempts.push(attempt);
+            if (attempt === 0) {
+              // Concurrent writer only indexes 'a' (the first unindexed row in id order), leaving 'z' missing.
+              db2.exec('BEGIN IMMEDIATE');
+              db2.prepare(
+                'INSERT INTO message_texts (message_id, clean_text, session_id, role, created_at) VALUES (?, ?, ?, ?, ?)',
+              ).run('a', 'Concurrent message keyword akw', 's-1', 'user', '2026-01-01 00:00:00');
+              db2.exec('COMMIT');
+            }
+          },
+        });
+
+        assert.equal(started, true);
+        assert.deepEqual(attempts, [0, 1]);
+        await waitForStatus(db1, 'ready');
+        assert.deepEqual(searchMessageIds(db1, 'akw'), ['a']);
+        assert.deepEqual(searchMessageIds(db1, 'ykw'), ['y']);
+        assert.deepEqual(searchMessageIds(db1, 'zkw'), ['z']);
+        assert.equal((db1.prepare('SELECT COUNT(*) AS cnt FROM message_texts').get() as { cnt: number }).cnt, 3);
+        assert.equal(ensureFtsIntegrity(db1, { initialDelayMs: 0, batchDelayMs: 0 }), false);
+      } finally {
+        try { db2.exec('ROLLBACK'); } catch { /* ignore */ }
+        db2.close();
+        abortFtsRebuild(db1);
+        db1.close();
+      }
+    });
+  });
 });
