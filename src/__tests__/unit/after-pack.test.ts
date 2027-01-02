@@ -136,3 +136,39 @@ test('verifyStandaloneNextNodeModules materializes external links so output surv
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('verifyStandaloneNextNodeModules relinks nested standalone targets instead of flattening them', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-after-pack-relink-'));
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+  try {
+    const projectDir = path.join(tmp, 'source-repo');
+    const resourcesDir = path.join(tmp, 'packaged-resources');
+    const srcNestedShiki = path.join(projectDir, '.next/standalone/node_modules/@lobehub/ui/node_modules/shiki');
+    const dstNestedShiki = path.join(resourcesDir, 'standalone/node_modules/@lobehub/ui/node_modules/shiki');
+    const dstNestedEngine = path.join(resourcesDir, 'standalone/node_modules/@lobehub/ui/node_modules/@shikijs/engine-oniguruma');
+    writeFile(path.join(srcNestedShiki, 'package.json'), '{"name":"shiki","version":"4.3.1"}');
+    writeFile(path.join(dstNestedShiki, 'package.json'), '{"name":"shiki","version":"4.3.1"}');
+    writeFile(path.join(dstNestedEngine, 'dist/index.mjs'), 'export default {};');
+
+    const srcLink = path.join(projectDir, '.next/standalone/.next/node_modules/shiki-8a3c21e9a4d44aee');
+    fs.mkdirSync(path.dirname(srcLink), { recursive: true });
+    fs.symlinkSync(srcNestedShiki, srcLink, linkType);
+
+    const dstLink = path.join(resourcesDir, 'standalone/.next/node_modules/shiki-8a3c21e9a4d44aee');
+    fs.mkdirSync(path.dirname(dstLink), { recursive: true });
+    // Simulate Windows junction / external symlink pointing back to source-repo's .next/standalone.
+    fs.symlinkSync(srcNestedShiki, dstLink, linkType);
+
+    assert.deepEqual(
+      verifyStandaloneNextNodeModules(projectDir, resourcesDir),
+      ['shiki-8a3c21e9a4d44aee'],
+    );
+
+    // Must remain a symlink pointing to the packaged nested target inside resourcesDir,
+    // preserving sibling @shikijs/engine-oniguruma resolution.
+    assert.equal(fs.lstatSync(dstLink).isSymbolicLink(), true);
+    assert.equal(fs.realpathSync(dstLink), fs.realpathSync(dstNestedShiki));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

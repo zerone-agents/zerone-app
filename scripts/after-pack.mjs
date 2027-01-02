@@ -66,15 +66,35 @@ function materializeExternalLink(targetPath, realTarget) {
   }
 }
 
+function relinkInsideStandalone(targetPath, sourceStandaloneDir, packagedStandaloneDir, realTarget) {
+  if (!isInsideDir(sourceStandaloneDir, realTarget)) return false;
+  const relFromStandalone = path.relative(sourceStandaloneDir, realTarget);
+  const packagedTarget = path.join(packagedStandaloneDir, relFromStandalone);
+  if (!fs.existsSync(packagedTarget)) return false;
+
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+  const linkValue = process.platform === 'win32'
+    ? packagedTarget
+    : path.relative(path.dirname(targetPath), packagedTarget);
+  removePathOrLink(targetPath);
+  fs.symlinkSync(linkValue, targetPath, linkType);
+  return true;
+}
+
 export function verifyStandaloneNextNodeModules(projectDir, resourcesDir) {
-  const sourceDir = path.join(projectDir, '.next/standalone/.next/node_modules');
+  const sourceStandaloneDir = path.join(projectDir, '.next/standalone');
+  const sourceDir = path.join(sourceStandaloneDir, '.next/node_modules');
   if (!fs.existsSync(sourceDir)) return [];
 
   const sourceEntries = listStandaloneNextModuleEntries(sourceDir);
   if (sourceEntries.length === 0) return [];
 
-  const targetDir = path.join(resourcesDir, 'standalone/.next/node_modules');
+  const packagedStandaloneDir = path.join(resourcesDir, 'standalone');
+  const targetDir = path.join(packagedStandaloneDir, '.next/node_modules');
   const resourcesReal = fs.existsSync(resourcesDir) ? fs.realpathSync(resourcesDir) : path.resolve(resourcesDir);
+  const sourceStandaloneReal = fs.existsSync(sourceStandaloneDir)
+    ? fs.realpathSync(sourceStandaloneDir)
+    : path.resolve(sourceStandaloneDir);
   const missing = [];
 
   for (const entry of sourceEntries) {
@@ -89,8 +109,12 @@ export function verifyStandaloneNextNodeModules(projectDir, resourcesDir) {
     if (!isInsideDir(resourcesReal, realTarget)) {
       if (lstat.isSymbolicLink()) {
         // Windows Junction / external symlink copied verbatim by builder-util:
-        // dereference into a self-contained directory inside the bundle.
-        materializeExternalLink(targetPath, realTarget);
+        // prefer relinking to the corresponding path inside resources/standalone
+        // to preserve nested node_modules resolution (e.g. @lobehub/ui/node_modules/shiki),
+        // otherwise dereference into a self-contained directory inside the bundle.
+        if (!relinkInsideStandalone(targetPath, sourceStandaloneReal, packagedStandaloneDir, realTarget)) {
+          materializeExternalLink(targetPath, realTarget);
+        }
       } else {
         throw new Error(
           `[after-pack] Packaged entry escapes resourcesDir: ${entry} -> ${realTarget}`,

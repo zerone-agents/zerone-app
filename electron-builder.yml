@@ -24,16 +24,8 @@ extraResources:
     to: node_modules/better-sqlite3/
     filter:
       - "**/*"
-  - from: node_modules/sharp/
-    to: node_modules/sharp/
-    filter:
-      - "**/*"
   - from: node_modules/node-pty/
     to: node_modules/node-pty/
-    filter:
-      - "**/*"
-  - from: node_modules/@img/
-    to: node_modules/@img/
     filter:
       - "**/*"
   - from: .next/standalone/
