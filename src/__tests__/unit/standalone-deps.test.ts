@@ -202,3 +202,56 @@ test('electron-builder.yml does not copy redundant top-level sharp or @img into 
   ));
   assert.deepEqual(forbidden, []);
 });
+
+test('checkStandaloneLoads remaps absolute internal links inside the isolated copy', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-standalone-abs-internal-'));
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+  try {
+    const standalone = path.join(tmp, 'standalone');
+    const discordDir = path.join(standalone, 'node_modules/discord.js');
+    const utilDir = path.join(standalone, 'node_modules/@discordjs/util');
+    writeFile(path.join(discordDir, 'package.json'), JSON.stringify({ name: 'discord.js', main: './src/index.js' }));
+    writeFile(path.join(discordDir, 'src/index.js'), 'module.exports = require("@discordjs/util");');
+    writeFile(path.join(utilDir, 'package.json'), JSON.stringify({ name: '@discordjs/util', main: './dist/index.js' }));
+    writeFile(path.join(utilDir, 'dist/index.js'), 'module.exports = { ok: true };');
+
+    const hashedDir = path.join(standalone, '.next/node_modules');
+    fs.mkdirSync(hashedDir, { recursive: true });
+    // Absolute symlink/junction pointing to a directory inside the same standalone root.
+    fs.symlinkSync(
+      fs.realpathSync(discordDir),
+      path.join(hashedDir, 'discord.js-90dd04cc1a88279b'),
+      linkType,
+    );
+
+    assert.deepEqual(checkStandaloneLoads(standalone), ['discord.js-90dd04cc1a88279b']);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('checkStandaloneLoads rejects symlinks pointing outside standalone', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-standalone-abs-external-'));
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+  try {
+    const externalPkg = path.join(tmp, 'external/discord.js');
+    writeFile(path.join(externalPkg, 'package.json'), JSON.stringify({ name: 'discord.js', main: './src/index.js' }));
+    writeFile(path.join(externalPkg, 'src/index.js'), 'module.exports = { escaped: true };');
+
+    const standalone = path.join(tmp, 'standalone');
+    const hashedDir = path.join(standalone, '.next/node_modules');
+    fs.mkdirSync(hashedDir, { recursive: true });
+    fs.symlinkSync(
+      fs.realpathSync(externalPkg),
+      path.join(hashedDir, 'discord.js-90dd04cc1a88279b'),
+      linkType,
+    );
+
+    assert.throws(
+      () => checkStandaloneLoads(standalone),
+      /Entry escapes standalone directory.*discord\.js-90dd04cc1a88279b/,
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

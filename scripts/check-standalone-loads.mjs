@@ -205,6 +205,49 @@ function resolveShikiPackageRoot(realDir, entryFile) {
 });
 `;
 
+function remapInternalAbsoluteLinks(isolatedRoot, sourceRoot) {
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isSymbolicLink()) {
+        const rawTarget = fs.readlinkSync(fullPath);
+        if (!path.isAbsolute(rawTarget)) continue;
+
+        let realTarget;
+        try {
+          realTarget = fs.realpathSync(rawTarget);
+        } catch {
+          continue;
+        }
+        // Only remap absolute links that genuinely point inside the source standalone dir.
+        // External links are left untouched so the isolation check explicitly rejects them.
+        if (!isInsideDir(sourceRoot, realTarget)) continue;
+
+        const relFromSource = path.relative(sourceRoot, realTarget);
+        const remappedTarget = path.join(isolatedRoot, relFromSource);
+        fs.unlinkSync(fullPath);
+        if (process.platform === 'win32') {
+          const stat = fs.statSync(remappedTarget);
+          if (stat.isDirectory()) {
+            fs.symlinkSync(remappedTarget, fullPath, 'junction');
+          } else {
+            fs.cpSync(remappedTarget, fullPath, { dereference: true });
+          }
+        } else {
+          const linkType = fs.statSync(remappedTarget).isDirectory() ? 'dir' : 'file';
+          const relLink = path.relative(path.dirname(fullPath), remappedTarget);
+          fs.symlinkSync(relLink, fullPath, linkType);
+        }
+        continue;
+      }
+      if (entry.isDirectory()) {
+        walk(fullPath);
+      }
+    }
+  };
+  walk(isolatedRoot);
+}
+
 /**
  * Copy `standaloneDir` to an isolated temp directory (so ESM resolution cannot
  * walk up into the repository's `node_modules`) and verify that every present
@@ -250,6 +293,8 @@ export function checkStandaloneLoads(standaloneDir, { execPath = process.execPat
     });
 
     const isolatedReal = fs.realpathSync(isolatedDir);
+    remapInternalAbsoluteLinks(isolatedReal, standaloneReal);
+
     const isolatedBaseDir = path.join(isolatedReal, '.next', 'node_modules');
     for (const entry of expectedEntries) {
       const entryPath = path.join(isolatedBaseDir, entry);
