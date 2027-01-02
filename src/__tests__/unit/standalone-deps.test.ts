@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { parseDocument } from 'yaml';
 import { ensureStandaloneDeps } from '../../../scripts/ensure-standalone-deps.mjs';
 import { checkStandaloneLoads } from '../../../scripts/check-standalone-loads.mjs';
 
@@ -112,4 +113,92 @@ test('checkStandaloneLoads passes on complete standalone and fails on missing en
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test('checkStandaloneLoads isolates from ancestor node_modules so missing regex fails', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-standalone-isolate-'));
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+  try {
+    // Ancestor repo has `regex`, but standalone copy does NOT.
+    const repo = path.join(tmp, 'repo');
+    writeFile(path.join(repo, 'node_modules/regex/package.json'), JSON.stringify({
+      name: 'regex',
+      type: 'module',
+      exports: { './internals': './src/internals.js' },
+    }));
+    writeFile(path.join(repo, 'node_modules/regex/src/internals.js'), 'export const leaked = true;');
+
+    const standalone = path.join(repo, '.next/standalone');
+    writeFile(path.join(standalone, 'node_modules/@lobehub/ui/node_modules/shiki/package.json'), JSON.stringify({
+      name: 'shiki',
+      type: 'module',
+      main: './dist/index.mjs',
+    }));
+    writeFile(path.join(standalone, 'node_modules/@lobehub/ui/node_modules/shiki/dist/index.mjs'), 'import "regex/internals"; export const ok = true;');
+    writeFile(path.join(standalone, 'node_modules/@lobehub/ui/node_modules/@shikijs/engine-oniguruma/dist/index.mjs'), 'export default {};');
+
+    const hashedDir = path.join(standalone, '.next/node_modules');
+    fs.mkdirSync(hashedDir, { recursive: true });
+    fs.symlinkSync(
+      process.platform === 'win32'
+        ? path.join(standalone, 'node_modules/@lobehub/ui/node_modules/shiki')
+        : '../../node_modules/@lobehub/ui/node_modules/shiki',
+      path.join(hashedDir, 'shiki-8a3c21e9a4d44aee'),
+      linkType,
+    );
+
+    assert.throws(
+      () => checkStandaloneLoads(standalone),
+      /Load verification failed/,
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('checkStandaloneLoads fails when a server-referenced hashed entry directory is missing', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-standalone-missing-ref-'));
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+  try {
+    const standalone = path.join(tmp, 'standalone');
+    writeFile(path.join(standalone, 'node_modules/ws/package.json'), JSON.stringify({ name: 'ws', main: 'index.js' }));
+    writeFile(path.join(standalone, 'node_modules/ws/index.js'), 'module.exports = {};');
+    writeFile(path.join(standalone, 'node_modules/ws/wrapper.mjs'), 'export default {};');
+
+    const hashedDir = path.join(standalone, '.next/node_modules');
+    fs.mkdirSync(hashedDir, { recursive: true });
+    fs.symlinkSync(
+      process.platform === 'win32' ? path.join(standalone, 'node_modules/ws') : '../../node_modules/ws',
+      path.join(hashedDir, 'ws-a972e7ffa40ff725'),
+      linkType,
+    );
+
+    // Server chunk references both ws and a removed discord.js hashed entry.
+    writeFile(
+      path.join(standalone, '.next/server/chunks/test.js'),
+      'module.exports = [require("ws-a972e7ffa40ff725"), () => import("discord.js-90dd04cc1a88279b")];',
+    );
+
+    assert.throws(
+      () => checkStandaloneLoads(standalone),
+      /Missing 1 referenced hashed entry\/entries.*discord\.js-90dd04cc1a88279b/,
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('electron-builder.yml does not copy redundant top-level sharp or @img into extraResources', () => {
+  const builderYaml = fs.readFileSync(path.resolve('electron-builder.yml'), 'utf8');
+  const doc = parseDocument(builderYaml);
+  assert.equal(doc.errors.length, 0);
+  const config = doc.toJS() as { extraResources?: Array<{ from?: string; to?: string }> };
+  const extra = config.extraResources ?? [];
+  const forbidden = extra.filter((entry) => (
+    entry.to === 'node_modules/sharp/'
+    || entry.to === 'node_modules/@img/'
+    || entry.from === 'node_modules/sharp/'
+    || entry.from === 'node_modules/@img/'
+  ));
+  assert.deepEqual(forbidden, []);
 });

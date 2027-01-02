@@ -66,22 +66,93 @@ function materializeExternalLink(targetPath, realTarget) {
   }
 }
 
-function relinkInsideStandalone(targetPath, sourceStandaloneDir, packagedStandaloneDir, realTarget) {
+function isNestedNodeModulesTarget(targetPath) {
+  const normalized = targetPath.split(path.sep).join('/');
+  return /\/node_modules\/.*\/node_modules\//.test(normalized);
+}
+
+function writePortableShim(targetPath, packagedTarget) {
+  const pkgPath = path.join(packagedTarget, 'package.json');
+  if (!fs.existsSync(pkgPath)) return false;
+
+  const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+  const relToTarget = path.relative(targetPath, packagedTarget).split(path.sep).join('/');
+  const isEsm = pkg.type === 'module' || (typeof pkg.main === 'string' && pkg.main.endsWith('.mjs'));
+  const mainRel = typeof pkg.main === 'string' ? pkg.main.replace(/^\.\//, '') : (isEsm ? 'index.mjs' : 'index.js');
+
+  const tempPath = `${targetPath}.tmp-shim-${process.pid}`;
+  removePathOrLink(tempPath);
+  try {
+    fs.mkdirSync(tempPath, { recursive: true });
+    if (isEsm) {
+      const targetEntry = `${relToTarget}/${mainRel}`;
+      const shimContent = fs.readFileSync(path.join(packagedTarget, mainRel), 'utf8');
+      const lines = [`export * from ${JSON.stringify(targetEntry)};`];
+      if (/\bexport\s+default\b/.test(shimContent)) {
+        lines.push(`export { default } from ${JSON.stringify(targetEntry)};`);
+      }
+      fs.writeFileSync(path.join(tempPath, 'index.mjs'), `${lines.join('\n')}\n`);
+      fs.writeFileSync(
+        path.join(tempPath, 'package.json'),
+        JSON.stringify({
+          name: pkg.name,
+          version: pkg.version,
+          type: 'module',
+          main: './index.mjs',
+        }, null, 2),
+      );
+    } else {
+      fs.writeFileSync(
+        path.join(tempPath, 'index.js'),
+        `module.exports = require(${JSON.stringify(`${relToTarget}/${mainRel}`)});\n`,
+      );
+      fs.writeFileSync(
+        path.join(tempPath, 'package.json'),
+        JSON.stringify({
+          name: pkg.name,
+          version: pkg.version,
+          main: './index.js',
+        }, null, 2),
+      );
+    }
+    removePathOrLink(targetPath);
+    fs.renameSync(tempPath, targetPath);
+    return true;
+  } finally {
+    removePathOrLink(tempPath);
+  }
+}
+
+export function relinkInsideStandalone(
+  targetPath,
+  sourceStandaloneDir,
+  packagedStandaloneDir,
+  realTarget,
+  platform = process.platform,
+) {
   if (!isInsideDir(sourceStandaloneDir, realTarget)) return false;
   const relFromStandalone = path.relative(sourceStandaloneDir, realTarget);
   const packagedTarget = path.join(packagedStandaloneDir, relFromStandalone);
   if (!fs.existsSync(packagedTarget)) return false;
 
-  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
-  const linkValue = process.platform === 'win32'
-    ? packagedTarget
-    : path.relative(path.dirname(targetPath), packagedTarget);
+  if (platform === 'win32') {
+    // Windows junctions encode absolute paths and break when the app moves.
+    // For nested node_modules targets (e.g. @lobehub/ui/node_modules/shiki),
+    // write a zero-symlink relative re-export shim so nested sibling deps
+    // keep resolving accurately after relocation without admin privileges.
+    if (isNestedNodeModulesTarget(packagedTarget)) {
+      return writePortableShim(targetPath, packagedTarget);
+    }
+    return false;
+  }
+
+  const linkValue = path.relative(path.dirname(targetPath), packagedTarget);
   removePathOrLink(targetPath);
-  fs.symlinkSync(linkValue, targetPath, linkType);
+  fs.symlinkSync(linkValue, targetPath, 'dir');
   return true;
 }
 
-export function verifyStandaloneNextNodeModules(projectDir, resourcesDir) {
+export function verifyStandaloneNextNodeModules(projectDir, resourcesDir, { platform = process.platform } = {}) {
   const sourceStandaloneDir = path.join(projectDir, '.next/standalone');
   const sourceDir = path.join(sourceStandaloneDir, '.next/node_modules');
   if (!fs.existsSync(sourceDir)) return [];
@@ -109,10 +180,11 @@ export function verifyStandaloneNextNodeModules(projectDir, resourcesDir) {
     if (!isInsideDir(resourcesReal, realTarget)) {
       if (lstat.isSymbolicLink()) {
         // Windows Junction / external symlink copied verbatim by builder-util:
-        // prefer relinking to the corresponding path inside resources/standalone
-        // to preserve nested node_modules resolution (e.g. @lobehub/ui/node_modules/shiki),
+        // prefer portable relinking (relative symlink on POSIX, relative
+        // re-export shim for nested targets on Windows) to preserve nested
+        // node_modules resolution (e.g. @lobehub/ui/node_modules/shiki),
         // otherwise dereference into a self-contained directory inside the bundle.
-        if (!relinkInsideStandalone(targetPath, sourceStandaloneReal, packagedStandaloneDir, realTarget)) {
+        if (!relinkInsideStandalone(targetPath, sourceStandaloneReal, packagedStandaloneDir, realTarget, platform)) {
           materializeExternalLink(targetPath, realTarget);
         }
       } else {
@@ -143,7 +215,9 @@ export default function afterPack(context) {
   const resourcesDir = context.electronPlatformName === 'darwin'
     ? path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`, 'Contents', 'Resources')
     : path.join(context.appOutDir, 'resources');
-  verifyStandaloneNextNodeModules(projectDir, resourcesDir);
+  verifyStandaloneNextNodeModules(projectDir, resourcesDir, {
+    platform: context.electronPlatformName,
+  });
 
   if (context.electronPlatformName !== 'darwin') return;
 

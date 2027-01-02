@@ -29,6 +29,44 @@ export function listHashedStandaloneEntries(standaloneDir) {
   return entries.sort();
 }
 
+/**
+ * Scan `.next/server` JS/MJS/CJS output for quoted Turbopack hashed external
+ * package identifiers (e.g. `discord.js-90dd04cc1a88279b`,
+ * `@zerone-agent/agent-sdk-fab0d674d6c84cca`) so removing an entire hashed
+ * directory from `.next/node_modules` fails verification.
+ */
+export function listReferencedHashedEntries(standaloneDir) {
+  const serverDir = path.join(standaloneDir, '.next', 'server');
+  if (!fs.existsSync(serverDir)) return [];
+
+  const refs = new Set();
+  const pattern = /['"]((?:@[a-z0-9._-]+\/)?[a-z0-9._-]+-[0-9a-f]{16})['"]/g;
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(fullPath);
+        continue;
+      }
+      if (!/\.(js|mjs|cjs)$/.test(entry.name)) continue;
+      const content = fs.readFileSync(fullPath, 'utf8');
+      pattern.lastIndex = 0;
+      let match;
+      while ((match = pattern.exec(content)) !== null) {
+        refs.add(match[1]);
+      }
+    }
+  };
+  walk(serverDir);
+  return [...refs].sort();
+}
+
+function collectExpectedEntries(standaloneDir) {
+  const present = listHashedStandaloneEntries(standaloneDir);
+  const referenced = listReferencedHashedEntries(standaloneDir);
+  return [...new Set([...present, ...referenced])].sort();
+}
+
 const PROBE_SCRIPT = `
 const fs = require('node:fs');
 const path = require('node:path');
@@ -87,6 +125,18 @@ async function loadEsmEntry(label, targetFile) {
   await import(pathToFileURL(targetFile).href);
 }
 
+function resolveShikiPackageRoot(realDir, entryFile) {
+  if (fs.existsSync(entryFile)) {
+    const content = fs.readFileSync(entryFile, 'utf8');
+    const reexport = content.match(/export\\s+\\*\\s+from\\s+['"]([^'"]+)['"]/);
+    if (reexport && reexport[1].startsWith('.')) {
+      const targetEntry = assertInside('shiki shim target', path.resolve(path.dirname(entryFile), reexport[1]));
+      return path.dirname(path.dirname(targetEntry));
+    }
+  }
+  return realDir;
+}
+
 (async () => {
   const failures = [];
   for (const entry of entries) {
@@ -101,7 +151,8 @@ async function loadEsmEntry(label, targetFile) {
       if (pkg.name === 'shiki') {
         const entryFile = path.join(realDir, pkg.main || 'dist/index.mjs');
         await loadEsmEntry(entry, entryFile);
-        const onigPath = path.resolve(realDir, '..', '@shikijs', 'engine-oniguruma', 'dist', 'index.mjs');
+        const shikiRoot = resolveShikiPackageRoot(realDir, entryFile);
+        const onigPath = path.resolve(shikiRoot, '..', '@shikijs', 'engine-oniguruma', 'dist', 'index.mjs');
         if (!fs.existsSync(onigPath)) {
           throw new Error(entry + ' missing @shikijs/engine-oniguruma/dist/index.mjs at ' + onigPath);
         }
@@ -155,51 +206,83 @@ async function loadEsmEntry(label, targetFile) {
 `;
 
 /**
- * Verify that every hashed entry in `<standaloneDir>/.next/node_modules`
- * resolves strictly inside `standaloneDir` and actually loads in a detached
- * subprocess with `NODE_PATH` cleared and `cwd` set to a temp directory.
+ * Copy `standaloneDir` to an isolated temp directory (so ESM resolution cannot
+ * walk up into the repository's `node_modules`) and verify that every present
+ * and server-referenced hashed entry in `.next/node_modules` resolves inside
+ * the copy and loads cleanly with `NODE_PATH` cleared.
  */
 export function checkStandaloneLoads(standaloneDir, { execPath = process.execPath } = {}) {
   if (!fs.existsSync(standaloneDir)) {
     throw new Error(`[standalone-loads] Missing standalone directory: ${standaloneDir}`);
   }
   const standaloneReal = fs.realpathSync(standaloneDir);
-  const entries = listHashedStandaloneEntries(standaloneReal);
-  if (entries.length === 0) {
+  const expectedEntries = collectExpectedEntries(standaloneReal);
+  if (expectedEntries.length === 0) {
     throw new Error(`[standalone-loads] No hashed entries found in ${path.join(standaloneReal, '.next', 'node_modules')}`);
   }
 
-  // First ensure no hashed entry symlink points outside standaloneDir.
-  const baseDir = path.join(standaloneReal, '.next', 'node_modules');
-  for (const entry of entries) {
-    const entryPath = path.join(baseDir, entry);
+  // First ensure no expected entry is missing or symlinked outside standaloneDir.
+  const sourceBaseDir = path.join(standaloneReal, '.next', 'node_modules');
+  const missingEntries = [];
+  for (const entry of expectedEntries) {
+    const entryPath = path.join(sourceBaseDir, entry);
     if (!fs.existsSync(entryPath)) {
-      throw new Error(`[standalone-loads] Broken entry: ${entry}`);
+      missingEntries.push(entry);
+      continue;
     }
     const real = fs.realpathSync(entryPath);
     if (!isInsideDir(standaloneReal, real)) {
       throw new Error(`[standalone-loads] Entry escapes standalone directory: ${entry} -> ${real}`);
     }
   }
-
-  const env = { ...process.env };
-  delete env.NODE_PATH;
-
-  const result = spawnSync(
-    execPath,
-    ['-e', PROBE_SCRIPT, standaloneReal, JSON.stringify(entries)],
-    {
-      cwd: os.tmpdir(),
-      env,
-      encoding: 'utf8',
-    },
-  );
-  if (result.stdout) process.stdout.write(result.stdout);
-  if (result.stderr) process.stderr.write(result.stderr);
-  if (result.status !== 0) {
-    throw new Error(`[standalone-loads] Load verification failed with exit code ${result.status ?? 'unknown'}`);
+  if (missingEntries.length > 0) {
+    throw new Error(
+      `[standalone-loads] Missing ${missingEntries.length} referenced hashed entry/entries in .next/node_modules: ${missingEntries.join(', ')}`,
+    );
   }
-  return entries;
+
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-standalone-probe-'));
+  const isolatedDir = path.join(tempRoot, 'standalone');
+  try {
+    fs.cpSync(standaloneReal, isolatedDir, {
+      recursive: true,
+      verbatimSymlinks: true,
+    });
+
+    const isolatedReal = fs.realpathSync(isolatedDir);
+    const isolatedBaseDir = path.join(isolatedReal, '.next', 'node_modules');
+    for (const entry of expectedEntries) {
+      const entryPath = path.join(isolatedBaseDir, entry);
+      if (!fs.existsSync(entryPath)) {
+        throw new Error(`[standalone-loads] Entry broken after isolating standalone copy: ${entry}`);
+      }
+      const real = fs.realpathSync(entryPath);
+      if (!isInsideDir(isolatedReal, real)) {
+        throw new Error(`[standalone-loads] Entry escapes isolated standalone copy: ${entry} -> ${real}`);
+      }
+    }
+
+    const env = { ...process.env };
+    delete env.NODE_PATH;
+
+    const result = spawnSync(
+      execPath,
+      ['-e', PROBE_SCRIPT, isolatedReal, JSON.stringify(expectedEntries)],
+      {
+        cwd: isolatedReal,
+        env,
+        encoding: 'utf8',
+      },
+    );
+    if (result.stdout) process.stdout.write(result.stdout);
+    if (result.stderr) process.stderr.write(result.stderr);
+    if (result.status !== 0) {
+      throw new Error(`[standalone-loads] Load verification failed with exit code ${result.status ?? 'unknown'}`);
+    }
+    return expectedEntries;
+  } finally {
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

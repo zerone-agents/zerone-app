@@ -20,6 +20,9 @@ files:
   - "!release"
   - "!data"
 extraResources:
+  # Image resizing runs inside the Next.js standalone server and uses
+  # standalone/node_modules/sharp (with detect-libc and platform bindings).
+  # Do not copy redundant top-level node_modules/sharp/ or node_modules/@img/.
   - from: node_modules/better-sqlite3/
     to: node_modules/better-sqlite3/
     filter:

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { verifyStandaloneNextNodeModules } from '../../../scripts/after-pack.mjs';
 
 function writeFile(filePath: string, content = 'ok') {
@@ -168,6 +169,64 @@ test('verifyStandaloneNextNodeModules relinks nested standalone targets instead 
     // preserving sibling @shikijs/engine-oniguruma resolution.
     assert.equal(fs.lstatSync(dstLink).isSymbolicLink(), true);
     assert.equal(fs.realpathSync(dstLink), fs.realpathSync(dstNestedShiki));
+
+    // Deleting source-repo and moving resourcesDir must keep the relative link valid.
+    fs.rmSync(projectDir, { recursive: true, force: true });
+    const movedResources = path.join(tmp, 'relocated-resources');
+    fs.renameSync(resourcesDir, movedResources);
+    const movedLink = path.join(movedResources, 'standalone/.next/node_modules/shiki-8a3c21e9a4d44aee');
+    assert.equal(
+      fs.realpathSync(movedLink),
+      fs.realpathSync(path.join(movedResources, 'standalone/node_modules/@lobehub/ui/node_modules/shiki')),
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('verifyStandaloneNextNodeModules writes portable relative shim for nested targets on win32', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-after-pack-win-shim-'));
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+  try {
+    const projectDir = path.join(tmp, 'source-repo');
+    const resourcesDir = path.join(tmp, 'packaged-resources');
+    const srcNestedShiki = path.join(projectDir, '.next/standalone/node_modules/@lobehub/ui/node_modules/shiki');
+    const dstNestedShiki = path.join(resourcesDir, 'standalone/node_modules/@lobehub/ui/node_modules/shiki');
+    const dstNestedEngine = path.join(resourcesDir, 'standalone/node_modules/@lobehub/ui/node_modules/@shikijs/engine-oniguruma');
+    writeFile(path.join(srcNestedShiki, 'package.json'), '{"name":"shiki","version":"4.3.1","type":"module","main":"./dist/index.mjs"}');
+    writeFile(path.join(dstNestedShiki, 'package.json'), '{"name":"shiki","version":"4.3.1","type":"module","main":"./dist/index.mjs"}');
+    writeFile(
+      path.join(dstNestedShiki, 'dist/index.mjs'),
+      'export { engineVersion } from "@shikijs/engine-oniguruma";\n',
+    );
+    writeFile(path.join(dstNestedEngine, 'package.json'), '{"name":"@shikijs/engine-oniguruma","version":"4.3.1","type":"module","main":"./dist/index.mjs"}');
+    writeFile(path.join(dstNestedEngine, 'dist/index.mjs'), 'export const engineVersion = "4.3.1";\n');
+
+    const srcLink = path.join(projectDir, '.next/standalone/.next/node_modules/shiki-8a3c21e9a4d44aee');
+    fs.mkdirSync(path.dirname(srcLink), { recursive: true });
+    fs.symlinkSync(srcNestedShiki, srcLink, linkType);
+
+    const dstLink = path.join(resourcesDir, 'standalone/.next/node_modules/shiki-8a3c21e9a4d44aee');
+    fs.mkdirSync(path.dirname(dstLink), { recursive: true });
+    fs.symlinkSync(srcNestedShiki, dstLink, linkType);
+
+    assert.deepEqual(
+      verifyStandaloneNextNodeModules(projectDir, resourcesDir, { platform: 'win32' }),
+      ['shiki-8a3c21e9a4d44aee'],
+    );
+
+    // Must be a real directory (no symlink / absolute junction).
+    assert.equal(fs.lstatSync(dstLink).isSymbolicLink(), false);
+    const shimCode = fs.readFileSync(path.join(dstLink, 'index.mjs'), 'utf8');
+    assert.ok(shimCode.startsWith('export * from "../../../node_modules/@lobehub/ui/node_modules/shiki/dist/index.mjs"'));
+
+    // Deleting source-repo and relocating resourcesDir must leave the shim loadable.
+    fs.rmSync(projectDir, { recursive: true, force: true });
+    const movedResources = path.join(tmp, 'moved-win-resources');
+    fs.renameSync(resourcesDir, movedResources);
+    const movedShim = path.join(movedResources, 'standalone/.next/node_modules/shiki-8a3c21e9a4d44aee/index.mjs');
+    const loaded = await import(pathToFileURL(movedShim).href);
+    assert.equal(loaded.engineVersion, '4.3.1');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
